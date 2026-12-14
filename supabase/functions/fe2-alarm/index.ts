@@ -1,0 +1,70 @@
+// Supabase Edge Function „fe2-alarm“ für den Führungsassistenten (Lagekarte)
+//
+// Alamos FE2 ruft bei jedem Alarm diese Adresse auf (Baustein „URL öffnen“, GET):
+//   https://<projekt>.supabase.co/functions/v1/fe2-alarm?k=<Zugangsschlüssel>&stichwort=…&strasse=…
+//
+// Ablauf: Zugangsschlüssel prüfen → alle übrigen Parameter SOFORT mit dem öffentlichen Schlüssel der
+// Einheit verschlüsseln (ECDH P-256 + AES-GCM) → nur den verschlüsselten Text in der Datenbank ablegen.
+// Entschlüsseln können nur die Stammgeräte der Einheit (privater Schlüssel liegt nur dort).
+// Der Klartext wird weder gespeichert noch protokolliert.
+//
+// Einrichtung: Supabase → Edge Functions → neue Funktion „fe2-alarm“, diesen Text einfügen,
+// „Verify JWT“ AUSschalten (FE2 kann keinen Anmelde-Kopf senden; geschützt über den Zugangsschlüssel k).
+// Es werden keine weiteren Secrets gebraucht.
+
+const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SB_KEY = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const MAX = 30000;   // Zeichen, großzügig für einen Alarmtext
+
+const enc = new TextEncoder();
+const b64 = (u8: Uint8Array) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const reply = (status: number, text: string) => new Response(text + '\n', { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+async function rpc(fn: string, args: Record<string, unknown>) {
+  const headers: Record<string, string> = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+  if (SB_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SB_KEY;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${fn}: ${r.status}`);   // bewusst ohne Inhalt (keine Alarmdaten ins Protokoll)
+  return t ? JSON.parse(t) : null;
+}
+
+async function seal(pubJwk: JsonWebKey, data: unknown) {
+  const pub = await crypto.subtle.importKey('jwk', pubJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair;
+  const epk = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, eph.privateKey, 256);
+  const hk = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: epk, info: enc.encode('lk-fe2') }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(data))));
+  return { e2e: 2, epk: b64(epk), iv: b64(iv), c: b64(c) };
+}
+
+Deno.serve(async (req) => {
+  try {
+    const url = new URL(req.url);
+    const p: Record<string, string> = {};
+    url.searchParams.forEach((v, k) => { p[k] = v; });
+    if (req.method === 'POST') {
+      const body = await req.text();
+      if (body.length > MAX) return reply(413, 'Zu groß');
+      if ((req.headers.get('content-type') || '').includes('json')) {
+        try { for (const [k, v] of Object.entries(JSON.parse(body) || {})) p[k] = typeof v === 'string' ? v : JSON.stringify(v); } catch { /* kein JSON */ }
+      } else new URLSearchParams(body).forEach((v, k) => { p[k] = v; });
+    } else if (req.method !== 'GET') return reply(405, 'Nur GET oder POST');
+    const k = p.k || '';
+    delete p.k;
+    if (k.length < 20) return reply(403, 'Zugriff verweigert');
+    if (JSON.stringify(p).length > MAX) return reply(413, 'Zu groß');
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const cfg = await rpc('lk_fe2_pub', { p_hash: hash });
+    if (!cfg?.pub) return reply(403, 'Zugriff verweigert');
+    if (!Object.keys(p).length) return reply(400, 'Keine Alarmdaten übergeben');
+    await rpc('lk_fe2_push', { p_hash: hash, p_data: await seal(cfg.pub, { at: Date.now(), p }) });
+    return reply(200, 'OK');
+  } catch (err) {
+    console.error('fe2-alarm Fehler:', (err as Error).message);   // nur Fehlertext, keine Alarmdaten
+    return reply(500, 'Fehler');
+  }
+});

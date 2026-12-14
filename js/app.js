@@ -9,6 +9,7 @@ import { ICON } from './icons.js';
 import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
+import { alarmTitle } from './fe2.js';
 import { connect as syncConnect, disconnect as syncDisconnect, setupDlg, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
@@ -248,7 +249,7 @@ function bestFaxRaw(text) {
 // Vollständige Faxdaten (inkl. Mitteiler) nur im Arbeitsspeicher, bis die Doku sie verschlüsselt übernimmt
 let pendingFax = null;
 const FUNK_TYP = [[/^10$/, 'KdoW'], [/^11$/, 'ELW 1'], [/^12$/, 'ELW 2'], [/^14$/, 'MTW'], [/^2\d$/, 'TLF 3000'], [/^3\d$/, 'DLK 23-12'], [/^4\d$/, 'LF 20'], [/^61$/, 'RW']];
-function applyFax(e, r) {
+function applyFax(e, r, src = 'Alarmfax') {
   pendingFax = { id: e.id, data: r };
   e.alarm = { prio: r.prio || '', nr: r.nr || '', schlagwort: r.schlagwort || '', stichwort: r.stichwort || '', strasse: r.strasse || '', ort: r.ort || '', objekt: r.objekt || '', einsatzmittel: r.einsatzmittel || '', alarm: fmtDateTime(e.created) };
   // Koordinaten aus dem Fax: Karte gleich auf den Einsatzort stellen (keine Adresssuche nötig)
@@ -260,8 +261,28 @@ function applyFax(e, r) {
     const d = TYPES[typ] || [0, 1, 2, 0];
     e.forces.push({ id: uid(), t: Date.now(), typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status: 'anfahrt', sec: null, funk: '', auftrag: '' });
   }
-  e.log.push({ id: uid(), t: Date.now(), text: `Alarmfax übernommen${r.nr ? ' – Einsatz-Nr. ' + r.nr : ''}${e.forces.length ? ` · ${e.forces.length} Einsatzmittel` : ''}` });
+  e.log.push({ id: uid(), t: Date.now(), text: `${src} übernommen${r.nr ? ' – Einsatz-Nr. ' + r.nr : ''}${e.forces.length ? ` · ${e.forces.length} Einsatzmittel` : ''}` });
   saveEinsatz(e);
+}
+
+// ---------------------------------------------------------------- FE2-Alarm (Alamos) → Einsatz
+// auto: vom Tablet selbst ausgelöst (Alarm schon abgeholt); sonst per Knopf, claim() holt den Alarm erst nach der Rückfrage ab
+async function alarmEinsatz(r0, at, auto, claim) {
+  const mode = await beforeNew();
+  if (!mode || mode === 'join') return false;
+  if (claim && !await claim()) { toast('Dieser Alarm wurde schon von einem anderen Tablet übernommen', 4000); return false; }
+  const r = { ...r0 }; delete r._text;
+  // kompletter Alarmtext übergeben: wie ein Fax lesen und fehlende Angaben ergänzen
+  if (r0._text) { const t = bestFax(r0._text); if (!t._unreadable) for (const [k, v] of Object.entries(t)) if (v && !r[k]) r[k] = v; }
+  const t0 = new Date(at || Date.now());
+  const e = createEinsatz({ title: alarmTitle(r) || 'FE2-Alarm ' + t0.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), ort: [r.strasse, r.ort].filter(Boolean).join(', '), stichwort: r.stichwort || '', level: newLevel() });
+  e.created = Math.min(e.created, t0.getTime());
+  applyFax(e, r, 'FE2-Alarm');
+  if (S.e) showHome();
+  openEinsatz(e.id, true);
+  if (mode === 'new') await startForUnit(S.e);
+  if (auto) toast(`FE2-Alarm übernommen: ${e.title}`, 6000);
+  return true;
 }
 
 // ---------------------------------------------------------------- Lagebericht (für das Einsatztagebuch der Doku)
@@ -710,7 +731,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
-export const APP_VERSION = '62';
+export const APP_VERSION = '63';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -789,6 +810,6 @@ function checkJoinHash() {
     if (d) { prefs.sb = d; savePrefs(); toast('Supabase-Zugangsdaten übernommen – jetzt „Einheit einrichten“', 5000); }
   }
 }
-initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt) });
+initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);

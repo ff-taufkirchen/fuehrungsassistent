@@ -11,6 +11,7 @@ PWA fürs iPad zum Erstellen von Lagekarten im Einsatz.
 - **Grundriss:** Skizze → gerade Wände, Türen, Fenster, Treppen, Zeichen; Gebäudeumriss per Lasso aus dem Luftbild; mehrere Geschosse.
 - **Offline:** App und angesehene Kartenbereiche werden zwischengespeichert, Daten liegen lokal.
 - **Einheit / mehrere Tablets (optional):** über ein eigenes Supabase-Projekt (anonyme Anmeldung an, Realtime „Allow public access“ aus, SQL aus der App unter ⋯ → „Supabase-Verbindung einrichten“). Stammgeräte per Stammgerät-Link ohne Freigabe, Gäste per Gast-Link mit Freigabe, Sperren und Link-Erneuerung möglich.
+- **FE2-Alarmierung (Alamos):** FE2 ruft bei jedem Alarm die Supabase-Funktion `fe2-alarm` auf (`supabase/functions/fe2-alarm/index.ts`). Der Alarm wird sofort mit dem öffentlichen Schlüssel der Einheit verschlüsselt, ein Stammgerät legt den Einsatz automatisch an (`js/fe2.js`). Einrichtung: [`supabase/FE2-ANLEITUNG.md`](supabase/FE2-ANLEITUNG.md).
 
 Kein Build-Schritt nötig: Der Ordner wird direkt über GitHub Pages ausgeliefert.
 Bei Änderungen an der App `VERSION` in `sw.js` erhöhen, damit installierte Geräte aktualisieren.
