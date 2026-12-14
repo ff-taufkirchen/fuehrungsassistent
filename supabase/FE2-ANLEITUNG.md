@@ -20,11 +20,46 @@ Ab Version 63 kann Alamos FE2 jeden Alarm direkt an die Tablets schicken. Das er
 5. Wenn FE2 einen Platzhalter für den **kompletten Alarmtext** hat, gern zusätzlich als `text=` mitgeben. Die App liest ihn dann wie ein Alarmfax und ergänzt fehlende Angaben.
 6. **Mitteiler** (`mitteiler=`) und **Bemerkung** (`bemerkung=`) gehen auch, sind aber freiwillig. Das sind personenbezogene Daten, deshalb stehen sie nicht in der Vorlage.
 
+### Zusätzlich: Fahrzeugstatus und nachgebuchte Fahrzeuge
+
+Für Statusmeldungen und Nachbuchungen gibt es zwei weitere Adressen. Sie gehen an dieselbe Funktion und werden genauso verschlüsselt. Die App zeigt alle drei Adressen fertig mit Zugangsschlüssel an.
+
+```
+Status eines eigenen Fahrzeugs (bei jedem Statuswechsel):
+https://<projekt>.supabase.co/functions/v1/fe2-alarm?k=<Zugangsschlüssel>&art=status&fahrzeug=[Fahrzeug]&status=[FMS-Status]&nr=[Einsatznummer]
+
+Fahrzeug bucht sich auf den Einsatz (ohne Status):
+https://<projekt>.supabase.co/functions/v1/fe2-alarm?k=<Zugangsschlüssel>&art=fahrzeug&fahrzeug=[Fahrzeug]&nr=[Einsatznummer]
+```
+
+- `art=status` bzw. `art=fahrzeug` bleibt fest so stehen. Daran erkennt die App die Meldungsart.
+- `fahrzeug` sollte der **volle Funkrufname mit Ort** sein, z. B. „Florian Taufkirchen 40/1“. Mit „40/1“ allein ist die Zuordnung mehrdeutig, sobald eine Nachbarwehr ebenfalls eine 40/1 hat. Mehrere Fahrzeuge in einer Meldung dürfen mit Komma oder Semikolon getrennt sein.
+- `nr` (Einsatznummer) ist freiwillig. Wenn vorhanden, werden Meldungen zu einem anderen Einsatz verworfen.
+- Schickt FE2 statt einer eigenen Nachbuchung den **ganzen Alarm noch einmal** mit gleicher Einsatznummer und erweiterter Fahrzeugliste, klappt das auch. Die App ergänzt dann die neuen Fahrzeuge im laufenden Einsatz, statt einen zweiten anzulegen.
+
+**Was die App daraus macht (nur im laufenden Einsatz, in der Kräfteübersicht):**
+
+| FMS | Wirkung |
+|---|---|
+| 3 | Fahrzeug fährt an (unbekanntes Fahrzeug wird aufgenommen) |
+| 4 | „Am Einsatzort“ mit Ankunftszeit (unbekanntes Fahrzeug wird aufgenommen) |
+| 1 / 2 | „Abgerückt“, aber nur wenn das Fahrzeug vorher 3 oder 4 gemeldet hatte bzw. vor Ort war |
+| 5 | Hinweis „Sprechwunsch“ |
+| 0 | Großer Hinweis „NOTRUF“ |
+| 6, 7, 8 | Nur ein Eintrag im Einsatzverlauf |
+
+Jede Statusmeldung steht mit Uhrzeit im Einsatzverlauf. Die letzte FMS-Ziffer erscheint in der Kräfteübersicht beim Fahrzeug. Läuft gerade kein Einsatz, werden Statusmeldungen nach 30 Minuten ungelesen gelöscht. Auch Meldungen von vor Einsatzbeginn werden verworfen.
+
+**Kosten:** Auch viele Statusmeldungen bleiben deutlich im Gratistarif. Supabase erlaubt 500.000 Funktionsaufrufe im Monat, selbst 100 Statuswechsel am Tag sind nur rund 3.000. Gelesen werden Statusmeldungen nur von Tablets, die gerade im Einsatz sind.
+
 **Fragen an den Admin:**
 - Wie heißen die FE2-Platzhalter für die Felder oben?
 - Darf der FE2-Server ins Internet, also per HTTPS (Port 443) zu `*.supabase.co`?
 - Ist die Länge der Adresse begrenzt? Die Vorlage ist mit ausgefüllten Werten meist unter 1.000 Zeichen lang. Wird es zu lang, lässt man `text=` weg.
 - Kodiert FE2 die Platzhalterwerte selbst für die URL?
+- Status und Nachbuchung: Wie heißen die Platzhalter für Fahrzeug (Funkrufname) und FMS-Status? Kommt der volle Funkrufname mit Ort? Gibt es dort auch die Einsatznummer?
+- Kommt eine Nachbuchung als eigene Meldung oder als erneuter Alarm mit erweiterter Fahrzeugliste?
+- Lässt sich die Statusmeldung auf unsere eigenen Fahrzeuge beschränken? Für Fahrzeuge der Nachbarwehren nur dann mitschicken, wenn sie sich auf unseren Einsatz buchen.
 
 **Antworten der Funktion:** `OK` heißt angekommen. `403` heißt Zugangsschlüssel falsch. `400` heißt, es wurden keine Daten übergeben. Zum Probieren kann der Admin die Adresse mit `&test=1` statt der Alarmfelder aufrufen. Auf den Tablets erscheint dann „FE2-Testalarm empfangen“, und es wird kein Einsatz angelegt.
 

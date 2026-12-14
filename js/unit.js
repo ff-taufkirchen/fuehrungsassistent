@@ -12,7 +12,7 @@ import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
 import { showQR, scanQR } from './qr.js';
 import * as AFS from './afs.js';
-import { initFe2, checkFe2, fe2Dlg } from './fe2.js';
+import { initFe2, checkFe2, fe2Dlg, onHint as fe2Hint } from './fe2.js';
 
 let sb = null, chU = null, active = null, activeU = 0, online = [], members = [], ustate = 'off';
 let app = { open: () => {}, home: () => {} }, following = null, poll = null;
@@ -145,7 +145,7 @@ function onMsg(p) {
   if (p?.type === 'active') E2E.open(p.data).then(d => setActive(d, p.u), () => {});
   if (p?.type === 'members') refresh();
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
-  if (p?.type === 'fe2') checkFe2();
+  if (p?.type === 'fe2') fe2Hint(p);
 }
 function setActive(a, u) {
   if (u < activeU) return;

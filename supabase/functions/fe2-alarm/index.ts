@@ -41,6 +41,18 @@ async function seal(pubJwk: JsonWebKey, data: unknown) {
   return { e2e: 2, epk: b64(epk), iv: b64(iv), c: b64(c) };
 }
 
+// Grobe Einordnung nur für Aufbewahrungsdauer und Weckruf (die Tablets entscheiden selbst anhand des Inhalts):
+// Statusmeldungen und nachgebuchte Fahrzeuge sind häufig und kurzlebig ('fe2u'), Alarme bleiben bis zu 24 h ('fe2').
+function kindOf(p: Record<string, string>) {
+  const low = Object.fromEntries(Object.entries(p).map(([k, v]) => [k.toLowerCase(), String(v || '').trim()]));
+  const art = (low.art || low.typ || low.type || low.event || '').toLowerCase();
+  if (/status|fms|fahrzeug|nach|buch|zusatz|vehicle|unit|einheit/.test(art)) return 'fe2u';
+  if (/alarm|einsatz/.test(art)) return 'fe2';
+  const alarmy = ['stichwort', 'keyword', 'schlagwort', 'strasse', 'street', 'ort', 'city', 'text', 'lat'].some(k => low[k]);
+  const fz = low.fahrzeug || low.fz || low.vehicle || low.unit || low.einheit;
+  return fz && !alarmy ? 'fe2u' : 'fe2';
+}
+
 Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
@@ -61,7 +73,7 @@ Deno.serve(async (req) => {
     const cfg = await rpc('lk_fe2_pub', { p_hash: hash });
     if (!cfg?.pub) return reply(403, 'Zugriff verweigert');
     if (!Object.keys(p).length) return reply(400, 'Keine Alarmdaten übergeben');
-    await rpc('lk_fe2_push', { p_hash: hash, p_data: await seal(cfg.pub, { at: Date.now(), p }) });
+    await rpc('lk_fe2_push', { p_hash: hash, p_data: await seal(cfg.pub, { at: Date.now(), p }), p_kind: kindOf(p) });
     return reply(200, 'OK');
   } catch (err) {
     console.error('fe2-alarm Fehler:', (err as Error).message);   // nur Fehlertext, keine Alarmdaten
