@@ -139,6 +139,68 @@ grant execute on function public.lk_create_unit(text, text), public.lk_join(text
   public.lk_set_member(text, uuid, text), public.lk_end_guests(text), public.lk_keys(text, boolean),
   public.lk_remove_member(text, uuid), public.lk_leave(text) to authenticated;
 
+-- FE2-Alarmierung (Alamos): FE2 ruft die Funktion „fe2-alarm“ auf, die den Alarm sofort mit dem
+-- öffentlichen Schlüssel der Einheit verschlüsselt. Hier liegen nur: Prüfsumme des Zugangsschlüssels,
+-- öffentlicher Schlüssel und die (mit dem Einheitsschlüssel verschlüsselten) Einstellungen der Stammgeräte.
+create table if not exists public.lk_fe2 (
+  unit text primary key references public.lk_units(id) on delete cascade,
+  hash text not null unique, pub jsonb not null, cfg jsonb,
+  updated timestamptz not null default now());
+alter table public.lk_fe2 enable row level security;
+revoke all on public.lk_fe2 from anon, authenticated;
+
+create or replace function public.lk_fe2_setup(p_unit text, p_hash text, p_pub jsonb, p_cfg jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if p_hash is null then
+    delete from lk_fe2 where unit = p_unit;
+    delete from lk_items where unit = p_unit and room = p_unit || ':fe2';
+    return; end if;
+  if length(p_hash) <> 64 or p_pub is null then raise exception 'Schlüssel ungültig'; end if;
+  insert into lk_fe2 (unit, hash, pub, cfg) values (p_unit, p_hash, p_pub, p_cfg)
+    on conflict (unit) do update set hash = excluded.hash, pub = excluded.pub, cfg = excluded.cfg, updated = now();
+end $$;
+
+-- Einstellungen nur für Stammgeräte (Gäste bekommen den privaten Schlüssel nie)
+create or replace function public.lk_fe2_get(p_unit text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  return (select cfg from lk_fe2 where unit = p_unit);
+end $$;
+
+-- Für die Funktion „fe2-alarm“: nur mit gültigem Zugangsschlüssel (als Prüfsumme)
+create or replace function public.lk_fe2_pub(p_hash text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('unit', unit, 'pub', pub) from lk_fe2 where hash = p_hash $$;
+
+-- p_kind: 'fe2' = Alarm, 'fe2u' = Statusmeldung / nachgebuchtes Fahrzeug (häufig, kurzlebig)
+drop function if exists public.lk_fe2_push(text, jsonb);
+create or replace function public.lk_fe2_push(p_hash text, p_data jsonb, p_kind text default 'fe2') returns void
+language plpgsql security definer set search_path = public as $$
+declare v_unit text; v_now bigint := (extract(epoch from now()) * 1000)::bigint; v_kind text := case when p_kind = 'fe2u' then 'fe2u' else 'fe2' end;
+  v_max int := case when p_kind = 'fe2u' then 300 else 50 end;
+begin
+  select unit into v_unit from lk_fe2 where hash = p_hash;
+  if v_unit is null then raise exception 'Schlüssel ungültig'; end if;
+  if coalesce(p_data->>'e2e', '') <> '2' or octet_length(p_data::text) > 40000 then raise exception 'Daten ungültig'; end if;
+  -- nicht abgeholte Alarme nach 24 Stunden, Statusmeldungen nach 30 Minuten löschen; Obergrenzen gegen Missbrauch
+  delete from lk_items where unit = v_unit and room = v_unit || ':fe2'
+    and ((kind = 'fe2' and u < v_now - 86400000) or (kind = 'fe2u' and u < v_now - 1800000));
+  if (select count(*) from lk_items where unit = v_unit and room = v_unit || ':fe2' and kind = v_kind) >= v_max
+    then raise exception 'Zu viele offene Meldungen'; end if;
+  insert into lk_items (unit, room, id, kind, data, u)
+  values (v_unit, v_unit || ':fe2', replace(gen_random_uuid()::text, '-', ''), v_kind, p_data, v_now);
+  -- Tablets sofort wecken (Hinweis ohne Inhalt; s = Statusmeldung, nur für Tablets im Einsatz)
+  begin perform realtime.send(jsonb_build_object('type', 'fe2', 's', v_kind = 'fe2u'), 'unit', 'lk:' || v_unit || ':u', true);
+  exception when others then null; end;
+end $$;
+revoke execute on function public.lk_fe2_setup(text, text, jsonb, jsonb), public.lk_fe2_get(text),
+  public.lk_fe2_pub(text), public.lk_fe2_push(text, jsonb, text) from public, anon;
+grant execute on function public.lk_fe2_setup(text, text, jsonb, jsonb), public.lk_fe2_get(text) to authenticated;
+grant execute on function public.lk_fe2_pub(text), public.lk_fe2_push(text, jsonb, text) to anon, authenticated, service_role;
+
 -- Live-Kanäle (Kanalname lk:<Einheit>:<…>) nur für freigegebene Geräte
 drop policy if exists "lk rt read" on realtime.messages;
 create policy "lk rt read" on realtime.messages for select to authenticated

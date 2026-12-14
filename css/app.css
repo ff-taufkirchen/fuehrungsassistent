@@ -763,6 +763,12 @@ body.afs[data-mode=present] #presSide { grid-column: 2; grid-row: 4; }
 .sig-wrap { position: relative; border: 2px dashed #b9c2d3; border-radius: 10px; background: #fff; }
 .sig-pad { display: block; width: 100%; aspect-ratio: 900 / 260; touch-action: none; cursor: crosshair; }
 .sig-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa3b2; pointer-events: none; font-size: 15px; }
+/* FE2-Alarme, die noch nicht als Einsatz angelegt sind (Startseite) */
+.fe2-bar { display: flex; flex-direction: column; gap: 8px; padding: 0 calc(var(--sar) + 20px) 8px calc(var(--sal) + 20px); max-width: 980px; margin: 0 auto; }
+.fe2-alarm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff4f4; border: 2px solid var(--red, #c8102e); border-radius: 12px; padding: 10px 14px; }
+.fe2-alarm .fe2-tag { background: var(--red, #c8102e); color: #fff; border-radius: 8px; padding: 2px 8px; font-weight: 700; font-size: 13px; }
+.fe2-alarm .fe2-act { margin-left: auto; display: flex; gap: 8px; }
+.fe2-url { font-size: 12px; word-break: break-all; }
 
 /* Rückmeldungen (Fehler / Verbesserungsvorschläge) */
 .fb-kind, .fb-tabs { flex-wrap: wrap; gap: 6px; }

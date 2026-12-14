@@ -12,6 +12,7 @@ import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
 import { showQR, scanQR } from './qr.js';
 import * as AFS from './afs.js';
+import { initFe2, checkFe2, fe2Dlg, onHint as fe2Hint } from './fe2.js';
 
 let sb = null, chU = null, active = null, activeU = 0, online = [], members = [], ustate = 'off';
 let app = { open: () => {}, home: () => {} }, following = null, poll = null;
@@ -37,6 +38,9 @@ const hhmm = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', min
 // ---------------------------------------------------------------- Verbindung
 export async function initUnit(hooks) {
   app = hooks;
+  initFe2({ sb: () => sb, unit: U, fixed: () => isFixed(), active: () => active,
+    notify: () => chU?.send({ type: 'broadcast', event: 'unit', payload: { type: 'fe2' } }).catch(() => {}),
+    create: (r, at, auto, claim) => app.alarm?.(r, at, auto, claim) });
   if (prefs.unitActive) { active = prefs.unitActive.a; activeU = prefs.unitActive.u || 0; }
   render();
   await connectUnit();
@@ -44,7 +48,7 @@ export async function initUnit(hooks) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('online', refresh);
   setInterval(refresh, 120000);   // Absicherung, falls ein Live-Hinweis verloren ging (1 kleine Abfrage / 2 min)
-  setInterval(() => { if (isFixed()) loadMembers(); }, 30000);   // neue Beitrittsanfragen von Gästen
+  setInterval(() => { if (isFixed()) { loadMembers(); if (document.visibilityState === 'visible') checkFe2(); } }, 30000);   // neue Beitrittsanfragen von Gästen, FE2-Alarme (falls der Live-Hinweis fehlt)
 }
 async function connectUnit() {
   disconnectUnit();
@@ -80,7 +84,7 @@ async function connectUnit() {
   ustate = 'ok';
   await fetchActive();
   pullAs();
-  if (isFixed()) loadMembers();
+  if (isFixed()) { loadMembers(); checkFe2(); }
 }
 async function checkPending() {
   if (!sb || ustate !== 'pending') return clearInterval(poll);
@@ -103,7 +107,7 @@ async function refresh() {
   if (!data?.[0] || data[0].status !== 'ok') { lostAccess(); return connectUnit(); }
   await fetchActive();
   pullAs();
-  if (isFixed()) loadMembers();
+  if (isFixed()) { loadMembers(); checkFe2(); }
 }
 function guestDone() {
   const n = U()?.name || 'Einheit';
@@ -141,6 +145,7 @@ function onMsg(p) {
   if (p?.type === 'active') E2E.open(p.data).then(d => setActive(d, p.u), () => {});
   if (p?.type === 'members') refresh();
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
+  if (p?.type === 'fe2') fe2Hint(p);
 }
 function setActive(a, u) {
   if (u < activeU) return;
@@ -483,6 +488,7 @@ export async function unitDlg() {
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ''}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
+      ${fixed ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ''}
       ${fixed ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ''}
       <button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button>
     </div>`;
@@ -522,6 +528,7 @@ export async function unitDlg() {
       notifyMembers(); await loadMembers(); unitDlg(); return;
     }
     if (a === 'open') follow(true);
+    if (a === 'fe2') fe2Dlg();
     if (a === 'take') takeover();
     if (a === 'end') endForAll();
     if (a === 'name') nameDlg();
