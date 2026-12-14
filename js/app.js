@@ -10,6 +10,7 @@ import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
+import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, setupDlg, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
@@ -609,10 +610,17 @@ function settingsDlg(inE) {
       ${endOk && !S.e.closed ? '<button class="list-btn" data-a="close">Einsatz abschließen und exportieren…</button>' : ''}
       ${S.e.closed ? '<button class="list-btn" data-a="closed">Abgeschlossenen Einsatz exportieren…</button>' : ''}
       <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
+      <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
+      <div data-fbslot></div>
       <button class="list-btn" data-a="help">Kurzanleitung</button>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
       <button class="list-btn" data-a="upd">App aktualisieren (Version ${APP_VERSION})</button>
     </div>` });
+  // Rückmeldungen: Liste nur auf den Empfänger-Geräten, Festlegen nur solange es noch keinen Empfänger gibt
+  const fbSlot = () => { const st = fbState(), el = sh.body.querySelector('[data-fbslot]'); if (!el) return;
+    el.innerHTML = st.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st.open ? ` <span class="badge">${st.open} offen</span>` : ''}</button>`
+      : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : ''; };
+  fbSlot(); fbRefresh().then(fbSlot);
   sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } });
   sh.body.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
@@ -630,6 +638,9 @@ function settingsDlg(inE) {
     if (a === 'close') closeEinsatz();
     if (a === 'closed') closedDlg();
     if (a === 'upd') hardUpdate();
+    if (a === 'fb') feedbackDlg();
+    if (a === 'fblist') feedbackList();
+    if (a === 'fbclaim') claimReader();
   });
 }
 
@@ -661,6 +672,7 @@ function privacy() {
     <li><b>Navigation</b>: Erst beim Antippen von Apple Karten bzw. Google Maps erhält der jeweilige Anbieter das Ziel.</li>
     <li><b>Wetter</b> (Bright Sky/DWD, Open-Meteo): Position auf ca. 1 km gerundet.</li>
     <li><b>AFS-Lage</b>: Fahrzeuggeräte senden ihren Standort (Ende-zu-Ende-verschlüsselt, nur an die AFS, bei Bewegung über 50 m bzw. spätestens jede Minute), solange sie angemeldet sind – erkennbar am 📍-Symbol. Die Ortung endet beim Ausbuchen oder Lageende. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert; Kurzberichte und Fotos liegen danach nur bei der AFS.</li>
+    <li><b>Rückmeldungen</b> (Fehler melden / Verbesserung vorschlagen): Text, freiwilliger Name, optional ein Bildschirmfoto und – abwählbar – App-Version und Gerätetyp. Ende-zu-Ende-verschlüsselt über Supabase, lesbar nur auf den festgelegten Empfänger-Geräten.</li>
     <li>Namen, Telefonnummern, Meldungen, Kräfte und Pläne werden an keinen dieser Dienste übertragen. Die App lässt technisch keine Verbindungen zu anderen Adressen zu.</li></ul>
     <h4>Bitte beachten</h4>
     <ul><li>In Meldungen keine Patienten- oder Gesundheitsdaten eintragen.</li>
@@ -731,7 +743,8 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
-export const APP_VERSION = '63';
+
+export const APP_VERSION = '65';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -777,6 +790,9 @@ async function hardUpdate() {
 }
 $('.home-foot').insertAdjacentHTML('beforeend', ` · Version ${APP_VERSION} · <a href="#" id="hardUpdate">App aktualisieren</a>`);
 $('#hardUpdate').addEventListener('click', e => { e.preventDefault(); hardUpdate(); });
+$('.home-foot').insertAdjacentHTML('beforeend', ' · <a href="#" id="fbLink">Fehler melden / Idee</a>');
+$('#fbLink').addEventListener('click', e => { e.preventDefault(); feedbackDlg(); });
+initFeedback(APP_VERSION);
 // Persistenten Speicher anfragen (Safari löscht sonst ggf. nach längerer Nichtnutzung)
 navigator.storage?.persist?.().catch(() => {});
 // Texterkennung fürs Alarmfax offline bereithalten (lädt einmalig ca. 5 MB)
