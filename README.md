@@ -11,6 +11,7 @@ PWA fürs iPad zum Erstellen von Lagekarten im Einsatz.
 - **Grundriss:** Skizze → gerade Wände, Türen, Fenster, Treppen, Zeichen; Gebäudeumriss per Lasso aus dem Luftbild; mehrere Geschosse.
 - **Offline:** App und angesehene Kartenbereiche werden zwischengespeichert, Daten liegen lokal.
 - **Einheit / mehrere Tablets (optional):** über ein eigenes Supabase-Projekt (anonyme Anmeldung an, Realtime „Allow public access“ aus, SQL aus der App unter ⋯ → „Supabase-Verbindung einrichten“). Stammgeräte per Stammgerät-Link ohne Freigabe, Gäste per Gast-Link mit Freigabe, Sperren und Link-Erneuerung möglich.
+- **Rückmeldungen:** Fehler melden / Verbesserung vorschlagen (Einstellungen oder Link unten auf der Startseite), optional mit Bildschirmfoto und App-Version. Verschlüsselt in Supabase (`lk_feedback`), lesbar nur auf den Empfänger-Geräten (`lk_fb_readers`); ohne Verbindung wartet die Meldung auf dem Gerät (`js/feedback.js`).
 
 Kein Build-Schritt nötig: Der Ordner wird direkt über GitHub Pages ausgeliefert.
 Bei Änderungen an der App `VERSION` in `sw.js` erhöhen, damit installierte Geräte aktualisieren.

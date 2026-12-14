@@ -25,7 +25,7 @@ export const isHost = () => !!active && !!myUid() && active.host === myUid();
 // Gemeinsamer Einsatz der Einheit, dieses Tablet ist nicht Host: Abschließen/Beenden nur beim Host
 export const pendingCount = () => isFixed() ? members.filter(m => m.status === 'pending').length : 0;
 export const notHost = () => !!active && S.e?.sync?.room === active.room && !isHost();
-const isFixed = () => U()?.role === 'fixed' && ustate === 'ok';
+export const isFixed = () => U()?.role === 'fixed' && ustate === 'ok';
 function myName() {
   const v = prefs.myVeh;
   if (prefs.devName) return prefs.devName;
