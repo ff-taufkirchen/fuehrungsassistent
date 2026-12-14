@@ -145,7 +145,95 @@ create policy "lk rt read" on realtime.messages for select to authenticated
   using (realtime.messages.extension in ('broadcast', 'presence') and public.lk_ok(split_part(realtime.topic(), ':', 2)));
 drop policy if exists "lk rt write" on realtime.messages;
 create policy "lk rt write" on realtime.messages for insert to authenticated
-  with check (realtime.messages.extension in ('broadcast', 'presence') and public.lk_ok(split_part(realtime.topic(), ':', 2)));`;
+  with check (realtime.messages.extension in ('broadcast', 'presence') and public.lk_ok(split_part(realtime.topic(), ':', 2)));
+
+-- Rückmeldungen (Fehler / Verbesserungsvorschläge) aus der App: Inhalt Ende-zu-Ende-verschlüsselt.
+-- Melden darf jedes freigegebene Gerät der Einheit. Lesen und bearbeiten nur die Empfänger-Geräte
+-- (lk_fb_readers): das erste Stammgerät, das „Rückmeldungen hier empfangen“ wählt, weitere nur auf dessen Freigabe.
+create table if not exists public.lk_feedback (
+  id uuid primary key default gen_random_uuid(),
+  unit text not null references public.lk_units(id) on delete cascade,
+  uid uuid not null, status text not null default 'open' check (status in ('open', 'done')),
+  data jsonb not null, created timestamptz not null default now());
+create index if not exists lk_feedback_unit on public.lk_feedback(unit, created desc);
+alter table public.lk_feedback enable row level security;
+revoke all on public.lk_feedback from anon, authenticated;
+
+create table if not exists public.lk_fb_readers (
+  unit text not null references public.lk_units(id) on delete cascade,
+  uid uuid not null, name text not null default '', primary key (unit, uid));
+alter table public.lk_fb_readers enable row level security;
+revoke all on public.lk_fb_readers from anon, authenticated;
+create or replace function public.lk_fb_reader(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers where unit = p_unit and uid = auth.uid()) $$;
+
+-- Stand für dieses Gerät: Empfänger? Gibt es schon einen? (nur Stammgeräte)
+create or replace function public.lk_fb_status(p_unit text) returns json
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then return json_build_object('reader', false, 'any', true); end if;
+  return json_build_object('reader', lk_fb_reader(p_unit), 'any', exists (select 1 from lk_fb_readers where unit = p_unit),
+    'open', case when lk_fb_reader(p_unit) then (select count(*) from lk_feedback where unit = p_unit and status = 'open') else 0 end);
+end $$;
+-- Empfänger festlegen: das eigene Gerät, solange es noch keinen gibt; sonst gibt ein Empfänger weitere Stammgeräte frei
+create or replace function public.lk_fb_grant(p_unit text, p_uid uuid, p_on boolean default true) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if exists (select 1 from lk_fb_readers where unit = p_unit) and not lk_fb_reader(p_unit)
+    then raise exception 'Rückmeldungen empfängt bereits ein anderes Gerät'; end if;
+  if not exists (select 1 from lk_fb_readers where unit = p_unit) and p_uid <> auth.uid()
+    then raise exception 'Zuerst das eigene Gerät als Empfänger festlegen'; end if;
+  if not p_on then
+    if p_uid = auth.uid() and (select count(*) from lk_fb_readers where unit = p_unit) = 1
+      then raise exception 'Mindestens ein Empfänger-Gerät muss bleiben'; end if;
+    delete from lk_fb_readers where unit = p_unit and uid = p_uid; return; end if;
+  select name into v_name from lk_members where unit = p_unit and uid = p_uid and role = 'fixed' and status = 'ok';
+  if not found then raise exception 'Nur freigegebene Stammgeräte'; end if;
+  insert into lk_fb_readers (unit, uid, name) values (p_unit, p_uid, v_name) on conflict (unit, uid) do update set name = excluded.name;
+end $$;
+create or replace function public.lk_fb_readers_list(p_unit text) returns setof public.lk_fb_readers
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
+  return query select * from lk_fb_readers where unit = p_unit;
+end $$;
+
+create or replace function public.lk_fb_add(p_unit text, p_data jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_ok(p_unit) then raise exception 'Nur freigegebene Geräte der Einheit'; end if;
+  if coalesce(p_data->>'e2e', '') <> '1' or octet_length(p_data::text) > 900000 then raise exception 'Meldung ungültig oder zu groß'; end if;
+  -- Schutz vor Missbrauch: höchstens 30 Meldungen je Gerät und Tag, 500 je Einheit
+  if (select count(*) from lk_feedback where unit = p_unit and uid = auth.uid() and created > now() - interval '1 day') >= 30
+    then raise exception 'Zu viele Meldungen heute – bitte morgen erneut senden'; end if;
+  if (select count(*) from lk_feedback where unit = p_unit) >= 500
+    then raise exception 'Speicher für Meldungen voll – bitte erledigte Meldungen löschen'; end if;
+  insert into lk_feedback (unit, uid, data) values (p_unit, auth.uid(), p_data);
+end $$;
+
+create or replace function public.lk_fb_list(p_unit text) returns setof public.lk_feedback
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
+  return query select * from lk_feedback where unit = p_unit order by created desc;
+end $$;
+
+-- p_status: 'open', 'done' oder 'delete'
+create or replace function public.lk_fb_set(p_unit text, p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
+  if p_status = 'delete' then delete from lk_feedback where unit = p_unit and id = p_id;
+  elsif p_status in ('open', 'done') then update lk_feedback set status = p_status where unit = p_unit and id = p_id;
+  else raise exception 'Status ungültig'; end if;
+end $$;
+revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
+  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text), public.lk_fb_reader(text) from public, anon;
+grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
+  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
