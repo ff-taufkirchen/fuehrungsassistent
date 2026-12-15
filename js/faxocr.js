@@ -19,6 +19,12 @@ const LABELS = [
 ];
 const DT = /\d{1,2}[.,]\d{1,2}[.,]\d{2,4}\s+\d{1,2}[:.]\d{2}/;
 function sectionOf(line) {
+  // Überschrift als einzelnes Wort in normaler Schreibweise (ILS Erding: „Einsatzort“, „Einsatzgrund“)
+  if (/^[A-Za-zÄÖÜäöüß]{6,15}$/.test(line.trim())) {
+    const w = norm(line); let best = null, bs = 0;
+    for (const [k, v] of Object.entries(SECTIONS)) { const sc = sim(w, k); if (sc > bs) { bs = sc; best = v; } }
+    if (bs >= 0.75) return best;
+  }
   if (/:\s/.test(line) && !/[-–—_=]{4,}/.test(line)) return null;
   // Überschrift: ein langes Wort in Großbuchstaben, umgeben von Strichen (die oft als m, +, e … gelesen werden)
   const words = [...(line.match(/[A-ZÄÖÜ]{2,}(?:\s?[A-ZÄÖÜ]{2,})?/g) || []), ...(line.match(/[A-ZÄÖÜ]{2,}/g) || [])].map(norm).filter(w => w.length >= 6 && w.length <= 15);
@@ -46,10 +52,14 @@ const onlyLabel = v => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim
 const junk = l => { const t = l.replace(/\s/g, ''); return !t || /(www\.|https?:|\.(de|com|bayern|net)\b)/i.test(l) || (t.match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length / t.length < 0.7; };
 const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/^[\s:;|ı.,-]+|[\s:;|ı,-]+$/g, '').trim();
 
+// Einsatzmittel-Zeile ohne Uhrzeit: Funkrufname (Florian/Rotkreuz/Kater … mit Nummer) oder Führungsdienst (ELRD, KBM …)
+const UNIT_RX = /^(Florian|Fl\.?|FL|Rotkreuz|RK|Kater|Heros|Akkon|Johannes|Sama|Pelikan|Christoph|Polizei|Pol|THW|Heros|ELRD|OrgL|LNA|KBR|KBI|KBM|KDT|[A-ZÄÖÜ]{1,3}\s?-\s?[A-ZÄÖÜ]{1,2})\b/i;
+const isMittel = t => !/[:]$/.test(t) && !/^(TMO|DMO)\b|=/i.test(t) && (UNIT_RX.test(t) || /\d{1,3}\s*\/\s*\d{1,2}\b/.test(t));
+const mittelName = t => clean(t.replace(DT, '').replace(/\s*[:;]\s*$/, '')).replace(/\s*\/\s*/g, '/').replace(/,/g, ' ');
 export function parseAlarmFax(text) {
   const out = { nr: '', schlagwort: '', stichwort: '', strasse: '', ort: '', objekt: '', mitteiler: '', einsatzmittel: '', bemerkung: '', prio: '' };
   let sec = 'kopf', mittel = [], bem = [], koord = [], kNext = false, fbOrt = '', fbStr = '';
-  let pending = [], hnr = '';
+  let pending = [], hnr = '', funk = [];
   const phone = t => /^[+\d][\d\s/()-]{5,}$/.test(t);
   const fits = (k, t) => ({
     fax: phone(t), ruf: phone(t), nr: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t), einsatz: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
@@ -63,8 +73,9 @@ export function parseAlarmFax(text) {
     else if (k === 'hausnr') hnr ||= v;
     else if (k === 'name' && (sec === 'mittel' || (sec !== 'mitteiler' && /\d{1,3}\s*\/\s*\d{1,2}/.test(v)))) mittel.push(clean(v).replace(/\s*\/\s*/g, '/'));
     else if (k === 'strasse') {
-      v = v.replace(/\s+Haus[-\s]?N\S*\s*$/i, '');   // leere Haus-Nr.
-      const h = v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
+      v = v.replace(/\s+(Haus[-\s]?N|Hs\.?\s*N)\S*\s*$/i, '');   // leere Haus-Nr.
+      // „Am Bürgerpark      Hs. Nr. 1“ (ILS Erding) bzw. „… Haus-Nr.: 1“
+      const h = v.match(/^(.*?)\s+Hs\.?\s*Nr\.?\s*[:;|ı!]?\s*(.*)$/i) || v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
       out.strasse ||= h ? clean(h[1] + ' ' + h[2]) : v;
     } else if (k === 'ort') {
       const m = v.match(/(\d{5})\s+(.+)/); let o = m ? m[1] + ' ' + m[2] : v;
@@ -77,8 +88,22 @@ export function parseAlarmFax(text) {
     else if (k === 'name' && (sec === 'mitteiler' || (sec === 'kopf' && /ruf/i.test(v)))) { const r = v.split(/\s*Ruf\S*\s*[:;|ı!]?\s*/i).map(clean).filter(Boolean); out.mitteiler ||= r.join(', '); }
     else if (k === 'ruf' && sec === 'mitteiler' && out.mitteiler && !/\d{4}/.test(out.mitteiler)) out.mitteiler += ', ' + v;
   }
+  let twoCol = false;
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.replace(/\s+$/, ''); if (!line.trim()) continue;
+    // ILS Erding: „Bemerkung | Einsatzmittel“ stehen als zwei Spalten nebeneinander
+    const hb = /bemerk/i.test(line), hm = /einsatzmit/i.test(line);
+    if (hb && hm) { twoCol = true; sec = 'bemerkung'; kNext = false; pending = []; continue; }
+    if (twoCol) {
+      const parts = line.trim().split(/\s{6,}|\s+[|]\s+/).filter(x => x.trim() && !/:\s*$/.test(x)).map(clean);   // „Örtlich zust. FF:“ = Zwischenüberschrift
+      for (const t of parts) {
+        if (junk(t) || t.length < 3) continue;
+        if (isMittel(t)) { const m = mittelName(t); if (m) mittel.push(m); }
+        else if (/^(TMO|DMO)\b|\bKW\s*=/i.test(t)) funk.push(t);
+        else if (!/[:]$/.test(t)) bem.push(t);
+      }
+      continue;
+    }
     const s = sectionOf(line.trim()); if (s) { sec = s; kNext = false; pending = []; continue; }
     // Koordinaten können in der nächsten Zeile weitergehen (z. B. „Y: 5.356.301,24“)
     if (kNext) { kNext = false; if (/^\s*[XYRHNE]?\s*[:;]?\s*[\d.,\s]{6,}$/i.test(line) || /^\s*(Y|H|N|Hochwert|Nord)/i.test(line)) { koord.push(line.trim()); continue; } }
@@ -97,7 +122,7 @@ export function parseAlarmFax(text) {
     if (!kv) {
       const t = clean(line);
       // Wert ohne Bezeichnung: gehört zu einer leeren Bezeichnung darüber (Bezeichnungen und Werte als getrennte Spalten gelesen)
-      if (pending.length && t && !junk(line) && !/^[:;]/.test(t)) {
+      if (pending.length && t && !junk(line) && !/^[:;]/.test(t) && !onlyLabel(t)) {
         const i = pending.findIndex(k => fits(k, t));
         if (i >= 0) { assign(pending.splice(i, 1)[0], t); continue; }
       }
@@ -113,7 +138,8 @@ export function parseAlarmFax(text) {
   // Stichwort aus dem Schlagwort (#B1710#… → B 3 lässt sich nicht ableiten; Kurzform „B 3“ steht oft vorne)
   if (!out.stichwort) { const m = out.schlagwort.match(/^([A-Z]{1,4}\s?\d{1,2})\b/); if (m) out.stichwort = m[1]; }
   out.einsatzmittel = [...new Set(mittel)].join(', ');
-  out.bemerkung = bem.join(' ');
+  out.bemerkung = [...bem, ...funk.map(f => 'Funk: ' + f)].join(' ');
+  if (funk.length) out.funk = funk.join(' ');
   out.ort ||= fbOrt; out.strasse ||= fbStr;
   if (hnr && out.strasse && !/\d/.test(out.strasse)) out.strasse += ' ' + hnr;
   if (koord.length) { out.koordText = clean(koord.join(' ')); out.koord = parseKoord(out.koordText); }

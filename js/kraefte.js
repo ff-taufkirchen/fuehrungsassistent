@@ -248,7 +248,7 @@ export function reconcile(e) {
 }
 // Funkrufname vergleichbar machen: „ED-T FL Taufkirchen 40/1“ = „Florian Taufkirchen 40/1“ = „Taufkirchen 40 / 1“
 export function funkKey(s) {
-  const m = String(s || '').toLowerCase().match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  const m = String(s || '').toLowerCase().replace(/\([^)]*\)/g, ' ').match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
   if (!m) return null;
   const place = (m[1] || '').replace(/[.-]+$/, '');
   return { place: ['fl', 'florian', 'flo', 'rk', 'rotkreuz'].includes(place) ? '' : place, nr: `${+m[2]}/${+m[3]}` };
@@ -273,8 +273,8 @@ export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj 
 // Personen in Alarmfax/FE2 erkennen (Führungsdienst statt Fahrzeug): „Kater …“ (Kreisbrandinspektion), Funktionskürzel
 // wie KBR/KBI/KBM/KDT oder „Kommandant“, oder Funkrufname mit einstelliger erster Zahl („Florian Taufkirchen 1/1“) –
 // Fahrzeuge haben in Bayern zweistellige Kennzahlen (10/1 KdoW, 40/1 LF …).
-const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
-const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT' };
+const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT', elrd: 'ELRD', orgl: 'OrgL', lna: 'LNA' };
 export function personRole(name) {
   const s = String(name || ''); const m = s.match(ROLE_RX);
   if (m) { const r = m[1]; return { typ: ROLE_ABBR[r.toLowerCase()] || (r.length <= 6 ? r.toUpperCase() : r) }; }
