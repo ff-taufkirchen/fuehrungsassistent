@@ -1,4 +1,4 @@
-// Bildschirmschoner auf der Startseite: Wehr-Logo, Einheit, Uhrzeit und Datum.
+// Bildschirmschoner auf der Startseite: Wehr-Logo, Fahrzeug, Uhrzeit und Datum.
 // Springt nach prefs.saverMin Minuten ohne Berührung an (0 = aus), verschwindet bei Antippen, Alarm oder Einsatzstart.
 import { prefs } from './state.js';
 import { $, esc } from './util.js';
@@ -40,8 +40,8 @@ function render() {
   const d = new Date();
   el.querySelector('[data-t]').textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   el.querySelector('[data-d]').textContent = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const u = prefs.unit?.name;
-  el.querySelector('[data-u]').innerHTML = u ? 'Einheit ' + esc(u) : '';
+  const v = prefs.myVeh, u = v ? (v.label || v.text) : '';
+  el.querySelector('[data-u]').innerHTML = u ? esc(u) : '';
 }
 // gegen Einbrennen: Inhalt jede Minute leicht versetzen
 function shift() {
