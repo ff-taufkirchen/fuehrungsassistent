@@ -80,6 +80,7 @@ export function renderForces() {
       <div class="kpi"><span>Einheiten</span><b>${t.n}</b><small>vor Ort</small></div>
       <div class="kpi stat">${ORDER.map(k => `<span class="st-dot" style="--c:${STATUS[k].color}">${STATUS[k].name} <b>${t.by[k] || 0}</b></span>`).join('')}</div>
     </div>
+    ${brBlock(e)}
     ${e.afs ? `<div class="fms-sum"><b>Fahrzeugstatus</b>${Object.keys(FMS).map(n => `<span class="fms-tag" style="--c:${FMS[n].c};--on:${FMS[n].on || '#fff'}"><b>${n}</b>${FMS[n].name}: ${fmsCnt[n] || 0}</span>`).join('')}</div>` : ''}
     ${list.length ? `<div class="tbl-wrap"><table class="ftable"><thead><tr>${e.afs ? '<th>Funk</th>' : ''}<th>Status</th><th>Einheit</th><th>Stärke</th><th>PA</th><th>Abschnitt</th><th>Ankunft</th><th>Auftrag</th></tr></thead><tbody>
       ${list.map(f => `<tr data-force="${f.id}" class="${f.status === 'ab' ? 'gone' : ''}">${e.afs ? `<td>${(v => v ? `<span class="fms-tag sm" style="--c:${FMS[fmsOf(v)].c};--on:${FMS[fmsOf(v)].on || '#fff'}"><b>${fmsOf(v)}</b>${FMS[fmsOf(v)].name}</span>` : '')(fv(f))}</td>` : ''}
@@ -91,6 +92,14 @@ export function renderForces() {
     </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen oder Fahrzeuge, die schon auf der Lagekarte stehen, mit „Von der Karte übernehmen“ eintragen.</p></div>`}
     <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatzverlauf vermerkt.</p>
   </div>`;
+}
+
+function brBlock(e) {
+  const brs = brSections(e); if (!brs.length) return '';
+  return `<div class="br-sum">${brs.map(b => { const us = brUnits(e, b.id);
+    const st = [0, 1, 2].map(i => us.reduce((a, f) => a + (+(f.staerke || [])[i] || 0), 0));
+    return `<div class="br-card"><div class="br-head">${symbolSVG(BR_SYM, { text: 'BR' }, 'width="34" height="34"')}<div><b>${esc(b.name)}</b><small>${us.length} Einheit${us.length === 1 ? '' : 'en'} · Stärke ${stText(st)} · PA ${us.reduce((a, f) => a + (+f.pa || 0), 0)}${b.leiter ? ' · Leiter ' + esc(b.leiter) : ''}</small></div></div>
+      <div class="br-units">${us.map(f => `<button class="br-unit" data-force="${f.id}">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="26" height="26"')}${esc(f.name || f.typ || 'Einheit')}</button>`).join('') || '<span class="muted">noch leer – auf der Lagekarte Fahrzeuge auf das BR-Zeichen ziehen</span>'}</div></div>`; }).join('')}</div>`;
 }
 
 // AFS-Lage: Fahrzeuge in 6 Spalten nach Funkstatus, Gesamtzahl der Einsatzkräfte (z. B. für die Verpflegung), Gerät
@@ -205,6 +214,7 @@ export const isVehicleObj = o => o.kind === 'symbol' && (symbolById(o.sym).cat =
 export function reconcile(e) {
   if (!e) return;
   e.forces ||= [];
+  syncBR(e);
   const objs = new Map(e.map.objects.map(o => [o.id, o]));
   const linked = new Set();
   for (const f of e.forces) {
@@ -249,7 +259,66 @@ export function matchForce(e, name) {
 }
 hooks.reconcile = reconcile;
 // Einheiten ohne Zeichen auf der Karte (zum Platzieren auf der Lagekarte)
-export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj && f.status !== 'ab');
+// Einheiten im Bereitstellungsraum zählen nicht als „fehlt auf der Karte“ (sie stehen am BR-Zeichen)
+export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj && f.status !== 'ab' && !brOf(e, f.sec));
+
+// ---------------------------------------------------------------- Bereitstellungsraum (BR)
+// Das Zeichen „Bereitstellungsraum“ auf der Lagekarte erzeugt automatisch einen Abschnitt mit br:true (obj = Zeichen).
+// So erscheint der BR in Funkskizze und Kräfteübersicht. Einheiten im BR: f.sec = BR-Abschnitt, Status „Bereitstellung“.
+export const BR_SYM = 'bereitst';
+export const BR_COLOR = '#f5a623';
+export const brOf = (e, sec) => (sec && (e?.sections || []).find(s => s.id === sec && s.br)) || null;
+export const brSections = (e = S.e) => (e?.sections || []).filter(s => s.br);
+export const brUnits = (e, sid) => (e?.forces || []).filter(f => f.sec === sid && f.status !== 'ab');
+export const brForObj = (e, oid) => (e?.sections || []).find(s => s.br && s.obj === oid) || null;
+function syncBR(e) {
+  e.sections ||= [];
+  // Zeichen in etwas anderes geändert: BR auflösen (fehlendes Zeichen nicht – kann beim Abgleich noch unterwegs sein)
+  for (const s of e.sections.filter(x => x.br)) {
+    const o = e.map.objects.find(x => x.id === s.obj);
+    if (o && o.sym !== BR_SYM) dropBRForObj(e, o.id);
+  }
+  const have = new Set(e.sections.filter(s => s.br).map(s => s.obj));
+  for (const o of e.map.objects) {
+    if (o.kind !== 'symbol' || o.sym !== BR_SYM || have.has(o.id)) continue;
+    const n = e.sections.filter(s => s.br).length;
+    const name = o.label || (n ? `Bereitstellungsraum ${n + 1}` : 'Bereitstellungsraum');
+    if (!o.label) o.label = name;
+    e.sections.push({ id: uid(), t: Date.now(), br: true, obj: o.id, name, leiter: '', funk: '', auftrag: '', color: BR_COLOR, _n: name });
+    e.log.push({ id: uid(), t: Date.now(), text: `${name} eingerichtet` });
+  }
+  // Name in beide Richtungen: Beschriftung des Zeichens <-> Name in der Funkskizze
+  for (const s of e.sections) {
+    if (!s.br) continue;
+    const o = e.map.objects.find(x => x.id === s.obj); if (!o) continue;
+    const last = s._n ?? s.name;
+    if ((o.label || '') !== last && o.label) s.name = o.label; else if (s.name !== last) o.label = s.name;
+    s._n = s.name;
+  }
+}
+// Einheit in den Bereitstellungsraum: Zeichen verschwindet von der Karte, Einheit steht im BR
+export function moveToBR(fid, sid) {
+  commit(e => {
+    const f = e.forces.find(x => x.id === fid), br = brOf(e, sid); if (!f || !br) return;
+    if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; }
+    const was = f.sec;
+    f.sec = sid; f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now();
+    if (was !== sid) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${br.name}` });
+  });
+}
+// Einheit verlässt den Bereitstellungsraum (z. B. aus der Seitenleiste auf die Karte gezogen)
+export function leaveBR(e, f, sec = null) {
+  const br = brOf(e, f.sec); if (!br) return;
+  f.sec = sec;
+  if (f.status === 'bereit') f.status = 'einsatz';
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} aus ${br.name} in den Einsatz${sec ? ' → ' + (sec === 'el' ? 'Einsatzleitung' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : ''}` });
+}
+// BR-Zeichen gelöscht: BR auflösen, Einheiten zurück zu „Alarmierte Mittel“
+export function dropBRForObj(e, oid) {
+  const br = brForObj(e, oid); if (!br) return;
+  e.sections = e.sections.filter(s => s.id !== br.id);
+  for (const f of e.forces || []) if (f.sec === br.id) f.sec = null;
+}
 export function linkForce(fid, oid) { const f = S.e.forces.find(x => x.id === fid); if (f) { f.obj = oid; f._sync = { n: f.name || '', t: f.typ || '' }; } }
 
 function unlinkedVehicles() {
@@ -386,7 +455,10 @@ function assign(key, target) {
   if (k === 'map') { if (!sec) return; id = importOne(id); k = 'force'; }
   commit(e => {
     const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
+    const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
     f.sec = sec;
+    if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
+    else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
     e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
   });
 }
@@ -432,7 +504,7 @@ export function radioSVG(forExport = false) {
         <g data-k="${s.virtual ? 'el:' : 'sec:' + s.id}" class="tap"><rect x="${x}" y="${colY}" width="${CW}" height="${HH}" rx="10" fill="#fff" stroke="${s.color}" stroke-width="3" ${s.pool ? 'stroke-dasharray="6 5"' : ''}/>
         <rect x="${x}" y="${colY}" width="${CW}" height="10" rx="4" fill="${s.color}"/>
         <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, 24))}</text>
-        <text x="${x + 12}" y="${colY + 53}" font-size="13">${esc(wrapText(s.virtual ? '' : 'EAL: ' + (s.leiter || '–'), 30))}</text>
+        <text x="${x + 12}" y="${colY + 53}" font-size="13">${esc(wrapText(s.virtual ? '' : (s.br ? 'BR-Leiter: ' : 'EAL: ') + (s.leiter || '–'), 30))}</text>
         <text x="${x + 12}" y="${colY + 73}" font-size="12" fill="#555">${esc(wrapText([s.pool ? '' : stText([0, 1, 2].map(k => s.units.filter(f => f.status !== 'anfahrt').reduce((a, f) => a + (+(f.staerke || [])[k] || 0), 0))), s.auftrag].filter(Boolean).join(' · '), 34))}</text>
         ${s.pool ? '' : `<path d="M${x + 1.5} ${colY + 86} h${CW - 3} v${HH - 96} a8.5 8.5 0 0 1 -8.5 8.5 h${-(CW - 20)} a8.5 8.5 0 0 1 -8.5 -8.5 z" fill="${s.virtual ? '#f1f2f4' : '#e8f0fb'}"/>
         <text x="${x + 12}" y="${colY + 106}" font-size="13" font-weight="800" fill="${s.virtual || !s.funk ? '#8a8f98' : '#0057b8'}">📻 ${esc(wrapText(s.virtual ? 'über Führungskanal' + (el.fk ? ' ' + el.fk : '') : (s.funk || 'Kanal: –'), 28))}</text>`}</g>`;
@@ -475,8 +547,8 @@ export function editSection(id, after) {
   if (!s) return;
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `
-    <label>Name des Abschnitts<input class="input" name="name" value="${esc(s.name || '')}" placeholder="z. B. EA 1 Brandbekämpfung Nord"></label>
-    <label>Abschnittsleiter<input class="input" name="leiter" value="${esc(s.leiter || '')}" placeholder="Name / Funkrufname"></label>
+    <label>${s.br ? 'Name des Bereitstellungsraums' : 'Name des Abschnitts'}<input class="input" name="name" value="${esc(s.name || '')}" placeholder="${s.br ? 'z. B. BR Feuerwehrhaus' : 'z. B. EA 1 Brandbekämpfung Nord'}"></label>
+    <label>${s.br ? 'Leiter Bereitstellungsraum' : 'Abschnittsleiter'}<input class="input" name="leiter" value="${esc(s.leiter || '')}" placeholder="Name / Funkrufname"></label>
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || '')}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || '')}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map(c => `<label class="sw ${c === s.color ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? 'checked' : ''}></label>`).join('')}</div></label>`;
@@ -494,14 +566,15 @@ export function editSection(id, after) {
     after?.(nid);
   } }];
   if (id) buttons.unshift({ label: 'Löschen', cls: 'danger', onClick: async () => {
-    if (!await confirmDlg(`Abschnitt „${s.name}“ löschen? Zugeordnete Einheiten werden direkt der Einsatzleitung unterstellt.`, 'Löschen', true)) return;
+    if (!await confirmDlg(s.br ? `„${s.name}“ auflösen? Das Zeichen verschwindet von der Lagekarte, die Einheiten kommen zurück zu „Alarmierte Mittel“.` : `Abschnitt „${s.name}“ löschen? Zugeordnete Einheiten werden direkt der Einsatzleitung unterstellt.`, 'Löschen', true)) return;
     commit(ev => {
       ev.sections = ev.sections.filter(y => y.id !== id);
+      if (s.br && s.obj) ev.map.objects = ev.map.objects.filter(o => o.id !== s.obj);
       for (const f of ev.forces || []) if (f.sec === id) f.sec = null;
       for (const o of ev.map.objects) if (o.sec === id) delete o.sec;
     });
   } });
-  sheet({ title: id ? 'Einsatzabschnitt' : 'Neuer Einsatzabschnitt', body, buttons });
+  sheet({ title: s.br ? 'Bereitstellungsraum' : id ? 'Einsatzabschnitt' : 'Neuer Einsatzabschnitt', body, buttons });
 }
 
 export const radioReportBlob = () => exportRadio(true);
