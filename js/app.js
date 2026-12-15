@@ -1,6 +1,7 @@
 import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, prefs, savePrefs } from './state.js';
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
+import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields } from './kraefte.js';
 import { renderWeather, refreshWeather, windText, windArrow, dirName, weatherLine } from './wetter.js';
 import { planLibDlg, nearPlans, plans as allPlans } from './plaene.js';
@@ -193,6 +194,7 @@ async function exportJSON(e) {
 function openEinsatz(id, fresh = false) {
   const e = loadEinsatz(id); if (!e) return toast('Einsatz nicht gefunden');
   setCurrent(e);
+  einsatzOpened(e.id);   // Fünftonfolge beim ersten Öffnen eines neuen Einsatzes
   document.body.dataset.screen = 'editor';
   $('#eTitle').textContent = e.title;
   applyLevel();
@@ -653,6 +655,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
       <button class="list-btn" data-a="sb">Supabase-Verbindung einrichten…</button>
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+      <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? 'checked' : ''}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map(m => `<option value="${m}" ${(prefs.saverMin ?? 5) === m ? 'selected' : ''}>${m ? `nach ${m} min` : 'aus'}</option>`).join('')}</select></label>
     </div>
     <h4 class="list-head">Hilfe und App</h4>
@@ -668,7 +671,8 @@ function settingsDlg(inE) {
     el.innerHTML = st.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st.open ? ` <span class="badge">${st.open} offen</span>` : ''}</button>`
       : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : st.why ? `<div class="hint">${esc(st.why)}</div>` : ''; };
   fbSlot(); fbRefresh().then(fbSlot);
-  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } });
+  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } if (e.target.name === 'einsatzTon') { prefs.einsatzTon = e.target.checked; savePrefs(); } });
+  sh.body.querySelector('[data-tone]').addEventListener('click', ev => { ev.preventDefault(); const on = prefs.einsatzTon; prefs.einsatzTon = true; playFiveTone(); prefs.einsatzTon = on; });
   sh.body.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     sh.close();
@@ -792,7 +796,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '88';
+export const APP_VERSION = '90';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -880,3 +884,4 @@ function checkJoinHash() {
 initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);
+window.__lkReady = true;   // Start-Wächter (js/boot.js): App ist vollständig gestartet

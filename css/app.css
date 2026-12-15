@@ -917,3 +917,7 @@ body[data-mode=present] .br-panel { display: none; }
 .fk-block { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f5f7fb; }
 .fk-row { display: flex; align-items: center; gap: 8px; }
 .fk-row span { flex: 1; font-weight: 600; }
+
+/* Start-Wächter */
+.boot-fix { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 5000; background: #fff; color: #111; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-left: 6px solid #c8102e; }
+.boot-fix span { color: #555; font-size: 14px; }
