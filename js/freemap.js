@@ -4,9 +4,10 @@ import { $, esc, sheet, toast, promptDlg } from './util.js';
 import { BASES, hydIcon } from './mapmode.js';
 import * as HYD from './hydranten.js';
 import { ICON } from './icons.js';
+import { plans, openViewer } from './plaene.js';
 
 const HYD_MINZ = 15, START = { c: [48.3445, 12.13], z: 14 };   // Taufkirchen (Vils)
-let map, baseLayers = [], hydLayer, locLayer, hydTimer = 0;
+let map, baseLayers = [], hydLayer, locLayer, planLayer, prevPlans, hydTimer = 0;
 
 export function openFreeMap() {
   document.body.dataset.screen = 'freemap';
@@ -20,6 +21,7 @@ export function initPreview() {
   const el = $('#homeMap'); if (!el || prev) return;
   prev = L.map('homeMapEl', { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false,
     doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, zoomSnap: 0 });
+  prevPlans = L.layerGroup().addTo(prev); drawPlans(prevPlans, false);
   el.addEventListener('click', openFreeMap);
   refreshPreview();
 }
@@ -42,6 +44,8 @@ function init() {
   map.createPane('hyd').style.zIndex = 380;
   hydLayer = L.layerGroup().addTo(map);
   locLayer = L.layerGroup().addTo(map);
+  planLayer = L.layerGroup().addTo(map);
+  drawPlans(planLayer, true);
   setBase(prefs.freeMap?.base || 'hybrid');
   const v = prefs.freeMap || {};
   map.setView(v.c || START.c, v.z || START.z);
@@ -123,3 +127,15 @@ async function drawHyd(fetchMissing = true) {
   }
   if (fetchMissing && await HYD.ensure(b).catch(() => false)) drawHyd(false);
 }
+
+// Feuerwehrpläne mit Lage als „FwP“-Marker (wie auf der Lagekarte); Antippen öffnet den Plan
+function drawPlans(layer, click) {
+  if (!layer) return;
+  layer.clearLayers();
+  for (const p of plans()) if (p.ll) {
+    const m = L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, interactive: click });
+    if (click) m.bindTooltip(esc(p.name), { direction: 'top', offset: [0, -10] }).on('click', () => openViewer(p.id));
+    m.addTo(layer);
+  }
+}
+window.addEventListener('lk:plans', () => { drawPlans(planLayer, true); drawPlans(prevPlans, false); });
