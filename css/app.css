@@ -890,7 +890,7 @@ body[data-mode=present] .br-panel { display: none; }
 /* Bildschirmschoner */
 #saver { position: fixed; inset: 0; z-index: 5000; background: #0d1a33; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
 #saver[hidden] { display: none; }
-#saver .sv-box { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; transition: transform 2s ease; }
+#saver .sv-box { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 #saver img { height: 110px; width: auto; max-width: 70vw; object-fit: contain; margin-bottom: 18px; opacity: .95; }
 #saver b { font-size: min(22vw, 170px); line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 #saver span { font-size: min(5vw, 30px); color: #c3cee0; }
