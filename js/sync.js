@@ -330,6 +330,7 @@ export function sbError(err) {
   if (/invalid api key|no api key|apikey|jwt|401/i.test(m)) return 'Der Key passt nicht – bitte den „publishable“ Key (sb_publishable_…) neu kopieren.';
   if (/load failed|failed to fetch|networkerror|network request failed|content security/i.test(m) || !m)
     return navigator.onLine === false ? 'Keine Internetverbindung.' : 'Supabase nicht erreichbar – bitte die Project URL prüfen (Form https://xxxx.supabase.co).';
+  if (/permissions to (read|write)|unauthorized/i.test(m)) return 'Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Einstellungen › Supabase-Verbindung einrichten).';
   if (/rate limit|too many/i.test(m)) return 'Zu viele Anmeldungen in kurzer Zeit – bitte in einer Stunde erneut versuchen.';
   return m;
 }
@@ -364,6 +365,15 @@ export async function api() {
   })().catch(e => { authP = null; throw e; });
   shared._uid = await authP;
   return shared;
+}
+// Live-Kanal sofort und vollständig lösen. supabase.removeChannel() ist asynchron und gibt bei gleichem
+// Kanalnamen bis zum Abschluss den ALTEN Kanal zurück (bei toter Verbindung nach dem Standby für immer) –
+// dann bleibt das Tablet ohne Live-Verbindung („nicht erreichbar“, keine Tablets online).
+export function dropChannel(c) {
+  if (!c) return;
+  try { c.unsubscribe().catch(() => {}); } catch {}   // Abmeldung beim Server (wird sofort gesendet, falls verbunden)
+  try { c.teardown(); } catch {}
+  try { if (shared?.realtime?.channels) shared.realtime.channels = shared.realtime.channels.filter(x => x !== c); } catch {}
 }
 export function newRoom() {
   const a = 'abcdefghjkmnpqrstuvwxyz23456789', b = crypto.getRandomValues(new Uint8Array(24));
@@ -436,7 +446,7 @@ export async function connect(e) {
 }
 export function disconnect() {
   clearTimeout(timer); clearTimeout(retry);
-  if (sb && chan) { try { sb.removeChannel(chan); } catch {} }
+  dropChannel(chan);
   sb = chan = room = unit = eid = null; peers = 0; setState('off');
 }
 

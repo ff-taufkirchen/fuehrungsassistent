@@ -6,7 +6,7 @@
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
 import { S, prefs, savePrefs, saveEinsatz, commit, onChange } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
-import { configured, setupDlg, api, sbError, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
+import { configured, setupDlg, api, sbError, dropChannel, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
 import { symbolById } from './symbols.js';
 import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
@@ -15,7 +15,7 @@ import * as AFS from './afs.js';
 import { initFe2, checkFe2, fe2Dlg, onHint as fe2Hint } from './fe2.js';
 
 let sb = null, chU = null, active = null, activeU = 0, online = [], members = [], ustate = 'off';
-let app = { open: () => {}, home: () => {} }, following = null, poll = null;
+let app = { open: () => {}, home: () => {} }, following = null, poll = null, uerr = '', retryT = null, retryN = 0;
 
 if (!prefs.devId) { prefs.devId = uid() + uid(); savePrefs(); }
 const U = () => prefs.unit;                          // { id, name, key, role }
@@ -53,8 +53,8 @@ export async function initUnit(hooks) {
 async function connectUnit() {
   disconnectUnit();
   if (!U()?.id || !configured()) return render();
-  ustate = 'busy'; render();
-  try { sb = await api(); } catch (err) { ustate = navigator.onLine === false ? 'offline' : 'err'; render(); return; }
+  ustate = 'busy'; uerr = ''; render();
+  try { sb = await api(); } catch (err) { return fail(sbError(err)); }
   // Von einem Stammgerät entfernt? Dann NICHT mit dem gespeicherten Link automatisch wieder beitreten
   if (U().uid && U().uid === sb._uid) {
     const { data: me, error: e0 } = await sb.from('lk_members').select('status').eq('unit', U().id).eq('uid', sb._uid);
@@ -65,7 +65,8 @@ async function connectUnit() {
   if (error) {
     // Gast nach Einsatzende entfernt: Verbindung komplett lösen (Schlüssel und Zugangsdaten der Einheit vergessen)
     if (/ungültig|unbekannt/i.test(error.message) && U().role === 'guest') { guestDone(); return; }
-    ustate = /ungültig|unbekannt/i.test(error.message) ? 'invalid' : 'err'; render(); return;
+    if (/ungültig|unbekannt/i.test(error.message)) { ustate = 'invalid'; render(); return; }
+    return fail(sbError(error));
   }
   prefs.unit = { ...U(), name: data.name, role: data.role, uid: sb._uid }; savePrefs();
   if (data.status === 'pending') { ustate = 'pending'; render(); clearInterval(poll); poll = setInterval(checkPending, 5000); return; }
@@ -77,11 +78,13 @@ async function connectUnit() {
     online = Object.values(chU.presenceState()).map(a => a[a.length - 1]).filter(Boolean);
     render();
   });
-  chU.subscribe(s => {
-    if (s === 'SUBSCRIBED') { ustate = 'ok'; track(); render(); }
-    else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') { ustate = navigator.onLine === false ? 'offline' : 'err'; render(); }
+  const ch = chU;
+  chU.subscribe((s, err) => {
+    if (ch !== chU) return;   // Rückmeldung eines bereits gelösten Kanals
+    if (s === 'SUBSCRIBED') { ustate = 'ok'; uerr = ''; retryN = 0; clearTimeout(retryT); track(); render(); }
+    else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') fail(s === 'TIMED_OUT' ? 'Live-Verbindung: Zeitüberschreitung' : 'Live-Verbindung: ' + (err?.message ? sbError(err) : 'getrennt'));
   });
-  ustate = 'ok';
+  ustate = 'ok'; retryN = 0;
   await fetchActive();
   pullAs();
   if (isFixed()) { loadMembers(); checkFe2(); }
@@ -94,9 +97,15 @@ async function checkPending() {
   if (st === 'blocked') { clearInterval(poll); ustate = 'blocked'; render(); }
   if (!st && U().role === 'guest') { clearInterval(poll); guestDone(); }
 }
+// Verbindungsfehler: Grund merken (wird unter „Einheit“ angezeigt) und selbst erneut versuchen (15 s, 30 s, 60 s, dann alle 2 min)
+function fail(msg) {
+  ustate = navigator.onLine === false ? 'offline' : 'err'; uerr = msg || ''; render();
+  clearTimeout(retryT);
+  retryT = setTimeout(() => { if (ustate === 'err' || ustate === 'offline') connectUnit(); }, Math.min(15000 * 2 ** retryN++, 120000));
+}
 function disconnectUnit() {
-  clearInterval(poll);
-  if (sb && chU) { try { sb.removeChannel(chU); } catch {} }
+  clearInterval(poll); clearTimeout(retryT);
+  dropChannel(chU);
   chU = null; online = []; ustate = 'off';
 }
 async function refresh() {
@@ -457,6 +466,19 @@ export async function unitDlg() {
       if (a === 'retry') { await connectUnit(); follow(true); }
       if (a === 'name') nameDlg();
       if (a === 'leave') leave();
+    });
+    return;
+  }
+  if (ustate === 'err' || ustate === 'offline' || ustate === 'busy') {
+    const sh = sheet({ title: 'Einheit ' + U().name, body: `<div class="hint">Dieses Tablet (${U().role === 'fixed' ? 'Stammgerät' : 'Gast'}) ist gerade <b>${ustate === 'busy' ? 'beim Verbinden' : ustate === 'offline' ? 'offline' : 'nicht mit der Einheit verbunden'}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ''}</div>
+      <div class="hint">Die App versucht es selbst erneut. Die Einheit und die Daten auf diesem Tablet bleiben erhalten.</div>
+      <div class="list"><button class="list-btn" data-a="retry">Jetzt erneut verbinden</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
+    sh.body.addEventListener('click', async ev => {
+      const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
+      sh.close();
+      if (a === 'retry') { retryN = 0; await connectUnit(); if (ustate === 'ok') { toast('Mit der Einheit verbunden', 3000); follow(true); } else unitDlg(); }
+      if (a === 'name') nameDlg();
+      if (a === 'leave' && await confirmDlg(`Einheit „${U().name}“ auf diesem Tablet verlassen?`, 'Verlassen', true)) { leave(); toast('Einheit verlassen'); }
     });
     return;
   }
