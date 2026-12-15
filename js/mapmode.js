@@ -3,7 +3,8 @@ import { drawAfs } from './afs.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
-import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText } from './kraefte.js';
+import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
+  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj } from './kraefte.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
 import { ICON } from './icons.js';
@@ -162,6 +163,8 @@ function openMapPalette(cat) {
     cat,
     forces: {
       place(ids) { placeQueue = ids.slice(1); startForce(ids[0]); },
+      target(item, x, y) { const ll = clientToLL(x, y); return ll ? dropTargetAt(ll, { clientX: x, clientY: y }, item) : null; },
+      drop: dropFromPalette,
       show(oid) {
         const o = find(oid); if (!o) return;
         setTool('select');
@@ -170,6 +173,44 @@ function openMapPalette(cat) {
       },
     },
   });
+}
+// Bildschirmpunkt -> Kartenposition (null außerhalb der Karte)
+function clientToLL(x, y) {
+  const r = $('#map').getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  return map.containerPointToLatLng(L.point(x - r.left, y - r.top));
+}
+// Aus dem Zeichen-Menü auf die Karte gezogen. true = erledigt (Menü schließt), false = Menü wieder einblenden
+function dropFromPalette(item, x, y, hot) {
+  const ll = clientToLL(x, y); if (!ll) return false;
+  const t = hot || dropTargetAt(ll, { clientX: x, clientY: y }, item);
+  setTool('select');
+  if (item.fid) {
+    const f = S.e.forces.find(z => z.id === item.fid); if (!f) return false;
+    if (t) { dropForceOn(f.id, t); return true; }
+    const o = f.obj && find(f.obj);
+    if (o) { commit(() => { o.ll = llArr(ll); }); return true; }   // schon auf der Karte: verschieben
+    placeForceAt(f.id, ll); return true;
+  }
+  const sym = item.sym; if (!sym) return false;
+  if (!t) { addObj({ kind: 'symbol', sym, ll: llArr(ll), size: prefs.symSize, label: '', text: '' }); return true; }
+  // Neues Fahrzeug / neue Person ohne Kartenzeichen: direkt in den Bereitstellungsraum bzw. auf das Fahrzeug
+  let nf = null;
+  commit(e => {
+    if (t.sid) {
+      nf = forceFromSym(e, sym, { status: 'bereit', sec: t.sid, ankunft: Date.now() });
+      e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(nf)} → ${brOf(e, t.sid)?.name || 'Bereitstellungsraum'}` });
+    } else if (t.vid) { nf = forceFromSym(e, sym, { status: 'vorort', ankunft: Date.now() }); attachLeader(e, nf.id, t.vid); }
+  });
+  if (!nf) return true;
+  const fid = nf.id, person = sym === 'fw-fk';
+  promptDlg(person ? 'Führungskraft: Funktion und Name' : 'Funkrufname des Fahrzeugs', '', person ? 'z. B. KBM Müller' : 'z. B. Florian Taufkirchen 40/1').then(v => {
+    v = (v || '').trim(); if (!v) return;
+    commit(e => { const f = e.forces.find(z => z.id === fid); if (!f) return;
+      if (person) { const m = v.match(/^(KBR|KBI|KBM|KDT|ÖEL|ZF|GF|VF)\b\.?\s*(.*)$/i); if (m) { f.typ = m[1].toUpperCase(); f.name = m[2] || m[1].toUpperCase(); } else f.name = v; }
+      else f.name = v; });
+  });
+  return true;
 }
 function startForce(fid) {
   const f = S.e.forces.find(x => x.id === fid);
@@ -220,7 +261,8 @@ const FAV_NAME = { schadenstelle: 'Schadensort', 'brand-entst': 'Brand (Entstehu
 export function openPalette(onPick, opt = {}) {
   const live = () => (opt.forces && S.e && !S.view ? (S.e.forces || []).filter(f => f.status !== 'ab') : []);
   const onMap = f => !!(f.obj && S.e.map.objects.some(o => o.id === f.obj));
-  const nOpen = () => live().filter(f => !onMap(f) && !brOf(S.e, f.sec)).length;
+  const parked = f => !!brOf(S.e, f.sec) || !!carrierOf(S.e, f);   // im Bereitstellungsraum oder auf einem Fahrzeug
+  const nOpen = () => live().filter(f => !onMap(f) && !parked(f)).length;
   // Lagekarte: Reiter „Favoriten“ (häufige Zeichen + alarmierte Kräfte) steht vorn und ist Standard
   const fav = !!opt.forces && !!S.e && !S.view;
   const catList = fav ? [{ id: 'kr', name: '★ Favoriten' }, ...CATEGORIES] : CATEGORIES;
@@ -232,8 +274,8 @@ export function openPalette(onPick, opt = {}) {
   const pal = body.querySelector('.palette');
   const order = f => f.ankunft || f.t || 0;
   const showForces = () => {
-    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || !!brOf(S.e, a.f.sec) - !!brOf(S.e, b.f.sec) || order(a.f) - order(b.f));
-    const n = list.filter(x => !x.on && !brOf(S.e, x.f.sec)).length;
+    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || order(a.f) - order(b.f));
+    const n = list.filter(x => !x.on && !parked(x.f)).length;
     pal.innerHTML = `<h4 class="fav-h">Führung &amp; Lage</h4>`
       + FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join('')
       + `<h4 class="fav-h">Alarmierte Kräfte${list.length ? ` <small>${list.length}</small>` : ''}</h4>`
@@ -243,8 +285,9 @@ export function openPalette(onPick, opt = {}) {
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || 'Einheit')}</span>
         ${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ''}
         <i class="kr-st" style="--c:${STATUS[f.status]?.color || '#8a8f98'}">${esc(STATUS[f.status]?.name || '')}</i>
-        ${on ? '<em class="kr-ok">✓ auf Karte</em>' : brOf(S.e, f.sec) ? `<em class="kr-ok kr-br">im ${esc(brOf(S.e, f.sec).name.length > 14 ? 'BR' : brOf(S.e, f.sec).name)}</em>` : ''}</button>`).join('')
-      + (list.length ? `<p class="hint kr-hint">Antippen, dann auf die Karte tippen. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>` : '');
+        ${on ? '<em class="kr-ok">✓ auf Karte</em>' : brOf(S.e, f.sec) ? `<em class="kr-ok kr-br">im ${esc(brOf(S.e, f.sec).name.length > 14 ? 'BR' : brOf(S.e, f.sec).name)}</em>`
+          : carrierOf(S.e, f) ? `<em class="kr-ok kr-at">auf ${esc((c => c.typ || c.name || 'Fahrzeug')(carrierOf(S.e, f)))}</em>` : ''}</button>`).join('')
+      + (list.length ? `<p class="hint kr-hint">Antippen, dann auf die Karte tippen – oder direkt auf die Karte ziehen: auf ein Bereitstellungsraum-Zeichen bzw. die Bereitstellungs-Leiste, Führungskräfte auch auf ein Fahrzeug. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>` : '');
   };
   const show = cat => {
     if (cat !== 'kr') { prefs.lastCat = cat; savePrefs(); }
@@ -254,10 +297,12 @@ export function openPalette(onPick, opt = {}) {
     pal.innerHTML = SYMBOLS.filter(s => s.cat === cat).map(s => `<button class="pal-item" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join('');
   };
   const sh = sheet({ title: fav ? 'Zeichen wählen' : 'Taktisches Zeichen wählen', body, wide: true });
+  let drag = null, justDragged = false;
   body.addEventListener('click', e => {
+    if (justDragged) { e.preventDefault(); e.stopPropagation(); return; }
     const c = e.target.closest('[data-cat]'); if (c) return show(c.dataset.cat);
     if (e.target.closest('[data-all]')) {
-      const ids = live().filter(f => !onMap(f) && !brOf(S.e, f.sec)).sort((a, b) => order(a) - order(b)).map(f => f.id);
+      const ids = live().filter(f => !onMap(f) && !parked(f)).sort((a, b) => order(a) - order(b)).map(f => f.id);
       if (ids.length) { sh.close(); opt.forces.place(ids); }
       return;
     }
@@ -269,7 +314,63 @@ export function openPalette(onPick, opt = {}) {
     }
     const it = e.target.closest('.pal-item[data-id]'); if (it) { sh.close(); onPick(it.dataset.id); }
   });
+  // Lagekarte: Zeichen und Kräfte aus dem Menü direkt auf die Karte ziehen (Menü blendet sich beim Ziehen aus).
+  // Finger: waagerecht ziehen oder kurz halten und ziehen (senkrecht scrollt die Liste); Stift und Maus sofort.
+  if (opt.forces?.drop) {
+    const hotOff = () => { drag?.hot?.el?.classList.remove('br-hot'); if (drag) drag.hot = null; };
+    const begin = ev => {
+      drag.on = true; clearTimeout(drag.timer);
+      const g = document.createElement('div'); g.className = 'drag-ghost pal-ghost';
+      g.innerHTML = drag.src.querySelector('svg')?.outerHTML + `<span>${esc(drag.src.querySelector('span')?.textContent || '')}</span>`;
+      document.body.append(g); drag.ghost = g; drag.src.classList.add('dragging');
+      sh.el.classList.add('drag-out');
+      move(ev);
+    };
+    const move = ev => {
+      drag.cx = ev.clientX; drag.cy = ev.clientY;
+      drag.ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 28}px)`;
+      const t = opt.forces.target(drag.item, ev.clientX, ev.clientY);
+      if (t?.key !== drag.hot?.key) { hotOff(); t?.el?.classList.add('br-hot'); drag.hot = t; }
+    };
+    const stop = (ev, cancel) => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const d = drag; drag = null; clearTimeout(d.timer);
+      if (!d.on) return;
+      d.ghost?.remove(); d.src.classList.remove('dragging'); d.hot?.el?.classList.remove('br-hot');
+      justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+      const ok = !cancel && opt.forces.drop(d.item, ev.clientX ?? d.cx, ev.clientY ?? d.cy, d.hot);
+      if (ok) sh.close(); else sh.el.classList.remove('drag-out');
+    };
+    // Während des Ziehens am Fenster lauschen: das Menü ist dann ausgeblendet (pointer-events: none)
+    const onMove = ev => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      if (drag.on) { ev.preventDefault(); return move(ev); }
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y, dist = Math.hypot(dx, dy);
+      if (dist < 10) return;
+      if (!drag.touch || drag.held || pal.classList.contains('no-scroll') || Math.abs(dx) > Math.abs(dy) * 1.3) begin(ev);
+      else { clearTimeout(drag.timer); drag.src.classList.remove('lift'); drag = null; off(); }   // senkrecht: Liste scrollt
+    };
+    // iPad: Scrollen verhindern, solange gezogen wird bzw. das Zeichen „angehoben“ ist
+    const onTouch = ev => { if (drag && (drag.on || drag.held)) ev.preventDefault(); };
+    const onUp = ev => { drag?.src.classList.remove('lift'); stop(ev, false); if (!drag) off(); };
+    const onCancel = ev => { drag?.src.classList.remove('lift'); stop(ev, true); if (!drag) off(); };
+    const off = () => { removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onCancel); removeEventListener('touchmove', onTouch); };
+    body.addEventListener('pointerdown', ev => {
+      const src = ev.target.closest('.pal-item[data-f], .pal-item[data-id]'); if (!src || ev.button > 0) return;
+      const item = src.dataset.f ? { fid: src.dataset.f } : { sym: src.dataset.id };
+      off();
+      drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, src, item, on: false, hot: null, touch: ev.pointerType === 'touch', held: false };
+      if (drag.touch) { const d = drag; d.timer = setTimeout(() => { if (drag === d) { d.held = true; d.src.classList.add('lift'); } }, 280); }
+      addEventListener('pointermove', onMove, { passive: false }); addEventListener('pointerup', onUp); addEventListener('pointercancel', onCancel);
+      addEventListener('touchmove', onTouch, { passive: false });
+    });
+  }
   show(start);
+  // Passt das Menü ohne Scrollen, kann man in jede Richtung sofort ziehen (sonst: waagerecht oder kurz halten)
+  if (opt.forces?.drop) {
+    const fit = () => { const sb = sh.el.querySelector('.sheet-body'); pal.classList.toggle('no-scroll', !!sb && sb.scrollHeight <= sb.clientHeight + 2); };
+    requestAnimationFrame(fit); body.addEventListener('click', () => requestAnimationFrame(fit));
+  }
 }
 
 // ---------------------------------------------------------------- Zeichnen (Overlay)
@@ -336,8 +437,20 @@ function placeForceAt(fid, latlng, sym, sd) {
     const f = e.forces.find(x => x.id === fid); if (!f) return;
     e.map.objects.push({ id: oid, t: Date.now(), kind: 'symbol', sym, ll, size: prefs.symSize, label: f.name || '', text: sd.editableText ? (f.typ || '') : '' });
     linkForce(fid, oid);
+    if (f.at) detachLeader(e, f);   // Führungskraft steigt aus: behält den Abschnitt, außer sie steht in einem anderen Bereich
     if (brOf(e, f.sec)) leaveBR(e, f, areaSecAt(e, ll));
+    else if (isLeader(f) && areaSecAt(e, ll)) f.sec = areaSecAt(e, ll);
   });
+}
+// Einheit auf ein Ziel gezogen: Bereitstellungsraum (sid) oder Fahrzeug (vid, nur Führungskräfte)
+function dropForceOn(fid, t) {
+  const f = S.e.forces.find(x => x.id === fid); if (!f) return;
+  if (t.sid) { moveToBR(fid, t.sid); return toast(`${forceLabel(f)} → ${brOf(S.e, t.sid)?.name || 'Bereitstellungsraum'}`); }
+  if (t.vid) {
+    const v = S.e.forces.find(x => x.id === t.vid); if (!v) return;
+    commit(e => attachLeader(e, fid, t.vid));
+    toast(`${forceLabel(f)} ist jetzt auf ${forceLabel(v)}${v.sec ? ' – ' + (v.sec === 'el' ? 'Einsatzleitung' : (S.e.sections.find(s => s.id === v.sec)?.name || 'Abschnitt')) : ''}`, 3500);
+  }
 }
 function areaSecAt(e, ll) {
   const [y, x] = ll;
@@ -438,7 +551,7 @@ function addObj(o) {
 // ---------------------------------------------------------------- Rendern
 export function render() {
   if (!inited || !S.e) return;
-  objLayer.clearLayers(); brMarkers.clear();
+  objLayer.clearLayers(); brMarkers.clear(); vehMarkers.clear();
   renderImage();
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
@@ -563,7 +676,7 @@ function symIcon(o) {
     ? `<div class="sym-label">${prefs.showLabels && o.label ? `<b>${esc(o.label)}</b>` : ''}${prefs.showTimes ? `<i>${fmtTime(o.t)}</i>` : ''}</div>` : '';
   return L.divIcon({
     className: 'sym-icon', iconSize: [px, px], iconAnchor: [px / 2, px / 2],
-    html: `<div class="sym" style="width:${px}px;height:${px}px">${symbolSVG(o.sym, { text: o.text })}${brBadge(o)}${lab}</div>`,
+    html: `<div class="sym" style="width:${px}px;height:${px}px">${symbolSVG(o.sym, { text: o.text })}${brBadge(o)}${leadBadge(o)}${lab}</div>`,
   });
 }
 function brBadge(o) {
@@ -571,6 +684,14 @@ function brBadge(o) {
   const br = brForObj(S.e, o.id); if (!br) return '';
   const n = brUnits(S.e, br.id).length;
   return `<span class="br-count ${n ? '' : 'zero'}">${n}</span>`;
+}
+// Führungskräfte auf dem Fahrzeug: kleines Personen-Zeichen mit Funktion (z. B. KBM)
+function leadBadge(o) {
+  if (o.sym === BR_SYM) return '';
+  const v = (S.view?.forces || S.e.forces || []).find(f => f.obj === o.id); if (!v) return '';
+  const ls = (S.view?.forces || S.e.forces || []).filter(f => f.at === v.id && f.status !== 'ab'); if (!ls.length) return '';
+  const t = ls.map(l => l.typ || l.name || 'FK');
+  return `<span class="fk-on" title="${esc(ls.map(forceLabel).join(', '))}">${symbolSVG('fw-fk', {}, 'width="18" height="18"')}${esc(t[0].length > 10 ? t[0].slice(0, 9) + '…' : t[0])}${t.length > 1 ? ` +${t.length - 1}` : ''}</span>`;
 }
 function textIcon(o) {
   const fs = { s: 13, m: 17, l: 24 }[o.size || 'm'];
@@ -598,7 +719,27 @@ function arrowAngle(pts) {
 }
 
 const presenting = () => document.body.dataset.mode === 'present';
-const brMarkers = new Map();
+const brMarkers = new Map(), vehMarkers = new Map();   // Zeichen-ID -> Marker (Bereitstellungsräume, Fahrzeuge mit Einheit)
+// Ziel beim Ziehen einer Führungskraft: Fahrzeug in der Nähe (≤ 34 px)
+function vehTargetAt(latlng, exceptFid) {
+  const p = map.latLngToContainerPoint(latlng);
+  let best = null;
+  for (const [oid, { mk, fid }] of vehMarkers) {
+    if (fid === exceptFid) continue;
+    const f = S.e.forces.find(x => x.id === fid), o = find(oid); if (!canCarry(f) || !o) continue;
+    const d = map.latLngToContainerPoint(o.ll).distanceTo(p);
+    if (d <= 34 && (!best || d < best.d)) best = { d, key: 'v' + fid, vid: fid, el: mk.getElement()?.querySelector('.sym') };
+  }
+  return best;
+}
+// Ablageziel auf der Karte für eine Einheit (fid) bzw. ein neues Zeichen (sym): Bereitstellungsraum oder Fahrzeug
+function dropTargetAt(latlng, oe, { fid, sym }) {
+  const f = fid && S.e.forces.find(x => x.id === fid);
+  const vehLike = f ? true : (sym && sym !== BR_SYM && isVehicleObj({ kind: 'symbol', sym }));
+  const br = vehLike ? brTargetAt(latlng, oe) : null; if (br) return br;
+  if (f ? isLeader(f) : sym === 'fw-fk') return vehTargetAt(latlng, fid);
+  return null;
+}
 // Ziel beim Ziehen eines Fahrzeugs: BR-Zeichen in der Nähe (≤ 40 px) oder BR-Kasten der Seitenleiste
 function brTargetAt(latlng, oe) {
   if (oe && 'clientX' in oe || oe?.touches?.[0]) {
@@ -622,16 +763,25 @@ function drawObj(o) {
     mk.on('click', () => { if (sel) editObj(o.id); });
     const fid = o.kind === 'symbol' && o.sym !== BR_SYM && S.e.forces?.find(f => f.obj === o.id)?.id;
     if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
+    if (fid) vehMarkers.set(o.id, { mk, fid });
     let hot = null;
     mk.on('dragstart', () => { snapshot(); hot = null; });
     if (fid) mk.on('drag', ev => {
-      const t = brTargetAt(ev.target.getLatLng(), ev.originalEvent);
+      const t = dropTargetAt(ev.target.getLatLng(), ev.originalEvent, { fid });
       if (t?.key !== hot?.key) { hot?.el?.classList.remove('br-hot'); t?.el?.classList.add('br-hot'); hot = t; }
     });
     mk.on('dragend', ev => {
       hot?.el?.classList.remove('br-hot');
-      if (fid && hot) { S.undo.pop(); moveToBR(fid, hot.sid); hot = null; return; }   // moveToBR legt selbst einen Undo-Stand an
-      const ll = ev.target.getLatLng(); const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); }
+      if (fid && hot) { S.undo.pop(); dropForceOn(fid, hot); hot = null; return; }   // legt selbst einen Undo-Stand an
+      const ll = ev.target.getLatLng(), lf = fid && S.e.forces.find(x => x.id === fid);
+      // Führungskraft in einen Bereich mit Einsatzabschnitt gezogen: dem Abschnitt zuordnen
+      const sec = isLeader(lf) ? areaSecAt(S.e, llArr(ll)) : null;
+      if (sec && sec !== lf.sec) {
+        S.undo.pop();
+        return commit(e => { const obj = find(o.id), f = e.forces.find(x => x.id === fid); if (obj) obj.ll = llArr(ll);
+          if (f) { f.sec = sec; e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${e.sections.find(s => s.id === sec)?.name || 'Abschnitt'}` }); } });
+      }
+      const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); }
     });
     mk.addTo(objLayer);
     return;
@@ -672,6 +822,20 @@ export function wireRadios(root) {
   });
 }
 
+function leadBlock(o) {
+  if (o.kind !== 'symbol' || o.sym === BR_SYM) return '';
+  const v = S.e.forces?.find(f => f.obj === o.id); if (!v) return '';
+  const ls = leadersOn(S.e, v.id); if (!ls.length) return '';
+  return `<div class="fk-block"><b>Führungskräfte auf diesem Fahrzeug</b>${ls.map(l => `<div class="fk-row">${symbolSVG('fw-fk', { text: l.typ }, 'width="30" height="30"')}<span>${esc(forceLabel(l))}</span>
+    <button type="button" class="btn small" data-unlead="${l.id}">Aussteigen</button></div>`).join('')}
+    <small class="hint">„Aussteigen“ setzt die Führungskraft als eigenes Zeichen neben das Fahrzeug.</small></div>`;
+}
+// Führungskraft verlässt das Fahrzeug: eigenes Zeichen neben dem Fahrzeug
+function unloadLeader(fid, vehObjId) {
+  const o = find(vehObjId); if (!o) return;
+  const p = map.latLngToContainerPoint(o.ll).add(L.point(44, 0));
+  placeForceAt(fid, map.containerPointToLatLng(p));
+}
 function editObj(id) {
   const o = find(id); if (!o) return;
   const isSym = o.kind === 'symbol';
@@ -686,6 +850,7 @@ function editObj(id) {
     ${isSym || o.kind === 'text' ? `<label>Größe${sizeRow(o.size)}</label>` : ''}
     ${o.kind === 'area' ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).map(s => `<option value="${s.id}" ${s.id === o.sec ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ''}
     ${!isSym ? `<label>Farbe${colorRow(o.color)}</label>` : ''}
+    ${leadBlock(o)}
     <label>Zeitpunkt<input class="input" type="datetime-local" name="t" value="${toLocalInput(o.t)}"></label>
     <label>Notiz<textarea class="input" name="note" rows="2">${esc(o.note || '')}</textarea></label>`;
   wireRadios(body);
@@ -694,7 +859,11 @@ function editObj(id) {
     newSym = sid; body.querySelector('.edit-head svg').outerHTML = symbolSVG(sid);
     body.querySelector('.edit-head b').textContent = symbolById(sid).name;
   }));
-  sheet({
+  body.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-unlead]'); if (!b) return;
+    ev.preventDefault(); edSh?.close(); unloadLeader(b.dataset.unlead, o.id);
+  });
+  const edSh = sheet({
     title: isSym ? 'Zeichen bearbeiten' : (KIND_NAME[o.kind] || 'Objekt') + ' bearbeiten', body,
     buttons: [
       { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { dropBRForObj(e, id); e.map.objects = e.map.objects.filter(x => x.id !== id); }) },
