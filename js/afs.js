@@ -657,8 +657,8 @@ export const signal = {
   job: () => { tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]); try { navigator.vibrate?.([300, 150, 300]); } catch {} },
   // Töne nach Simons Aufnahme eines BOS-Funkgeräts (2026-12-15): kurzer Piep 1500 Hz / 0,11 s und Ton 770 Hz / 0,5 s,
   // beide nahezu reine Sinustöne
-  // Simon: beide Töne direkt hintereinander → eine Folge, sobald der Status bei der AFS angekommen ist
-  ok: () => tones([[1500, 0, 0.11], [770, 0.17, 0.5]], 0.5, 'sine'),
+  // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
+  ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, 'sine'),
   err: () => { tones([[300, 0, 0.22], [300, 0.3, 0.22]]); try { navigator.vibrate?.([200, 100, 200]); } catch {} },
 };
 function popJob(j) {
