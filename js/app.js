@@ -9,6 +9,7 @@ import { ICON } from './icons.js';
 import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
+import { initHomeInfo } from './homeinfo.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
@@ -160,6 +161,7 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
 
 $('#plansBtn').addEventListener('click', () => planLibDlg());
 initPreview();
+initHomeInfo();
 window.addEventListener('lk:plans', () => renderMenu());
 $('#joinBtn').addEventListener('click', async () => {
   const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen');
@@ -786,7 +788,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '79';
+export const APP_VERSION = '80';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

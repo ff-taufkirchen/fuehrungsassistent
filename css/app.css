@@ -869,3 +869,21 @@ body[data-mode=present] .br-panel { display: none; }
 .map-preview .mp-label { position: absolute; z-index: 500; left: 12px; bottom: 12px; background: rgba(255,255,255,.95); color: var(--text); font-weight: 700;
   padding: 8px 14px; border-radius: 20px; box-shadow: var(--shadow); font-size: 15px; }
 @media (max-width: 600px) { .map-preview { height: 150px; margin-left: calc(var(--sal) + 16px); margin-right: calc(var(--sar) + 16px); } }
+/* Startseite: Uhrzeit + Wetter */
+.home-info { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(300px, 2fr); gap: 14px; flex: none;
+  margin: 16px calc(var(--sar) + 24px) 0 calc(var(--sal) + 24px); }
+.hi-tile { background: #fff; border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px 18px; border: 0; text-align: left; color: var(--text); min-height: 96px; }
+.hi-clock { display: flex; flex-direction: column; justify-content: center; }
+.hi-clock b { font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.hi-clock span { color: var(--muted); font-size: 15px; margin-top: 6px; }
+.hi-wx { display: flex; align-items: center; gap: 14px; cursor: pointer; font: inherit; }
+.hi-wx svg { flex: none; }
+.hi-wx-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hi-wx-main b { font-size: 24px; } .hi-wx-main b small { font-size: 15px; font-weight: 600; color: var(--muted); }
+.hi-wx-main span { font-size: 14px; }
+.hi-muted { color: var(--muted); font-size: 13px !important; }
+.hi-alert { align-self: flex-start; margin-top: 4px; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--c); color: #1b1d21; }
+.home-info + .map-preview { margin-top: 14px; }
+@media (max-width: 600px) { .home-info { grid-template-columns: 1fr; margin-left: calc(var(--sal) + 16px); margin-right: calc(var(--sar) + 16px); gap: 10px; }
+  .hi-tile { min-height: 0; } .hi-clock b { font-size: 32px; } }
+@media (max-width: 600px) { #home { overflow-y: auto; } #home .cards { flex: none; overflow: visible; } }
