@@ -781,7 +781,7 @@ let skipSave = false;
 const HYD_MINZ = 15;
 const HYD_SYM = { uh: 'UH', ueh: 'ÜH', wh: 'WH', rohr: 'SR', h: 'H', saug: 'S', tank: 'LB', teich: 'LT' };
 // kompaktes eigenes Zeichen: Hydranten rund, Wandhydrant und offene Entnahmestellen eckig (an DIN 14034 angelehnt)
-function hydIcon(kind, sz) {
+export function hydIcon(kind, sz) {
   const lab = HYD_SYM[kind] || 'H', round = !['wh', 'saug', 'tank', 'teich'].includes(kind), fs = lab.length > 1 ? 25 : 32;
   const shape = round ? '<circle cx="32" cy="32" r="28" fill="#0057b8" stroke="#fff" stroke-width="5"/>'
     : `<rect x="5" y="5" width="54" height="54" rx="${kind === 'wh' ? 4 : 14}" fill="${kind === 'wh' ? '#0057b8' : '#2a9fd8'}" stroke="#fff" stroke-width="5"/>`;

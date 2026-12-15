@@ -8,6 +8,7 @@ import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, lea
 import { ICON } from './icons.js';
 import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
+import { openFreeMap } from './freemap.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
@@ -157,8 +158,8 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
   };
 }).catch(() => {});
 
-$('#importBtn').addEventListener('click', () => $('#importFile').click());
 $('#plansBtn').addEventListener('click', () => planLibDlg());
+$('#freeMapBtn').addEventListener('click', () => openFreeMap());
 window.addEventListener('lk:plans', () => renderMenu());
 $('#joinBtn').addEventListener('click', async () => {
   const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen');
@@ -173,7 +174,7 @@ $('#importFile').addEventListener('change', async e => {
     if (raw) delete raw.snaps;
     const obj = importEinsatz(raw);
     await importSnaps(obj.id, snaps).catch(() => {});
-    toast('Importiert: ' + obj.title + (snaps?.length ? ` (mit ${snaps.length} Aufzeichnungen)` : '')); showHome();
+    toast('Importiert: ' + obj.title + (snaps?.length ? ` (mit ${snaps.length} Aufzeichnungen)` : '')); if (document.body.dataset.screen === 'editor') persist(); showHome();
   }
   catch (err) { toast('Import fehlgeschlagen: ' + err.message, 4000); }
 });
@@ -630,21 +631,29 @@ window.addEventListener('lk:unit', () => renderMenu());
 function settingsDlg(inE) {
   const E1 = inE && S.e, endOk = E1 && !notHost();
   const sh = sheet({ title: 'Einstellungen', body: `
-    <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+    <h4 class="list-head">${E1 ? 'Dieser Einsatz' : 'Einsätze'}</h4>
     <div class="list">
-      ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>` : ''}
+      ${E1 ? `<button class="list-btn" data-a="meta">Einsatzdaten bearbeiten</button>
+      <button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
+      <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
+      <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
+      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>
+      ${endOk && !S.e.closed ? '<button class="list-btn" data-a="close">Einsatz abschließen und exportieren…</button>' : ''}
+      ${S.e.closed ? '<button class="list-btn" data-a="closed">Abgeschlossenen Einsatz exportieren…</button>' : ''}` : ''}
+      <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
+    </div>
+    <h4 class="list-head">Gerät und Einheit</h4>
+    <div class="list">
+      <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
       <button class="list-btn" data-a="sb">Supabase-Verbindung einrichten…</button>
-      ${E1 ? `<button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
-      <button class="list-btn" data-a="meta">Einsatzdaten bearbeiten</button>` : ''}
-      <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
-      ${E1 ? `<button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
-      ${endOk && !S.e.closed ? '<button class="list-btn" data-a="close">Einsatz abschließen und exportieren…</button>' : ''}
-      ${S.e.closed ? '<button class="list-btn" data-a="closed">Abgeschlossenen Einsatz exportieren…</button>' : ''}
-      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
+      <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+    </div>
+    <h4 class="list-head">Hilfe und App</h4>
+    <div class="list">
+      <button class="list-btn" data-a="help">Kurzanleitung</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
       <div data-fbslot></div>
-      <button class="list-btn" data-a="help">Kurzanleitung</button>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
       <button class="list-btn" data-a="upd">App aktualisieren (Version ${APP_VERSION})</button>
     </div>` });
@@ -670,6 +679,7 @@ function settingsDlg(inE) {
     if (a === 'close') closeEinsatz();
     if (a === 'closed') closedDlg();
     if (a === 'upd') hardUpdate();
+    if (a === 'import') $('#importFile').click();
     if (a === 'fb') feedbackDlg();
     if (a === 'fblist') feedbackList();
     if (a === 'fbclaim') claimReader();
@@ -776,7 +786,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '77';
+export const APP_VERSION = '78';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
