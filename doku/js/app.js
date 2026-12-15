@@ -9,6 +9,8 @@
   ];
   // Piktogramm: Hausnummernschild + Kfz-Kennzeichen
   const PICTO = '<svg viewBox="0 0 120 92" aria-hidden="true" focusable="false"><rect x="32" y="4" width="56" height="38" rx="6" fill="#1f4fa3"/><rect x="36" y="8" width="48" height="30" rx="4" fill="none" stroke="#fff" stroke-width="2"/><text x="60" y="32" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="22" fill="#fff">12</text><rect x="4" y="52" width="112" height="34" rx="5" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="5.25" y="53.25" width="16" height="31.5" rx="4" fill="#0a3c9c"/><text x="13.3" y="80" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="9" fill="#fff">D</text><text x="69" y="77" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="21" fill="#111">ED F 112</text></svg>';
+  // Piktogramm: Kamera (Kachel „Foto aufnehmen“)
+  const CAM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.8"/><circle cx="17.6" cy="9" r=".6" fill="currentColor"/></svg>';
   const FIELDS = [['nr', 'Einsatznummer'], ['alarm', 'Alarmzeit'], ['schlagwort', 'Schlagwort'], ['stichwort', 'Stichwort'], ['strasse', 'Straße'], ['ort', 'Ort'], ['objekt', 'Abschnitt / Objekt'], ['mitteiler', 'Mitteiler'], ['einsatzmittel', 'Einsatzmittel', 'w'], ['bemerkung', 'Bemerkung', 'w']];
   // Logo und Name der Feuerwehr sind fest eingebaut
   const LOGO = 'icons/logo.png', WEHR = 'Freiwillige Feuerwehr Taufkirchen (Vils)';
@@ -231,8 +233,7 @@
     const data = FIELDS.filter(([k]) => e[k]);
     app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div></div>
       <div class="row">${open ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
-    <div class="cols"><div class="lcol"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3>
-      <label class="btn n">Foto aufnehmen<input type="file" accept="image/*" capture="environment" hidden id="cam"></label></div>
+    <div class="cols"><div class="lcol"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
       <div class="grid" id="grid"></div></section>
       <section class="card" id="messcard"></section></div>
     <aside>
@@ -274,6 +275,7 @@
   async function renderGrid() {
     const g = $('#grid'), sh = SHOTS[0], has = cur.fotos.some(f => f.tag === sh.k);
     g.innerHTML = (has ? '' : `<label class="ph shotph"><input type="file" accept="image/*" capture="environment" hidden data-shot="${sh.k}"><span class="pic">${PICTO}</span><span class="pm"><b>${esc(sh.t)} fotografieren</b> <span class="pill">Pflicht</span><span class="small mut">${esc(sh.h)}</span></span></label>`)
+      + `<label class="ph camph"><input type="file" accept="image/*" capture="environment" hidden id="cam"><span class="pic">${CAM}</span><span class="pm"><b>Foto aufnehmen</b><span class="small mut">${cur.fotos.length ? 'Weiteres Foto vom Einsatz' : 'Noch kein Foto – antippen, um die Kamera zu öffnen'}</span></span></label>`
       + cur.fotos.map(f => `<article class="ph" data-id="${esc(f.id)}"><button class="thumb" data-a="big" aria-label="Foto ${f.nr} groß anzeigen"><img alt=""><span class="nr">${p3(f.nr)}</span>${f.tag === sh.k ? `<span class="tagb" title="${esc(sh.t)}">${PICTO}</span>` : ''}</button>
       <div class="pm"><small class="mut">${fDT(f.ts)} Uhr</small><textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div></div></article>`).join('');
     for (const el of g.querySelectorAll('article.ph')) {

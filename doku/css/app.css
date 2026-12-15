@@ -76,6 +76,10 @@ dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:12p
 .shotph{display:grid;grid-template-rows:auto 1fr;cursor:pointer;border:2px dashed var(--red);background:var(--card)}
 .shotph .pic{aspect-ratio:4/3;display:grid;place-items:center;background:var(--field)}.shotph .pic svg{width:62%;height:auto}
 .shotph .pm{display:block;line-height:1.35}.shotph .pm .small{display:block;margin-top:4px}.shotph .pill{font-size:11px;padding:1px 7px;vertical-align:2px}
+.camph{display:grid;grid-template-rows:auto 1fr;cursor:pointer;border:2px dashed var(--line);background:var(--card);color:var(--ink)}
+.camph:hover,.camph:active{border-color:var(--mut)}
+.camph .pic{aspect-ratio:4/3;display:grid;place-items:center;background:var(--field);color:var(--mut)}.camph .pic svg{width:46%;height:auto}
+.camph .pm{display:block;line-height:1.35}.camph .pm .small{display:block;margin-top:4px}
 .tagb{position:absolute;right:8px;top:8px;width:54px;background:rgba(255,255,255,.92);border-radius:8px;padding:3px;box-shadow:0 1px 4px rgba(0,0,0,.3)}.tagb svg{display:block;width:100%;height:auto}
 /* Dialoge */
 .ov{position:fixed;inset:0;background:rgba(5,12,24,.62);z-index:20;display:grid;place-items:center;padding:16px;overflow:auto}
