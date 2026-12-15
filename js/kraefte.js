@@ -248,7 +248,7 @@ export function reconcile(e) {
 }
 // Funkrufname vergleichbar machen: „ED-T FL Taufkirchen 40/1“ = „Florian Taufkirchen 40/1“ = „Taufkirchen 40 / 1“
 export function funkKey(s) {
-  const m = String(s || '').toLowerCase().match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  const m = String(s || '').toLowerCase().replace(/\([^)]*\)/g, ' ').match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
   if (!m) return null;
   const place = (m[1] || '').replace(/[.-]+$/, '');
   return { place: ['fl', 'florian', 'flo', 'rk', 'rotkreuz'].includes(place) ? '' : place, nr: `${+m[2]}/${+m[3]}` };
@@ -273,8 +273,8 @@ export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj 
 // Personen in Alarmfax/FE2 erkennen (Führungsdienst statt Fahrzeug): „Kater …“ (Kreisbrandinspektion), Funktionskürzel
 // wie KBR/KBI/KBM/KDT oder „Kommandant“, oder Funkrufname mit einstelliger erster Zahl („Florian Taufkirchen 1/1“) –
 // Fahrzeuge haben in Bayern zweistellige Kennzahlen (10/1 KdoW, 40/1 LF …).
-const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
-const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT' };
+const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT', elrd: 'ELRD', orgl: 'OrgL', lna: 'LNA' };
 export function personRole(name) {
   const s = String(name || ''); const m = s.match(ROLE_RX);
   if (m) { const r = m[1]; return { typ: ROLE_ABBR[r.toLowerCase()] || (r.length <= 6 ? r.toUpperCase() : r) }; }
@@ -574,7 +574,7 @@ export function radioSVG(forExport = false) {
   g += `<g data-k="el:" data-drop="el:" class="tap"><rect x="${elX}" y="${TOP}" width="${elW}" height="${elH}" rx="10" fill="#ffd500" stroke="#1b1d21" stroke-width="2"/>
     <text x="${W / 2}" y="${TOP + 28}" text-anchor="middle" font-size="19" font-weight="800">Einsatzleitung</text>
     <text x="${W / 2}" y="${TOP + 52}" text-anchor="middle" font-size="14">${esc(wrapText(el.leiter || 'Einsatzleiter: –', 40))}</text>
-    <text x="${W / 2}" y="${TOP + 74}" text-anchor="middle" font-size="13" fill="#333">${esc(wrapText([el.funk && '📻 ILS ' + el.funk, el.ort].filter(Boolean).join(' · ') || 'Standort / Funk zur Leitstelle: –', 44))}</text></g>`;
+    <text x="${W / 2}" y="${TOP + 74}" text-anchor="middle" font-size="13" fill="#333">${esc(wrapText([el.funk && '📻 ILS ' + el.funk, el.za && '📻 ZA ' + el.za, el.ort].filter(Boolean).join(' · ') || 'Standort / Funk zur Leitstelle: –', 52))}</text></g>`;
   if (secs.length) {
     const x0 = (W - (secs.length * CW + (secs.length - 1) * GAP)) / 2;
     const cx = i => x0 + i * (CW + GAP) + CW / 2;
@@ -625,11 +625,12 @@ function editEL() {
     <datalist id="lkFk"><option value="ZA-ED"></datalist>
     <div class="hint">Empfehlung: ZA-ED. Wird in der Funkskizze über den Abschnitten angezeigt.</div>
     <label>Funk zur Leitstelle<input class="input" name="funk" value="${esc(el.funk || '')}" placeholder="z. B. TMO-Gruppe der ILS"></label>
+    <label>Zusammenarbeitsfunkgruppe (aus dem Alarmfax)<input class="input" name="za" value="${esc(el.za || '')}" placeholder="z. B. TMO BR_ED"></label>
     <label>Standort Einsatzleitung<input class="input" name="ort" value="${esc(el.ort || '')}" placeholder="z. B. ELW am Marktplatz"></label></form>`;
   sheet({ title: 'Einsatzleitung', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: api => {
     const d = new FormData(api.body.querySelector('form'));
     commit(e => { const prev = e.el || {}, leiter = d.get('leiter').trim();
-      e.el = { leiter, fk: d.get('fk').trim(), funk: d.get('funk').trim(), ort: d.get('ort').trim() };
+      e.el = { leiter, fk: d.get('fk').trim(), funk: d.get('funk').trim(), za: d.get('za').trim(), ort: d.get('ort').trim() };
       if (prev.leiterF && prev.leiter === leiter) e.el.leiterF = prev.leiterF;
       logLead(e, e.el, true, prev.leiter, leiter); });
   } }] });
