@@ -543,7 +543,9 @@ function editEL() {
 }
 
 export function editSection(id, after) {
-  const e = E(), s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[(e.sections || []).length % SEC_COLORS.length], name: `EA ${(e.sections || []).length + 1}` };
+  const e = E(), eas = (e.sections || []).filter(x => !x.br);   // Bereitstellungsräume zählen nicht mit: erster Abschnitt = EA 1
+  let nr = eas.length + 1; while (eas.some(x => x.name === `EA ${nr}`)) nr++;
+  const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: `EA ${nr}` };
   if (!s) return;
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `

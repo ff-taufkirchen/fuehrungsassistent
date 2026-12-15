@@ -836,3 +836,5 @@ body.afs[data-mode=present] #presSide { grid-column: 2; grid-row: 4; }
 .br-units { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .br-unit { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 3px 8px 3px 4px; font-size: 13px; font-weight: 600; }
 body[data-mode=present] .br-panel { display: none; }
+.fav-h { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fav-h small { background: var(--red); color: #fff; border-radius: 9px; padding: 0 6px; margin-left: 4px; }
