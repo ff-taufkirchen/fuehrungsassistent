@@ -782,3 +782,22 @@ body.afs[data-mode=present] #presSide { grid-column: 2; grid-row: 4; }
 .fb-meta { color: var(--muted); font-size: 12px; }
 .fb-act { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .fb-form > label.check { flex-direction: row; font-size: 15px; font-weight: 400; color: var(--text); }
+
+/* Zeichen-Menü: Bereich „Alarmierte Kräfte“ (v66) */
+.seg-btn.seg-kr { border-color: var(--red); color: var(--red); }
+.seg-btn.seg-kr.on { background: var(--red); border-color: var(--red); color: #fff; }
+.seg-badge { display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 6px; border-radius: 10px; background: var(--red); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+.seg-btn.seg-kr.on .seg-badge { background: #fff; color: var(--red); }
+.palette.kr-pal { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.kr-all { grid-column: 1 / -1; justify-self: start; }
+.kr-hint { grid-column: 1 / -1; margin: 4px 0 0; }
+.kr-item { position: relative; min-height: 132px; gap: 3px; padding-top: 12px; }
+.kr-item svg { width: 56px; height: 56px; }
+.kr-item .kr-name { font-size: 13px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.kr-item small { font-size: 11px; color: var(--muted, #666); font-weight: 600; }
+.kr-st { font-style: normal; font-size: 11px; font-weight: 700; color: var(--c); display: inline-flex; align-items: center; gap: 4px; }
+.kr-st::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.kr-item.placed { border-color: #34c759; background: #f0fbf3; }
+.kr-item.placed svg { opacity: .55; }
+.kr-ok { position: absolute; top: 4px; right: 6px; font-style: normal; font-size: 10px; font-weight: 800; color: #1e8e3e; }
+.chip-more { font-size: 12px; font-weight: 700; opacity: .8; white-space: nowrap; }
