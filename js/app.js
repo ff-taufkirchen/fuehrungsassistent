@@ -499,6 +499,7 @@ setInterval(renderPresent, 20000);
 function renderPresPanels(rows) {
   const e = S.e, v = S.view, forces = ((v && v.forces) || e.forces || []).filter(f => f.status !== 'ab');
   const t = forceTotals(e), secs = sectionsOf(e);
+  presLayout(e, v, forces, secs);
   const st = f => stText((f.staerke || [0, 0, 0]).map(z => +z || 0));
   const groups = [...secs.map(s => ({ name: s.name, color: s.color, funk: s.funk, units: forces.filter(f => f.sec === s.id) })),
     { name: 'Direkt Einsatzleitung', color: '#ffd500', units: forces.filter(f => f.sec === 'el') },
@@ -516,6 +517,37 @@ function renderPresPanels(rows) {
       ${(wx.alerts || []).slice(0, 2).map(a => `<div class="pp-alert">${esc(a.head || a.ev)}</div>`).join('')}` : '<p class="muted">Noch keine Wetterdaten.</p>'}
     <h3>${v ? 'Meldungen bis ' + hhmm(v.t) : 'Letzte Meldungen'}</h3>
     <div class="pp-scroll">${rows.slice(-10).reverse().map(r => `<div class="pp-log"><b>${hhmm(r.t)}</b><span>${esc(r.text)}</span></div>`).join('')}</div>`;
+}
+// Leere Fenster ausblenden (kein Grundriss, keine Funkskizze, keine Kräfte) – die Lagekarte bekommt den Platz
+let presKey = '';
+function presLayout(e, v, forces, secs) {
+  const floors = (v && v.floors) || e.floors || [];
+  const hasFloor = floors.some(f => (f.walls || []).length || (f.items || []).length || (f.sketch || []).length || (f.openings || []).length) || Object.keys(e.floorBg || {}).length > 0;
+  const hasRadio = secs.length > 0 || forces.some(f => f.sec === 'el');
+  const show = [['#floorView', hasFloor], ['#presRadio', hasRadio], ['#presForces', forces.length > 0], ['#presSide', true]];
+  const vis = show.filter(x => x[1]).map(x => x[0]), hid = show.filter(x => !x[1]).map(x => x[0]);
+  const key = vis.join();
+  if (key === presKey) return;
+  presKey = key;
+  let css = '';
+  if (hid.length) {
+    const P = 'body[data-mode=present]:not(.afs)', n = vis.length;
+    css = `${hid.map(id => `${P} ${id}`).join(', ')} { display: none !important; }
+@media (orientation: landscape) {
+  ${P} main { grid-template-columns: ${n === 1 ? '2.6fr 1fr' : '1.8fr 1fr'}; grid-template-rows: auto repeat(${n}, minmax(0, 1fr)); }
+  ${P} #mapView { grid-column: 1; grid-row: 2 / span ${n}; }
+  ${vis.map((id, i) => `${P} ${id} { grid-column: 2; grid-row: ${i + 2}; }`).join('\n  ')}
+}
+@media (orientation: portrait) {
+  ${P} main { grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, ${n > 2 ? 1.6 : 2.4}fr) ${n > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'}; }
+  ${P} #mapView { grid-column: 1 / -1; grid-row: 2; }
+  ${vis.map((id, i) => `${P} ${id} { grid-column: ${n === 1 ? '1 / -1' : n === 3 && i === 2 ? '1 / -1' : (i % 2) + 1}; grid-row: ${3 + Math.floor(i / 2)}; }`).join('\n  ')}
+}`;
+  }
+  let st = document.getElementById('presLayout');
+  if (!st) { st = document.createElement('style'); st.id = 'presLayout'; document.head.append(st); }
+  st.textContent = css;
+  setTimeout(resizeMap, 50);
 }
 // AFS-Lage: Lagekarte groß, daneben Einsatzstellen (Zahlen + offene nach Priorität), Kräfte, Wetter mit Verlauf der nächsten Stunden
 function renderPresAfs(rows) {
@@ -744,7 +776,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '67';
+export const APP_VERSION = '68';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
