@@ -897,3 +897,19 @@ body[data-mode=present] .br-panel { display: none; }
 #saver em { font-style: normal; font-size: min(4.5vw, 24px); font-weight: 600; margin-top: 14px; padding: 6px 18px; border-radius: 22px; border: 1px solid rgba(255,255,255,.3); }
 #saver em:empty { display: none; }
 #saver .sv-hint { position: absolute; bottom: calc(var(--sab) + 18px); color: rgba(255,255,255,.35); font-size: 13px; }
+
+/* v87: Führungskräfte auf Fahrzeugen, Ziehen aus dem Zeichen-Menü */
+.sheet-wrap.drag-out { opacity: 0; pointer-events: none; transition: opacity .15s; }
+.sheet-wrap.drag-out * { pointer-events: none; }
+.palette .pal-item { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.palette.no-scroll .pal-item { touch-action: none; }
+.pal-item.lift { transform: scale(1.06); box-shadow: 0 6px 18px rgba(0,0,0,.25); border-color: #f5a623; transition: transform .12s; }
+.pal-item.dragging { opacity: .35; }
+.drag-ghost.pal-ghost svg { width: 40px; height: 40px; flex: none; }
+.drag-ghost.pal-ghost span { font-weight: 600; }
+.kr-ok.kr-at { color: #1b3360; }
+.fk-on { position: absolute; left: -14px; top: -10px; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px 0 2px; height: 20px; border-radius: 10px; background: #fff; color: #1b3360; border: 2px solid #1b3360; font: 800 11px/16px system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); pointer-events: none; }
+.fk-on svg { width: 16px; height: 16px; }
+.fk-block { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f5f7fb; }
+.fk-row { display: flex; align-items: center; gap: 8px; }
+.fk-row span { flex: 1; font-weight: 600; }

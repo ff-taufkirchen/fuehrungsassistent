@@ -85,7 +85,7 @@ export function renderForces() {
     ${list.length ? `<div class="tbl-wrap"><table class="ftable"><thead><tr>${e.afs ? '<th>Funk</th>' : ''}<th>Status</th><th>Einheit</th><th>Stärke</th><th>PA</th><th>Abschnitt</th><th>Ankunft</th><th>Auftrag</th></tr></thead><tbody>
       ${list.map(f => `<tr data-force="${f.id}" class="${f.status === 'ab' ? 'gone' : ''}">${e.afs ? `<td>${(v => v ? `<span class="fms-tag sm" style="--c:${FMS[fmsOf(v)].c};--on:${FMS[fmsOf(v)].on || '#fff'}"><b>${fmsOf(v)}</b>${FMS[fmsOf(v)].name}</span>` : '')(fv(f))}</td>` : ''}
         <td><button class="st-chip" data-status="${f.id}" style="--c:${STATUS[f.status]?.color || '#888'}">${STATUS[f.status]?.name || f.status}</button></td>
-        <td class="unit">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="34" height="34"')}<div><b>${esc(f.name || f.typ || 'Einheit')}</b><small>${esc([f.name ? f.typ : '', ORGS[f.org] && f.org !== 'fw' ? ORGS[f.org] : '', f.funk, !e.afs && f.fms ? `FMS ${f.fms.s}` : '', f.vehKey || f.guestKey ? '📱 Tablet an Bord' : ''].filter(Boolean).join(' · '))}</small></div></td>
+        <td class="unit">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="34" height="34"')}<div><b>${esc(f.name || f.typ || 'Einheit')}</b><small>${esc([f.name ? f.typ : '', ORGS[f.org] && f.org !== 'fw' ? ORGS[f.org] : '', f.funk, !e.afs && f.fms ? `FMS ${f.fms.s}` : '', f.vehKey || f.guestKey ? '📱 Tablet an Bord' : '', carrierOf(e, f) ? 'auf ' + forceLabel(carrierOf(e, f)) : '', leadersOn(e, f.id).length ? '👤 ' + leadersOn(e, f.id).map(l => l.typ || l.name || 'Führungskraft').join(', ') : ''].filter(Boolean).join(' · '))}</small></div></td>
         <td class="num">${stText((f.staerke || [0, 0, 0]).map(x => +x || 0))}</td><td class="num">${+f.pa || ''}</td>
         <td>${secName(f.sec) ? `<span class="sec-tag" style="--c:${(e.sections || []).find(s => s.id === f.sec)?.color || '#ffd500'}">${esc(secName(f.sec))}</span>` : '<span class="muted">nicht zugeordnet</span>'}</td>
         <td class="num">${f.ankunft ? fmtTime(f.ankunft) : ''}</td><td>${esc(f.auftrag || '')}</td></tr>`).join('')}
@@ -172,6 +172,7 @@ function editForce(id, preset = {}) {
       <label>Status<select class="input" name="status">${ORDER.map(k => `<option value="${k}" ${k === f.status ? 'selected' : ''}>${STATUS[k].name}</option>`).join('')}</select></label>
       <label>Einsatzabschnitt<select class="input" name="sec"><option value="">– Alarmierte Mittel (nicht zugeordnet) –</option><option value="el" ${f.sec === 'el' ? 'selected' : ''}>Einsatzleitung (direkt)</option>${(e.sections || []).map(x => `<option value="${x.id}" ${x.id === f.sec ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     </div>
+    ${isLeader(f) && !e.afs ? `<label>Auf Fahrzeug (übernimmt dessen Abschnitt)<select class="input" name="at"><option value="">– eigenständig –</option>${(e.forces || []).filter(v => canCarry(v) && v.id !== f.id).map(v => `<option value="${v.id}" ${v.id === f.at ? 'selected' : ''}>${esc(forceLabel(v))}</option>`).join('')}</select></label>` : ''}
     <div class="grid2">
       <label>Ankunft<input class="input" type="datetime-local" name="ankunft" value="${f.ankunft ? toLocalInput(f.ankunft) : ''}"></label>
       <label>Funk (Gruppe / Kanal)<input class="input" name="funk" value="${esc(f.funk || '')}" placeholder="z. B. TMO 1234"></label>
@@ -199,6 +200,8 @@ function editForce(id, preset = {}) {
       });
       const an = d.get('ankunft') ? new Date(d.get('ankunft')).getTime() : null;
       x.ankunft = an && !isNaN(an) ? an : (x.status !== 'anfahrt' ? (x.ankunft || Date.now()) : null);
+      if (d.has('at')) { const at = d.get('at'); if (at && at !== x.at) attachLeader(ev, x.id, at); else if (!at && x.at) detachLeader(ev, x);
+        else if (at && (x.sec || null) !== (carrierOf(ev, x)?.sec || null)) detachLeader(ev, x); }   // anderer Abschnitt gewählt: eigenständig
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(x)} erfasst (${STATUS[x.status].name}, ${stText(x.staerke)})` });
       else if (before !== x.status) ev.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(x)}: ${STATUS[x.status].name}` });
     });
@@ -241,6 +244,7 @@ export function reconcile(e) {
     }
     const id = forceFromObj(e, o); const f = e.forces.find(x => x.id === id); f._sync = { n: f.name || '', t: f.typ || '' };
   }
+  syncLeaders(e);
 }
 // Funkrufname vergleichbar machen: „ED-T FL Taufkirchen 40/1“ = „Florian Taufkirchen 40/1“ = „Taufkirchen 40 / 1“
 export function funkKey(s) {
@@ -260,7 +264,47 @@ export function matchForce(e, name) {
 hooks.reconcile = reconcile;
 // Einheiten ohne Zeichen auf der Karte (zum Platzieren auf der Lagekarte)
 // Einheiten im Bereitstellungsraum zählen nicht als „fehlt auf der Karte“ (sie stehen am BR-Zeichen)
-export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj && f.status !== 'ab' && !brOf(e, f.sec));
+// Führungskräfte auf einem Fahrzeug zählen ebenfalls nicht (sie fahren mit dem Fahrzeug)
+export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj && f.status !== 'ab' && !brOf(e, f.sec) && !f.at);
+
+// ---------------------------------------------------------------- Führungskräfte auf Fahrzeugen
+// Eine Führungskraft (Person, z. B. KBM, KDT) kann auf der Lagekarte auf ein Fahrzeug gezogen werden: f.at = Einheit des
+// Fahrzeugs. Ihr eigenes Kartenzeichen verschwindet, sie übernimmt Abschnitt (auch Bereitstellungsraum) des Fahrzeugs.
+export const isLeader = f => !!f && (!!f.person || forceSym(f) === 'fw-fk');
+export const leadersOn = (e, vid) => (e?.forces || []).filter(f => f.at === vid && f.status !== 'ab');
+export const carrierOf = (e, f) => (f?.at && (e?.forces || []).find(v => v.id === f.at)) || null;
+// Fahrzeug, auf das eine Führungskraft gesetzt werden kann
+export const canCarry = f => !!f && !isLeader(f) && f.status !== 'ab';
+function followVehicle(f, v) {
+  f.sec = v.sec || null;
+  if (v.status === 'bereit') f.status = 'bereit';
+  else if (['bereit', 'anfahrt'].includes(f.status) && v.status !== 'ab') f.status = v.status;
+  if (f.status !== 'anfahrt' && !f.ankunft) f.ankunft = Date.now();
+}
+// Innerhalb von commit aufrufen
+export function attachLeader(e, fid, vid) {
+  const f = e.forces.find(x => x.id === fid), v = e.forces.find(x => x.id === vid);
+  if (!isLeader(f) || !canCarry(v) || f.id === v.id) return false;
+  if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; }
+  if (f.status === 'ab') f.status = 'vorort';
+  const was = f.at; f.at = v.id; followVehicle(f, v);
+  if (was !== v.id) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → auf ${forceLabel(v)}${f.sec ? ' (' + (f.sec === 'el' ? 'Einsatzleitung' : (e.sections || []).find(s => s.id === f.sec)?.name || 'Abschnitt') + ')' : ''}` });
+  return true;
+}
+export function detachLeader(e, f, log = true) {
+  const v = carrierOf(e, f); if (!f?.at) return;
+  delete f.at;
+  if (log && v) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} verlässt ${forceLabel(v)}` });
+}
+function syncLeaders(e) {
+  for (const f of e.forces) {
+    if (!f.at) continue;
+    const v = e.forces.find(x => x.id === f.at);
+    // Fahrzeug weg, abgerückt oder Führungskraft wieder mit eigenem Zeichen auf der Karte: Zuordnung lösen
+    if (!v || v.status === 'ab' || f.obj || f.status === 'ab') { delete f.at; continue; }
+    followVehicle(f, v);
+  }
+}
 
 // ---------------------------------------------------------------- Bereitstellungsraum (BR)
 // Das Zeichen „Bereitstellungsraum“ auf der Lagekarte erzeugt automatisch einen Abschnitt mit br:true (obj = Zeichen).
@@ -301,6 +345,7 @@ export function moveToBR(fid, sid) {
   commit(e => {
     const f = e.forces.find(x => x.id === fid), br = brOf(e, sid); if (!f || !br) return;
     if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; }
+    if (f.at) detachLeader(e, f);
     const was = f.sec;
     f.sec = sid; f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now();
     if (was !== sid) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${br.name}` });
@@ -330,6 +375,14 @@ function importOne(objId) {
   let nid = null;
   commit(e => { nid = forceFromObj(e, o); });
   return nid;
+}
+// Neue Einheit aus einem Zeichen des Zeichen-Menüs ohne Kartenzeichen (z. B. direkt in den Bereitstellungsraum gezogen)
+export function forceFromSym(e, sym, extra = {}) {
+  const id = forceFromObj(e, { id: null, sym, text: '', label: '', t: Date.now() });
+  const f = e.forces.find(x => x.id === id); delete f.obj;
+  if (sym === 'fw-fk') { f.person = true; f.typ = ''; f.name = 'Führungskraft'; f.staerke = [1, 0, 0]; f.pa = 0; }
+  Object.assign(f, extra);
+  return f;
 }
 function forceFromObj(e, o) {
   e.forces ||= [];
@@ -456,6 +509,7 @@ function assign(key, target) {
   commit(e => {
     const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
     const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
+    if (f.at) detachLeader(e, f);
     f.sec = sec;
     if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
     else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
