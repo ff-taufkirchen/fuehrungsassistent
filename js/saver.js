@@ -12,9 +12,15 @@ export function initSaver() {
   el.id = 'saver'; el.hidden = true;
   el.innerHTML = `<div class="sv-box"><img src="doku/icons/logo.png" alt=""><b data-t></b><span data-d></span><em data-u></em></div><small class="sv-hint">Antippen zum Fortfahren</small>`;
   document.body.append(el);
-  // Antippen beendet den Schoner und wird nicht an die Startseite weitergereicht
-  const stop = ev => { if (el.hidden) return; ev.preventDefault(); ev.stopPropagation(); hide(); };
-  el.addEventListener('pointerdown', stop); el.addEventListener('click', stop);
+  // Antippen beendet den Schoner und wird nicht an die Startseite weitergereicht: Der Schoner verschwindet erst beim
+  // Loslassen, und der Klick, den der Browser danach erzeugt, wird verschluckt (sonst löst er darunter z. B. „Neuer Einsatz“ aus)
+  let swallow = 0;
+  const eat = ev => { if (Date.now() < swallow && !(el.contains(ev.target) && !el.hidden)) { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } };
+  for (const t of ['click', 'pointerup', 'mouseup', 'touchend']) document.addEventListener(t, eat, { capture: true, passive: false });
+  const stop = ev => { if (el.hidden) return; ev.preventDefault(); ev.stopPropagation(); swallow = Date.now() + 700; };
+  el.addEventListener('pointerdown', stop); el.addEventListener('touchstart', stop, { passive: false });
+  el.addEventListener('pointerup', ev => { if (el.hidden) return; ev.preventDefault(); ev.stopPropagation(); swallow = Date.now() + 700; hide(); });
+  el.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); if (!el.hidden) hide(); });
   for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(t, () => { last = Date.now(); }, { capture: true, passive: true });
   // Einsatz geöffnet (z. B. automatisch durch Alarm oder andere Tablets der Einheit) → weg
   new MutationObserver(() => { if (document.body.dataset.screen !== 'home') hide(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
