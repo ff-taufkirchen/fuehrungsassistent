@@ -1,11 +1,11 @@
-// Bildschirmschoner auf der Startseite: Wehr-Logo, Einheit, Uhrzeit und Datum.
+// Bildschirmschoner auf der Startseite: Wehr-Logo, Fahrzeug, Uhrzeit und Datum.
 // Springt nach prefs.saverMin Minuten ohne Berührung an (0 = aus), verschwindet bei Antippen, Alarm oder Einsatzstart.
 import { prefs } from './state.js';
 import { $, esc } from './util.js';
 
 export const SAVER_OPTS = [0, 1, 2, 5, 10, 15, 30];
 const mins = () => prefs.saverMin ?? 5;
-let last = Date.now(), el, shiftT = 0;
+let last = Date.now(), el;
 
 export function initSaver() {
   el = document.createElement('div');
@@ -27,11 +27,11 @@ export function initSaver() {
 const busy = () => !!document.querySelector('#unitBar [data-go]') || !!(document.getElementById('fe2Bar') && !document.getElementById('fe2Bar').hidden);
 export function hide() { if (!el || el.hidden) return; el.hidden = true; last = Date.now(); }
 function show() {
-  el.hidden = false; render(); shift();
+  el.hidden = false; render();
 }
 function check() {
   if (!el) return;
-  if (!el.hidden) { if (busy()) return hide(); render(); if (Date.now() - shiftT > 60e3) shift(); return; }
+  if (!el.hidden) { if (busy()) return hide(); render(); return; }
   const m = mins();
   if (!m || document.body.dataset.screen !== 'home' || document.hidden || document.querySelector('.sheet-wrap') || busy()) return;
   if (Date.now() - last >= m * 60e3) show();
@@ -40,12 +40,6 @@ function render() {
   const d = new Date();
   el.querySelector('[data-t]').textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   el.querySelector('[data-d]').textContent = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const u = prefs.unit?.name;
-  el.querySelector('[data-u]').innerHTML = u ? 'Einheit ' + esc(u) : '';
-}
-// gegen Einbrennen: Inhalt jede Minute leicht versetzen
-function shift() {
-  shiftT = Date.now();
-  const box = el.querySelector('.sv-box');
-  box.style.transform = `translate(${Math.round((Math.random() - .5) * 18)}vw, ${Math.round((Math.random() - .5) * 18)}vh)`;
+  const v = prefs.myVeh, u = v ? (v.label || v.text) : '';
+  el.querySelector('[data-u]').innerHTML = u ? esc(u) : '';
 }

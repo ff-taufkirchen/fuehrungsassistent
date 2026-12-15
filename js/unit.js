@@ -570,11 +570,11 @@ export function render() {
   const pending = isFixed() ? members.filter(m => m.status === 'pending').length : 0;
   const chip = $('#unitChip');
   if (chip) {
-    if (!U()?.id) chip.innerHTML = '<button class="unit-chip" data-unit>Einheit einrichten</button>';
-    else {
-      const label = { pending: 'wartet auf Freigabe', blocked: 'gesperrt', invalid: 'Link ungültig', err: 'nicht erreichbar', offline: 'offline', busy: 'verbinde…' }[ustate] || `${online.length} online`;
-      chip.innerHTML = `<button class="unit-chip" data-unit><span class="sdot" data-state="${ustate}"></span><span class="uc-t"><b>Einheit ${esc(U().name)}</b><small>${label}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></button>`;
-    }
+    // Startseite oben rechts: das auf diesem Tablet angemeldete Fahrzeug, darunter der Zustand der Einheit
+    const v = prefs.myVeh, vname = v ? (v.label || v.text || '') : '', vsub = v?.label && v.text && v.text !== v.label ? v.text : '';
+    const label = !U()?.id ? 'keine Einheit' : ({ pending: 'wartet auf Freigabe', blocked: 'gesperrt', invalid: 'Link ungültig', err: 'nicht erreichbar', offline: 'offline', busy: 'verbinde…' }[ustate] || `${online.length} online`);
+    const sub = [vsub, U()?.id ? `Einheit ${esc(U().name)} · ${label}` : label].filter(Boolean).join(' · ');
+    chip.innerHTML = `<button class="unit-chip" ${vname ? 'data-unit' : 'data-veh'}>${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Fahrzeug festlegen'}</b><small>${sub}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></button>`;
   }
   if (bar) {
     bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : '';
