@@ -139,13 +139,22 @@ function offerShare(d) {
 // weitere eigene Geräte gibt ein Empfänger frei. Für alle anderen bleibt die Liste unsichtbar.
 let st = { reader: false, any: true, open: 0 };
 export const fbState = () => st;
+// st.why: warum weder „ansehen“ noch „empfangen“ angeboten wird (wird in den Einstellungen angezeigt)
 export async function refreshStatus() {
-  if (!isFixed()) { st = { reader: false, any: true, open: 0 }; return st; }
+  if (!isFixed()) { st = { reader: false, any: true, open: 0, why: unitId() ? 'Rückmeldungen empfangen: nur auf einem Stammgerät, das gerade mit der Einheit verbunden ist.' : 'Rückmeldungen empfangen: erst eine Einheit einrichten.' }; return st; }
   try {
     const sb = await api();
     const { data, error } = await sb.rpc('lk_fb_status', { p_unit: unitId() });
-    if (!error && data) st = data;
-  } catch {}
+    if (error) throw error;
+    if (data) st = { ...data, why: data.reader || !data.any ? ''
+      : data.open === undefined ? 'Rückmeldungen empfangen: Supabase führt dieses Gerät nicht als freigegebenes Stammgerät der Einheit (unter „Einheit“ prüfen).'
+      : 'Rückmeldungen empfängt bereits ein anderes Gerät. Dort unter „Rückmeldungen ansehen“ › „Empfänger-Geräte“ dieses Gerät anhaken.' };
+  } catch (err) {
+    const m = String(err?.message || err || '');
+    st = { reader: false, any: true, open: 0, why: /could not find the function|lk_fb_status|schema cache/i.test(m)
+      ? 'Rückmeldungen: In Supabase fehlt das aktuelle SQL. Oben „Supabase-Verbindung einrichten…“ › „SQL kopieren“ und im Supabase SQL Editor ausführen.'
+      : 'Rückmeldungen: Status nicht abrufbar – ' + sbError(err) };
+  }
   return st;
 }
 export async function claimReader() {

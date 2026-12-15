@@ -651,7 +651,7 @@ function settingsDlg(inE) {
   // Rückmeldungen: Liste nur auf den Empfänger-Geräten, Festlegen nur solange es noch keinen Empfänger gibt
   const fbSlot = () => { const st = fbState(), el = sh.body.querySelector('[data-fbslot]'); if (!el) return;
     el.innerHTML = st.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st.open ? ` <span class="badge">${st.open} offen</span>` : ''}</button>`
-      : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : ''; };
+      : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : st.why ? `<div class="hint">${esc(st.why)}</div>` : ''; };
   fbSlot(); fbRefresh().then(fbSlot);
   sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } });
   sh.body.addEventListener('click', e => {
@@ -776,7 +776,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '76';
+export const APP_VERSION = '77';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
