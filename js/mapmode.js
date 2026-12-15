@@ -3,7 +3,7 @@ import { drawAfs } from './afs.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
-import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel } from './kraefte.js';
+import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText } from './kraefte.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
 import { ICON } from './icons.js';
@@ -51,7 +51,7 @@ const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
 let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, imgLayer = null;
-let inited = false, tool = 'select', placingSym = null, placingForce = null;
+let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
 let stroke = null;
 
 const find = id => S.e.map.objects.find(o => o.id === id);
@@ -111,11 +111,8 @@ function init() {
   map.on('moveend', hydSoon);
   window.addEventListener('lk:plans', () => { if (S.e) render(); });
   bindObjCard($('#planHint'));
-  $('#placeBox').addEventListener('click', () => {
-    const up = unplacedForces(); if (!up.length) return;
-    const sh = sheet({ title: 'Einheit auf der Karte platzieren', body: `<div class="list">${up.map(f => `<button class="list-btn" data-f="${f.id}"><span class="chip-sym">${symbolSVG(forceSym(f), { text: f.typ })}</span> ${esc(forceLabel(f))}</button>`).join('')}</div><p class="hint">Auswählen, dann auf die Karte tippen. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft.</p>` });
-    sh.body.addEventListener('click', ev => { const id = ev.target.closest('[data-f]')?.dataset.f; if (!id) return; sh.close(); const f = up.find(x => x.id === id); placingSym = forceSym(f); placingForce = id; setTool('symbol'); });
-  });
+  bindBRPanel();
+  $('#placeBox').addEventListener('click', () => { if (unplacedForces().length) openMapPalette('kr'); });
   map.on('moveend', () => {
     if (!S.e || skipSave) return;
     // nur speichern, solange die Karte sichtbar ist (sonst könnte der Ausschnitt eines anderen Einsatzes hineinrutschen)
@@ -153,11 +150,38 @@ function buildToolbar() {
     + `<div class="swatches">${COLORS.map(([c, n]) => `<button class="sw" data-color="${c}" title="${n}" style="--c:${c}"></button>`).join('')}</div>`;
   tb.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.tool === 'symbol') return openPalette(id => { placingSym = id; setTool('symbol'); });
+    if (b.dataset.tool === 'symbol') return openMapPalette();
     if (b.dataset.tool) setTool(b.dataset.tool);
     if (b.dataset.color) { prefs.color = b.dataset.color; savePrefs(); markColor(); if (tool === 'select' || tool === 'symbol') setTool('line'); }
   });
   markColor();
+}
+// Zeichen-Menü der Lagekarte: taktische Zeichen + Bereich „Alarmierte Kräfte“
+function openMapPalette(cat) {
+  openPalette(id => { placeQueue = []; placingForce = null; placingSym = id; setTool('symbol'); }, {
+    cat,
+    forces: {
+      place(ids) { placeQueue = ids.slice(1); startForce(ids[0]); },
+      show(oid) {
+        const o = find(oid); if (!o) return;
+        setTool('select');
+        map.flyTo(o.ll, Math.max(map.getZoom(), 18), { duration: 0.6 });
+        toast('Schon auf der Karte – zum Verschieben das Zeichen ziehen');
+      },
+    },
+  });
+}
+function startForce(fid) {
+  const f = S.e.forces.find(x => x.id === fid);
+  if (!f || (f.obj && find(f.obj))) return nextForce();
+  placingSym = forceSym(f); placingForce = fid; setTool('symbol');
+}
+function nextForce() {
+  while (placeQueue.length) {
+    const id = placeQueue.shift(), f = S.e.forces.find(x => x.id === id);
+    if (f && !(f.obj && find(f.obj)) && f.status !== 'ab') return startForce(id);
+  }
+  setTool('select');
 }
 function markColor() { $$('#mapTools .sw').forEach(b => b.classList.toggle('on', b.dataset.color === prefs.color)); }
 
@@ -168,7 +192,11 @@ function setTool(t) {
   $('#mapDraw').classList.toggle('active', t !== 'select');
   const chip = $('#mapChip');
   const hint = {
-    symbol: placingSym ? `<span class="chip-sym">${symbolSVG(placingSym)}</span> ${esc(placingForce ? forceLabel(S.e.forces.find(f => f.id === placingForce) || {}) : symbolById(placingSym).name)}: auf die Karte tippen` : '',
+    symbol: placingSym ? (() => {
+      const f = placingForce && S.e.forces.find(x => x.id === placingForce);
+      const head = `<span class="chip-sym">${symbolSVG(placingSym, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym).name)}: auf die Karte tippen`;
+      return placeQueue.length ? `${head} <span class="chip-more">noch ${placeQueue.length}</span><button class="chip-opt" data-skip>Überspringen</button>` : head;
+    })() : '',
     arrow: 'Pfeil zeichnen (Vormarsch, Angriffsweg)', line: 'Linie zeichnen (z. B. Schlauchleitung)',
     barrier: 'Absperrung zeichnen', area: 'Bereich umfahren (z. B. Gefahrenbereich)', building: 'Gebäude mit dem Lasso umfahren', free: 'Freihand zeichnen',
     text: 'Tippen, um Text zu setzen',
@@ -177,6 +205,7 @@ function setTool(t) {
   chip.innerHTML = hint ? `${hint} ${autoBtn}<button class="chip-x" aria-label="Beenden">✕</button>` : '';
   chip.classList.toggle('hidden', !hint);
   chip.querySelector('.chip-x')?.addEventListener('click', () => setTool('select'));
+  chip.querySelector('[data-skip]')?.addEventListener('click', () => nextForce());
   chip.querySelector('[data-auto]')?.addEventListener('click', () => {
     prefs.autoDetect = prefs.autoDetect === false; savePrefs(); setTool('building');
     toast(prefs.autoDetect ? 'Dach wird im Luftbild erkannt' : 'Lasso-Linie wird direkt als Umriss verwendet');
@@ -185,22 +214,56 @@ function setTool(t) {
 }
 
 // ---------------------------------------------------------------- Palette
-export function openPalette(onPick) {
-  const cats = CATEGORIES.map(c => `<button class="seg-btn ${c.id === prefs.lastCat ? 'on' : ''}" data-cat="${c.id}">${c.name}</button>`).join('');
+// opt.forces (nur Lagekarte): Bereich „Alarmierte Kräfte“ – { place(ids), show(objId) }
+export function openPalette(onPick, opt = {}) {
+  const live = () => (opt.forces && S.e && !S.view ? (S.e.forces || []).filter(f => f.status !== 'ab') : []);
+  const onMap = f => !!(f.obj && S.e.map.objects.some(o => o.id === f.obj));
+  const nOpen = () => live().filter(f => !onMap(f) && !brOf(S.e, f.sec)).length;
+  const withForces = live().length > 0;
+  const catList = withForces ? [{ id: 'kr', name: 'Alarmierte Kräfte' }, ...CATEGORIES] : CATEGORIES;
+  let start = opt.cat || prefs.lastCat || 'fzg';
+  if (withForces && !opt.cat && nOpen()) start = 'kr';   // noch nicht platzierte Kräfte zuerst anbieten
+  if (!catList.some(c => c.id === start)) start = 'fzg';
+  const cats = catList.map(c => `<button class="seg-btn ${c.id === 'kr' ? 'seg-kr' : ''}" data-cat="${c.id}">${c.name}${c.id === 'kr' && nOpen() ? ` <span class="seg-badge">${nOpen()}</span>` : ''}</button>`).join('');
   const body = document.createElement('div');
   body.innerHTML = `<div class="seg-row">${cats}</div><div class="palette"></div>`;
   const pal = body.querySelector('.palette');
+  const order = f => f.ankunft || f.t || 0;
+  const showForces = () => {
+    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || !!brOf(S.e, a.f.sec) - !!brOf(S.e, b.f.sec) || order(a.f) - order(b.f));
+    const n = list.filter(x => !x.on && !brOf(S.e, x.f.sec)).length;
+    pal.innerHTML = (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : '')
+      + list.map(({ f, on }) => `<button class="pal-item kr-item ${on ? 'placed' : ''}" data-f="${f.id}" title="${esc(forceLabel(f))}">
+        ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || 'Einheit')}</span>
+        ${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ''}
+        <i class="kr-st" style="--c:${STATUS[f.status]?.color || '#8a8f98'}">${esc(STATUS[f.status]?.name || '')}</i>
+        ${on ? '<em class="kr-ok">✓ auf Karte</em>' : brOf(S.e, f.sec) ? `<em class="kr-ok kr-br">im ${esc(brOf(S.e, f.sec).name.length > 14 ? 'BR' : brOf(S.e, f.sec).name)}</em>` : ''}</button>`).join('')
+      + `<p class="hint kr-hint">Antippen, dann auf die Karte tippen. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>`;
+  };
   const show = cat => {
-    prefs.lastCat = cat; savePrefs();
+    if (cat !== 'kr') { prefs.lastCat = cat; savePrefs(); }
     $$('.seg-btn', body).forEach(b => b.classList.toggle('on', b.dataset.cat === cat));
+    pal.classList.toggle('kr-pal', cat === 'kr');
+    if (cat === 'kr') return showForces();
     pal.innerHTML = SYMBOLS.filter(s => s.cat === cat).map(s => `<button class="pal-item" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join('');
   };
-  const sh = sheet({ title: 'Taktisches Zeichen wählen', body, wide: true });
+  const sh = sheet({ title: withForces ? 'Zeichen oder alarmierte Kraft wählen' : 'Taktisches Zeichen wählen', body, wide: true });
   body.addEventListener('click', e => {
     const c = e.target.closest('[data-cat]'); if (c) return show(c.dataset.cat);
-    const it = e.target.closest('.pal-item'); if (it) { sh.close(); onPick(it.dataset.id); }
+    if (e.target.closest('[data-all]')) {
+      const ids = live().filter(f => !onMap(f) && !brOf(S.e, f.sec)).sort((a, b) => order(a) - order(b)).map(f => f.id);
+      if (ids.length) { sh.close(); opt.forces.place(ids); }
+      return;
+    }
+    const fi = e.target.closest('[data-f]');
+    if (fi) {
+      const f = (S.e.forces || []).find(x => x.id === fi.dataset.f); if (!f) return;
+      sh.close();
+      return onMap(f) ? opt.forces.show(f.obj) : opt.forces.place([f.id]);
+    }
+    const it = e.target.closest('.pal-item[data-id]'); if (it) { sh.close(); onPick(it.dataset.id); }
   });
-  show(prefs.lastCat || 'fzg');
+  show(start);
 }
 
 // ---------------------------------------------------------------- Zeichnen (Overlay)
@@ -239,8 +302,8 @@ function bindOverlay() {
       if (tool === 'symbol' && placingSym && placingForce) {   // Einheit aus Kräfteübersicht/Funkskizze platzieren
         const f = S.e.forces.find(x => x.id === placingForce), fid = placingForce, oid = uid();
         const sd = symbolById(placingSym);
-        commit(e => { e.map.objects.push({ id: oid, t: Date.now(), kind: 'symbol', sym: placingSym, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: f?.name || '', text: sd.editableText ? (f?.typ || '') : '' }); linkForce(fid, oid); });
-        setTool('select'); return;
+        placeForceAt(fid, toLL(pts[0]), placingSym, sd);
+        nextForce(); return;
       }
       if (tool === 'symbol' && placingSym) return addObj({ kind: 'symbol', sym: placingSym, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: '', text: '' });
       if (tool === 'text') {
@@ -257,6 +320,33 @@ function bindOverlay() {
     },
   });
 }
+// Einheit an Position setzen (Palette, Seitenleiste). Kommt sie aus dem Bereitstellungsraum, geht sie in den Einsatz;
+// liegt der Ort in einem Bereich mit Einsatzabschnitt, wird sie diesem zugeordnet.
+function placeForceAt(fid, latlng, sym, sd) {
+  const f0 = S.e.forces.find(x => x.id === fid); if (!f0) return;
+  sym ||= forceSym(f0); sd ||= symbolById(sym);
+  const oid = uid(), ll = llArr(latlng);
+  commit(e => {
+    const f = e.forces.find(x => x.id === fid); if (!f) return;
+    e.map.objects.push({ id: oid, t: Date.now(), kind: 'symbol', sym, ll, size: prefs.symSize, label: f.name || '', text: sd.editableText ? (f.typ || '') : '' });
+    linkForce(fid, oid);
+    if (brOf(e, f.sec)) leaveBR(e, f, areaSecAt(e, ll));
+  });
+}
+function areaSecAt(e, ll) {
+  const [y, x] = ll;
+  for (const o of e.map.objects) {
+    if (o.kind !== 'area' || !o.sec || !(e.sections || []).some(s => s.id === o.sec && !s.br)) continue;
+    let inside = false;
+    for (let i = 0, j = o.pts.length - 1; i < o.pts.length; j = i++) {
+      const [yi, xi] = o.pts[i], [yj, xj] = o.pts[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) return o.sec;
+  }
+  return null;
+}
+
 // Lasso -> Dach im Luftbild erkennen -> Umriss
 async function takeBuildingAuto(lasso) {
   if (prefs.autoDetect === false) return takeBuilding(lasso, true);
@@ -342,7 +432,7 @@ function addObj(o) {
 // ---------------------------------------------------------------- Rendern
 export function render() {
   if (!inited || !S.e) return;
-  objLayer.clearLayers();
+  objLayer.clearLayers(); brMarkers.clear();
   renderImage();
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
@@ -358,7 +448,65 @@ export function render() {
   $('#placeBox').innerHTML = up.length ? `<button class="plan-hint" data-a="place"><b>${up.length}</b>&nbsp;Einheit${up.length === 1 ? '' : 'en'} noch nicht auf der Karte</button>` : '';
   const wb = $('#windBox');
   if (wb) wb.innerHTML = windBadge(S.e.weather);
+  renderBRPanel();
   renderLog();
+}
+
+// ---------------------------------------------------------------- Seitenleiste Bereitstellungsraum
+function renderBRPanel() {
+  const el = $('#brPanel'); if (!el) return;
+  const brs = presenting() || S.view || S.e.afs ? [] : brSections(S.e);
+  if (!brs.length) { el.innerHTML = ''; return; }
+  const total = brs.reduce((a, b) => a + brUnits(S.e, b.id).length, 0);
+  el.classList.toggle('min', !!prefs.brMin);
+  el.innerHTML = `<button class="brp-head" data-brp="min"><b>Bereitstellung</b><span class="badge">${total}</span><i>${prefs.brMin ? '▸' : '▾'}</i></button>
+    ${prefs.brMin ? '' : `<div class="brp-body">${brs.map(b => { const us = brUnits(S.e, b.id);
+      const st = [0, 1, 2].map(i => us.reduce((a, f) => a + (+(f.staerke || [])[i] || 0), 0));
+      return `<div class="brp-br" data-br="${b.id}"><button class="brp-name" data-brp="go:${b.id}" title="Auf der Karte zeigen">${esc(b.name)}<small>${us.length} · ${stText(st)}</small></button>
+        ${us.map(f => `<div class="brp-unit" data-bru="${f.id}">${symbolSVG(forceSym(f), { text: f.typ })}<span><b>${esc(f.name || f.typ || 'Einheit')}</b>${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ''}</span></div>`).join('')
+        || '<div class="brp-empty">Fahrzeuge auf das BR-Zeichen oder hierher ziehen</div>'}</div>`; }).join('')}
+      <p class="brp-hint">Einheit auf die Karte ziehen = in den Einsatz. Antippen, dann auf die Karte tippen.</p></div>`}`;
+}
+function bindBRPanel() {
+  const el = $('#brPanel'); let d = null;
+  el.addEventListener('click', ev => {
+    if (d?.moved) return;
+    const a = ev.target.closest('[data-brp]')?.dataset.brp;
+    if (a === 'min') { prefs.brMin = !prefs.brMin; savePrefs(); return renderBRPanel(); }
+    if (a?.startsWith('go:')) { const b = brOf(S.e, a.slice(3)); const o = b && find(b.obj); if (o) map.flyTo(o.ll, Math.max(map.getZoom(), 18), { duration: 0.6 }); return; }
+    const u = ev.target.closest('[data-bru]'); if (u) { placeQueue = []; startForce(u.dataset.bru); }
+  });
+  el.addEventListener('pointerdown', ev => {
+    const u = ev.target.closest('[data-bru]'); if (!u || ev.button > 0) return;
+    d = { fid: u.dataset.bru, x: ev.clientX, y: ev.clientY, src: u, ghost: null, moved: false, id: ev.pointerId };
+  });
+  el.addEventListener('pointermove', ev => {
+    if (!d || ev.pointerId !== d.id) return;
+    if (!d.moved) {
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8) return;
+      d.moved = true;
+      const g = document.createElement('div'); g.className = 'drag-ghost br-ghost';
+      g.innerHTML = d.src.innerHTML; document.body.append(g); d.ghost = g; d.src.classList.add('dragging');
+      try { el.setPointerCapture(ev.pointerId); } catch {}
+    }
+    ev.preventDefault();
+    d.ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 28}px)`;
+  });
+  const end = ev => {
+    if (!d || ev.pointerId !== d.id) return;
+    const x = d; setTimeout(() => { if (d === x) d = null; }, 0);
+    x.ghost?.remove(); x.src.classList.remove('dragging');
+    if (!x.moved) return;
+    const r = $('#map').getBoundingClientRect(), pr = el.getBoundingClientRect();
+    const inPanel = ev.clientX >= pr.left && ev.clientX <= pr.right && ev.clientY >= pr.top && ev.clientY <= pr.bottom;
+    if (inPanel || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
+    const ll = map.containerPointToLatLng(L.point(ev.clientX - r.left, ev.clientY - r.top));
+    const f = S.e.forces.find(y => y.id === x.fid); if (!f) return;
+    placeForceAt(x.fid, ll);
+    toast(`${forceLabel(f)}: aus dem Bereitstellungsraum in den Einsatz`);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
 }
 
 // ---------------------------------------------------------------- Eigenes Kartenbild
@@ -409,8 +557,14 @@ function symIcon(o) {
     ? `<div class="sym-label">${prefs.showLabels && o.label ? `<b>${esc(o.label)}</b>` : ''}${prefs.showTimes ? `<i>${fmtTime(o.t)}</i>` : ''}</div>` : '';
   return L.divIcon({
     className: 'sym-icon', iconSize: [px, px], iconAnchor: [px / 2, px / 2],
-    html: `<div class="sym" style="width:${px}px;height:${px}px">${symbolSVG(o.sym, { text: o.text })}${lab}</div>`,
+    html: `<div class="sym" style="width:${px}px;height:${px}px">${symbolSVG(o.sym, { text: o.text })}${brBadge(o)}${lab}</div>`,
   });
+}
+function brBadge(o) {
+  if (o.sym !== BR_SYM || S.view) return '';
+  const br = brForObj(S.e, o.id); if (!br) return '';
+  const n = brUnits(S.e, br.id).length;
+  return `<span class="br-count ${n ? '' : 'zero'}">${n}</span>`;
 }
 function textIcon(o) {
   const fs = { s: 13, m: 17, l: 24 }[o.size || 'm'];
@@ -438,13 +592,41 @@ function arrowAngle(pts) {
 }
 
 const presenting = () => document.body.dataset.mode === 'present';
+const brMarkers = new Map();
+// Ziel beim Ziehen eines Fahrzeugs: BR-Zeichen in der Nähe (≤ 40 px) oder BR-Kasten der Seitenleiste
+function brTargetAt(latlng, oe) {
+  if (oe && 'clientX' in oe || oe?.touches?.[0]) {
+    const pt = oe.touches?.[0] || oe.changedTouches?.[0] || oe;
+    const box = document.elementsFromPoint(pt.clientX, pt.clientY).map(el => el.closest?.('[data-br]')).find(Boolean);
+    if (box && brOf(S.e, box.dataset.br)) return { key: 'p' + box.dataset.br, sid: box.dataset.br, el: box };
+  }
+  const p = map.latLngToContainerPoint(latlng);
+  let best = null;
+  for (const b of brSections(S.e)) {
+    const mk = brMarkers.get(b.obj), o = find(b.obj); if (!mk || !o) continue;
+    const d = map.latLngToContainerPoint(o.ll).distanceTo(p);
+    if (d <= 40 && (!best || d < best.d)) best = { d, key: 'm' + b.id, sid: b.id, el: mk.getElement()?.querySelector('.sym') };
+  }
+  return best;
+}
 function drawObj(o) {
   const sel = tool === 'select' && !presenting();
   if (o.kind === 'symbol' || o.kind === 'text') {
     const mk = L.marker(o.ll, { icon: o.kind === 'symbol' ? symIcon(o) : textIcon(o), draggable: sel, keyboard: false, autoPan: false });
     mk.on('click', () => { if (sel) editObj(o.id); });
-    mk.on('dragstart', () => snapshot());
-    mk.on('dragend', ev => { const ll = ev.target.getLatLng(); const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); } });
+    const fid = o.kind === 'symbol' && o.sym !== BR_SYM && S.e.forces?.find(f => f.obj === o.id)?.id;
+    if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
+    let hot = null;
+    mk.on('dragstart', () => { snapshot(); hot = null; });
+    if (fid) mk.on('drag', ev => {
+      const t = brTargetAt(ev.target.getLatLng(), ev.originalEvent);
+      if (t?.key !== hot?.key) { hot?.el?.classList.remove('br-hot'); t?.el?.classList.add('br-hot'); hot = t; }
+    });
+    mk.on('dragend', ev => {
+      hot?.el?.classList.remove('br-hot');
+      if (fid && hot) { S.undo.pop(); moveToBR(fid, hot.sid); hot = null; return; }   // moveToBR legt selbst einen Undo-Stand an
+      const ll = ev.target.getLatLng(); const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); }
+    });
     mk.addTo(objLayer);
     return;
   }
@@ -509,7 +691,7 @@ function editObj(id) {
   sheet({
     title: isSym ? 'Zeichen bearbeiten' : (KIND_NAME[o.kind] || 'Objekt') + ' bearbeiten', body,
     buttons: [
-      { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { e.map.objects = e.map.objects.filter(x => x.id !== id); }) },
+      { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { dropBRForObj(e, id); e.map.objects = e.map.objects.filter(x => x.id !== id); }) },
       { label: 'Duplizieren', onClick: () => commit(e => {
         const c = JSON.parse(JSON.stringify(find(id))); c.id = uid(); c.t = Date.now();
         const off = 20 / Math.pow(2, map.getZoom() - 17) * 0.0001;
