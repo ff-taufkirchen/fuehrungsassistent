@@ -221,7 +221,7 @@ function setMode(m) {
   if (m === 'menu') renderMenu();
   else if (m === 'map') {
     // Neuer Einsatz mit Adresse: beim ersten Öffnen der Karte gleich die Suche anbieten
-    const ask = autoSearch && !S.e?.map.center;
+    const ask = autoSearch && !S.e?.map.center && !S.e?.ziel;
     openMap();
     // automatisch zum Einsatzort springen; nur wenn nichts gefunden wird, die Suche öffnen
     if (ask) locateEinsatz(S.e.ort).then(ok => { if (!ok && document.body.dataset.mode === 'map') $('#mapCtl [data-act=search]')?.click(); });
@@ -796,7 +796,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '90';
+export const APP_VERSION = '91';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
