@@ -12,7 +12,28 @@ export function openFreeMap() {
   document.body.dataset.screen = 'freemap';
   if (!map) init(); else map.invalidateSize();
 }
-function close() { document.body.dataset.screen = 'home'; }
+function close() { document.body.dataset.screen = 'home'; refreshPreview(); }
+
+// Kartenvorschau auf der Startseite: nur Anzeige, Antippen öffnet die Karte
+let prev, prevBase = [], prevKey = '';
+export function initPreview() {
+  const el = $('#homeMap'); if (!el || prev) return;
+  prev = L.map('homeMapEl', { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false,
+    doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, zoomSnap: 0 });
+  el.addEventListener('click', openFreeMap);
+  refreshPreview();
+}
+export function refreshPreview() {
+  if (!prev) return;
+  const v = prefs.freeMap || {}, key = BASES[v.base] ? v.base : 'hybrid';
+  if (key !== prevKey) {
+    prevBase.forEach(l => l.remove()); prevKey = key;
+    prevBase = BASES[key].layers.map(d => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? 'anonymous' : undefined }).addTo(prev));
+  }
+  prev.invalidateSize();
+  prev.setView(v.c || START.c, Math.min(v.z || START.z, 16), { animate: false });
+}
+window.addEventListener('resize', () => { if (prev && document.body.dataset.screen === 'home') { clearTimeout(prev._rt); prev._rt = setTimeout(refreshPreview, 200); } });
 
 function init() {
   map = L.map('freeMapEl', { zoomControl: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 21, minZoom: 3, tap: false, boxZoom: false });

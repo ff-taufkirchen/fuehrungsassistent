@@ -8,7 +8,7 @@ import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, lea
 import { ICON } from './icons.js';
 import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
-import { openFreeMap } from './freemap.js';
+import { initPreview, refreshPreview } from './freemap.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
@@ -25,7 +25,7 @@ function showHome() {
   window.__lkUpdate?.();   // wartendes Update jetzt einspielen
   syncDisconnect(); AFS.stopAfs();
   S.e = null; S.view = null; document.body.classList.remove('afs');
-  unitTrack(); unitRender();
+  unitTrack(); unitRender(); refreshPreview();
   const list = listEinsaetze();
   $('#einsatzList').innerHTML = list.length ? list.map(e => `
     <li class="card" data-id="${e.id}">
@@ -159,7 +159,7 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
 }).catch(() => {});
 
 $('#plansBtn').addEventListener('click', () => planLibDlg());
-$('#freeMapBtn').addEventListener('click', () => openFreeMap());
+initPreview();
 window.addEventListener('lk:plans', () => renderMenu());
 $('#joinBtn').addEventListener('click', async () => {
   const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen');
@@ -786,7 +786,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '78';
+export const APP_VERSION = '79';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
