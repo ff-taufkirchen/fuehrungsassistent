@@ -270,6 +270,20 @@ export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj 
 // ---------------------------------------------------------------- Führungskräfte auf Fahrzeugen
 // Eine Führungskraft (Person, z. B. KBM, KDT) kann auf der Lagekarte auf ein Fahrzeug gezogen werden: f.at = Einheit des
 // Fahrzeugs. Ihr eigenes Kartenzeichen verschwindet, sie übernimmt Abschnitt (auch Bereitstellungsraum) des Fahrzeugs.
+// Personen in Alarmfax/FE2 erkennen (Führungsdienst statt Fahrzeug): „Kater …“ (Kreisbrandinspektion), Funktionskürzel
+// wie KBR/KBI/KBM/KDT oder „Kommandant“, oder Funkrufname mit einstelliger erster Zahl („Florian Taufkirchen 1/1“) –
+// Fahrzeuge haben in Bayern zweistellige Kennzahlen (10/1 KdoW, 40/1 LF …).
+const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT' };
+export function personRole(name) {
+  const s = String(name || ''); const m = s.match(ROLE_RX);
+  if (m) { const r = m[1]; return { typ: ROLE_ABBR[r.toLowerCase()] || (r.length <= 6 ? r.toUpperCase() : r) }; }
+  if (/\bkater\b/i.test(s)) return { typ: '' };
+  if (/\b(florian|fl)\b/i.test(s) && /(^|\D)\d\s*\/\s*\d{1,2}\b/.test(s) && !/\d{2}\s*\/\s*\d/.test(s)) return { typ: '' };
+  return null;
+}
+// Felder für eine Person als Einheit (Zeichen Führungskraft, Stärke 1/0/0)
+export const personFields = r => ({ person: true, sym: 'fw-fk', typ: r.typ || '', staerke: [1, 0, 0], pa: 0 });
 export const isLeader = f => !!f && (!!f.person || forceSym(f) === 'fw-fk');
 export const leadersOn = (e, vid) => (e?.forces || []).filter(f => f.at === vid && f.status !== 'ab');
 export const carrierOf = (e, f) => (f?.at && (e?.forces || []).find(v => v.id === f.at)) || null;
