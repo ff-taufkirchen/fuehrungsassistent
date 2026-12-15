@@ -568,13 +568,17 @@ export async function unitDlg() {
 export function render() {
   const bar = $('#unitBar'), tag = $('#hostTag');
   const pending = isFixed() ? members.filter(m => m.status === 'pending').length : 0;
-  if (bar) {
-    if (!U()?.id) bar.innerHTML = '<button class="unit-chip" data-unit>Einheit einrichten – Tablets automatisch verbinden</button>';
+  const chip = $('#unitChip');
+  if (chip) {
+    if (!U()?.id) chip.innerHTML = '<button class="unit-chip" data-unit>Einheit einrichten</button>';
     else {
       const label = { pending: 'wartet auf Freigabe', blocked: 'gesperrt', invalid: 'Link ungültig', err: 'nicht erreichbar', offline: 'offline', busy: 'verbinde…' }[ustate] || `${online.length} online`;
-      bar.innerHTML = `<button class="unit-chip" data-unit><span class="sdot" data-state="${ustate}"></span>Einheit ${esc(U().name)} · ${label}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</button>`
-        + (active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : '');
+      chip.innerHTML = `<button class="unit-chip" data-unit><span class="sdot" data-state="${ustate}"></span><span class="uc-t"><b>Einheit ${esc(U().name)}</b><small>${label}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></button>`;
     }
+  }
+  if (bar) {
+    bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : '';
+    bar.hidden = !bar.innerHTML;
   }
   if (tag) {
     const inUnit = active && S.e?.sync?.room === active.room;

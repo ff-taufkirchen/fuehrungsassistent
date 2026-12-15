@@ -1,0 +1,51 @@
+// Bildschirmschoner auf der Startseite: Wehr-Logo, Einheit, Uhrzeit und Datum.
+// Springt nach prefs.saverMin Minuten ohne Berührung an (0 = aus), verschwindet bei Antippen, Alarm oder Einsatzstart.
+import { prefs } from './state.js';
+import { $, esc } from './util.js';
+
+export const SAVER_OPTS = [0, 1, 2, 5, 10, 15, 30];
+const mins = () => prefs.saverMin ?? 5;
+let last = Date.now(), el, shiftT = 0;
+
+export function initSaver() {
+  el = document.createElement('div');
+  el.id = 'saver'; el.hidden = true;
+  el.innerHTML = `<div class="sv-box"><img src="doku/icons/logo.png" alt=""><b data-t></b><span data-d></span><em data-u></em></div><small class="sv-hint">Antippen zum Fortfahren</small>`;
+  document.body.append(el);
+  // Antippen beendet den Schoner und wird nicht an die Startseite weitergereicht
+  const stop = ev => { if (el.hidden) return; ev.preventDefault(); ev.stopPropagation(); hide(); };
+  el.addEventListener('pointerdown', stop); el.addEventListener('click', stop);
+  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(t, () => { last = Date.now(); }, { capture: true, passive: true });
+  // Einsatz geöffnet (z. B. automatisch durch Alarm oder andere Tablets der Einheit) → weg
+  new MutationObserver(() => { if (document.body.dataset.screen !== 'home') hide(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
+  window.addEventListener('lk:alarm', hide);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) last = Date.now(); });
+  setInterval(check, 1000);
+}
+
+// nie während eines Einsatzes: läuft einer in der Einheit oder wartet ein FE2-Alarm, bleibt die Startseite sichtbar
+const busy = () => !!document.querySelector('#unitBar [data-go]') || !!(document.getElementById('fe2Bar') && !document.getElementById('fe2Bar').hidden);
+export function hide() { if (!el || el.hidden) return; el.hidden = true; last = Date.now(); }
+function show() {
+  el.hidden = false; render(); shift();
+}
+function check() {
+  if (!el) return;
+  if (!el.hidden) { if (busy()) return hide(); render(); if (Date.now() - shiftT > 60e3) shift(); return; }
+  const m = mins();
+  if (!m || document.body.dataset.screen !== 'home' || document.hidden || document.querySelector('.sheet-wrap') || busy()) return;
+  if (Date.now() - last >= m * 60e3) show();
+}
+function render() {
+  const d = new Date();
+  el.querySelector('[data-t]').textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  el.querySelector('[data-d]').textContent = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const u = prefs.unit?.name;
+  el.querySelector('[data-u]').innerHTML = u ? 'Einheit ' + esc(u) : '';
+}
+// gegen Einbrennen: Inhalt jede Minute leicht versetzen
+function shift() {
+  shiftT = Date.now();
+  const box = el.querySelector('.sv-box');
+  box.style.transform = `translate(${Math.round((Math.random() - .5) * 18)}vw, ${Math.round((Math.random() - .5) * 18)}vh)`;
+}

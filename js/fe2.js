@@ -254,6 +254,7 @@ export function applyUpdate(e, { kind, u, at }) {
 }
 // Anzeige wartender Alarme auf der Startseite (z. B. wenn schon ein Einsatz läuft)
 function renderWaiting() {
+  if (waiting.length) window.dispatchEvent(new Event('lk:alarm'));   // Bildschirmschoner beenden
   let box = document.getElementById('fe2Bar');
   if (!box) {
     const bar = document.getElementById('unitBar'); if (!bar) return;
