@@ -451,7 +451,7 @@ export function renderRadio() {
       </aside>
       <div class="radio-wrap">${svg}</div>
     </div>
-    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
+    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
   </div>`;
 }
 
@@ -510,13 +510,27 @@ function assign(key, target) {
     const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
     const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
     if (f.at) detachLeader(e, f);
+    const prev = f.sec;
     f.sec = sec;
+    if (isLeader(f)) setSectionLead(e, f, prev, sec);
     if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
     else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
     e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
   });
 }
 
+// Funkskizze: Führungskraft auf einen Abschnitt (bzw. die Einsatzleitung) gezogen → leitet ihn.
+// s.leiterF / e.el.leiterF merkt sich, welche Führungskraft eingetragen wurde, damit sie beim Wegziehen wieder ausgetragen wird.
+const leadName = f => { const t = (f.typ || '').trim(), n = (f.name || '').trim();
+  return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || 'Führungskraft'; };
+function setSectionLead(e, f, from, to) {
+  const box = id => (id === 'el' ? (e.el ||= {}) : (e.sections || []).find(s => s.id === id));
+  const old = from && box(from);
+  if (old && old.leiterF === f.id) { old.leiter = ''; delete old.leiterF; }
+  const nb = to && box(to); if (!nb) return;
+  nb.leiter = leadName(f); nb.leiterF = f.id;
+  e.log.push({ id: uid(), t: Date.now(), text: `${leadName(f)} leitet ${to === 'el' ? 'den Einsatz (Einsatzleiter)' : (nb.br ? 'den ' : '') + (nb.name || 'Abschnitt')}` });
+}
 function wrapText(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 export function radioSVG(forExport = false) {
   const e = E(), el = e.el || {};
