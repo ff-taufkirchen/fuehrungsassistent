@@ -23,15 +23,17 @@ export function initSaver() {
   setInterval(check, 1000);
 }
 
+// nie während eines Einsatzes: läuft einer in der Einheit oder wartet ein FE2-Alarm, bleibt die Startseite sichtbar
+const busy = () => !!document.querySelector('#unitBar [data-go]') || !!(document.getElementById('fe2Bar') && !document.getElementById('fe2Bar').hidden);
 export function hide() { if (!el || el.hidden) return; el.hidden = true; last = Date.now(); }
 function show() {
   el.hidden = false; render(); shift();
 }
 function check() {
   if (!el) return;
-  if (!el.hidden) { render(); if (Date.now() - shiftT > 60e3) shift(); return; }
+  if (!el.hidden) { if (busy()) return hide(); render(); if (Date.now() - shiftT > 60e3) shift(); return; }
   const m = mins();
-  if (!m || document.body.dataset.screen !== 'home' || document.hidden || document.querySelector('.sheet-wrap')) return;
+  if (!m || document.body.dataset.screen !== 'home' || document.hidden || document.querySelector('.sheet-wrap') || busy()) return;
   if (Date.now() - last >= m * 60e3) show();
 }
 function render() {
