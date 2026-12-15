@@ -214,15 +214,17 @@ function setTool(t) {
 }
 
 // ---------------------------------------------------------------- Palette
+const FAVS = ['el', BR_SYM, 'schadenstelle', 'brand-entst', 'brand', 'brand-voll'];
+const FAV_NAME = { schadenstelle: 'Schadensort', 'brand-entst': 'Brand (Entstehung)', brand: 'Brand', 'brand-voll': 'Vollbrand' };
 // opt.forces (nur Lagekarte): Bereich „Alarmierte Kräfte“ – { place(ids), show(objId) }
 export function openPalette(onPick, opt = {}) {
   const live = () => (opt.forces && S.e && !S.view ? (S.e.forces || []).filter(f => f.status !== 'ab') : []);
   const onMap = f => !!(f.obj && S.e.map.objects.some(o => o.id === f.obj));
   const nOpen = () => live().filter(f => !onMap(f) && !brOf(S.e, f.sec)).length;
-  const withForces = live().length > 0;
-  const catList = withForces ? [{ id: 'kr', name: 'Alarmierte Kräfte' }, ...CATEGORIES] : CATEGORIES;
-  let start = opt.cat || prefs.lastCat || 'fzg';
-  if (withForces && !opt.cat && nOpen()) start = 'kr';   // noch nicht platzierte Kräfte zuerst anbieten
+  // Lagekarte: Reiter „Favoriten“ (häufige Zeichen + alarmierte Kräfte) steht vorn und ist Standard
+  const fav = !!opt.forces && !!S.e && !S.view;
+  const catList = fav ? [{ id: 'kr', name: '★ Favoriten' }, ...CATEGORIES] : CATEGORIES;
+  let start = opt.cat || (fav ? 'kr' : prefs.lastCat || 'fzg');
   if (!catList.some(c => c.id === start)) start = 'fzg';
   const cats = catList.map(c => `<button class="seg-btn ${c.id === 'kr' ? 'seg-kr' : ''}" data-cat="${c.id}">${c.name}${c.id === 'kr' && nOpen() ? ` <span class="seg-badge">${nOpen()}</span>` : ''}</button>`).join('');
   const body = document.createElement('div');
@@ -232,13 +234,17 @@ export function openPalette(onPick, opt = {}) {
   const showForces = () => {
     const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || !!brOf(S.e, a.f.sec) - !!brOf(S.e, b.f.sec) || order(a.f) - order(b.f));
     const n = list.filter(x => !x.on && !brOf(S.e, x.f.sec)).length;
-    pal.innerHTML = (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : '')
+    pal.innerHTML = `<h4 class="fav-h">Führung &amp; Lage</h4>`
+      + FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join('')
+      + `<h4 class="fav-h">Alarmierte Kräfte${list.length ? ` <small>${list.length}</small>` : ''}</h4>`
+      + (list.length ? '' : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`)
+      + (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : '')
       + list.map(({ f, on }) => `<button class="pal-item kr-item ${on ? 'placed' : ''}" data-f="${f.id}" title="${esc(forceLabel(f))}">
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || 'Einheit')}</span>
         ${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ''}
         <i class="kr-st" style="--c:${STATUS[f.status]?.color || '#8a8f98'}">${esc(STATUS[f.status]?.name || '')}</i>
         ${on ? '<em class="kr-ok">✓ auf Karte</em>' : brOf(S.e, f.sec) ? `<em class="kr-ok kr-br">im ${esc(brOf(S.e, f.sec).name.length > 14 ? 'BR' : brOf(S.e, f.sec).name)}</em>` : ''}</button>`).join('')
-      + `<p class="hint kr-hint">Antippen, dann auf die Karte tippen. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>`;
+      + (list.length ? `<p class="hint kr-hint">Antippen, dann auf die Karte tippen. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>` : '');
   };
   const show = cat => {
     if (cat !== 'kr') { prefs.lastCat = cat; savePrefs(); }
@@ -247,7 +253,7 @@ export function openPalette(onPick, opt = {}) {
     if (cat === 'kr') return showForces();
     pal.innerHTML = SYMBOLS.filter(s => s.cat === cat).map(s => `<button class="pal-item" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join('');
   };
-  const sh = sheet({ title: withForces ? 'Zeichen oder alarmierte Kraft wählen' : 'Taktisches Zeichen wählen', body, wide: true });
+  const sh = sheet({ title: fav ? 'Zeichen wählen' : 'Taktisches Zeichen wählen', body, wide: true });
   body.addEventListener('click', e => {
     const c = e.target.closest('[data-cat]'); if (c) return show(c.dataset.cat);
     if (e.target.closest('[data-all]')) {
