@@ -243,10 +243,10 @@
         <p class="small mut m0 mt">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p>
         <div class="row mt"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
         <ol class="tl" id="tl"></ol></section>
-      <section class="card"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
-        ${data.length ? `<dl>${data.map(([k, l]) => `<dt>${l}</dt><dd>${esc(e[k])}</dd>`).join('')}</dl>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
       <section class="card" id="upcard"></section>
-    </aside></div>`;
+    </aside></div>
+    <section class="card mt edata"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
+      ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>`;
     renderGrid(); renderTL(); renderMess(); renderUpload();
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
