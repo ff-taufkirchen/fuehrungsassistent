@@ -440,10 +440,33 @@ export async function connect(e) {
   chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
   chan.on('broadcast', { event: 'rows' }, ({ payload }) => receiveSealed(payload.rows));
   chan.on('presence', { event: 'sync' }, () => { peers = Object.keys(chan.presenceState()).length; badge(); });
-  chan.subscribe(st => { if (st === 'SUBSCRIBED') chan.track({ t: Date.now() }).catch(() => {}); });
+  const ch = chan; let first = true;
+  // Bei jeder (Wieder-)Anmeldung am Live-Kanal nachholen, was in der Zwischenzeit verpasst wurde
+  chan.subscribe(st => {
+    if (st !== 'SUBSCRIBED' || ch !== chan) return;
+    chan.track({ t: Date.now() }).catch(() => {});
+    if (first) first = false; else catchUp();
+  });
   await pull();
   await push();
 }
+// Abgleich mit der Tabelle: nur Kennung + Zeitstempel laden, geänderte Teile nachholen. Live-Hinweise können
+// verloren gehen (Standby, Funkloch, neu verbundener Kanal) – ohne diesen Abgleich bliebe ein Tablet dauerhaft
+// auf altem Stand (z. B. fehlende Fahrzeuge auf der Karte).
+let checking = false;
+async function catchUp() {
+  if (!sb || !S.e || S.e.id !== eid || checking) return;
+  checking = true;
+  try {
+    const { data, error } = await sb.from('lk_items').select('id,u').eq('room', room);
+    if (error || !data) return;
+    const ids = data.filter(r => !hashes[r.id] || hashes[r.id][1] !== r.u).map(r => r.id);
+    for (let i = 0; i < ids.length; i += 80) await pull(ids.slice(i, i + 80));
+    await push();
+  } finally { checking = false; }
+}
+setInterval(() => { if (document.visibilityState === 'visible') catchUp(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') catchUp(); });
 export function disconnect() {
   clearTimeout(timer); clearTimeout(retry);
   dropChannel(chan);
@@ -472,7 +495,9 @@ function receive(rows, fromDb = false) {
   for (const r of rows) {
     if (r.ref && !fromDb) { if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id); continue; }
     const k = hashes[r.id];
-    if (k && k[1] >= r.u) continue;
+    // Live: nur Neueres übernehmen. Aus der Tabelle: jeder andere Stand ist der gültige (dort gewinnt das letzte Speichern,
+    // auch wenn die Uhr des anderen Geräts etwas nachgeht)
+    if (k && (fromDb ? k[1] === r.u : k[1] >= r.u)) continue;
     applyRow(S.e, r);
     applied.push(r);
     hashes[r.id] = [r.deleted ? 'x' : H(r.data), r.u];
@@ -520,7 +545,7 @@ async function push() {
   setState('ok');
 }
 function scheduleRetry() { clearTimeout(retry); retry = setTimeout(() => { pull().then(push); }, 15000); }
-window.addEventListener('online', () => { if (sb) pull().then(push); });
+window.addEventListener('online', () => { if (sb) catchUp(); });
 hooks.afterPersist = schedule;
 
 // ---------------------------------------------------------------- Anzeige
