@@ -884,3 +884,4 @@ function checkJoinHash() {
 initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);
+window.__lkReady = true;   // Start-Wächter (js/boot.js): App ist vollständig gestartet
