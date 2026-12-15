@@ -473,8 +473,8 @@ export const poolCount = () => (S.e ? poolItems().length : 0);
 // Nicht zugeordnete Einheiten + Fahrzeuge der Lagekarte, die noch nicht erfasst sind
 function poolItems() {
   const e = E(), ids = new Set(['el', ...(e.sections || []).map(s => s.id)]);
-  const list = (e.forces || []).filter(f => f.status !== 'ab' && !ids.has(f.sec))
-    .map(f => ({ k: 'force:' + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || 'Einheit', sub: [f.name ? f.typ : '', stText((f.staerke || [0, 0, 0]).map(z => +z || 0)), STATUS[f.status]?.name].filter(Boolean).join(' · '), status: f.status, t: f.ankunft || f.t }));
+  const list = (e.forces || []).filter(f => f.status !== 'ab' && !ids.has(f.sec) && !carrierOf(e, f))
+    .map(f => ({ k: 'force:' + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || 'Einheit', sub: [f.name ? f.typ : '', stText((f.staerke || [0, 0, 0]).map(z => +z || 0)), STATUS[f.status]?.name, leadersOn(e, f.id).map(l => '👤 ' + leadName(l)).join(', ')].filter(Boolean).join(' · '), status: f.status, t: f.ankunft || f.t }));
   for (const o of unlinkedVehicles()) {
     const sd = symbolById(o.sym);
     list.push({ k: 'map:' + o.id, sym: o.sym, symText: o.text, title: o.label || o.text || sd.name, sub: [o.label ? (o.text || sd.name) : '', 'auf der Lagekarte'].filter(Boolean).join(' · '), status: 'vorort', t: o.t });
@@ -556,7 +556,10 @@ function logLead(e, box, isEl, was, now) {
 function wrapText(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 export function radioSVG(forExport = false) {
   const e = E(), el = e.el || {};
-  const forces = forcesOf(e).filter(f => f.status !== 'ab');
+  const all = forcesOf(e).filter(f => f.status !== 'ab');
+  // Führungskräfte auf einem Fahrzeug stehen in dessen Kasten und wandern mit ihm
+  const byId = new Map(all.map(f => [f.id, f])), riders = id => all.filter(f => f.at === id && f.id !== id);
+  const forces = all.filter(f => !(f.at && byId.has(f.at)));
   const secs = sectionsOf(e).map(s => ({ ...s, units: forces.filter(f => f.sec === s.id) }));
   const direct = forces.filter(f => f.sec === 'el');
   if (direct.length) secs.push({ id: 'el', name: 'Direkt unterstellt', color: '#8a8f98', units: direct, virtual: true });
@@ -567,8 +570,9 @@ export function radioSVG(forExport = false) {
   const CW = 236, GAP = 22, HH = 116, RH = 46, TOP = forExport ? 90 : 16;
   const n = Math.max(1, secs.length), W = Math.max(n * CW + (n - 1) * GAP + 40, 560);
   const elW = 320, elX = (W - elW) / 2, elH = 92, busY = TOP + elH + 48, colY = busY + 26;
-  const maxU = Math.max(1, ...secs.map(s => s.units.length));
-  const H = colY + HH + maxU * RH + 30;
+  const LH = 20, uh = f => RH + riders(f.id).length * LH;
+  const maxU = Math.max(RH, ...secs.map(s => s.units.reduce((a, f) => a + uh(f), 0)));
+  const H = colY + HH + maxU + 30;
   let g = '';
   // Einsatzleitung (Ablage: direkt unterstellt)
   g += `<g data-k="el:" data-drop="el:" class="tap"><rect x="${elX}" y="${TOP}" width="${elW}" height="${elH}" rx="10" fill="#ffd500" stroke="#1b1d21" stroke-width="2"/>
@@ -595,15 +599,19 @@ export function radioSVG(forExport = false) {
         <rect x="${x}" y="${colY}" width="${CW}" height="10" rx="4" fill="${s.color}"/>
         <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, 24))}</text>
         <text x="${x + 12}" y="${colY + 53}" font-size="13">${esc(wrapText(s.virtual ? '' : (s.br ? 'BR-Leiter: ' : 'EAL: ') + (s.leiter || '–'), 30))}</text>
-        <text x="${x + 12}" y="${colY + 73}" font-size="12" fill="#555">${esc(wrapText([s.pool ? '' : stText([0, 1, 2].map(k => s.units.filter(f => f.status !== 'anfahrt').reduce((a, f) => a + (+(f.staerke || [])[k] || 0), 0))), s.auftrag].filter(Boolean).join(' · '), 34))}</text>
+        <text x="${x + 12}" y="${colY + 73}" font-size="12" fill="#555">${esc(wrapText([s.pool ? '' : stText([0, 1, 2].map(k => s.units.flatMap(f => [f, ...riders(f.id)]).filter(f => f.status !== 'anfahrt').reduce((a, f) => a + (+(f.staerke || [])[k] || 0), 0))), s.auftrag].filter(Boolean).join(' · '), 34))}</text>
         ${s.pool ? '' : `<path d="M${x + 1.5} ${colY + 86} h${CW - 3} v${HH - 96} a8.5 8.5 0 0 1 -8.5 8.5 h${-(CW - 20)} a8.5 8.5 0 0 1 -8.5 -8.5 z" fill="${s.virtual ? '#f1f2f4' : '#e8f0fb'}"/>
         <text x="${x + 12}" y="${colY + 106}" font-size="13" font-weight="800" fill="${s.virtual || !s.funk ? '#8a8f98' : '#0057b8'}">📻 ${esc(wrapText(s.virtual ? 'über Führungskanal' + (el.fk ? ' ' + el.fk : '') : (s.funk || 'Kanal: –'), 28))}</text>`}</g>`;
-      s.units.forEach((f, j) => {
-        const y = colY + HH + 8 + j * RH, ab = f.status === 'anfahrt';
-        g += `<g data-k="force:${f.id}" data-drag="force:${f.id}" class="tap unit"><rect x="${x + 8}" y="${y}" width="${CW - 16}" height="${RH - 6}" rx="7" fill="${ab ? '#fff' : '#f5f6f8'}" stroke="${ab ? '#8a8f98' : '#d5d8de'}" ${ab ? 'stroke-dasharray="5 4"' : ''}/>
-          ${symbolSVG(forceSym(f), { text: symText(f) }, `x="${x + 12}" y="${y + 3}" width="34" height="34"`)}
-          <text x="${x + 52}" y="${y + 17}" font-size="13" font-weight="700">${esc(wrapText(f.name || f.typ, 24))}</text>
-          <text x="${x + 52}" y="${y + 33}" font-size="11.5" fill="#555">${esc(wrapText([f.name ? f.typ : '', stText((f.staerke || [0, 0, 0]).map(z => +z || 0)), ab ? 'Anfahrt' : '', f.funk && '📻 ' + f.funk].filter(Boolean).join(' · '), 32))}</text></g>`;
+      let y = colY + HH + 8;
+      s.units.forEach(f => {
+        const ab = f.status === 'anfahrt', rs = riders(f.id), y0 = y; y += uh(f);
+        g += `<g data-k="force:${f.id}" data-drag="force:${f.id}" class="tap unit"><rect x="${x + 8}" y="${y0}" width="${CW - 16}" height="${uh(f) - 6}" rx="7" fill="${ab ? '#fff' : '#f5f6f8'}" stroke="${ab ? '#8a8f98' : '#d5d8de'}" ${ab ? 'stroke-dasharray="5 4"' : ''}/>
+          ${symbolSVG(forceSym(f), { text: symText(f) }, `x="${x + 12}" y="${y0 + 3}" width="34" height="34"`)}
+          <text x="${x + 52}" y="${y0 + 17}" font-size="13" font-weight="700">${esc(wrapText(f.name || f.typ, 24))}</text>
+          <text x="${x + 52}" y="${y0 + 33}" font-size="11.5" fill="#555">${esc(wrapText([f.name ? f.typ : '', stText((f.staerke || [0, 0, 0]).map(z => +z || 0)), ab ? 'Anfahrt' : '', f.funk && '📻 ' + f.funk].filter(Boolean).join(' · '), 32))}</text>${rs.map((l, i) => {
+            const ly = y0 + RH - 6 + i * LH;
+            return `<g data-k="force:${l.id}" data-drag="force:${l.id}" class="tap rider"><rect x="${x + 46}" y="${ly - 2}" width="${CW - 60}" height="${LH - 2}" rx="5" fill="#fff4c2" stroke="#e0c050"/>
+              <text x="${x + 54}" y="${ly + 12}" font-size="12" font-weight="700">👤 ${esc(wrapText(leadName(l), 26))}</text></g>`; }).join('')}</g>`;
       });
       g += '</g>';
     });
