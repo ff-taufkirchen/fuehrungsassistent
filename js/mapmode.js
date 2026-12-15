@@ -72,6 +72,7 @@ export function openMap() {
   // Gespeicherten Ausschnitt VOR invalidateSize merken: das löst bei geänderter Fenstergröße ein moveend aus,
   // das sonst den Ausschnitt des vorigen Einsatzes in den neuen speichern würde
   const c0 = m.center ? [...m.center] : null, z0 = m.zoom;
+  defaultView = false;
   skipSave = true;
   map.invalidateSize();   // Karte war evtl. ausgeblendet – sonst landet der Mittelpunkt versetzt
   m.center = c0; m.zoom = z0;
@@ -82,7 +83,9 @@ export function openMap() {
     const b = L.latLngBounds(m.objects.flatMap(o => (o.ll ? [o.ll] : o.pts)));
     map.invalidateSize(); map.fitBounds(b, { animate: false, padding: [60, 60], maxZoom: 18 });
   }
-  else map.setView([51.16, 10.45], 6, { animate: false });
+  // Einsatz von einem anderen Gerät (z. B. iPhone) ohne eigenen Kartenausschnitt: zum Einsatzort aus dem Abgleich
+  else if (S.e.ziel) { skipSave = false; map.invalidateSize(); map.setView(S.e.ziel, 18, { animate: false }); }
+  else { map.setView([51.16, 10.45], 6, { animate: false }); defaultView = true; }
   setBase(m.base || 'hybrid');
   if (imgLayer) { map.removeLayer(imgLayer); imgLayer = null; }
   setTool('select');
@@ -90,6 +93,17 @@ export function openMap() {
   render();
   preloadHyd(S.e.ziel || (S.e.map.center && (S.e.map.zoom ?? 0) >= 15 ? S.e.map.center : null));
   hydSoon();
+}
+// Steht die Karte noch auf der Deutschland-Übersicht und kommen Einsatzort/Zeichen erst danach per Abgleich an
+// (Einsatz wurde auf einem anderen Gerät angelegt), jetzt dorthin springen – einmal je Einsatz.
+let defaultView = false;
+const locTried = new Set();
+function ensurePlace() {
+  if (!defaultView || !S.e || S.view || document.body.dataset.mode !== 'map' || S.e.map.center) return;
+  const m = S.e.map;
+  if (m.objects.length) { defaultView = false; skipSave = false; map.fitBounds(L.latLngBounds(m.objects.flatMap(o => (o.ll ? [o.ll] : o.pts))), { animate: false, padding: [60, 60], maxZoom: 18 }); }
+  else if (S.e.ziel) { defaultView = false; skipSave = false; map.setView(S.e.ziel, 18, { animate: false }); preloadHyd(S.e.ziel); }
+  else if (S.e.ort && !locTried.has(S.e.id)) { defaultView = false; locateEinsatz(S.e.ort); }
 }
 export function resizeMap() { if (inited) map.invalidateSize(); }
 
@@ -569,6 +583,7 @@ export function render() {
   if (wb) wb.innerHTML = windBadge(S.e.weather);
   renderBRPanel();
   renderLog();
+  ensurePlace();
 }
 
 // ---------------------------------------------------------------- Seitenleiste Bereitstellungsraum
@@ -1007,6 +1022,7 @@ export function navDlg(e = S.e) {
 
 // Einsatzort automatisch anfahren (beim ersten Öffnen eines neuen Einsatzes mit Adresse)
 export async function locateEinsatz(q) {
+  if (S.e) locTried.add(S.e.id);
   if (!q || navigator.onLine === false) return false;
   for (const v of [...new Set(searchVariants(q))]) {
     try {
