@@ -10,6 +10,7 @@ import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
 import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
+import { initSaver, SAVER_OPTS } from './saver.js';
 import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
@@ -162,6 +163,7 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
 $('#plansBtn').addEventListener('click', () => planLibDlg());
 initPreview();
 initHomeInfo();
+initSaver();
 window.addEventListener('lk:plans', () => renderMenu());
 $('#joinBtn').addEventListener('click', async () => {
   const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen');
@@ -650,6 +652,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
       <button class="list-btn" data-a="sb">Supabase-Verbindung einrichten…</button>
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+      <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map(m => `<option value="${m}" ${(prefs.saverMin ?? 5) === m ? 'selected' : ''}>${m ? `nach ${m} min` : 'aus'}</option>`).join('')}</select></label>
     </div>
     <h4 class="list-head">Hilfe und App</h4>
     <div class="list">
@@ -664,7 +667,7 @@ function settingsDlg(inE) {
     el.innerHTML = st.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st.open ? ` <span class="badge">${st.open} offen</span>` : ''}</button>`
       : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : st.why ? `<div class="hint">${esc(st.why)}</div>` : ''; };
   fbSlot(); fbRefresh().then(fbSlot);
-  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } });
+  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } });
   sh.body.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     sh.close();
@@ -788,7 +791,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '80';
+export const APP_VERSION = '81';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
