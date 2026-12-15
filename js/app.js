@@ -630,6 +630,7 @@ $('#exportBtn').addEventListener('click', () => {
 $('#eTitle').addEventListener('click', editMeta);
 $('#menuBtn').addEventListener('click', () => settingsDlg(true));
 $('#homeMenuBtn')?.addEventListener('click', () => settingsDlg(false));
+document.addEventListener('click', e => { if (e.target.closest('#unitChip [data-veh]')) vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } }); });
 window.addEventListener('lk:unit', () => renderMenu());
 // Einstellungen: im Einsatz mit allen Punkten, auf der Startseite nur die allgemeinen
 function settingsDlg(inE) {
@@ -676,7 +677,7 @@ function settingsDlg(inE) {
     if (a === 'meta') editMeta();
     if (a === 'rec') recordDlg();
     if (a === 'unit') unitDlg();
-    if (a === 'veh') vehicleDlg(ok => ok && vehAsSaved());
+    if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
     if (a === 'json') exportJSON(S.e);
     if (a === 'help') help();
     if (a === 'dsgvo') privacy();
