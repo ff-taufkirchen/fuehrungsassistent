@@ -233,20 +233,18 @@
     const data = FIELDS.filter(([k]) => e[k]);
     app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div></div>
       <div class="row">${open ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
-    <div class="cols"><div class="lcol"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
+    <div class="stack"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
       <div class="grid" id="grid"></div></section>
-      <section class="card" id="messcard"></section></div>
-    <aside>
       <section class="card"><h3>Einsatztagebuch</h3>
-        <textarea id="nt" rows="3" class="mt" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
-        <input type="text" id="nb" class="mt" placeholder="Bemerkung (optional)" autocomplete="off">
-        <p class="small mut m0 mt">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p>
-        <div class="row mt"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
+        <div class="tlin"><textarea id="nt" rows="3" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
+        <div class="tlside"><input type="text" id="nb" placeholder="Bemerkung (optional)" autocomplete="off">
+        <div class="row"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
+        <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>
         <ol class="tl" id="tl"></ol></section>
-      <section class="card" id="upcard"></section>
-    </aside></div>
-    <section class="card mt edata"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
-      ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>`;
+      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
+        ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
+      <section class="card" id="messcard"></section>
+      <section class="card" id="upcard"></section></div>`;
     renderGrid(); renderTL(); renderMess(); renderUpload();
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
