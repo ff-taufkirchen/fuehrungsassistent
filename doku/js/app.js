@@ -233,7 +233,8 @@
       <div class="row">${open ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
     <div class="cols"><div class="lcol"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3>
       <label class="btn n">Foto aufnehmen<input type="file" accept="image/*" capture="environment" hidden id="cam"></label></div>
-      <div class="grid" id="grid"></div></section></div>
+      <div class="grid" id="grid"></div></section>
+      <section class="card" id="messcard"></section></div>
     <aside>
       <section class="card"><h3>Einsatztagebuch</h3>
         <textarea id="nt" rows="3" class="mt" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
@@ -244,8 +245,7 @@
       <section class="card"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
         ${data.length ? `<dl>${data.map(([k, l]) => `<dt>${l}</dt><dd>${esc(e[k])}</dd>`).join('')}</dl>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
       <section class="card" id="upcard"></section>
-    </aside></div>
-    <section class="card mt" id="messcard"></section>`;
+    </aside></div>`;
     renderGrid(); renderTL(); renderMess(); renderUpload();
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
@@ -287,7 +287,7 @@
   function renderTL() {
     const tl = $('#tl');
     cur.notes.sort((a, b) => a.ts - b.ts);
-    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
     tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(cur.notes.find(n => n.id === b.dataset.t)));
     tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen'))) return; await DB.del('notizen', b.dataset.n); cur.notes = cur.notes.filter(n => n.id !== b.dataset.n); renderTL(); });
   }
