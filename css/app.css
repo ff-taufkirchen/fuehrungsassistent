@@ -211,6 +211,12 @@ body.log-open .panel { width: min(380px, 42vw); }
   .toolbar { width: 64px; }
   .tool span { font-size: 10px; }
   body.log-open .panel { position: absolute; right: 0; top: 0; bottom: 0; width: 100%; z-index: 900; }
+  /* Startseite: Knöpfe umbrechen, „Neuer Einsatz“ zuerst und gut erreichbar */
+  .brand { min-width: 0; gap: 10px; } .brand .bt { min-width: 0; padding-left: 10px; } .brand img.ff-logo { height: 34px; max-width: 140px; }
+  .brand h1 { font-size: 19px; } .brand p { font-size: 12px; }
+  .home-actions { flex-wrap: wrap; width: 100%; }
+  .home-actions .btn { flex: 1 1 auto; }
+  .home-actions #newBtn { order: -1; flex-basis: 100%; }
 }
 
 .sub { margin: 16px 0 2px; font-size: 15px; }

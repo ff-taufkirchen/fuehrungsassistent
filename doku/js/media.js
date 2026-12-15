@@ -125,8 +125,51 @@
   /* ---------- PDF-Bericht ---------- */
   const WIN = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
   const safe = s => String(s ?? '').replace(/[\u2028\u2029\t]/g, ' ').replace(/./gsu, ch => { const c = ch.codePointAt(0); return c === 10 || (c >= 32 && c < 127) || (c >= 160 && c <= 255) || WIN.includes(ch) ? ch : (ch === '\u2192' ? '->' : '?'); });
-  M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb' }) => {
-    const MESS = mode === 'mess', DOCN = MESS ? 'Messprotokoll' : 'Einsatztagebuch';
+  // Weitere Protokolle (Doku → „Protokoll einfügen“). Feld: [key, Bezeichnung, Art, Hinweis/Optionen]
+  // Arten: text, area, select, check, head (Zwischenüberschrift), table (Messreihe mit Uhrzeit)
+  M.PROT = {
+    lb: { name: 'Lagebesprechung', sub: 'Protokoll Lagebesprechung', fields: [
+      ['ort', 'Ort der Besprechung', 'text', 'z. B. ELW, Einsatzleitung'],
+      ['leitung', 'Leitung', 'text', 'Name / Funktion'],
+      ['teilnehmer', 'Teilnehmer', 'area', 'Namen, Funktionen, Abschnitte'],
+      ['lage', 'Lage (Schaden, Gefahren)', 'area', 'Was ist passiert, welche Gefahren bestehen?'],
+      ['kraefte', 'Eigene Kräfte und Mittel', 'area', 'Wer ist vor Ort, was ist im Anmarsch?'],
+      ['beurteilung', 'Beurteilung', 'area', 'Gefahrenschwerpunkte, Möglichkeiten, Dringlichkeit'],
+      ['entschluss', 'Entschluss / Einsatzziel', 'area'],
+      ['auftraege', 'Aufträge', 'area', 'je Zeile: Einheit / Abschnitt – Auftrag'],
+      ['nachf', 'Nachforderungen / Meldungen an die Leitstelle', 'area'],
+      ['naechste', 'Nächste Lagebesprechung', 'text', 'z. B. 14:30 Uhr'],
+    ] },
+    hv: { name: 'Hochvoltspeicher', sub: 'Protokoll Hochvoltspeicher (Elektro-/Hybridfahrzeug)', fields: [
+      ['_h1', 'Fahrzeug', 'head'],
+      ['fzg', 'Hersteller / Modell', 'text'],
+      ['kz', 'Kennzeichen', 'text'],
+      ['antrieb', 'Antriebsart', 'select', ['', 'Elektro (BEV)', 'Plug-in-Hybrid (PHEV)', 'Hybrid (HEV)', 'Brennstoffzelle (FCEV)', 'unklar']],
+      ['rk', 'Rettungskarte gesichtet', 'check'],
+      ['_h2', 'Sicherung', 'head'],
+      ['s_roll', 'Gegen Wegrollen gesichert', 'check'],
+      ['s_zuend', 'Zündung / Fahrbereitschaft aus', 'check'],
+      ['s_key', 'Schlüssel mind. 5 m entfernt', 'check'],
+      ['s_12v', '12-V-Batterie abgeklemmt', 'check'],
+      ['s_hv', 'HV-System getrennt (laut Rettungskarte)', 'check'],
+      ['_h3', 'Zustand Hochvoltspeicher', 'head'],
+      ['schaden', 'Hochvoltspeicher beschädigt', 'select', ['', 'nein', 'ja', 'unklar']],
+      ['z_rauch', 'Rauch / Dampf', 'check'],
+      ['z_ger', 'Zischen / Knallen', 'check'],
+      ['z_fl', 'Flüssigkeitsaustritt', 'check'],
+      ['z_brand', 'Brand / Funkenflug', 'check'],
+      ['temp', 'Temperaturmessungen (Wärmebildkamera)', 'table', [['ort', 'Messstelle'], ['c', '°C'], ['bem', 'Bemerkung']]],
+      ['_h4', 'Maßnahmen und Übergabe', 'head'],
+      ['mass', 'Maßnahmen', 'area', 'z. B. Kühlen mit Wasser, Abdecken, Löschcontainer'],
+      ['wasser', 'Löschwasser ca. (Liter)', 'text'],
+      ['ueberg', 'Übergabe an', 'text', 'z. B. Abschleppdienst, Polizei, Halter'],
+      ['hinweis', 'Hinweis auf Brandgefahr gegeben (im Freien mit Abstand abstellen)', 'check'],
+      ['bem', 'Bemerkung', 'area'],
+    ] },
+  };
+  M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null }) => {
+    const MESS = mode === 'mess', PR = mode === 'prot' && prot ? prot : null, PT = PR ? M.PROT[PR.type] : null, ETB = !MESS && !PR;
+    const DOCN = MESS ? 'Messprotokoll' : PT ? 'Protokoll ' + PT.name : 'Einsatztagebuch';
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle(safe(`${e.uebung ? 'Übung – ' : ''}${DOCN} ${e.nr || fD(e.start)}`)); doc.setAuthor(safe(settings.wehr || '')); doc.setCreator('Einsatzdoku'); doc.setProducer('Einsatzdoku');
@@ -154,7 +197,7 @@
       page.drawRectangle({ x: 0, y: PH - 78, width: PW, height: 78, color: NAVY });
       page.drawRectangle({ x: 0, y: PH - 82, width: PW, height: 4, color: RED });
       if (logo) { const s = 46 / logo.height; page.drawImage(logo, { x: ML, y: PH - 62, width: logo.width * s, height: 46 }); }
-      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : 'mit Fotodokumentation';
+      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : 'Elektro-/Hybridfahrzeug') : 'mit Fotodokumentation';
       page.drawText(t1, { x: PW - MR - B.widthOfTextAtSize(t1, 18), y: PH - 40, size: 18, font: B, color: rgb(1, 1, 1) });
       page.drawText(t2, { x: PW - MR - R.widthOfTextAtSize(t2, 11), y: PH - 57, size: 11, font: R, color: rgb(.85, .89, .94) });
     };
@@ -174,7 +217,7 @@
       lines.forEach((l, i) => page.drawText(l, { x: ML + 130, y: y - 11 - i * 14, size: 10.5, font: R, color: INK }));
       y -= h; page.drawLine({ start: { x: ML, y: y + 3 }, end: { x: PW - MR, y: y + 3 }, thickness: .4, color: LINE });
     }
-    if (!MESS) {
+    if (ETB) {
     // Einsatztagebuch als Tabelle: Lfd. Nr. | Datum / Uhrzeit | Eintrag | Bemerkung
     heading('Einsatztagebuch');
     const rows2 = [
@@ -244,8 +287,43 @@
         MX.forEach(x => page.drawLine({ start: { x, y: top }, end: { x, y }, thickness: .5, color: LINE }));
       });
     }
+    // Weitere Protokolle (Lagebesprechung, Hochvoltspeicher): Felder nach M.PROT
+    if (PR) {
+      const V = PR.v || {};
+      heading(`${PT.name} – begonnen ${fDT(PR.ts)} Uhr`);
+      const row = (k, v) => {
+        const lines = wrap(v, R, 10.5, CW - 170); const h = lines.length * 14 + 6; need(h);
+        for (const [i, l] of wrap(k, R, 10, 160).entries()) page.drawText(l, { x: ML, y: y - 11 - i * 12, size: 10, font: R, color: MUT });
+        lines.forEach((l, i) => page.drawText(l, { x: ML + 170, y: y - 11 - i * 14, size: 10.5, font: R, color: INK }));
+        y -= Math.max(h, wrap(k, R, 10, 160).length * 12 + 6); page.drawLine({ start: { x: ML, y: y + 3 }, end: { x: PW - MR, y: y + 3 }, thickness: .4, color: LINE });
+      };
+      for (const [k, l, kind, opt] of PT.fields) {
+        if (kind === 'head') { heading(l); continue; }
+        if (kind === 'check') { row(l, V[k] ? 'ja' : 'nein'); continue; }
+        if (kind === 'table') {
+          const list = (PR.rows && PR.rows[k]) || [];
+          heading(l, 40);
+          if (!list.length) { need(16); page.drawText('keine Messungen', { x: ML, y: y - 11, size: 9.5, font: I, color: MUT }); y -= 16; continue; }
+          const cols = [['_t', 'Zeit'], ...opt], TW = [56, 0, 60, 170]; TW[1] = CW - TW[0] - TW[2] - TW[3];
+          const TX = TW.reduce((a, w, i) => (a.push(a[i] + w), a), [ML]);
+          const th = () => { page.drawRectangle({ x: ML, y: y - 18, width: CW, height: 18, color: NAVY }); cols.forEach((c, i) => page.drawText(safe(c[1]), { x: TX[i] + 4, y: y - 13, size: 8.5, font: B, color: rgb(1, 1, 1) })); y -= 18; };
+          need(40); th();
+          for (const r of list) {
+            const cells = [fT(r.ts), r.ort || '', r.c || '', r.bem || ''].map((t, i) => wrap(t, R, 9, TW[i] - 8));
+            const h = Math.max(...cells.map(c => c.length)) * 11.5 + 8;
+            if (y - h < BOT) { newPage(); th(); }
+            const top = y;
+            cells.forEach((c, i) => c.forEach((t, j) => page.drawText(t, { x: TX[i] + 4, y: top - 12 - j * 11.5, size: 9, font: i === 0 ? B : R, color: INK })));
+            y -= h; page.drawLine({ start: { x: ML, y }, end: { x: ML + CW, y }, thickness: .5, color: LINE });
+            TX.forEach(x => page.drawLine({ start: { x, y: top }, end: { x, y }, thickness: .5, color: LINE }));
+          }
+          continue;
+        }
+        if (V[k]) row(l, V[k]);
+      }
+    }
     // Lage aus der Lagekarte: Stärkemeldung, Wetter, Lagekarte, Grundriss, Funkskizze
-    if (!MESS && e.lage) {
+    if (ETB && e.lage) {
       const Lg = e.lage, st = Lg.staerke;
       if (st && st.rows && st.rows.length) {
         heading('Stärkemeldung', 60);
@@ -281,7 +359,7 @@
         } catch (err) {}
       }
     }
-    if (!MESS) {
+    if (ETB) {
     // Unterschriften (Einsatzleiter, Tagebuchführer)
     y -= 16; need(118);
     page.drawText('Am Ende des Einsatzes unterschreiben der Einsatzleiter und der Tagebuchführer das Dokument auf Richtigkeit.', { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;

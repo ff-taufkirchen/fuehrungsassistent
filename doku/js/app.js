@@ -9,6 +9,8 @@
   ];
   // Piktogramm: Hausnummernschild + Kfz-Kennzeichen
   const PICTO = '<svg viewBox="0 0 120 92" aria-hidden="true" focusable="false"><rect x="32" y="4" width="56" height="38" rx="6" fill="#1f4fa3"/><rect x="36" y="8" width="48" height="30" rx="4" fill="none" stroke="#fff" stroke-width="2"/><text x="60" y="32" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="22" fill="#fff">12</text><rect x="4" y="52" width="112" height="34" rx="5" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="5.25" y="53.25" width="16" height="31.5" rx="4" fill="#0a3c9c"/><text x="13.3" y="80" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="9" fill="#fff">D</text><text x="69" y="77" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="21" fill="#111">ED F 112</text></svg>';
+  // Piktogramm: Kamera (Kachel „Foto aufnehmen“)
+  const CAM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.8"/><circle cx="17.6" cy="9" r=".6" fill="currentColor"/></svg>';
   const FIELDS = [['nr', 'Einsatznummer'], ['alarm', 'Alarmzeit'], ['schlagwort', 'Schlagwort'], ['stichwort', 'Stichwort'], ['strasse', 'Straße'], ['ort', 'Ort'], ['objekt', 'Abschnitt / Objekt'], ['mitteiler', 'Mitteiler'], ['einsatzmittel', 'Einsatzmittel', 'w'], ['bemerkung', 'Bemerkung', 'w']];
   // Logo und Name der Feuerwehr sind fest eingebaut
   const LOGO = 'icons/logo.png', WEHR = 'Freiwillige Feuerwehr Taufkirchen (Vils)';
@@ -153,8 +155,7 @@
         settings: async () => { if (await requirePin('Die Einstellungen der Dokumentation sind mit der PIN geschützt.')) settings(); },
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
-          const b = document.querySelector('#close');
-          if (b) { b.click(); return true; }
+          if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
           // Schon in der Doku abgeschlossen: Lagekarte trotzdem als abgeschlossen markieren
           if (LK.onClosed) LK.onClosed(lkId);
           return false;
@@ -230,23 +231,22 @@
     cur = { e, fotos, notes }; const open = e.status === 'offen';
     const data = FIELDS.filter(([k]) => e[k]);
     app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div></div>
-      <div class="row">${open ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
-    <div class="cols"><div class="lcol"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3>
-      <label class="btn n">Foto aufnehmen<input type="file" accept="image/*" capture="environment" hidden id="cam"></label></div>
-      <div class="grid" id="grid"></div></section></div>
-    <aside>
+      <div class="row">${open && !(LK && e.lk && LK.canClose && !LK.canClose()) ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
+    <div class="stack"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
+      <div class="grid" id="grid"></div></section>
       <section class="card"><h3>Einsatztagebuch</h3>
-        <textarea id="nt" rows="3" class="mt" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
-        <input type="text" id="nb" class="mt" placeholder="Bemerkung (optional)" autocomplete="off">
-        <p class="small mut m0 mt">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p>
-        <div class="row mt"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
+        <div class="tlin"><textarea id="nt" rows="3" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
+        <div class="tlside"><input type="text" id="nb" placeholder="Bemerkung (optional)" autocomplete="off">
+        <div class="row"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
+        <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>
         <ol class="tl" id="tl"></ol></section>
-      <section class="card"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
-        ${data.length ? `<dl>${data.map(([k, l]) => `<dt>${l}</dt><dd>${esc(e[k])}</dd>`).join('')}</dl>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
-      <section class="card" id="upcard"></section>
-    </aside></div>
-    <section class="card mt" id="messcard"></section>`;
-    renderGrid(); renderTL(); renderMess(); renderUpload();
+      <section class="card" id="protcard"></section>
+      <section class="card" id="messcard" hidden></section>
+      <div class="stack" id="protlist"></div>
+      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
+        ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
+      <section class="card" id="upcard"></section></div>`;
+    renderGrid(); renderTL(); renderProtCard(); renderMess(); renderProts(); renderUpload();
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
       busy.cam = 1; toast('Foto wird gespeichert …', 1500);
@@ -258,11 +258,8 @@
     app.querySelectorAll('[data-shot]').forEach(i => i.onchange = ev => take(ev, SHOTS.find(s => s.k === i.dataset.shot)));
     $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); cur.notes.push(await Repo.addNotiz(id, t, $('#nb').value.trim())); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
     $('#edit').onclick = () => dataDialog(false);
-    if (open) $('#close').onclick = async () => {
-      const miss = SHOTS.filter(s => s.req && !cur.fotos.some(f => f.tag === s.k));
-      if (miss.length && !(await ask('Pflichtfoto fehlt', 'Trotzdem abschließen', `Es gibt noch kein Foto: ${miss.map(s => s.t).join(', ')}.`))) return;
-      dataDialog(true);
-    };
+    // In der Gesamt-App läuft der Knopf über denselben Abschluss wie Startmenü/Einstellungen der Lagekarte
+    if ($('#close')) $('#close').onclick = () => (LK && e.lk && LK.close ? LK.close() : closeFlow());
     $('#del').onclick = async () => {
       const sub = e.status === 'hochgeladen' ? 'Der Einsatz liegt bereits in OneDrive.' : 'Achtung: Dieser Einsatz ist noch nicht in OneDrive!';
       if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', sub))) return;
@@ -274,6 +271,7 @@
   async function renderGrid() {
     const g = $('#grid'), sh = SHOTS[0], has = cur.fotos.some(f => f.tag === sh.k);
     g.innerHTML = (has ? '' : `<label class="ph shotph"><input type="file" accept="image/*" capture="environment" hidden data-shot="${sh.k}"><span class="pic">${PICTO}</span><span class="pm"><b>${esc(sh.t)} fotografieren</b> <span class="pill">Pflicht</span><span class="small mut">${esc(sh.h)}</span></span></label>`)
+      + `<label class="ph camph"><input type="file" accept="image/*" capture="environment" hidden id="cam"><span class="pic">${CAM}</span><span class="pm"><b>Foto aufnehmen</b><span class="small mut">${cur.fotos.length ? 'Weiteres Foto vom Einsatz' : 'Noch kein Foto – antippen, um die Kamera zu öffnen'}</span></span></label>`
       + cur.fotos.map(f => `<article class="ph" data-id="${esc(f.id)}"><button class="thumb" data-a="big" aria-label="Foto ${f.nr} groß anzeigen"><img alt=""><span class="nr">${p3(f.nr)}</span>${f.tag === sh.k ? `<span class="tagb" title="${esc(sh.t)}">${PICTO}</span>` : ''}</button>
       <div class="pm"><small class="mut">${fDT(f.ts)} Uhr</small><textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div></div></article>`).join('');
     for (const el of g.querySelectorAll('article.ph')) {
@@ -287,7 +285,7 @@
   function renderTL() {
     const tl = $('#tl');
     cur.notes.sort((a, b) => a.ts - b.ts);
-    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
     tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(cur.notes.find(n => n.id === b.dataset.t)));
     tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen'))) return; await DB.del('notizen', b.dataset.n); cur.notes = cur.notes.filter(n => n.id !== b.dataset.n); renderTL(); });
   }
@@ -309,14 +307,8 @@
   }
   async function renderMess() {
     const c = $('#messcard'), e = cur.e; if (!c) return;
-    if (!e.mess) {
-      c.innerHTML = `<div class="cardh m0"><h3>Messprotokoll</h3><button class="btn n" id="mnew">Messprotokoll anlegen</button></div><p class="small mut m0 mt">Für Messungen mit dem Mehrgasmessgerät (O2, CO, H2S, Ex). Wird als eigene PDF-Datei abgelegt.</p>`;
-      $('#mnew').onclick = async () => {
-        const n = await Repo.addNotiz(e.id, 'Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll'); cur.notes.push(n);
-        e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: n.id, lastNote: null }; await Repo.saveEinsatz(e); renderTL(); renderMess();
-      };
-      return;
-    }
+    c.hidden = !e.mess;
+    if (!e.mess) { c.innerHTML = ''; return; }
     const M = e.mess, L = lim(), orte = [...new Set(M.list.slice().reverse().map(r => r.ort))];
     // Räume aus dem Grundriss der Lagekarte (nur wenn die Doku dort geöffnet ist)
     let rooms = []; try { rooms = (LK && LK.rooms ? LK.rooms() : []).map(r => ({ ort: `${r.label || r.nr} (${r.floor})`, search: r.search })); } catch (err) {}
@@ -354,6 +346,97 @@
       await syncLastNote(); await Repo.saveEinsatz(e); renderTL(); renderMess();
     });
   }
+
+  // Abschluss: Pflichtfoto prüfen, dann Abschlussdialog (Fax, Daten, Unterschriften)
+  async function closeFlow() {
+    const miss = SHOTS.filter(s => s.req && !cur.fotos.some(f => f.tag === s.k));
+    if (miss.length && !(await ask('Pflichtfoto fehlt', 'Trotzdem abschließen', `Es gibt noch kein Foto: ${miss.map(s => s.t).join(', ')}.`))) return;
+    dataDialog(true);
+  }
+  /* ---------- Protokoll einfügen: Messprotokoll, Lagebesprechung, Hochvoltspeicher ---------- */
+  const PROT = Media.PROT;
+  const PCHOICE = [
+    ['mess', 'Messprotokoll', 'Mehrgasmessgerät: O2, CO, H2S, Ex – Messungen mit Uhrzeit und Messort'],
+    ['lb', 'Lagebesprechung', 'Teilnehmer, Lage, Beurteilung, Entschluss, Aufträge, nächste Besprechung'],
+    ['hv', 'Hochvoltspeicher', 'Elektro-/Hybridfahrzeug: Sicherung, Zustand Akku, Temperaturmessungen, Übergabe'],
+  ];
+  function renderProtCard() {
+    const c = $('#protcard'), e = cur.e; if (!c) return;
+    const n = (e.mess ? 1 : 0) + (e.prots || []).length;
+    c.innerHTML = `<div class="cardh m0"><h3>Protokolle${n ? ` (${n})` : ''}</h3>${e.locked ? '' : '<button class="btn n" id="pnew">Protokoll einfügen</button>'}</div>
+      <p class="small mut m0 mt">Messprotokoll, Lagebesprechung oder Hochvoltspeicher. Jedes Protokoll wird als eigene PDF-Datei im Einsatzordner abgelegt; im Einsatztagebuch steht ein Hinweis.</p>`;
+    if ($('#pnew')) $('#pnew').onclick = () => {
+      const m = modal(`<h2>Protokoll einfügen</h2><div class="pchoice">${PCHOICE.map(([k, t, h]) => `<button class="pch" data-p="${k}" ${k === 'mess' && e.mess ? 'disabled' : ''}><b>${t}</b><span class="small mut">${k === 'mess' && e.mess ? 'schon angelegt – siehe unten' : h}</span></button>`).join('')}</div><div class="row end"><button class="btn g" data-x>Abbrechen</button></div>`);
+      m.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => { m.remove(); await addProt(b.dataset.p); });
+    };
+  }
+  async function addProt(k) {
+    const e = cur.e;
+    if (k === 'mess') {
+      const n = await Repo.addNotiz(e.id, 'Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll'); cur.notes.push(n);
+      e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: n.id, lastNote: null }; await Repo.saveEinsatz(e);
+      renderTL(); renderProtCard(); renderMess(); $('#messcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+    }
+    const P = PROT[k], ts = Date.now();
+    const n = await Repo.addNotiz(e.id, k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`); cur.notes.push(n);
+    const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: n.id };
+    (e.prots ||= []).push(pr); await Repo.saveEinsatz(e);
+    renderTL(); renderProtCard(); renderProts(pr.id);
+    document.querySelector(`[data-prot="${pr.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderProts(openId) {
+    const box = $('#protlist'), e = cur.e; if (!box) return;
+    const was = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.prot));
+    box.innerHTML = (e.prots || []).map(pr => {
+      const P = PROT[pr.type]; if (!P) return '';
+      const V = pr.v || {}, ro = e.locked ? 'disabled' : '';
+      const f = P.fields.map(([k, l, kind, opt]) => {
+        if (kind === 'head') return `<h4 class="ph4 w">${esc(l)}</h4>`;
+        if (kind === 'text') return `<label>${esc(l)}<input type="text" data-k="${k}" value="${esc(V[k] || '')}" placeholder="${esc(opt || '')}" autocomplete="off" ${ro}></label>`;
+        if (kind === 'area') return `<label class="w">${esc(l)}<textarea rows="2" data-k="${k}" placeholder="${esc(opt || '')}" ${ro}>${esc(V[k] || '')}</textarea></label>`;
+        if (kind === 'select') return `<label>${esc(l)}<select data-k="${k}" ${ro}>${opt.map(o => `<option value="${esc(o)}" ${V[k] === o ? 'selected' : ''}>${esc(o || '– wählen –')}</option>`).join('')}</select></label>`;
+        if (kind === 'check') return `<label class="pchk"><input type="checkbox" data-k="${k}" ${V[k] ? 'checked' : ''} ${ro}> ${esc(l)}</label>`;
+        if (kind === 'table') { const list = (pr.rows || {})[k] || [];
+          return `<div class="step w"><b>${esc(l)}</b>
+            ${ro ? '' : `<div class="fg">${opt.map(([ck, cl]) => `<label>${esc(cl)}<input type="text" data-tc="${ck}" ${ck === 'c' ? 'inputmode="decimal"' : ''} autocomplete="off"></label>`).join('')}</div>
+            <div class="row"><button class="btn n" data-tadd="${k}">Messung mit Uhrzeit speichern</button></div>`}
+            ${list.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Zeit</th>${opt.map(([, cl]) => `<th>${esc(cl)}</th>`).join('')}<th></th></tr></thead><tbody>${list.map(r => `<tr><td>${fT(r.ts)}</td>${opt.map(([ck]) => `<td>${esc(r[ck] || '')}</td>`).join('')}<td>${ro ? '' : `<button class="x" data-tdel="${k}:${esc(r.id)}" aria-label="Messung löschen">✕</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mut m0">Noch keine Messungen.</p>'}</div>`; }
+        return '';
+      }).join('');
+      const open = pr.id === openId || was.has(pr.id) || (!openId && !was.size && pr === e.prots[e.prots.length - 1]);
+      return `<details class="card prot" data-prot="${pr.id}" ${open ? 'open' : ''}><summary class="cardh m0"><h3>${esc(P.name)} <span class="small mut">${fT(pr.ts)} Uhr</span></h3><span class="small mut">${esc(P.sub)}</span></summary>
+        <div class="fg mt">${f}</div>${ro ? '' : `<div class="row end mt"><button class="btn sm g" data-pdel="${pr.id}">Protokoll löschen</button></div>`}</details>`;
+    }).join('');
+    box.hidden = !(e.prots || []).length;
+    for (const d of box.querySelectorAll('[data-prot]')) {
+      const pr = e.prots.find(x => x.id === d.dataset.prot); let tm;
+      const save = () => { clearTimeout(tm); tm = setTimeout(() => Repo.saveEinsatz(e), 300); };
+      d.querySelectorAll('[data-k]').forEach(i => i.addEventListener(i.type === 'checkbox' || i.tagName === 'SELECT' ? 'change' : 'input', () => { pr.v[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value; save(); }));
+      d.querySelectorAll('[data-tadd]').forEach(b => b.onclick = async () => {
+        const k = b.dataset.tadd, st0 = b.closest('.step'), r = { id: C.uid(), ts: Date.now() }; let any = false;
+        st0.querySelectorAll('[data-tc]').forEach(i => { r[i.dataset.tc] = i.value.trim(); if (r[i.dataset.tc]) any = true; });
+        if (!any) return toast('Bitte mindestens einen Wert eintragen.');
+        ((pr.rows ||= {})[k] ||= []).push(r); await Repo.saveEinsatz(e); renderProts(pr.id);
+      });
+      d.querySelectorAll('[data-tdel]').forEach(b => b.onclick = async () => {
+        if (!(await ask('Messung löschen?', 'Löschen'))) return;
+        const [k, id] = b.dataset.tdel.split(':'); pr.rows[k] = pr.rows[k].filter(x => x.id !== id); await Repo.saveEinsatz(e); renderProts(pr.id);
+      });
+      const del = d.querySelector('[data-pdel]');
+      if (del) del.onclick = async () => {
+        if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
+        e.prots = e.prots.filter(x => x.id !== pr.id);
+        if (pr.note) { await DB.del('notizen', pr.note); cur.notes = cur.notes.filter(x => x.id !== pr.note); }
+        await Repo.saveEinsatz(e); renderTL(); renderProtCard(); renderProts();
+      };
+    }
+  }
+  const protFiles = async (e, settings, logoPng) => {
+    const out = [];
+    for (const pr of e.prots || []) { const P = PROT[pr.type]; if (!P) continue;
+      out.push({ name: `${filePrefix(e)}_${P.name}_${fT(pr.ts).replace(':', '')}.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'prot', prot: pr }) }); }
+    return out;
+  };
 
   const localInput = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
   function timeDialog(n) {
@@ -447,7 +530,7 @@
     else if (!Cloud.ready()) body = '<p class="m0">OneDrive ist noch nicht eingerichtet (Einstellungen).</p>';
     else if (!s.in) body = '<p class="m0">Für den Upload bitte bei OneDrive anmelden.</p><button class="btn p mt" id="login">Bei OneDrive anmelden</button>';
     else body = `<p class="m0 mut">Ziel: ${esc(cfg().folder)}/${esc(folderName(e))}</p><button class="btn p mt" id="upnow" ${busy[e.id] ? 'disabled' : ''}>Jetzt hochladen</button>`;
-    if (!e.locked) body += `<div class="row mt"><button class="btn" id="zipnow" ${busy['zip' + e.id] ? 'disabled' : ''}>${e.status === 'offen' ? 'Zwischenstand als ZIP speichern' : 'Einsatzordner als ZIP speichern'}</button></div><p class="small mut m0">Gleicher Ordner wie in OneDrive (Fotos mit Wasserzeichen, Einsatztagebuch, Messprotokoll) – zum Speichern auf dem iPad, z. B. in „Dateien“.</p>`;
+    if (!e.locked) body += `<div class="row mt"><button class="btn" id="zipnow" ${busy['zip' + e.id] ? 'disabled' : ''}>${e.status === 'offen' ? 'Zwischenstand als ZIP speichern' : 'Einsatzordner als ZIP speichern'}</button></div><p class="small mut m0">Gleicher Ordner wie in OneDrive (Fotos mit Wasserzeichen, Einsatztagebuch, Protokolle) – zum Speichern auf dem iPad, z. B. in „Dateien“.</p>`;
     c.innerHTML = `<h3>OneDrive</h3><div class="mt">${body}</div><div class="bar" ${busy[e.id] ? '' : 'hidden'}><i id="upbar"></i></div><div class="status" id="upst"></div>${e.upload && e.upload.error && e.status !== 'hochgeladen' ? `<div class="status err">Letzter Versuch: ${esc(e.upload.error)}</div>` : ''}`;
     if ($('#login')) $('#login').onclick = () => Cloud.login();
     if ($('#upnow')) $('#upnow').onclick = () => uploadEinsatz(e.id);
@@ -479,6 +562,7 @@
       const settings = { ...st, wehr: WEHR, lim: lim(), gase: GASE }, logoPng = await (await fetch(LOGO)).arrayBuffer();
       files.push({ name: `${root}/${filePrefix(e)}_Einsatztagebuch.pdf`, blob: await Media.report({ e, fotos, notes, settings, logoPng, images: pdfImgs }) });
       if (e.mess && e.mess.list.length) files.push({ name: `${root}/${filePrefix(e)}_Messprotokoll.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'mess' }) });
+      for (const pf of await protFiles(e, settings, logoPng)) files.push({ name: `${root}/${pf.name}`, blob: pf.blob });
       prog(id, 'ZIP wird erstellt …', step / total);
       const zip = await Media.zip(files), fname = `${clean(root.split('/').filter(Boolean).slice(-2).join('_'))}.zip`;
       const file = new File([zip], fname, { type: 'application/zip' });
@@ -518,6 +602,7 @@
         const mp = await Media.report({ e, fotos: [], notes: [], settings: { ...st, wehr: WEHR, lim: lim(), gase: GASE }, logoPng: await (await fetch(LOGO)).arrayBuffer(), images: {}, mode: 'mess' });
         const mpName = `${filePrefix(e)}_Messprotokoll.pdf`; await Cloud.upload(folder, mpName, mp); e.upload.done[mpName] = mp.size;
       }
+      for (const pf of await protFiles(e, { ...st, wehr: WEHR }, await (await fetch(LOGO)).arrayBuffer())) { await Cloud.upload(folder, pf.name, pf.blob); e.upload.done[pf.name] = pf.blob.size; }
       // Gegenprüfung: Liegt alles vollständig in OneDrive?
       prog(id, 'Upload wird geprüft …', step / total);
       const top = await Cloud.list(folder), pics = fotos.length ? await Cloud.list(folder + '/Fotos') : {};
