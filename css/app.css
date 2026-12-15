@@ -850,9 +850,13 @@ body[data-mode=present] .br-panel { display: none; }
 
 /* Startseite: Einheit oben rechts */
 .unit-top { margin-left: auto; }
-.unit-top .unit-chip { min-height: 46px; text-align: left; color: var(--text); }
-.unit-top .uc-t { display: flex; flex-direction: column; line-height: 1.15; }
-.unit-top .uc-t small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.unit-top .unit-show { display: flex; align-items: center; gap: 10px; color: #fff; text-align: right; }
+.unit-top .unit-show .sdot { width: 10px; height: 10px; border-radius: 50%; background: #8e8e93; flex: none; }
+.unit-top .unit-show .sdot[data-state=ok] { background: #34c759; } .unit-top .unit-show .sdot[data-state=busy] { background: #ffcc00; } .unit-top .unit-show .sdot[data-state=err] { background: #ff3b30; }
+.unit-top .uc-t { display: flex; flex-direction: column; line-height: 1.2; }
+.unit-top .uc-t b { font-size: 20px; }
+.unit-top .uc-t small { font-weight: 500; color: #c3cee0; font-size: 14px; }
+.unit-top .uc-t small .warn { color: #ffd60a; }
 .unit-bar[hidden] { display: none; }
 /* Karte ohne Einsatz */
 #freeMap { display: none; position: fixed; inset: 0; background: var(--bg, #eef1f5); }

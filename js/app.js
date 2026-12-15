@@ -630,7 +630,6 @@ $('#exportBtn').addEventListener('click', () => {
 $('#eTitle').addEventListener('click', editMeta);
 $('#menuBtn').addEventListener('click', () => settingsDlg(true));
 $('#homeMenuBtn')?.addEventListener('click', () => settingsDlg(false));
-document.addEventListener('click', e => { if (e.target.closest('#unitChip [data-veh]')) vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } }); });
 window.addEventListener('lk:unit', () => renderMenu());
 // Einstellungen: im Einsatz mit allen Punkten, auf der Startseite nur die allgemeinen
 function settingsDlg(inE) {

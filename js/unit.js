@@ -574,7 +574,8 @@ export function render() {
     const v = prefs.myVeh, vname = v ? (v.label || v.text || '') : '', vsub = v?.label && v.text && v.text !== v.label ? v.text : '';
     const label = !U()?.id ? 'keine Einheit' : ({ pending: 'wartet auf Freigabe', blocked: 'gesperrt', invalid: 'Link ungültig', err: 'nicht erreichbar', offline: 'offline', busy: 'verbinde…' }[ustate] || `${online.length} online`);
     const sub = [vsub, U()?.id ? `Einheit ${esc(U().name)} · ${label}` : label].filter(Boolean).join(' · ');
-    chip.innerHTML = `<button class="unit-chip" ${vname ? 'data-unit' : 'data-veh'}>${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Fahrzeug festlegen'}</b><small>${sub}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></button>`;
+    // Nur Anzeige im Kopf (weiß auf Blau): Fahrzeug wird ausschließlich über die Einstellungen gewählt
+    chip.innerHTML = `<div class="unit-show">${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Kein Fahrzeug'}</b><small>${vname ? sub : 'Fahrzeug in den Einstellungen festlegen' + (sub ? ' · ' + sub : '')}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></div>`;
   }
   if (bar) {
     bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : '';
