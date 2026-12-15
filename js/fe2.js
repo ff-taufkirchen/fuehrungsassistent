@@ -6,7 +6,7 @@
 // danach ist der Alarm auf dem Server gelöscht.
 import { S, prefs, savePrefs, commit } from './state.js';
 import { toast, sheet, esc, confirmDlg, uid } from './util.js';
-import { TYPES, matchForce, funkKey, forceLabel, STATUS } from './kraefte.js';
+import { TYPES, matchForce, funkKey, forceLabel, STATUS, personRole, personFields } from './kraefte.js';
 import { sbError } from './sync.js';
 import * as E2E from './e2e.js';
 import { parseKoord } from './faxocr.js';
@@ -206,7 +206,8 @@ export const FMS_NAME = { 0: 'Notruf', 1: 'Einsatzbereit über Funk', 2: 'Einsat
 const FUNK_TYP = [[/^10$/, 'KdoW'], [/^11$/, 'ELW 1'], [/^12$/, 'ELW 2'], [/^14$/, 'MTW'], [/^2\d$/, 'TLF 3000'], [/^3\d$/, 'DLK 23-12'], [/^4\d$/, 'LF 20'], [/^61$/, 'RW']];
 function findForce(e, name) {
   const n = norm(name), list = (e.forces || []).filter(f => !f.person);
-  const ex = list.find(f => norm(f.fe2) === n || norm(f.name) === n); if (ex) return ex;
+  // Genauer Name zuerst – auch Personen aus der Alarmierung (KBM, Kater …)
+  const ex = (e.forces || []).find(f => norm(f.fe2) === n || norm(f.name) === n); if (ex) return ex;
   const m = matchForce(e, name); if (m) return m;
   // FE2 nennt eigene Fahrzeuge evtl. nur mit Nummer („40/1“): eindeutig über die Funkrufnummer
   const k = funkKey(name); if (!k) return null;
@@ -216,7 +217,8 @@ function findForce(e, name) {
 function newForce(e, name, status, t) {
   const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = (m && FUNK_TYP.find(([rx]) => rx.test(m[1]))?.[1]) || '';
   const d = TYPES[typ] || [0, 1, 2, 0];
-  const f = { id: uid(), t, typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status, sec: null, funk: '', auftrag: '', fe2: name };
+  const pr = personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
+  const f = { id: uid(), t, typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status, sec: null, funk: '', auftrag: '', fe2: name, ...(pr ? personFields(pr) : {}) };
   if (status !== 'anfahrt') f.ankunft = t;
   (e.forces ||= []).push(f);
   return f;

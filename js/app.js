@@ -1,7 +1,7 @@
 import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, prefs, savePrefs } from './state.js';
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
-import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob } from './kraefte.js';
+import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields } from './kraefte.js';
 import { renderWeather, refreshWeather, windText, windArrow, dirName, weatherLine } from './wetter.js';
 import { planLibDlg, nearPlans, plans as allPlans } from './plaene.js';
 import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, leaveSnap, deleteSnaps, exportSnaps, importSnaps } from './record.js';
@@ -265,7 +265,8 @@ function applyFax(e, r, src = 'Alarmfax') {
   for (const name of String(r.einsatzmittel || '').split(/\s*,\s*/).filter(Boolean)) {
     const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = (m && FUNK_TYP.find(([rx]) => rx.test(m[1]))?.[1]) || '';
     const d = TYPES[typ] || [0, 1, 2, 0];
-    e.forces.push({ id: uid(), t: Date.now(), typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status: 'anfahrt', sec: null, funk: '', auftrag: '' });
+    const pr = personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
+    e.forces.push({ id: uid(), t: Date.now(), typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status: 'anfahrt', sec: null, funk: '', auftrag: '', ...(pr ? personFields(pr) : {}) });
   }
   e.log.push({ id: uid(), t: Date.now(), text: `${src} übernommen${r.nr ? ' – Einsatz-Nr. ' + r.nr : ''}${e.forces.length ? ` · ${e.forces.length} Einsatzmittel` : ''}` });
   saveEinsatz(e);
@@ -630,7 +631,6 @@ $('#exportBtn').addEventListener('click', () => {
 $('#eTitle').addEventListener('click', editMeta);
 $('#menuBtn').addEventListener('click', () => settingsDlg(true));
 $('#homeMenuBtn')?.addEventListener('click', () => settingsDlg(false));
-document.addEventListener('click', e => { if (e.target.closest('#unitChip [data-veh]')) vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } }); });
 window.addEventListener('lk:unit', () => renderMenu());
 // Einstellungen: im Einsatz mit allen Punkten, auf der Startseite nur die allgemeinen
 function settingsDlg(inE) {
@@ -792,7 +792,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '87';
+export const APP_VERSION = '88';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

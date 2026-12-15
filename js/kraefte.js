@@ -270,6 +270,20 @@ export const unplacedForces = (e = S.e) => (e?.forces || []).filter(f => !f.obj 
 // ---------------------------------------------------------------- Führungskräfte auf Fahrzeugen
 // Eine Führungskraft (Person, z. B. KBM, KDT) kann auf der Lagekarte auf ein Fahrzeug gezogen werden: f.at = Einheit des
 // Fahrzeugs. Ihr eigenes Kartenzeichen verschwindet, sie übernimmt Abschnitt (auch Bereitstellungsraum) des Fahrzeugs.
+// Personen in Alarmfax/FE2 erkennen (Führungsdienst statt Fahrzeug): „Kater …“ (Kreisbrandinspektion), Funktionskürzel
+// wie KBR/KBI/KBM/KDT oder „Kommandant“, oder Funkrufname mit einstelliger erster Zahl („Florian Taufkirchen 1/1“) –
+// Fahrzeuge haben in Bayern zweistellige Kennzahlen (10/1 KdoW, 40/1 LF …).
+const ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+const ROLE_ABBR = { kreisbrandrat: 'KBR', kreisbrandinspektor: 'KBI', kreisbrandmeister: 'KBM', kommandant: 'KDT' };
+export function personRole(name) {
+  const s = String(name || ''); const m = s.match(ROLE_RX);
+  if (m) { const r = m[1]; return { typ: ROLE_ABBR[r.toLowerCase()] || (r.length <= 6 ? r.toUpperCase() : r) }; }
+  if (/\bkater\b/i.test(s)) return { typ: '' };
+  if (/\b(florian|fl)\b/i.test(s) && /(^|\D)\d\s*\/\s*\d{1,2}\b/.test(s) && !/\d{2}\s*\/\s*\d/.test(s)) return { typ: '' };
+  return null;
+}
+// Felder für eine Person als Einheit (Zeichen Führungskraft, Stärke 1/0/0)
+export const personFields = r => ({ person: true, sym: 'fw-fk', typ: r.typ || '', staerke: [1, 0, 0], pa: 0 });
 export const isLeader = f => !!f && (!!f.person || forceSym(f) === 'fw-fk');
 export const leadersOn = (e, vid) => (e?.forces || []).filter(f => f.at === vid && f.status !== 'ab');
 export const carrierOf = (e, f) => (f?.at && (e?.forces || []).find(v => v.id === f.at)) || null;
@@ -451,7 +465,7 @@ export function renderRadio() {
       </aside>
       <div class="radio-wrap">${svg}</div>
     </div>
-    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
+    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
   </div>`;
 }
 
@@ -510,13 +524,35 @@ function assign(key, target) {
     const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
     const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
     if (f.at) detachLeader(e, f);
+    const prev = f.sec;
     f.sec = sec;
+    if (isLeader(f)) setSectionLead(e, f, prev, sec);
     if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
     else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
     e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
   });
 }
 
+// Funkskizze: Führungskraft auf einen Abschnitt (bzw. die Einsatzleitung) gezogen → leitet ihn.
+// s.leiterF / e.el.leiterF merkt sich, welche Führungskraft eingetragen wurde, damit sie beim Wegziehen wieder ausgetragen wird.
+const leadName = f => { const t = (f.typ || '').trim(), n = (f.name || '').trim();
+  return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || 'Führungskraft'; };
+function setSectionLead(e, f, from, to) {
+  const box = id => (id === 'el' ? (e.el ||= {}) : (e.sections || []).find(s => s.id === id));
+  const old = from && box(from);
+  if (old && old.leiterF === f.id) { logLead(e, old, from === 'el', old.leiter, ''); old.leiter = ''; delete old.leiterF; }
+  const nb = to && box(to); if (!nb) return;
+  const was = nb.leiter || '';
+  nb.leiter = leadName(f); nb.leiterF = f.id;
+  logLead(e, nb, to === 'el', was, nb.leiter);
+}
+// Einsatzverlauf: Einsatzleiter / Abschnittsleiter / BR-Leiter bestimmt, gewechselt oder ausgetragen
+function logLead(e, box, isEl, was, now) {
+  was = (was || '').trim(); now = (now || '').trim(); if (was === now) return;
+  const role = isEl ? 'Einsatzleiter' : box.br ? `Leiter ${box.name || 'Bereitstellungsraum'}` : `Abschnittsleiter ${box.name || 'Abschnitt'}`;
+  const text = !was ? `${role} bestimmt: ${now}` : !now ? `${role} ausgetragen (bisher ${was})` : `${role} gewechselt: ${was} → ${now}`;
+  e.log.push({ id: uid(), t: Date.now(), text });
+}
 function wrapText(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 export function radioSVG(forExport = false) {
   const e = E(), el = e.el || {};
@@ -592,7 +628,10 @@ function editEL() {
     <label>Standort Einsatzleitung<input class="input" name="ort" value="${esc(el.ort || '')}" placeholder="z. B. ELW am Marktplatz"></label></form>`;
   sheet({ title: 'Einsatzleitung', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: api => {
     const d = new FormData(api.body.querySelector('form'));
-    commit(e => { e.el = { leiter: d.get('leiter').trim(), fk: d.get('fk').trim(), funk: d.get('funk').trim(), ort: d.get('ort').trim() }; });
+    commit(e => { const prev = e.el || {}, leiter = d.get('leiter').trim();
+      e.el = { leiter, fk: d.get('fk').trim(), funk: d.get('funk').trim(), ort: d.get('ort').trim() };
+      if (prev.leiterF && prev.leiter === leiter) e.el.leiterF = prev.leiterF;
+      logLead(e, e.el, true, prev.leiter, leiter); });
   } }] });
 }
 
@@ -616,8 +655,11 @@ export function editSection(id, after) {
       ev.sections ||= [];
       let x = id && ev.sections.find(y => y.id === id);
       if (!x) { x = { id: nid = uid(), t: Date.now() }; ev.sections.push(x); }
+      const was = x.leiter || '';
       Object.assign(x, { name: d.get('name').trim() || 'Abschnitt', leiter: d.get('leiter').trim(), funk: d.get('funk').trim(), auftrag: d.get('auftrag').trim(), color: d.get('color') || x.color || s.color });
-      if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet${x.leiter ? ' – EAL ' + x.leiter : ''}` });
+      if (x.leiter !== was) delete x.leiterF;   // von Hand geändert
+      if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
+      logLead(ev, x, false, was, x.leiter);
     });
     after?.(nid);
   } }];
