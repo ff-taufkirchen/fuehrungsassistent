@@ -295,7 +295,12 @@ end $$;
 revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
   public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text), public.lk_fb_reader(text) from public, anon;
 grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
-  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;`;
+  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
+
+-- Zwischenspeicher der Funktion „baustellen“ (TomTom-Gratiskontingent schonen); nur die Funktion selbst greift zu
+create table if not exists public.lk_bau_cache (k text primary key, t bigint not null, data jsonb);
+alter table public.lk_bau_cache enable row level security;
+revoke all on public.lk_bau_cache from anon, authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';

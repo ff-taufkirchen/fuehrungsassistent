@@ -1,7 +1,9 @@
 // Supabase Edge Function „baustellen“ für den Führungsassistenten (Startbildschirm-Kachel)
 //
-// Holt die amtlichen Baustellen- und Sperrungsmeldungen von BayernInfo über die Mobilithek
-// (DATEX II, alle Straßenklassen), filtert sie auf den Umkreis um die Wache und gibt eine kurze Liste zurück.
+// Holt Baustellen- und Sperrungsmeldungen im Umkreis der Wache und gibt eine kurze Liste zurück. Quellen:
+//   • TomTom Traffic Incidents (Gratis-Tarif, nur Baustellen / Sperrungen / gesperrte Fahrstreifen) – Secret TOMTOM_KEY
+//   • BayernInfo über die Mobilithek (DATEX II, amtlich) – Secrets MOBILITHEK_… (nur mit freigegebenem Abo)
+// Eine Quelle reicht; ist keine eingerichtet, antwortet die Funktion mit 503 und die Kachel zeigt nur eigene Einträge.
 //
 // Die App ruft auf:  https://<projekt>.supabase.co/functions/v1/baustellen?lat=48.3445&lon=12.13&r=5
 // (mit der anonymen Anmeldung des Tablets; „Verify JWT“ bleibt AN).
@@ -9,6 +11,8 @@
 // Einrichtung (siehe BAUSTELLEN-ANLEITUNG.md):
 //   Supabase → Edge Functions → neue Funktion „baustellen“, diesen Text einfügen, Verify JWT AN lassen.
 //   Supabase → Edge Functions → Secrets:
+//     TOMTOM_KEY          API-Key von developer.tomtom.com (kostenlos)
+//   und/oder für BayernInfo:
 //     MOBILITHEK_SUB_ID   Abo-Nummer (Subscription-ID) aus der Mobilithek; mehrere mit Komma trennen
 //     und ENTWEDER  MOBILITHEK_P12 (Zertifikatsdatei .p12 als Base64-Text) + MOBILITHEK_P12_PASS (Passwort)
 //     ODER          MOBILITHEK_CERT + MOBILITHEK_KEY (Zertifikat und Schlüssel als PEM-Text)
@@ -30,7 +34,7 @@ const json = (status: number, data: unknown) => new Response(JSON.stringify(data
 // Bewusst ohne XML-Bibliothek: die Datei für ganz Bayern ist groß, Textsuche ist schnell und spart Rechenzeit.
 
 type Rec = { typ: string; closed: boolean; tags: string[]; text: string[]; road: string[]; pts: number[][]; from?: number; to?: number };
-export type Item = { id: string; kind: string; closed: boolean; tags: string[]; road: string; text: string; from: number | null; to: number | null; km: number; lat: number; lon: number };
+export type Item = { src?: string; id: string; kind: string; closed: boolean; tags: string[]; road: string; text: string; from: number | null; to: number | null; km: number; lat: number; lon: number };
 
 const T = '(?:[\\w-]+:)?';   // optionales Namensraum-Kürzel (sit:, loc:, com: …)
 const tagRe = (name: string) => new RegExp(`<${T}${name}\\b[^>]*>([^<]*)</${T}${name}>`, 'g');
@@ -214,6 +218,75 @@ async function pull(sub: string) {
   return xml;
 }
 
+// ------------------------------------------------------------------ TomTom Traffic Incidents (v5)
+// Kategorien: 7 = Fahrstreifen gesperrt, 8 = Straße gesperrt, 9 = Baustelle. Staus, Unfälle usw. bewusst nicht.
+const TT_KIND: Record<number, string> = { 7: 'Sperrung', 8: 'Sperrung', 9: 'Baustelle' };
+const TT_TAG: Record<number, string> = { 7: 'Fahrstreifen gesperrt', 8: 'Vollsperrung', 9: '' };
+const TT_MS = 30 * 60e3;   // höchstens alle 30 min bei TomTom fragen → ca. 1.450 Abrufe im Monat (Gratis: 2.500/Monat)
+const ttCache = new Map<string, { t: number; items: Item[] }>();
+// Gemeinsamer Zwischenspeicher in der Datenbank (Tabelle lk_bau_cache), damit auch nach einem Neustart der
+// Funktion nicht öfter gefragt wird. Fehlt die Tabelle, gilt nur der Speicher der laufenden Funktion.
+const env = (k: string) => (typeof Deno !== 'undefined' ? Deno.env.get(k) : '') ?? '';
+const SB_URL = env('SUPABASE_URL'), SB_SRV = env('SUPABASE_SERVICE_ROLE_KEY');
+async function dbCache(k: string, put?: { t: number; data: unknown }) {
+  if (!SB_URL || !SB_SRV) return null;
+  const headers: Record<string, string> = { apikey: SB_SRV, 'Content-Type': 'application/json' };
+  if (SB_SRV.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SB_SRV;
+  try {
+    if (put) {
+      await fetch(`${SB_URL}/rest/v1/lk_bau_cache`, { method: 'POST', headers: { ...headers, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ k, ...put }]) });
+      return null;
+    }
+    const r = await fetch(`${SB_URL}/rest/v1/lk_bau_cache?k=eq.${encodeURIComponent(k)}&select=t,data`, { headers });
+    if (!r.ok) return null;
+    return (await r.json())?.[0] || null;
+  } catch { return null; }
+}
+export function mapTomTom(data: any, center: number[], radius: number): Item[] {
+  const out: Item[] = [];
+  for (const f of data?.incidents || []) {
+    const p = f.properties || {}, g = f.geometry || {};
+    const pts: number[][] = g.type === 'Point' ? [[g.coordinates[1], g.coordinates[0]]]
+      : (g.coordinates || []).map((c: number[]) => [c[1], c[0]]);
+    let near: { d: number; p: number[] } | null = null;
+    for (const q of pts) { const d = km(center, q); if (!near || d < near.d) near = { d, p: q }; }
+    if (!near || near.d > radius) continue;
+    const cats = [p.iconCategory, ...(p.events || []).map((e: any) => e.iconCategory)].filter((c: number) => TT_KIND[c]);
+    if (!cats.length) continue;
+    const closed = cats.includes(8);
+    const tags = [...new Set(cats.map((c: number) => TT_TAG[c]).filter(Boolean))] as string[];
+    const desc = [...new Set((p.events || []).map((e: any) => String(e.description || '').trim()).filter(Boolean))].join(', ');
+    const where = p.from && p.to && p.from !== p.to ? `${p.from} → ${p.to}` : (p.from || p.to || '');
+    const t = (v?: string) => { const ms = v ? Date.parse(v) : NaN; return Number.isFinite(ms) ? ms : null; };
+    out.push({
+      src: 'TomTom', id: 'tt:' + p.id, kind: closed ? 'Sperrung' : TT_KIND[cats[0]], closed, tags,
+      road: (p.roadNumbers || []).join(', ') || p.from || '', text: [desc, where].filter(Boolean).join(' · ').slice(0, 600),
+      from: t(p.startTime), to: t(p.endTime), km: Math.round(near.d * 10) / 10, lat: near.p[0], lon: near.p[1],
+    });
+  }
+  return out;
+}
+async function tomtom(key: string, center: number[], radius: number) {
+  const ck = 'tt:' + center.map(v => v.toFixed(4)).join(',') + '|' + radius;
+  let old = ttCache.get(ck);
+  if (!old || Date.now() - old.t >= TT_MS) { const row = await dbCache(ck); if (row && (!old || row.t > old.t)) { old = { t: row.t, items: row.data }; ttCache.set(ck, old); } }
+  if (old && Date.now() - old.t < TT_MS) return old.items;
+  const dLat = radius / 111, dLon = radius / (111 * Math.cos(center[0] * Math.PI / 180));
+  const bbox = [center[1] - dLon, center[0] - dLat, center[1] + dLon, center[0] + dLat].map(v => v.toFixed(5)).join(',');
+  const fields = '{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code,iconCategory},startTime,endTime,from,to,roadNumbers}}}';
+  const u = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(key)}&bbox=${bbox}`
+    + `&fields=${encodeURIComponent(fields)}&language=de-DE&categoryFilter=7,8,9&timeValidityFilter=present,future`;
+  const r = await fetch(u);
+  if (r.status === 403 || r.status === 401) throw new Error(`TomTom: Schlüssel ungültig oder nicht freigeschaltet (${r.status})`);
+  if (r.status === 429) { if (old) return old.items; throw new Error('TomTom: Kontingent erreicht (429)'); }
+  if (!r.ok) throw new Error(`TomTom antwortet mit HTTP ${r.status}`);
+  const items = mapTomTom(await r.json(), center, radius);
+  const t = Date.now();
+  ttCache.set(ck, { t, items });
+  await dbCache(ck, { t, data: items });
+  return items;
+}
+
 if (typeof Deno !== 'undefined' && typeof Deno.serve === 'function') Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -222,16 +295,23 @@ if (typeof Deno !== 'undefined' && typeof Deno.serve === 'function') Deno.serve(
     const r = Math.min(30, Math.max(1, +(u.searchParams.get('r') || 5)));
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json(400, { error: 'lat/lon ungültig' });
     const subs = (Deno.env.get('MOBILITHEK_SUB_ID') || '').split(/[,;\s]+/).filter(Boolean);
-    if (!subs.length) return json(503, { error: 'Noch nicht eingerichtet: Secret MOBILITHEK_SUB_ID fehlt' });
-    const items: Item[] = [], stats: unknown[] = [], errors: string[] = [];
+    const ttKey = (Deno.env.get('TOMTOM_KEY') || '').trim();
+    if (!subs.length && !ttKey) return json(503, { error: 'Noch nicht eingerichtet: Secret TOMTOM_KEY (oder MOBILITHEK_SUB_ID) fehlt' });
+    const items: Item[] = [], stats: unknown[] = [], errors: string[] = [], src: string[] = [];
     for (const s of subs) {
-      try { const res = parseDatex(await pull(s), [lat, lon], r); items.push(...res.items); stats.push(res.stats); }
+      try { const res = parseDatex(await pull(s), [lat, lon], r); res.items.forEach(i => { i.src = 'BayernInfo'; }); items.push(...res.items); stats.push(res.stats); if (!src.includes('BayernInfo')) src.push('BayernInfo'); }
       catch (e) { errors.push((e as Error).message); }
     }
-    if (!items.length && errors.length) return json(502, { error: errors.join(' · ') });
+    if (ttKey) {
+      try { const tt = await tomtom(ttKey, [lat, lon], r); items.push(...tt); src.push('TomTom'); stats.push({ tomtom: tt.length }); }
+      catch (e) { errors.push((e as Error).message); }
+    }
+    if (!src.length && errors.length) return json(502, { error: errors.join(' · ') });
+    const now = Date.now(), rank = (i: Item) => (i.from && i.from > now ? 2 : 0) + (i.closed ? 0 : 1);
+    items.sort((a, b) => rank(a) - rank(b) || a.km - b.km);
     const seen = new Set<string>();
     const list = items.filter(i => !seen.has(i.id) && seen.add(i.id));
-    return json(200, { t: Date.now(), r, items: list.slice(0, 40), total: list.length, ...(u.searchParams.has('diag') ? { stats, errors } : {}) });
+    return json(200, { t: Date.now(), r, src, items: list.slice(0, 40), total: list.length, ...(errors.length ? { warn: errors.join(' · ') } : {}), ...(u.searchParams.has('diag') ? { stats } : {}) });
   } catch (e) {
     console.error('baustellen Fehler:', (e as Error).message);
     return json(500, { error: (e as Error).message });

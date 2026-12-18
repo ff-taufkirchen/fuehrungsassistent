@@ -64,8 +64,8 @@ function renderWx() {
 
 // ---------------------------------------------------------------- Baustellen & Sperrungen
 // Zwei Quellen: (1) selbst eingetragene Meldungen der Einheit (Stammgeräte tragen ein, alle Tablets sehen sie;
-// ohne Einheit nur auf diesem Gerät), (2) BayernInfo über die Mobilithek (Supabase-Funktion „baustellen“), sobald
-// ein Abo freigegeben und eingerichtet ist. Solange die Funktion nicht eingerichtet ist, bleibt das unsichtbar.
+// ohne Einheit nur auf diesem Gerät), (2) automatisch über die Supabase-Funktion „baustellen“ (TomTom und/oder
+// BayernInfo/Mobilithek). Solange die Funktion nicht eingerichtet ist, bleibt das unsichtbar.
 const BAU_R = 5;              // km um die Wache
 const BAU_MAX_AGE = 30 * 60e3, BAU_OFF_RETRY = 6 * 3600e3;
 const OWN_KINDS = ['Vollsperrung', 'Baustelle', 'Einspurig/Ampel', 'Halbseitige Sperrung', 'Umleitung', 'Gewichts-/Höhenbeschränkung'];
@@ -114,8 +114,8 @@ async function loadBau(manual) {
       try { msg = (await error.context?.json?.())?.error || ''; } catch { /* keine JSON-Antwort */ }
       throw new Error(msg || error.message);
     }
-    prefs.homeBau = { t: data.t || Date.now(), r: data.r, items: data.items || [], total: data.total ?? (data.items || []).length };
-    bauErr = '';
+    prefs.homeBau = { t: data.t || Date.now(), r: data.r, src: data.src || [], items: data.items || [], total: data.total ?? (data.items || []).length };
+    bauErr = data.warn || '';
   } catch (e) {
     bauErr = String(e?.message || e || 'Fehler');
     prefs.homeBau = { ...(prefs.homeBau || {}), tried: Date.now() };
@@ -133,18 +133,19 @@ function allItems() {
 function renderBau() {
   const el = $('#homeInfo [data-bau]'); if (!el) return;
   const b = prefs.homeBau, auto = b?.t && !b.off, items = allItems(), now = Date.now();
-  const sub = auto ? `${BAU_R} km um die Wache · BayernInfo ${fmtTime(b.t)}` : 'eigene Einträge';
+  const srcName = () => (b.src?.length ? b.src.join(' + ') : 'automatisch');
+  const sub = auto ? `${BAU_R} km um die Wache · ${srcName()} ${fmtTime(b.t)}` : 'eigene Einträge';
   const head = `<div class="hi-bau-head"><b>Baustellen &amp; Sperrungen</b><span class="hi-muted">${sub}${bauLoading ? ' · lädt…' : ''}</span></div>`;
   const rows = items.slice(0, 3).map(i => `<li class="${i.closed ? 'closed' : ''}"><span class="hi-bau-ic">${bauIcon(i)}</span>
       <span class="hi-bau-t"><b>${esc(i.road || i.kind)}</b> ${esc(i.tags?.[0] || i.kind)}${bauWhen(i, now) ? ` · ${bauWhen(i, now)}` : ''}</span><span class="hi-bau-km">${i.own ? '' : String(i.km).replace('.', ',') + ' km'}</span></li>`).join('');
   el.innerHTML = head + (items.length ? `<ul class="hi-bau-list">${rows}</ul>${items.length > 3 ? `<span class="hi-muted">+ ${items.length - 3} weitere – antippen</span>` : ''}`
     : `<span class="hi-muted">${canEdit() ? 'Keine Baustellen oder Sperrungen bekannt – antippen zum Eintragen' : 'Keine Baustellen oder Sperrungen bekannt'}</span>`)
-    + (bauErr && auto ? `<span class="hi-muted">BayernInfo nicht aktualisiert: ${esc(bauErr)}</span>` : '');
+    + (bauErr && auto ? `<span class="hi-muted">Nicht aktualisiert: ${esc(bauErr)}</span>` : '');
 }
 
 function openBau() {
   const s = sheet({ title: 'Baustellen & Sperrungen', wide: true, body: '', buttons: [
-    ...(prefs.homeBau?.t && !prefs.homeBau.off ? [{ label: 'BayernInfo aktualisieren', onClick: () => { loadBau(true).then(draw); return false; } }] : []),
+    ...(prefs.homeBau?.t && !prefs.homeBau.off ? [{ label: 'Aktualisieren', onClick: () => { loadBau(true).then(draw); return false; } }] : []),
     ...(canEdit() ? [{ label: '+ Eintragen', onClick: () => { editOwn(null, draw); return false; } }] : []),
     { label: 'Schließen', cls: 'primary' },
   ] });
@@ -152,13 +153,13 @@ function openBau() {
     const b = prefs.homeBau, items = allItems();
     s.body.innerHTML = (items.length ? `<ul class="bau-full">${items.map(i => `<li class="${i.closed ? 'closed' : ''}">
       <div class="bf-head"><span>${bauIcon(i)}</span><b>${esc(i.road || i.kind)}</b><span class="bf-tags">${esc([i.kind, ...(i.tags || [])].filter((v, k, a) => v && a.indexOf(v) === k).join(' · '))}</span>
-        <span class="bf-km">${i.own ? 'eigener Eintrag' : String(i.km).replace('.', ',') + ' km'}</span></div>
+        <span class="bf-km">${i.own ? 'eigener Eintrag' : `${String(i.km).replace('.', ',')} km${i.src ? ' · ' + esc(i.src) : ''}`}</span></div>
       ${i.text ? `<p>${esc(i.text)}</p>` : ''}
       <div class="bf-foot">${i.from ? `von ${dShort(i.from)}` : ''}${i.to ? ` bis ${dShort(i.to)}` : ''}${i.own && i.by ? ` · ${esc(i.by)}` : ''}
         ${i.own ? (canEdit() ? `<a href="#" data-edit="${esc(i.id)}">Bearbeiten</a>` : '')
         : `<a href="https://maps.apple.com/?ll=${i.lat},${i.lon}&q=${encodeURIComponent(i.road || 'Baustelle')}" target="_blank" rel="noopener">Auf Karte zeigen</a>`}</div></li>`).join('')}</ul>`
       : `<p>Keine Baustellen oder Sperrungen bekannt.${canEdit() ? ' Mit „+ Eintragen“ selbst erfassen – alle Tablets der Einheit sehen den Eintrag.' : ''}</p>`)
-      + `<p class="hi-muted">${b?.t && !b.off ? `BayernInfo-Meldungen: Bayerische Straßenbauverwaltung über die Mobilithek, Stand ${fmtTime(b.t)}. ` : ''}Eigene Einträge machen die Stammgeräte, sie verschwinden nach dem „bis“-Datum von selbst. Ohne Gewähr.</p>`;
+      + `<p class="hi-muted">${b?.t && !b.off ? `Automatische Meldungen (${BAU_R} km): ${(b.src || []).map(x => x === 'TomTom' ? '© TomTom' : x === 'BayernInfo' ? 'BayernInfo (Bayerische Straßenbauverwaltung)' : x).join(', ') || '–'}, Stand ${fmtTime(b.t)}. Kleine örtliche Baustellen können fehlen. ` : ''}Eigene Einträge machen die Stammgeräte, sie verschwinden nach dem „bis“-Datum von selbst. Ohne Gewähr.</p>`;
   }
   s.body.addEventListener('click', e => {
     const a = e.target.closest('[data-edit]'); if (!a) return;
