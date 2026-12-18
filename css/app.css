@@ -903,6 +903,8 @@ body[data-mode=present] .br-panel { display: none; }
 .bau-full .bf-tags { color: var(--muted); font-size: 14px; } .bau-full .bf-km { margin-left: auto; color: var(--muted); }
 .bau-full p { margin: 6px 0; font-size: 14px; }
 .bau-full .bf-foot { display: flex; gap: 14px; font-size: 13px; color: var(--muted); } .bau-full .bf-foot a { margin-left: auto; }
+.bau-form { display: flex; flex-direction: column; gap: 12px; } .bau-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.bau-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .home-info { grid-template-columns: 1fr; margin-left: calc(var(--sal) + 16px); margin-right: calc(var(--sar) + 16px); gap: 10px; }
   .hi-tile { min-height: 0; } .hi-clock b { font-size: 32px; } }
 @media (max-width: 600px) { #home { overflow-y: auto; } #home .cards { flex: none; overflow: visible; } }

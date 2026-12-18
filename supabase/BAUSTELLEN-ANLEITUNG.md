@@ -1,6 +1,12 @@
 # Baustellen & Sperrungen auf dem Startbildschirm (BayernInfo)
 
-Ab Version 93 zeigt der Startbildschirm eine Kachel mit den amtlichen Baustellen und Sperrungen im Umkreis von 5 km um die Wache. Tippen öffnet die ganze Liste mit Beschreibung, Zeitraum und „Auf Karte zeigen“.
+Ab Version 94 zeigt der Startbildschirm eine Kachel mit Baustellen und Sperrungen. Tippen öffnet die ganze Liste.
+
+**Eigene Einträge (sofort nutzbar):** Stammgeräte tippen auf die Kachel → „+ Eintragen“ (Art, Straße/Ort, Beschreibung, von/bis). Der Eintrag geht verschlüsselt an alle Tablets der Einheit und verschwindet nach dem „bis“-Datum von selbst. Gast-Tablets sehen die Einträge nur. Ohne Einheit bleibt ein Eintrag auf dem Gerät.
+
+**Automatisch von BayernInfo (optional):** Sobald ein Mobilithek-Abo freigegeben ist, kommen die amtlichen Meldungen im Umkreis von 5 km dazu. Solange die Funktion unten nicht eingerichtet ist, merkt man davon nichts.
+
+Hinweis: Ein Abo-Antrag als Privatperson wurde abgelehnt (Dezember 2026). Bessere Chancen hat ein Antrag im Namen der Gemeinde bzw. Feuerwehr, mit dienstlicher Mailadresse und kurzer Begründung (Einsatzplanung, Anfahrtswege).
 
 **Quelle:** BayernInfo (Bayerisches Staatsministerium für Wohnen, Bau und Verkehr) über die Mobilithek, Datensatz „Baustellenmeldungen“ (alle Straßenklassen, DATEX II). Kostenlos. Es läuft alles im Supabase-Gratistarif.
 
