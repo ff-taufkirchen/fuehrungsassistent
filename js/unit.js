@@ -155,6 +155,7 @@ function onMsg(p) {
   if (p?.type === 'members') refresh();
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
   if (p?.type === 'fe2') fe2Hint(p);
+  if (p?.type === 'shared') window.dispatchEvent(new CustomEvent('lk:shared', { detail: p.id }));
 }
 function setActive(a, u) {
   if (u < activeU) return;
@@ -270,6 +271,22 @@ async function assignAs(m) {
   if (error) return toast(sbError(error), 5000);
   chU?.send({ type: 'broadcast', event: 'unit', payload: { type: 'as', uid: m.uid } }).catch(() => {});
   toast(`${m.name}: ${asText(as)} – wird übernommen, sobald das Tablet online ist`, 4500);
+}
+// Gemeinsame Daten der Einheit außerhalb eines Einsatzes (z. B. selbst eingetragene Baustellen), verschlüsselt
+export async function sharedGet(id) {
+  if (!sb || ustate !== 'ok') return undefined;
+  const { data, error } = await sb.from('lk_items').select('data,u,deleted').eq('room', ROOM()).eq('id', 'sh:' + id);
+  if (error) return undefined;
+  const r = data?.[0]; if (!r) return null;
+  try { return { data: r.deleted ? null : await E2E.open(r.data), u: r.u }; } catch { return undefined; }
+}
+export async function sharedPut(id, value) {
+  if (!sb || ustate !== 'ok') throw new Error('Keine Verbindung zur Einheit');
+  const u = Date.now(), enc = value == null ? null : await E2E.seal(value);
+  const { error } = await sb.from('lk_items').upsert([{ unit: U().id, room: ROOM(), id: 'sh:' + id, kind: 'unit', data: enc, u, deleted: value == null }]);
+  if (error) throw new Error(sbError(error));
+  chU?.send({ type: 'broadcast', event: 'unit', payload: { type: 'shared', id } }).catch(() => {});
+  return u;
 }
 async function fetchAs(id) {
   const { data } = await sb.from('lk_items').select('data,u,deleted').eq('room', ROOM()).eq('id', 'as:' + id);

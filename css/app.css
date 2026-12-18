@@ -888,6 +888,23 @@ body[data-mode=present] .br-panel { display: none; }
 .hi-muted { color: var(--muted); font-size: 13px !important; }
 .hi-alert { align-self: flex-start; margin-top: 4px; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--c); color: #1b1d21; }
 .home-info + .map-preview { margin-top: 14px; }
+.hi-bau { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; cursor: pointer; font: inherit; min-height: 0; }
+.hi-bau[hidden] { display: none; }
+.hi-bau-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .hi-bau-head b { font-size: 17px; }
+.hi-bau-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hi-bau-list li { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+.hi-bau-list li.closed .hi-bau-t b { color: var(--red, #c8102e); }
+.hi-bau-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hi-bau-km { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bau-full { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bau-full li { border: 1px solid #dde2e8; border-left: 5px solid #ff9500; border-radius: 8px; padding: 10px 12px; }
+.bau-full li.closed { border-left-color: #c8102e; }
+.bau-full .bf-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bau-full .bf-tags { color: var(--muted); font-size: 14px; } .bau-full .bf-km { margin-left: auto; color: var(--muted); }
+.bau-full p { margin: 6px 0; font-size: 14px; }
+.bau-full .bf-foot { display: flex; gap: 14px; font-size: 13px; color: var(--muted); } .bau-full .bf-foot a { margin-left: auto; }
+.bau-form { display: flex; flex-direction: column; gap: 12px; } .bau-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.bau-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .home-info { grid-template-columns: 1fr; margin-left: calc(var(--sal) + 16px); margin-right: calc(var(--sar) + 16px); gap: 10px; }
   .hi-tile { min-height: 0; } .hi-clock b { font-size: 32px; } }
 @media (max-width: 600px) { #home { overflow-y: auto; } #home .cards { flex: none; overflow: visible; } }
