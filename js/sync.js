@@ -144,6 +144,9 @@ begin
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät nicht änderbar'; end if;
   if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
     then raise exception 'Geräte der Einheit kann nur ein Admin sperren'; end if;
+  -- Admin-Geräte nie über die Geräteliste sperren (nur über Benutzerkonten), damit der Admin nicht verloren geht
+  if p_status <> 'ok' and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
+    then raise exception 'Admin-Geräte können hier nicht gesperrt werden (unter Benutzerkonten verwalten)'; end if;
   update lk_members set status = p_status, updated = now() where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -163,6 +166,8 @@ begin
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
   if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
     then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
+  if exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
+    then raise exception 'Admin-Geräte können hier nicht entfernt werden (unter Benutzerkonten verwalten)'; end if;
   delete from lk_members where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -405,6 +410,8 @@ begin
   if p_role not in ('admin', 'lead') then raise exception 'Rolle ungültig'; end if;
   if not exists (select 1 from lk_accounts where unit = p_unit and login = p_login) then raise exception 'Konto unbekannt'; end if;
   if (p_role <> 'admin' or p_disabled) and lk_acc_last_admin(p_unit, p_login) then raise exception 'Es muss mindestens ein aktiver Admin bleiben'; end if;
+  if p_role <> 'admin' and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login)
+    then raise exception 'Das eigene Konto kann nicht herabgestuft werden'; end if;
   if p_disabled and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gesperrt werden'; end if;
   update lk_accounts set role = p_role, disabled = p_disabled where unit = p_unit and login = p_login;
   update lk_members set role = p_role, updated = now() where unit = p_unit and acc = p_login and role <> 'guest';
