@@ -45,6 +45,8 @@ alter table public.lk_accounts add column if not exists role text not null defau
 alter table public.lk_accounts add column if not exists kind text not null default 'device';
 alter table public.lk_accounts add column if not exists disabled boolean not null default false;
 alter table public.lk_accounts add column if not exists prefs jsonb;
+-- v98: Startpasswort vom Admin – beim ersten Anmelden muss ein eigenes Passwort festgelegt werden
+alter table public.lk_accounts add column if not exists must_change boolean not null default false;
 alter table public.lk_accounts drop constraint if exists lk_accounts_role_check;
 alter table public.lk_accounts add constraint lk_accounts_role_check check (role in ('admin', 'lead'));
 alter table public.lk_accounts drop constraint if exists lk_accounts_kind_check;
@@ -64,7 +66,7 @@ language sql stable security definer set search_path = public as $$
   select m.role from lk_members m join lk_units u on u.id = m.unit
   where m.unit = p_unit and m.uid = auth.uid() and m.status = 'ok'
     and not (m.role = 'fixed' and u.links_off)
-    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled)) $$;
+    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled and not a.must_change)) $$;
 create or replace function public.lk_ok(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select public.lk_role(p_unit) is not null $$;
@@ -118,6 +120,7 @@ begin
   elsif found and m.status = 'ok' then   -- schon freigegeben (auch per Konto): erneuerte Links trennen das Gerät nicht
     if m.role = 'fixed' and un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
     if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and disabled) then raise exception 'Konto gesperrt – bitte an einen Admin wenden'; end if;
+    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and must_change) then raise exception 'Bitte neu anmelden und ein eigenes Passwort festlegen'; end if;
     v_role := m.role;
   else raise exception 'Link ungültig oder erneuert'; end if;
   if not found then
@@ -353,15 +356,17 @@ grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text)
 
 -- Benutzerkonten (v97): Admins legen Konten an. Nach 5 falschen Passwörtern wird das Konto gesperrt (15 min, dann länger).
 drop function if exists public.lk_acc_create(text, text, text, text, jsonb);
-create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text) returns void
+drop function if exists public.lk_acc_create(text, text, text, text, jsonb, text, text);
+-- p_temp: Startpasswort, beim ersten Anmelden muss ein eigenes festgelegt werden
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text, p_temp boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Konten anlegen darf nur ein Admin'; end if;
   if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
   if p_role not in ('admin', 'lead') or p_kind not in ('person', 'device') then raise exception 'Rolle oder Kontoart ungültig'; end if;
   if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
-  insert into lk_accounts (login, unit, name, proof, blob, role, kind)
-  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind);
+  insert into lk_accounts (login, unit, name, proof, blob, role, kind, must_change)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind, coalesce(p_temp, false));
 end $$;
 
 create or replace function public.lk_acc_list(p_unit text) returns json
@@ -369,7 +374,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
-    'disabled', a.disabled, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'disabled', a.disabled, 'must_change', a.must_change, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
     'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
     'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
@@ -406,12 +411,14 @@ begin
 end $$;
 
 -- Admin vergibt ein neues Passwort (Passwort vergessen). p_logout: alle Geräte des Kontos abmelden.
-create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false) returns void
+drop function if exists public.lk_acc_reset(text, text, text, jsonb, boolean);
+create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false, p_temp boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null,
+    must_change = coalesce(p_temp, false)
   where unit = p_unit and login = p_login;
   if not found then raise exception 'Konto unbekannt'; end if;
   if p_logout then delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid(); end if;
@@ -427,7 +434,7 @@ begin
     then raise exception 'Nur auf einem mit diesem Konto angemeldeten Gerät'; end if;
   if a.proof <> encode(sha256(convert_to(p_old, 'UTF8')), 'hex') then perform pg_sleep(0.5); raise exception 'Bisheriges Passwort falsch'; end if;
   if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob where login = p_login;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, must_change = false where login = p_login;
 end $$;
 
 -- Anmelden: bei Erfolg bekommt das Gerät die Rolle des Kontos und den verschlüsselten Schlüssel
@@ -458,7 +465,7 @@ begin
   update lk_fb_readers set acc = a.login where unit = a.unit and uid = auth.uid() and acc is null;
   select * into un from lk_units where id = a.unit;
   return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob,
-    'role', a.role, 'kind', a.kind, 'prefs', case when a.kind = 'device' then a.prefs end);
+    'role', a.role, 'kind', a.kind, 'must_change', a.must_change, 'prefs', case when a.kind = 'device' then a.prefs end);
 end $$;
 
 -- Gerätekonten: Einstellungen (Fahrzeug, Name …) verschlüsselt im Konto, damit eine Neuinstallation sofort eingerichtet ist
@@ -493,14 +500,14 @@ begin
   update lk_units set links_off = p_on, fixed_key = case when p_on then lk_key() else fixed_key end where id = p_unit;
 end $$;
 
-revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_acc_last_admin(text, text),
   public.lk_role(text), public.lk_admin(text) from public, anon;
-grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
