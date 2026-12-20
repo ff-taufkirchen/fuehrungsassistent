@@ -2800,16 +2800,55 @@ create table if not exists public.lk_items (
   u bigint not null, deleted boolean not null default false,
   primary key (unit, room, id));
 create index if not exists lk_items_unit on public.lk_items(unit);
+
+-- Benutzerkonten (v97): Personen- und Gerätekonten mit Rolle 'admin' oder 'lead' (Führungskraft).
+-- lk_members.role: 'admin'/'lead' = mit Konto angemeldet, 'fixed' = alter Stammgerät-Link (nur Übergang), 'guest' = Gast-Link.
+-- In lk_accounts liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256), der auf dem Gerät mit dem
+-- Passwort verschlüsselte Einheitsschlüssel und bei Gerätekonten die mit dem Einheitsschlüssel verschlüsselten Einstellungen.
+alter table public.lk_members add column if not exists acc text;
+alter table public.lk_members drop constraint if exists lk_members_role_check;
+alter table public.lk_members add constraint lk_members_role_check check (role in ('fixed', 'guest', 'admin', 'lead'));
+alter table public.lk_units add column if not exists links_off boolean not null default false;
+create table if not exists public.lk_accounts (
+  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
+  name text not null, proof text not null, blob jsonb not null,
+  fails int not null default 0, locked_until timestamptz,
+  created timestamptz not null default now(), last_login timestamptz);
+alter table public.lk_accounts add column if not exists role text not null default 'lead';
+alter table public.lk_accounts add column if not exists kind text not null default 'device';
+alter table public.lk_accounts add column if not exists disabled boolean not null default false;
+alter table public.lk_accounts add column if not exists prefs jsonb;
+alter table public.lk_accounts drop constraint if exists lk_accounts_role_check;
+alter table public.lk_accounts add constraint lk_accounts_role_check check (role in ('admin', 'lead'));
+alter table public.lk_accounts drop constraint if exists lk_accounts_kind_check;
+alter table public.lk_accounts add constraint lk_accounts_kind_check check (kind in ('person', 'device'));
+alter table public.lk_accounts enable row level security;
+revoke all on public.lk_accounts from anon, authenticated;
+-- Geräte, die mit einem Zugangskonto aus v96 angemeldet sind, bekommen die Rolle ihres Kontos
+update public.lk_members m set role = a.role from public.lk_accounts a where m.acc = a.login and m.role = 'fixed';
 alter table public.lk_units enable row level security;
 alter table public.lk_members enable row level security;
 alter table public.lk_items enable row level security;
 
+-- Wirksame Rolle dieses Geräts in der Einheit (null = kein Zugriff): freigegeben, Konto nicht gesperrt,
+-- alte Stammgerät-Links nur, solange der Admin sie nicht abgeschaltet hat
+create or replace function public.lk_role(p_unit text) returns text
+language sql stable security definer set search_path = public as $$
+  select m.role from lk_members m join lk_units u on u.id = m.unit
+  where m.unit = p_unit and m.uid = auth.uid() and m.status = 'ok'
+    and not (m.role = 'fixed' and u.links_off)
+    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled)) $$;
 create or replace function public.lk_ok(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and status = 'ok') $$;
+  select public.lk_role(p_unit) is not null $$;
+-- Mitglied der Einheit (kein Gast): Admin, Führungskraft oder altes Stammgerät
 create or replace function public.lk_fixed(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and status = 'ok' and role = 'fixed') $$;
+  select coalesce(public.lk_role(p_unit) in ('admin', 'lead', 'fixed'), false) $$;
+-- Admin: Konten, Rollen, FE2, Links. Alte Stammgeräte behalten diese Rechte bis zum Abschalten der Links (Einrichtung des ersten Admins).
+create or replace function public.lk_admin(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false) $$;
 create or replace function public.lk_key() returns text language sql volatile as $$
   select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') $$;
 
@@ -2826,8 +2865,8 @@ declare v_id text := substr(lk_key(), 1, 12); v_f text := lk_key(); v_g text := 
 begin
   if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
   -- Nur die erste Einheit darf jeder anlegen, weitere nur ein Stammgerät (verhindert Missbrauch des Projekts)
-  if exists (select 1 from lk_units) and not exists (select 1 from lk_members where uid = auth.uid() and role = 'fixed' and status = 'ok')
-    then raise exception 'Neue Einheiten kann nur ein Stammgerät anlegen'; end if;
+  if exists (select 1 from lk_units) and not exists (select 1 from lk_members where uid = auth.uid() and role in ('fixed', 'admin') and status = 'ok')
+    then raise exception 'Neue Einheiten kann nur ein Admin anlegen'; end if;
   insert into lk_units (id, name, fixed_key, guest_key) values (v_id, p_name, v_f, v_g);
   insert into lk_members (unit, uid, name, role, status) values (v_id, auth.uid(), p_dev, 'fixed', 'ok');
   return json_build_object('id', v_id, 'name', p_name, 'fixed_key', v_f, 'guest_key', v_g);
@@ -2841,20 +2880,25 @@ begin
   select * into un from lk_units where id = p_unit;
   if not found then raise exception 'Einheit unbekannt'; end if;
   select * into m from lk_members where unit = p_unit and uid = auth.uid();
-  if p_key = un.fixed_key then v_role := 'fixed';
+  if p_key = un.fixed_key then
+    if un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
+    v_role := 'fixed';
   elsif p_key = un.guest_key then
     -- Gast-Links gelten nur, solange ein Einsatz läuft (und werden beim Einsatzende erneuert)
     if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
       then raise exception 'Gast-Link ungültig: kein laufender Einsatz'; end if;
     v_role := 'guest';
-  elsif found and m.status = 'ok' then v_role := m.role;   -- schon freigegeben: erneuerte Links trennen das Gerät nicht
+  elsif found and m.status = 'ok' then   -- schon freigegeben (auch per Konto): erneuerte Links trennen das Gerät nicht
+    if m.role = 'fixed' and un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
+    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and disabled) then raise exception 'Konto gesperrt – bitte an einen Admin wenden'; end if;
+    v_role := m.role;
   else raise exception 'Link ungültig oder erneuert'; end if;
   if not found then
     insert into lk_members (unit, uid, name, role, status)
     values (p_unit, auth.uid(), p_dev, v_role, case when v_role = 'fixed' then 'ok' else 'pending' end);
   elsif m.status <> 'blocked' then
     update lk_members set name = p_dev, updated = now(),
-      role = case when v_role = 'fixed' then 'fixed' else role end,
+      role = case when v_role = 'fixed' and role = 'guest' then 'fixed' else role end,
       status = case when v_role = 'fixed' then 'ok' else status end
     where unit = p_unit and uid = auth.uid();
   end if;
@@ -2865,9 +2909,11 @@ end $$;
 create or replace function public.lk_set_member(p_unit text, p_uid uuid, p_status text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte dürfen freigeben'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Führungskräfte dürfen freigeben'; end if;
   if p_status not in ('ok', 'pending', 'blocked') then raise exception 'Status ungültig'; end if;
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät nicht änderbar'; end if;
+  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
+    then raise exception 'Geräte der Einheit kann nur ein Admin sperren'; end if;
   update lk_members set status = p_status, updated = now() where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -2884,7 +2930,9 @@ create or replace function public.lk_remove_member(p_unit text, p_uid uuid) retu
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Einheit verlassen“'; end if;
+  if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
+  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
+    then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
   delete from lk_members where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -2897,10 +2945,12 @@ create or replace function public.lk_keys(p_unit text, p_renew boolean default f
 language plpgsql security definer set search_path = public as $$
 declare un lk_units;
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if p_renew and not lk_admin(p_unit) then raise exception 'Links erneuern darf nur ein Admin'; end if;
   if p_renew then update lk_units set fixed_key = lk_key(), guest_key = lk_key() where id = p_unit; end if;
   select * into un from lk_units where id = p_unit;
-  return json_build_object('fixed_key', un.fixed_key, 'guest_key', un.guest_key);
+  -- Stammgerät-Link nur für Admins und nur, solange die alten Links nicht abgeschaltet sind
+  return json_build_object('fixed_key', case when lk_admin(p_unit) and not un.links_off then un.fixed_key end, 'guest_key', un.guest_key);
 end $$;
 
 revoke all on public.lk_units, public.lk_members, public.lk_items from anon;
@@ -2926,7 +2976,7 @@ revoke all on public.lk_fe2 from anon, authenticated;
 create or replace function public.lk_fe2_setup(p_unit text, p_hash text, p_pub jsonb, p_cfg jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   if p_hash is null then
     delete from lk_fe2 where unit = p_unit;
     delete from lk_items where unit = p_unit and room = p_unit || ':fe2';
@@ -2998,11 +3048,13 @@ revoke all on public.lk_feedback from anon, authenticated;
 create table if not exists public.lk_fb_readers (
   unit text not null references public.lk_units(id) on delete cascade,
   uid uuid not null, name text not null default '', primary key (unit, uid));
+alter table public.lk_fb_readers add column if not exists acc text;   -- v97: Empfänger bleibt es auch nach Neuinstallation (gleiches Konto)
 alter table public.lk_fb_readers enable row level security;
 revoke all on public.lk_fb_readers from anon, authenticated;
 create or replace function public.lk_fb_reader(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers where unit = p_unit and uid = auth.uid()) $$;
+  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers r where r.unit = p_unit and (r.uid = auth.uid()
+    or (r.acc is not null and r.acc = (select m.acc from lk_members m where m.unit = p_unit and m.uid = auth.uid())))) $$;
 
 -- Stand für dieses Gerät: Empfänger? Gibt es schon einen? (nur Stammgeräte)
 create or replace function public.lk_fb_status(p_unit text) returns json
@@ -3015,9 +3067,9 @@ end $$;
 -- Empfänger festlegen: das eigene Gerät, solange es noch keinen gibt; sonst gibt ein Empfänger weitere Stammgeräte frei
 create or replace function public.lk_fb_grant(p_unit text, p_uid uuid, p_on boolean default true) returns void
 language plpgsql security definer set search_path = public as $$
-declare v_name text;
+declare v_name text; v_acc text;
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
   if exists (select 1 from lk_fb_readers where unit = p_unit) and not lk_fb_reader(p_unit)
     then raise exception 'Rückmeldungen empfängt bereits ein anderes Gerät'; end if;
   if not exists (select 1 from lk_fb_readers where unit = p_unit) and p_uid <> auth.uid()
@@ -3026,9 +3078,10 @@ begin
     if p_uid = auth.uid() and (select count(*) from lk_fb_readers where unit = p_unit) = 1
       then raise exception 'Mindestens ein Empfänger-Gerät muss bleiben'; end if;
     delete from lk_fb_readers where unit = p_unit and uid = p_uid; return; end if;
-  select name into v_name from lk_members where unit = p_unit and uid = p_uid and role = 'fixed' and status = 'ok';
-  if not found then raise exception 'Nur freigegebene Stammgeräte'; end if;
-  insert into lk_fb_readers (unit, uid, name) values (p_unit, p_uid, v_name) on conflict (unit, uid) do update set name = excluded.name;
+  select name, acc into v_name, v_acc from lk_members where unit = p_unit and uid = p_uid and role in ('fixed', 'admin', 'lead') and status = 'ok';
+  if not found then raise exception 'Nur freigegebene Geräte der Einheit'; end if;
+  insert into lk_fb_readers (unit, uid, name, acc) values (p_unit, p_uid, v_name, v_acc)
+    on conflict (unit, uid) do update set name = excluded.name, acc = excluded.acc;
 end $$;
 create or replace function public.lk_fb_readers_list(p_unit text) returns setof public.lk_fb_readers
 language plpgsql stable security definer set search_path = public as $$
@@ -3071,48 +3124,87 @@ revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text
 grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
   public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
 
--- Zugangskonten (v96): Geräte ohne Kamera (z. B. Großbildschirm) melden sich mit Name + Passwort an.
--- Hier liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256) und der Einheitsschlüssel,
--- auf dem Gerät mit dem Passwort verschlüsselt. Nach 5 Fehlversuchen wird das Konto gesperrt (15 min, dann länger).
-alter table public.lk_members add column if not exists acc text;
-create table if not exists public.lk_accounts (
-  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
-  name text not null, proof text not null, blob jsonb not null,
-  fails int not null default 0, locked_until timestamptz,
-  created timestamptz not null default now(), last_login timestamptz);
-alter table public.lk_accounts enable row level security;
-revoke all on public.lk_accounts from anon, authenticated;
-
-create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb) returns void
+-- Benutzerkonten (v97): Admins legen Konten an. Nach 5 falschen Passwörtern wird das Konto gesperrt (15 min, dann länger).
+drop function if exists public.lk_acc_create(text, text, text, text, jsonb);
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_admin(p_unit) then raise exception 'Konten anlegen darf nur ein Admin'; end if;
   if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
+  if p_role not in ('admin', 'lead') or p_kind not in ('person', 'device') then raise exception 'Rolle oder Kontoart ungültig'; end if;
   if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
-  insert into lk_accounts (login, unit, name, proof, blob)
-  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob);
+  insert into lk_accounts (login, unit, name, proof, blob, role, kind)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind);
 end $$;
 
 create or replace function public.lk_acc_list(p_unit text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'created', a.created,
-    'last_login', a.last_login, 'locked', a.locked_until > now(),
-    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.name)
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
+    'disabled', a.disabled, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
+    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
 end $$;
+
+-- Es muss immer ein aktiver Admin bleiben
+create or replace function public.lk_acc_last_admin(p_unit text, p_login text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from lk_accounts where unit = p_unit and login = p_login and role = 'admin' and not disabled)
+    and (select count(*) from lk_accounts where unit = p_unit and role = 'admin' and not disabled) = 1 $$;
 
 -- Konto löschen: alle damit angemeldeten Geräte verlieren sofort den Zugriff
 create or replace function public.lk_acc_delete(p_unit text, p_login text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid();
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gelöscht werden'; end if;
+  if lk_acc_last_admin(p_unit, p_login) then raise exception 'Der letzte Admin kann nicht gelöscht werden'; end if;
+  delete from lk_members where unit = p_unit and acc = p_login;
   delete from lk_accounts where unit = p_unit and login = p_login;
 end $$;
 
--- Anmelden: bei Erfolg wird das Gerät Stammgerät der Einheit und erhält den verschlüsselten Schlüssel
+-- Rolle ändern oder Konto sperren/entsperren (wirkt sofort auf allen Geräten des Kontos)
+create or replace function public.lk_acc_update(p_unit text, p_login text, p_role text, p_disabled boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if p_role not in ('admin', 'lead') then raise exception 'Rolle ungültig'; end if;
+  if not exists (select 1 from lk_accounts where unit = p_unit and login = p_login) then raise exception 'Konto unbekannt'; end if;
+  if (p_role <> 'admin' or p_disabled) and lk_acc_last_admin(p_unit, p_login) then raise exception 'Es muss mindestens ein aktiver Admin bleiben'; end if;
+  if p_disabled and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gesperrt werden'; end if;
+  update lk_accounts set role = p_role, disabled = p_disabled where unit = p_unit and login = p_login;
+  update lk_members set role = p_role, updated = now() where unit = p_unit and acc = p_login and role <> 'guest';
+end $$;
+
+-- Admin vergibt ein neues Passwort (Passwort vergessen). p_logout: alle Geräte des Kontos abmelden.
+create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null
+  where unit = p_unit and login = p_login;
+  if not found then raise exception 'Konto unbekannt'; end if;
+  if p_logout then delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid(); end if;
+end $$;
+
+-- Eigenes Passwort ändern (nur auf einem Gerät, das mit diesem Konto angemeldet ist, und mit dem alten Passwort)
+create or replace function public.lk_acc_passwd(p_login text, p_old text, p_proof text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare a lk_accounts;
+begin
+  select * into a from lk_accounts where login = p_login for update;
+  if not found or a.disabled or not exists (select 1 from lk_members where unit = a.unit and uid = auth.uid() and acc = p_login and status = 'ok')
+    then raise exception 'Nur auf einem mit diesem Konto angemeldeten Gerät'; end if;
+  if a.proof <> encode(sha256(convert_to(p_old, 'UTF8')), 'hex') then perform pg_sleep(0.5); raise exception 'Bisheriges Passwort falsch'; end if;
+  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob where login = p_login;
+end $$;
+
+-- Anmelden: bei Erfolg bekommt das Gerät die Rolle des Kontos und den verschlüsselten Schlüssel
+drop function if exists public.lk_acc_login(text, text, text);
 create or replace function public.lk_acc_login(p_login text, p_proof text, p_dev text) returns json
 language plpgsql security definer set search_path = public as $$
 declare a lk_accounts; un lk_units; m lk_members;
@@ -3129,18 +3221,60 @@ begin
     perform pg_sleep(0.5);
     return json_build_object('error', 'Name oder Passwort falsch');
   end if;
+  if a.disabled then return json_build_object('error', 'Dieses Konto ist gesperrt – bitte an einen Admin wenden'); end if;
   update lk_accounts set fails = 0, locked_until = null, last_login = now() where login = p_login;
   select * into m from lk_members where unit = a.unit and uid = auth.uid();
   if found and m.status = 'blocked' then return json_build_object('error', 'Dieses Gerät ist für die Einheit gesperrt'); end if;
-  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), 'fixed', 'ok', a.login)
-  on conflict (unit, uid) do update set role = 'fixed', status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), a.role, 'ok', a.login)
+  on conflict (unit, uid) do update set role = a.role, status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  -- war dieses Gerät schon Empfänger der Rückmeldungen, gilt das künftig für das Konto
+  update lk_fb_readers set acc = a.login where unit = a.unit and uid = auth.uid() and acc is null;
   select * into un from lk_units where id = a.unit;
-  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob);
+  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob,
+    'role', a.role, 'kind', a.kind, 'prefs', case when a.kind = 'device' then a.prefs end);
 end $$;
-revoke execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) from public, anon;
-grant execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) to authenticated;`;
+
+-- Gerätekonten: Einstellungen (Fahrzeug, Name …) verschlüsselt im Konto, damit eine Neuinstallation sofort eingerichtet ist
+create or replace function public.lk_acc_prefs(p_unit text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if coalesce(p_blob->>'e2e', '') <> '1' or octet_length(p_blob::text) > 20000 then raise exception 'Daten ungültig'; end if;
+  update lk_accounts set prefs = p_blob where kind = 'device'
+    and login = (select acc from lk_members where unit = p_unit and uid = auth.uid());
+end $$;
+
+-- Stand für dieses Gerät: Rolle, Konto, gibt es schon einen Admin, wie viele alte Stammgeräte sind noch verbunden
+create or replace function public.lk_info(p_unit text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare m lk_members; un lk_units;
+begin
+  select * into m from lk_members where unit = p_unit and uid = auth.uid();
+  select * into un from lk_units where id = p_unit;
+  if m.uid is null or un.id is null then return json_build_object('role', null); end if;
+  return json_build_object('role', lk_role(p_unit), 'acc', m.acc, 'links_off', un.links_off,
+    'kind', (select kind from lk_accounts where login = m.acc),
+    'has_admin', exists (select 1 from lk_accounts where unit = p_unit and role = 'admin' and not disabled),
+    'legacy', case when lk_fixed(p_unit) then (select count(*) from lk_members where unit = p_unit and role = 'fixed' and status = 'ok') end);
+end $$;
+
+-- Alte Stammgerät-Links abschalten (nach dem Umzug aller Geräte auf Konten). Nur ein Admin mit Konto.
+create or replace function public.lk_links_off(p_unit text, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(lk_role(p_unit), '') <> 'admin' then raise exception 'Nur ein Admin mit Benutzerkonto'; end if;
+  update lk_units set links_off = p_on, fixed_key = case when p_on then lk_key() else fixed_key end where id = p_unit;
+end $$;
+
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
+  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_acc_last_admin(text, text),
+  public.lk_role(text), public.lk_admin(text) from public, anon;
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
+  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
 var BROADCAST_MAX = 12e4;
 var sb = null;
 var chan = null;
@@ -14926,7 +15060,7 @@ ${adminUrl(c, "status")}
 3) Fahrzeug bucht sich auf den Einsatz (ohne Status):
 ${adminUrl(c, "fahrzeug")}`;
 async function fe2Dlg() {
-  if (!(ctx2 == null ? void 0 : ctx2.fixed())) return toast("Die FE2-Anbindung kann nur ein Stammgerät einrichten", 4e3);
+  if (!(ctx2 == null ? void 0 : ctx2.admin())) return toast("Die FE2-Anbindung kann nur ein Admin einrichten", 4e3);
   const c = await loadCfg(true);
   if (c == null ? void 0 : c._err) {
     const missing = /lk_fe2|function|schema cache|does not exist/i.test(c._err.message || "");
@@ -15076,8 +15210,14 @@ var notHost = () => {
 };
 var isFixed = () => {
   var _a3;
-  return ((_a3 = U()) == null ? void 0 : _a3.role) === "fixed" && ustate === "ok";
+  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a3 = U()) == null ? void 0 : _a3.role);
 };
+var isAdmin = () => {
+  var _a3;
+  return ustate === "ok" && ["admin", "fixed"].includes((_a3 = U()) == null ? void 0 : _a3.role);
+};
+var RN = { admin: "Admin", lead: "Führungskraft", fixed: "Stammgerät (alt)", guest: "Gast" };
+var roleName = (r) => RN[r] || "Gerät";
 function myName() {
   var _a3;
   const v = prefs.myVeh;
@@ -15092,6 +15232,7 @@ async function initUnit(hooks4) {
     sb: () => sb3,
     unit: U,
     fixed: () => isFixed(),
+    admin: () => isAdmin(),
     active: () => active,
     notify: () => chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "fe2" } }).catch(() => {
     }),
@@ -15144,8 +15285,9 @@ async function connectUnit() {
       guestDone();
       return;
     }
-    if (/ungültig|unbekannt/i.test(error.message)) {
+    if (/ungültig|unbekannt|abgeschaltet|gesperrt/i.test(error.message)) {
       ustate = "invalid";
+      uerr = /abgeschaltet|gesperrt/i.test(error.message) ? error.message : "";
       render4();
       return;
     }
@@ -15192,6 +15334,7 @@ async function connectUnit() {
     loadMembers();
     checkFe2();
   }
+  pushAccPrefs();
 }
 async function checkPending() {
   var _a3;
@@ -15246,6 +15389,37 @@ async function refresh() {
     loadMembers();
     checkFe2();
   }
+  pushAccPrefs();
+}
+var ACC_PREFS = ["myVeh", "guestAs", "asU", "devName", "saverMin", "recMin", "einsatzTon", "hydrants", "homeWx", "level"];
+async function pushAccPrefs() {
+  var _a3;
+  if (((_a3 = U()) == null ? void 0 : _a3.kind) !== "device" || !sb3 || ustate !== "ok") return;
+  const o = {};
+  for (const k of ACC_PREFS) if (prefs[k] !== void 0) o[k] = prefs[k];
+  const j = JSON.stringify(o);
+  if (j === prefs.accPrefsSent) return;
+  let enc2;
+  try {
+    enc2 = await seal(o);
+  } catch (e) {
+    return;
+  }
+  const { error } = await sb3.rpc("lk_acc_prefs", { p_unit: U().id, p_blob: enc2 });
+  if (!error) {
+    prefs.accPrefsSent = j;
+    savePrefs();
+  }
+}
+async function restoreAccPrefs(blob) {
+  if (!blob) return;
+  try {
+    const o = await open(blob);
+    for (const k of ACC_PREFS) if (o[k] !== void 0) prefs[k] = o[k];
+    prefs.accPrefsSent = JSON.stringify(o);
+    savePrefs();
+  } catch (e) {
+  }
 }
 function guestDone() {
   var _a3, _b2, _c, _d;
@@ -15261,7 +15435,7 @@ function removed() {
   if (vehicleActive()) stopVehicle();
   if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U()) == null ? void 0 : _d.id)) app.home();
   leave(((_e = U()) == null ? void 0 : _e.role) === "guest");
-  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt. Zum erneuten Beitritt wird ein Einladungslink oder Zugangskonto gebraucht.`, 7e3);
+  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt oder das Konto wurde gelöscht. Zum erneuten Beitritt bitte mit einem Benutzerkonto anmelden.`, 7e3);
 }
 function lostAccess() {
   var _a3, _b2, _c;
@@ -15425,6 +15599,7 @@ async function announceName() {
   });
   track();
   notifyMembers();
+  pushAccPrefs();
 }
 function vehAsSaved() {
   const v = prefs.myVeh;
@@ -15681,7 +15856,8 @@ async function createUnit() {
   activeU = 0;
   savePrefs();
   await connectUnit();
-  unitDlg();
+  if (ustate === "ok") newAccountDlg({ bootstrap: true });
+  else unitDlg();
 }
 function nameDlg() {
   promptDlg("Name dieses Tablets", prefs.devName || myName(), "z. B. ELW 1 oder Gruppenführer HLF").then(async (v) => {
@@ -15703,6 +15879,7 @@ function leave(guest = false) {
     delete prefs.sb;
     delete prefs.guestAs;
   }
+  delete prefs.accPrefsSent;
   disconnectUnit();
   delete prefs.unit;
   delete prefs.unitActive;
@@ -15715,11 +15892,11 @@ function leave(guest = false) {
 async function unitDlg() {
   var _a3, _b2, _c;
   if (!((_a3 = U()) == null ? void 0 : _a3.id)) {
-    const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Tablets deiner Feuerwehr. <b>Stammgeräte</b> sind automatisch freigegeben und immer verbunden. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) müssen von einem Stammgerät freigegeben werden. Startet ein Tablet einen Einsatz, werden alle anderen automatisch eingebucht.</div>
-      <div class="list"><button class="list-btn" data-a="new">Neue Einheit anlegen (einmalig, auf dem ersten Tablet)</button>
-      <button class="list-btn" data-a="scan">📷 Einheit beitreten: Einladungs-QR-Code scannen</button>
-      <button class="list-btn" data-a="join">Einheit beitreten (Einladungslink einfügen)</button>
-      <button class="list-btn" data-a="login">Mit Zugangskonto anmelden (Name + Passwort)</button></div>` });
+    const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Geräte deiner Feuerwehr. Geräte der Einheit melden sich mit einem <b>Benutzerkonto</b> (Name + Passwort) an, das ein Admin angelegt hat. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) kommen per Gast-Link und müssen freigegeben werden. Startet ein Gerät einen Einsatz, werden alle anderen automatisch eingebucht.</div>
+      <div class="list"><button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden (Name + Passwort)</button>
+      <button class="list-btn" data-a="scan">📷 Als Gast beitreten: Einladungs-QR-Code scannen</button>
+      <button class="list-btn" data-a="join">Einladungslink einfügen</button>
+      <button class="list-btn" data-a="new">Neue Einheit anlegen (einmalig, auf dem ersten Gerät)</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a4;
       const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -15742,9 +15919,9 @@ async function unitDlg() {
     const msg = {
       pending: `Dieses Tablet (<b>${esc(myName())}</b>) wartet auf Freigabe. Ein Stammgerät der Einheit kann es unter <b>Einheit</b> freigeben.`,
       blocked: "Dieses Tablet wurde für die Einheit gesperrt.",
-      invalid: "Der Einladungslink ist ungültig oder wurde erneuert. Bitte einen neuen Link anfordern."
+      invalid: uerr ? esc(uerr) : "Der Einladungslink ist ungültig oder wurde erneuert. Bitte mit einem Benutzerkonto anmelden oder einen neuen Link anfordern."
     }[ustate];
-    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">${msg}</div><div class="list"><button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
+    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a4;
       const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -15754,13 +15931,14 @@ async function unitDlg() {
         await connectUnit();
         follow(true);
       }
+      if (a === "login") loginDlg(true);
       if (a === "name") nameDlg();
       if (a === "leave") leave();
     });
     return;
   }
   if (ustate === "err" || ustate === "offline" || ustate === "busy") {
-    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">Dieses Tablet (${U().role === "fixed" ? "Stammgerät" : "Gast"}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
+    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">Dieses Tablet (${roleName(U().role)}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
       <div class="hint">Die App versucht es selbst erneut. Die Einheit und die Daten auf diesem Tablet bleiben erhalten.</div>
       <div class="list"><button class="list-btn" data-a="retry">Jetzt erneut verbinden</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
@@ -15785,7 +15963,13 @@ async function unitDlg() {
     return;
   }
   if (isFixed()) await loadMembers();
-  const host = isHost(), fixed = isFixed();
+  const host = isHost(), fixed = isFixed(), admin = isAdmin();
+  let info = {};
+  if (fixed) try {
+    info = (await sb3.rpc("lk_info", { p_unit: U().id })).data || {};
+  } catch (e) {
+  }
+  const canManage = (m) => admin || fixed && m.role === "guest";
   const onl = new Set(online.map((o) => o.uid));
   const inE2 = new Set(online.filter((o) => active && o.room === active.room).map((o) => o.uid));
   const list = fixed ? members.slice() : online.map((o) => ({ uid: o.uid, name: o.name, role: o.role, status: "ok" }));
@@ -15795,11 +15979,14 @@ async function unitDlg() {
   const row = (m) => `<div class="dev-row ${m.status}" data-uid="${esc(m.uid)}"><span class="sdot ${onl.has(m.uid) ? inE2.has(m.uid) ? "in" : "on" : ""}"></span>
       <b>${esc(m.name || "Tablet")}</b>${m.uid === myUid() ? " <small>(dieses Tablet)</small>" : ""}
       ${active && m.uid === active.host ? '<span class="host-chip">Host</span>' : ""}
-      <span class="role-chip ${m.role}">${m.role === "fixed" ? "Stammgerät" : "Gast"}</span>
+      <span class="role-chip ${m.role}">${roleName(m.role)}</span>
       <span class="dev-act">${m.status === "pending" ? '<small class="warn">wartet auf Freigabe</small>' : m.status === "blocked" ? "<small>gesperrt</small>" : `<small>${onl.has(m.uid) ? inE2.has(m.uid) ? "im Einsatz" : "online" : "offline"}</small>`}
-      ${fixed && m.uid !== myUid() ? (m.status === "pending" ? '<button class="btn small primary" data-m="ok">Freigeben</button><button class="btn small" data-m="blocked">Ablehnen</button>' : m.status === "ok" ? '<button class="btn small" data-m="blocked">Sperren</button>' : '<button class="btn small" data-m="ok">Entsperren</button>') + '<button class="btn small danger" data-m="remove">Entfernen</button>' : ""}${fixed && m.status === "ok" ? '<button class="btn small" data-m="as">Zuordnen</button>' : ""}</span></div>`;
-  const hostCands = list.filter((m) => m.role === "fixed" && m.status === "ok" && m.uid !== myUid() && onl.has(m.uid));
-  const body = `<div class="hint">Einheit <b>${esc(U().name)}</b> · ${st2} · dieses Tablet: ${U().role === "fixed" ? "Stammgerät" : "Gast"}</div>
+      ${canManage(m) && m.uid !== myUid() ? (m.status === "pending" ? '<button class="btn small primary" data-m="ok">Freigeben</button><button class="btn small" data-m="blocked">Ablehnen</button>' : m.status === "ok" ? '<button class="btn small" data-m="blocked">Sperren</button>' : '<button class="btn small" data-m="ok">Entsperren</button>') + '<button class="btn small danger" data-m="remove">Entfernen</button>' : ""}${fixed && m.status === "ok" ? '<button class="btn small" data-m="as">Zuordnen</button>' : ""}</span></div>`;
+  const hostCands = list.filter((m) => ["admin", "lead", "fixed"].includes(m.role) && m.status === "ok" && m.uid !== myUid() && onl.has(m.uid));
+  const legacy = U().role === "fixed";
+  const body = `<div class="hint">Einheit <b>${esc(U().name)}</b> · ${st2} · ${U().acc ? `angemeldet als <b>${esc(U().accName || U().acc)}</b>` : "dieses Tablet"}: ${roleName(U().role)}</div>
+    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst dein persönliches Admin-Konto an. Dieses Gerät wird damit angemeldet. Danach legst du unter „Benutzerkonten“ die Konten für Führungskräfte und Geräte an.</div><button class="btn primary" data-a="boot">Admin-Konto anlegen</button>` : ""}
+    ${legacy && info.has_admin ? '<div class="hint warn-box">Dieses Gerät nutzt noch einen alten Stammgerät-Link. Bitte mit einem Benutzerkonto anmelden – die alten Links werden bald abgeschaltet.</div><button class="btn primary" data-a="relogin">Mit Benutzerkonto anmelden</button>' : ""}
     ${active ? `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}${host ? " (dieses Tablet)" : ""}</span></div>` : '<div class="hint">Kein Einsatz offen. Der nächste „Neuer Einsatz“ wird für alle Tablets gestartet.</div>'}
     <h4 class="sub">${fixed ? "Tablets der Einheit" : "Tablets online"}</h4>${fixed && list.filter((m) => m.status === "pending").length > 1 ? `<button class="btn primary" data-a="okall">Alle ${list.filter((m) => m.status === "pending").length} wartenden Geräte freigeben</button>` : ""}${list.map(row).join("") || '<div class="hint">Keine Tablets.</div>'}
     ${active && host && hostCands.length ? `<h4 class="sub">Host übergeben an</h4><div class="row wrap">${hostCands.map((d) => `<button class="btn" data-host="${esc(d.uid)}">${esc(d.name)}</button>`).join("")}</div>` : ""}
@@ -15807,14 +15994,16 @@ async function unitDlg() {
       ${active && ((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.room) !== active.room ? '<button class="list-btn" data-a="open">Zum laufenden Einsatz</button>' : ""}
       ${active && !host && fixed ? '<button class="list-btn" data-a="take">Host-Rolle übernehmen</button>' : ""}
       ${active && host ? '<button class="list-btn danger" data-a="end">Einsatz für alle beenden</button>' : ""}
-      ${fixed ? '<button class="list-btn" data-a="inv-fixed">Stammgerät hinzufügen (Link teilen – ohne Freigabe)</button>' : ""}
+      ${legacy && !info.links_off ? '<button class="list-btn" data-a="inv-fixed">Stammgerät hinzufügen (alter Link – besser Benutzerkonto anlegen)</button>' : ""}
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ""}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
-      ${fixed ? '<button class="list-btn" data-a="acc">Zugangskonten (Anmeldung mit Name + Passwort, z. B. Großbildschirm)</button>' : ""}
-      ${fixed ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ""}
-      ${fixed ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ""}
-      <button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button>
+      ${admin ? '<button class="list-btn" data-a="acc">👤 Benutzerkonten verwalten (anlegen, Rolle, sperren, Passwort)</button>' : ""}
+      ${admin ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ""}
+      ${admin ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ""}
+      ${U().role === "admin" && !info.links_off ? `<button class="list-btn" data-a="linksoff">Alte Stammgerät-Links abschalten${info.legacy ? ` (noch ${info.legacy} Gerät${info.legacy === 1 ? "" : "e"} ohne Konto)` : ""}</button>` : ""}
+      ${U().acc ? '<button class="list-btn" data-a="pw">Eigenes Passwort ändern</button>' : ""}
+      <button class="list-btn danger" data-a="leave">${U().acc ? `Abmelden (${esc(U().accName || U().acc)})` : "Einheit auf diesem Tablet verlassen"}</button>
     </div>`;
   const sh = sheet({ title: "Einheit", body, wide: true });
   sh.body.addEventListener("click", async (ev) => {
@@ -15829,7 +16018,7 @@ async function unitDlg() {
         return;
       }
       if (mb.dataset.m === "remove") {
-        if (!await confirmDlg(`${m.name} aus der Einheit entfernen? ${m.role === "fixed" ? "Mit einem gültigen Stammgerät-Link kann es wieder beitreten – soll das verhindert werden, vorher „Sperren“ oder danach Links erneuern." : "Das Gast-Tablet wird getrennt."}`, "Entfernen", true)) return;
+        if (!await confirmDlg(`${m.name} aus der Einheit entfernen? ${m.role === "fixed" ? "Mit einem gültigen Stammgerät-Link kann es wieder beitreten – soll das verhindert werden, vorher „Sperren“ oder danach Links erneuern." : m.role === "guest" ? "Das Gast-Tablet wird getrennt." : "Das Gerät wird abgemeldet. Mit dem Benutzerkonto kann es sich wieder anmelden – soll das verhindert werden, das Konto sperren."}`, "Entfernen", true)) return;
         const { error } = await sb3.rpc("lk_remove_member", { p_unit: U().id, p_uid: m.uid });
         if (error) return toast(sbError(error), 5e3);
         if (((_b3 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b3.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
@@ -15888,6 +16077,15 @@ async function unitDlg() {
     if (a === "open") follow(true);
     if (a === "fe2") fe2Dlg();
     if (a === "acc") accountsDlg();
+    if (a === "boot") newAccountDlg({ bootstrap: true });
+    if (a === "relogin") loginDlg(true);
+    if (a === "pw") passwdDlg();
+    if (a === "linksoff" && await confirmDlg(`Alte Stammgerät-Links abschalten? ${info.legacy ? `${info.legacy} Gerät${info.legacy === 1 ? "" : "e"} ohne Benutzerkonto verlier${info.legacy === 1 ? "t" : "en"} sofort den Zugriff und muss${info.legacy === 1 ? "" : "en"} sich mit einem Konto anmelden. ` : ""}Neue Geräte kommen danach nur noch über Benutzerkonten (und Gäste über Gast-Links) dazu.`, "Abschalten", true)) {
+      const { error } = await sb3.rpc("lk_links_off", { p_unit: U().id, p_on: true });
+      if (error) return toast(sqlHint(error), 6e3);
+      notifyMembers();
+      toast("Alte Stammgerät-Links abgeschaltet", 4e3);
+    }
     if (a === "take") takeover();
     if (a === "end") endForAll();
     if (a === "name") nameDlg();
@@ -15899,108 +16097,214 @@ async function unitDlg() {
       savePrefs();
       toast("Einladungslinks erneuert");
     }
-    if (a === "leave" && await confirmDlg(`Einheit „${U().name}“ auf diesem Tablet verlassen?`, "Verlassen", true)) {
+    if (a === "leave" && await confirmDlg(U().acc ? `Auf diesem Gerät abmelden? Zum erneuten Anmelden werden Kontoname und Passwort gebraucht.` : `Einheit „${U().name}“ auf diesem Tablet verlassen?`, U().acc ? "Abmelden" : "Verlassen", true)) {
       leave();
-      toast("Einheit verlassen");
+      toast("Abgemeldet");
     }
   });
 }
-var sqlHint = (e) => /lk_acc_|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
+var sqlHint = (e) => /lk_acc_|lk_info|lk_links|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
+var KIND2 = { person: "Person", device: "Gerät" };
 async function accountsDlg() {
   const { data, error } = await sb3.rpc("lk_acc_list", { p_unit: U().id });
   if (error) return toast(sqlHint(error), 7e3);
   const when = (t) => t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie";
-  const rows = (data || []).map((a) => `<div class="dev-row ok" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>
-      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.locked ? ' · <b class="warn">gesperrt (Fehlversuche)</b>' : ""}</small>
-      <button class="btn small danger" data-del>Löschen</button></span></div>`).join("");
-  const sh = sheet({ title: "Zugangskonten", wide: true, body: `<div class="hint">Mit einem Zugangskonto meldet sich ein Gerät ohne Link oder QR-Code an: auf der Startseite <b>Beitreten</b> › Name und Passwort. Es wird dann Stammgerät dieser Einheit. Gedacht für Geräte ohne Kamera, z. B. den Großbildschirm im Gerätehaus. Nach 5 falschen Passwörtern wird das Konto vorübergehend gesperrt.</div>
-    ${rows || '<div class="hint">Noch keine Zugangskonten.</div>'}
-    <div class="list"><button class="list-btn" data-a="new">+ Zugangskonto anlegen</button></div>` });
+  const rows = (data || []).map((a) => `<div class="dev-row ${a.disabled ? "blocked" : "ok"}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? " <small>(du)</small>" : ""}
+      <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND2[a.kind] || ""}</span>
+      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
+      <button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>
+      <button class="btn small" data-x="pw">Neues Passwort</button>
+      ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
+  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
+    ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
+    <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
   sh.body.addEventListener("click", async (ev) => {
-    var _a3;
     if (ev.target.closest('[data-a="new"]')) {
       sh.close();
       return newAccountDlg();
     }
-    const row = (_a3 = ev.target.closest("[data-del]")) == null ? void 0 : _a3.closest("[data-login]");
+    const b = ev.target.closest("[data-x]"), row = b == null ? void 0 : b.closest("[data-login]");
     if (!row) return;
-    const a = (data || []).find((x) => x.login === row.dataset.login);
+    const a = (data || []).find((x2) => x2.login === row.dataset.login);
     if (!a) return;
-    if (!await confirmDlg(`Zugangskonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? "s Gerät verliert" : " Geräte verlieren"} sofort den Zugriff.` : ""}`, "Löschen", true)) return;
-    const { error: e2 } = await sb3.rpc("lk_acc_delete", { p_unit: U().id, p_login: a.login });
-    if (e2) return toast(sqlHint(e2), 6e3);
+    const x = b.dataset.x;
+    let err;
+    if (x === "pw") {
+      sh.close();
+      return resetDlg(a);
+    }
+    if (x === "del") {
+      if (!await confirmDlg(`Benutzerkonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? "s Gerät verliert" : " Geräte verlieren"} sofort den Zugriff.` : ""}`, "Löschen", true)) return;
+      ({ error: err } = await sb3.rpc("lk_acc_delete", { p_unit: U().id, p_login: a.login }));
+    } else {
+      const role = x === "role" ? a.role === "admin" ? "lead" : "admin" : a.role, dis = x === "off" ? true : x === "on" ? false : a.disabled;
+      if (x === "off" && !await confirmDlg(`Benutzerkonto „${a.name}“ sperren? ${a.devices ? "Die damit angemeldeten Geräte verlieren sofort den Zugriff. " : ""}Entsperren ist jederzeit möglich.`, "Sperren", true)) return;
+      if (x === "role" && !await confirmDlg(`„${a.name}“ ${role === "admin" ? "zum Admin machen? Admins können Konten anlegen, sperren und Passwörter vergeben." : "zur Führungskraft machen (keine Kontoverwaltung mehr)?"}`, "Ändern")) return;
+      ({ error: err } = await sb3.rpc("lk_acc_update", { p_unit: U().id, p_login: a.login, p_role: role, p_disabled: dis }));
+    }
+    if (err) return toast(sqlHint(err), 6e3);
     notifyMembers();
     sh.close();
-    toast("Zugangskonto gelöscht");
+    toast({ del: "Konto gelöscht", off: "Konto gesperrt", on: "Konto entsperrt", role: "Rolle geändert" }[x]);
     accountsDlg();
   });
 }
-function newAccountDlg() {
+function pwOk(f, n1 = "pw", n2 = "pw2") {
+  const pw = String(f.get(n1) || "");
+  if (pw.length < 10) {
+    toast("Das Passwort braucht mindestens 10 Zeichen", 4e3);
+    return null;
+  }
+  if (pw !== String(f.get(n2) || "")) {
+    toast("Die Passwörter stimmen nicht überein", 4e3);
+    return null;
+  }
+  return pw;
+}
+var blobFor = (k) => sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
+function newAccountDlg(opt = {}) {
+  const boot = !!opt.bootstrap;
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert und lässt sich nicht wiederherstellen (dann Konto löschen und neu anlegen).</div>
-    <label>Kontoname<input class="input" name="name" placeholder="z. B. Bildschirm Gerätehaus" autocomplete="off"></label>
+  body.innerHTML = `<div class="hint">${boot ? "Dein persönliches <b>Admin-Konto</b>. Dieses Gerät wird anschließend damit angemeldet. " : ""}Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert. Vergisst jemand sein Passwort, vergibt ein Admin ein neues.</div>
+    ${boot ? "" : `<label>Kontoart<select class="input" name="kind"><option value="person">Person (meldet sich an und ab)</option><option value="device">Gerät (bleibt angemeldet, z. B. HLF-iPad, Großbildschirm)</option></select></label>
+    <label>Rolle<select class="input" name="role"><option value="lead">Führungskraft</option><option value="admin">Admin</option></select></label>`}
+    <label>Kontoname<input class="input" name="name" placeholder="${boot ? "z. B. Simon" : "z. B. Kommandant oder HLF iPad"}" autocomplete="off"></label>
     <label>Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
     <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
-  sheet({ title: "Zugangskonto anlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Anlegen", cls: "primary", onClick: async (api2) => {
+  sheet({ title: boot ? "Admin-Konto anlegen" : "Benutzerkonto anlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Anlegen", cls: "primary", onClick: async (api2) => {
     var _a3, _b2;
-    const f = new FormData(body), name = String(f.get("name")).trim().replace(/\s+/g, " "), pw = String(f.get("pw"));
+    const f = new FormData(body), name = String(f.get("name")).trim().replace(/\s+/g, " ");
+    const role = boot ? "admin" : String(f.get("role")), kind = boot ? "person" : String(f.get("kind"));
     if (accLogin(name).length < 3) {
       toast("Bitte einen Kontonamen mit mindestens 3 Zeichen eingeben", 4e3);
       return false;
     }
-    if (pw.length < 10) {
-      toast("Das Passwort braucht mindestens 10 Zeichen", 4e3);
-      return false;
-    }
-    if (pw !== String(f.get("pw2"))) {
-      toast("Die Passwörter stimmen nicht überein", 4e3);
-      return false;
-    }
+    const pw = pwOk(f);
+    if (!pw) return false;
     const btn = (_a3 = api2.el) == null ? void 0 : _a3.querySelector(".btn.primary");
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Wird angelegt…";
     }
-    try {
-      const k = await accKeys(name, pw);
-      const blob = await sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
-      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: blob });
-      if (error) {
-        toast(sqlHint(error), 6e3);
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "Anlegen";
-        }
-        return false;
-      }
-      toast(`Zugangskonto „${name}“ angelegt`, 4e3);
-      (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
-      accountsDlg();
-    } catch (err) {
-      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+    const reset = () => {
       if (btn) {
         btn.disabled = false;
         btn.textContent = "Anlegen";
       }
+    };
+    try {
+      const k = await accKeys(name, pw);
+      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        reset();
+        return false;
+      }
+      (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
+      if (boot) {
+        await accLogin2(name, pw, k);
+        toast(`Admin-Konto „${name}“ angelegt – dieses Gerät ist damit angemeldet`, 5e3);
+        unitDlg();
+      } else {
+        toast(`Benutzerkonto „${name}“ angelegt`, 4e3);
+        accountsDlg();
+      }
+    } catch (err) {
+      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+      reset();
     }
     return false;
   } }] });
 }
-function loginDlg() {
-  var _a3;
-  if (((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok") return unitDlg();
+function resetDlg(a) {
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">Mit dem Zugangskonto anmelden, das ein Stammgerät unter <b>Einheit › Zugangskonten</b> angelegt hat.</div>
+  body.innerHTML = `<div class="hint">Neues Passwort für <b>${esc(a.name)}</b> (mindestens 10 Zeichen). Das alte Passwort gilt danach nicht mehr.</div>
+    <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
+    ${a.mine ? "" : `<label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
+  sheet({ title: "Neues Passwort", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (api2) => {
+    var _a3;
+    const f = new FormData(body), pw = pwOk(f);
+    if (!pw) return false;
+    try {
+      const k = await accKeys(a.login, pw);
+      const { error } = await sb3.rpc("lk_acc_reset", { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get("out") });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        return false;
+      }
+      if (f.get("out")) notifyMembers();
+      toast(`Neues Passwort für „${a.name}“ gespeichert`, 4e3);
+      (_a3 = api2.close) == null ? void 0 : _a3.call(api2);
+      accountsDlg();
+    } catch (err) {
+      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+    }
+    return false;
+  } }] });
+}
+function passwdDlg() {
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `<label>Bisheriges Passwort<input class="input" name="old" type="password" autocomplete="current-password"></label>
+    <label>Neues Passwort (mind. 10 Zeichen)<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+  sheet({ title: "Passwort ändern", body, buttons: [{ label: "Abbrechen" }, { label: "Ändern", cls: "primary", onClick: async (api2) => {
+    var _a3;
+    const f = new FormData(body), pw = pwOk(f);
+    if (!pw) return false;
+    try {
+      const old = await accKeys(U().acc, String(f.get("old"))), k = await accKeys(U().acc, pw);
+      const { error } = await sb3.rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        return false;
+      }
+      toast("Passwort geändert", 3500);
+      (_a3 = api2.close) == null ? void 0 : _a3.call(api2);
+    } catch (err) {
+      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+    }
+    return false;
+  } }] });
+}
+async function accLogin2(name, pw, k) {
+  var _a3;
+  sb3 = await api();
+  k || (k = await accKeys(name, pw));
+  const { data, error } = await sb3.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
+  if (error) throw new Error(sqlHint(error));
+  if (data == null ? void 0 : data.error) throw new Error(data.error);
+  const inner = await openWith(k.key, data.blob);
+  if (((_a3 = U()) == null ? void 0 : _a3.id) && U().id !== data.unit) {
+    disconnectUnit();
+    delete prefs.unitActive;
+    delete prefs.unitFollowed;
+    active = null;
+    activeU = 0;
+  }
+  prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
+  savePrefs();
+  await restoreAccPrefs(data.prefs);
+}
+function loginDlg(force = false) {
+  var _a3;
+  if (((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok" && !force) return unitDlg();
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `<div class="hint">Mit dem Benutzerkonto anmelden, das ein Admin unter <b>Einheit › Benutzerkonten</b> angelegt hat.</div>
     <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
     <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label>
-    <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen</button></div>`;
+    <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen (Gast)</button></div>`;
   let busy8 = false;
   const go = async (api2) => {
-    var _a4, _b2, _c;
+    var _a4, _b2;
     if (busy8) return false;
     const f = new FormData(body), name = String(f.get("name")).trim(), pw = String(f.get("pw"));
     if (!name || !pw) {
@@ -16025,37 +16329,15 @@ function loginDlg() {
       }
     };
     try {
-      sb3 = await api();
-      const k = await accKeys(name, pw);
-      const { data, error } = await sb3.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
-      if (error) {
-        toast(sqlHint(error), 6e3);
-        reset();
-        return false;
-      }
-      if (data == null ? void 0 : data.error) {
-        toast(data.error, 5e3);
-        reset();
-        return false;
-      }
-      const inner = await openWith(k.key, data.blob);
-      if (((_b2 = U()) == null ? void 0 : _b2.id) && U().id !== data.unit) {
-        disconnectUnit();
-        delete prefs.unitActive;
-        delete prefs.unitFollowed;
-        active = null;
-        activeU = 0;
-      }
-      prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: "fixed", acc: accLogin(name) };
-      savePrefs();
-      (_c = api2.close) == null ? void 0 : _c.call(api2);
+      await accLogin2(name, pw);
+      (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
       if (!prefs.guestAs) {
         const as = await asDlg({ cur: null });
         if (as) applyAs(as);
       }
       await connectUnit();
       if (ustate === "ok") {
-        toast(`Angemeldet: Einheit „${U().name}“, dieses Gerät ist Stammgerät`, 4500);
+        toast(`Angemeldet als ${U().accName} (${roleName(U().role)}) · Einheit „${U().name}“`, 4500);
         follow(true);
       } else unitDlg();
     } catch (err) {
@@ -16064,7 +16346,7 @@ function loginDlg() {
     }
     return false;
   };
-  const sh = sheet({ title: "Einheit beitreten", body, buttons: [{ label: "Abbrechen" }, { label: "Anmelden", cls: "primary", onClick: go }] });
+  const sh = sheet({ title: "Anmelden", body, buttons: [{ label: "Abbrechen" }, { label: "Anmelden", cls: "primary", onClick: go }] });
   body.querySelector('[name="pw"]').addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -16328,7 +16610,7 @@ var st = { reader: false, any: true, open: 0 };
 var fbState = () => st;
 async function refreshStatus() {
   if (!isFixed()) {
-    st = { reader: false, any: true, open: 0, why: unitId() ? "Rückmeldungen empfangen: nur auf einem Stammgerät, das gerade mit der Einheit verbunden ist." : "Rückmeldungen empfangen: erst eine Einheit einrichten." };
+    st = { reader: false, any: true, open: 0, why: unitId() ? "Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist." : "Rückmeldungen empfangen: erst eine Einheit einrichten." };
     return st;
   }
   try {
@@ -16360,7 +16642,7 @@ async function readersDlg() {
     const sb4 = await api();
     const [{ data: rd, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
       sb4.rpc("lk_fb_readers_list", { p_unit: unitId() }),
-      sb4.from("lk_members").select("uid,name,role,status").eq("unit", unitId()).eq("role", "fixed").eq("status", "ok")
+      sb4.from("lk_members").select("uid,name,role,status").eq("unit", unitId()).in("role", ["fixed", "admin", "lead"]).eq("status", "ok")
     ]);
     if (e1 || e2) throw e1 || e2;
     const on = new Set((rd || []).map((r) => r.uid));
@@ -17414,11 +17696,12 @@ function help() {
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
-    <ul><li>Einmalig: ⋯ › <b>Einheit</b> › Neue Einheit anlegen. Eigene Tablets mit dem <b>Stammgerät-Link</b> hinzufügen: sie sind sofort frei und immer verbunden, solange die App offen ist.</li>
-    <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; ein Stammgerät gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
-    <li>Jedes Tablet kann gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
+    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> unter ⋯ › <b>Einheit</b> › Benutzerkonten an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
+    <li>Rollen: <b>Admin</b> verwaltet Konten, FE2 und Einladungslinks. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
+    <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; eine Führungskraft gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
+    <li>Konten und Geräte können gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
     <li>Startet ein Tablet einen <b>Neuen Einsatz</b>, werden alle anderen automatisch eingebucht. Läuft schon einer, bietet die App das Beitreten an.</li>
-    <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Stammgerät übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
+    <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
     <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname).</li>
     <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
@@ -17443,7 +17726,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "96";
+var APP_VERSION = "97";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
