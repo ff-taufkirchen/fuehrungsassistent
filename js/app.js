@@ -12,7 +12,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, setupDlg, parseSetup } from './sync.js';
@@ -166,10 +166,7 @@ initPreview();
 initHomeInfo();
 initSaver();
 window.addEventListener('lk:plans', () => renderMenu());
-$('#joinBtn').addEventListener('click', async () => {
-  const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen');
-  if (c) joinUnit(c);
-});
+$('#joinBtn').addEventListener('click', () => loginDlg());   // Name + Passwort, darin auch „Einladungslink einfügen“
 $('#syncBadge').addEventListener('click', () => unitDlg());
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
@@ -799,7 +796,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '95';
+export const APP_VERSION = '96';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

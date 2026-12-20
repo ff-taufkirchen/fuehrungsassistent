@@ -2,6 +2,7 @@
 // Sparsam: Es werden nur geänderte Einzelteile (Zeichen, Einträge, Geschosse) übertragen,
 // live per Broadcast an die anderen Geräte und dauerhaft in einer einzigen Tabelle.
 import { logWeather } from './afspdf.js';
+import { SB_DEFAULT } from './config.js';
 import { S, saveEinsatz, emit, prefs, savePrefs, blankFloor, hooks } from './state.js';
 import { uid, toast, sheet, esc, $ } from './util.js';
 import * as E2E from './e2e.js';
@@ -295,7 +296,78 @@ end $$;
 revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
   public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text), public.lk_fb_reader(text) from public, anon;
 grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
-  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;`;
+  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
+
+-- Zugangskonten (v96): Geräte ohne Kamera (z. B. Großbildschirm) melden sich mit Name + Passwort an.
+-- Hier liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256) und der Einheitsschlüssel,
+-- auf dem Gerät mit dem Passwort verschlüsselt. Nach 5 Fehlversuchen wird das Konto gesperrt (15 min, dann länger).
+alter table public.lk_members add column if not exists acc text;
+create table if not exists public.lk_accounts (
+  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
+  name text not null, proof text not null, blob jsonb not null,
+  fails int not null default 0, locked_until timestamptz,
+  created timestamptz not null default now(), last_login timestamptz);
+alter table public.lk_accounts enable row level security;
+revoke all on public.lk_accounts from anon, authenticated;
+
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
+  if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
+  insert into lk_accounts (login, unit, name, proof, blob)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob);
+end $$;
+
+create or replace function public.lk_acc_list(p_unit text) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'created', a.created,
+    'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.name)
+    from lk_accounts a where a.unit = p_unit), '[]'::json);
+end $$;
+
+-- Konto löschen: alle damit angemeldeten Geräte verlieren sofort den Zugriff
+create or replace function public.lk_acc_delete(p_unit text, p_login text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid();
+  delete from lk_accounts where unit = p_unit and login = p_login;
+end $$;
+
+-- Anmelden: bei Erfolg wird das Gerät Stammgerät der Einheit und erhält den verschlüsselten Schlüssel
+create or replace function public.lk_acc_login(p_login text, p_proof text, p_dev text) returns json
+language plpgsql security definer set search_path = public as $$
+declare a lk_accounts; un lk_units; m lk_members;
+begin
+  if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
+  select * into a from lk_accounts where login = p_login for update;
+  if not found then perform pg_sleep(0.5); return json_build_object('error', 'Name oder Passwort falsch'); end if;
+  if a.locked_until > now() then
+    return json_build_object('error', 'Konto nach mehreren Fehlversuchen gesperrt bis ' || to_char(a.locked_until at time zone 'Europe/Berlin', 'HH24:MI') || ' Uhr'); end if;
+  if a.proof <> encode(sha256(convert_to(p_proof, 'UTF8')), 'hex') then
+    update lk_accounts set fails = fails + 1,
+      locked_until = case when fails + 1 >= 5 then now() + interval '15 minutes' * power(2, least(fails + 1 - 5, 6)) else null end
+    where login = p_login;
+    perform pg_sleep(0.5);
+    return json_build_object('error', 'Name oder Passwort falsch');
+  end if;
+  update lk_accounts set fails = 0, locked_until = null, last_login = now() where login = p_login;
+  select * into m from lk_members where unit = a.unit and uid = auth.uid();
+  if found and m.status = 'blocked' then return json_build_object('error', 'Dieses Gerät ist für die Einheit gesperrt'); end if;
+  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), 'fixed', 'ok', a.login)
+  on conflict (unit, uid) do update set role = 'fixed', status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  select * into un from lk_units where id = a.unit;
+  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob);
+end $$;
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) from public, anon;
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) to authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
@@ -311,7 +383,11 @@ function cyrb(str) {
 const H = d => cyrb(JSON.stringify(d));
 const loadHashes = id => { try { return JSON.parse(localStorage.getItem('lk:sync:' + id)) || {}; } catch { return {}; } };
 const saveHashes = () => { if (eid) localStorage.setItem('lk:sync:' + eid, JSON.stringify(hashes)); };
-export const configured = () => !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+export const configured = () => {
+  // Ohne eigene Zugangsdaten gilt die fest eingetragene Verbindung der Wehr (js/config.js)
+  if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
+  return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+};
 
 export async function lib() {
   if (window.supabase?.createClient) return window.supabase;

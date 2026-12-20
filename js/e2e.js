@@ -37,3 +37,23 @@ export async function openRows(rows) {
   }
   return { rows: out, bad };
 }
+
+// Zugangskonten: aus Kontoname + Passwort zwei Werte ableiten (PBKDF2, 310 000 Runden).
+// proof geht (nochmals gehasht) an den Server zur Prüfung, key bleibt auf dem Gerät und
+// entschlüsselt den Einheitsschlüssel. Der Server kann den Schlüssel also nicht lesen.
+export const accLogin = name => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+export async function accKeys(name, pw) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('lagekarte-konto:' + accLogin(name)), iterations: 310000 }, base, 512));
+  return { proof: b64(bits.subarray(0, 32)), key: await crypto.subtle.importKey('raw', bits.subarray(32, 64), 'AES-GCM', false, ['encrypt', 'decrypt']) };
+}
+export async function sealWith(k, data) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(data)));
+  return { iv: toB64(iv), c: toB64(new Uint8Array(c)) };
+}
+export async function openWith(k, d) {
+  const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(d.iv) }, k, fromB64(d.c));
+  return JSON.parse(new TextDecoder().decode(p));
+}
