@@ -317,7 +317,7 @@ export async function lib() {
   if (window.supabase?.createClient) return window.supabase;
   await new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = 'vendor/supabase/supabase.js'; s.onload = res; s.onerror = rej; document.head.append(s);
+    s.src = window.__lkLegacy ? 'vendor/supabase/supabase.legacy.js' : 'vendor/supabase/supabase.js'; s.onload = res; s.onerror = rej; document.head.append(s);
   });
   return window.supabase;
 }
