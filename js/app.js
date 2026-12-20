@@ -766,11 +766,12 @@ function help() {
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
-    <ul><li>Einmalig: ⋯ › <b>Einheit</b> › Neue Einheit anlegen. Eigene Tablets mit dem <b>Stammgerät-Link</b> hinzufügen: sie sind sofort frei und immer verbunden, solange die App offen ist.</li>
-    <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; ein Stammgerät gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
-    <li>Jedes Tablet kann gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
+    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> unter ⋯ › <b>Einheit</b> › Benutzerkonten an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
+    <li>Rollen: <b>Admin</b> verwaltet Konten, FE2 und Einladungslinks. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
+    <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; eine Führungskraft gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
+    <li>Konten und Geräte können gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
     <li>Startet ein Tablet einen <b>Neuen Einsatz</b>, werden alle anderen automatisch eingebucht. Läuft schon einer, bietet die App das Beitreten an.</li>
-    <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Stammgerät übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
+    <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
     <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname).</li>
     <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
@@ -796,7 +797,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '96';
+export const APP_VERSION = '97';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

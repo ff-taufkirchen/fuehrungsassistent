@@ -27,16 +27,55 @@ create table if not exists public.lk_items (
   u bigint not null, deleted boolean not null default false,
   primary key (unit, room, id));
 create index if not exists lk_items_unit on public.lk_items(unit);
+
+-- Benutzerkonten (v97): Personen- und Gerätekonten mit Rolle 'admin' oder 'lead' (Führungskraft).
+-- lk_members.role: 'admin'/'lead' = mit Konto angemeldet, 'fixed' = alter Stammgerät-Link (nur Übergang), 'guest' = Gast-Link.
+-- In lk_accounts liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256), der auf dem Gerät mit dem
+-- Passwort verschlüsselte Einheitsschlüssel und bei Gerätekonten die mit dem Einheitsschlüssel verschlüsselten Einstellungen.
+alter table public.lk_members add column if not exists acc text;
+alter table public.lk_members drop constraint if exists lk_members_role_check;
+alter table public.lk_members add constraint lk_members_role_check check (role in ('fixed', 'guest', 'admin', 'lead'));
+alter table public.lk_units add column if not exists links_off boolean not null default false;
+create table if not exists public.lk_accounts (
+  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
+  name text not null, proof text not null, blob jsonb not null,
+  fails int not null default 0, locked_until timestamptz,
+  created timestamptz not null default now(), last_login timestamptz);
+alter table public.lk_accounts add column if not exists role text not null default 'lead';
+alter table public.lk_accounts add column if not exists kind text not null default 'device';
+alter table public.lk_accounts add column if not exists disabled boolean not null default false;
+alter table public.lk_accounts add column if not exists prefs jsonb;
+alter table public.lk_accounts drop constraint if exists lk_accounts_role_check;
+alter table public.lk_accounts add constraint lk_accounts_role_check check (role in ('admin', 'lead'));
+alter table public.lk_accounts drop constraint if exists lk_accounts_kind_check;
+alter table public.lk_accounts add constraint lk_accounts_kind_check check (kind in ('person', 'device'));
+alter table public.lk_accounts enable row level security;
+revoke all on public.lk_accounts from anon, authenticated;
+-- Geräte, die mit einem Zugangskonto aus v96 angemeldet sind, bekommen die Rolle ihres Kontos
+update public.lk_members m set role = a.role from public.lk_accounts a where m.acc = a.login and m.role = 'fixed';
 alter table public.lk_units enable row level security;
 alter table public.lk_members enable row level security;
 alter table public.lk_items enable row level security;
 
+-- Wirksame Rolle dieses Geräts in der Einheit (null = kein Zugriff): freigegeben, Konto nicht gesperrt,
+-- alte Stammgerät-Links nur, solange der Admin sie nicht abgeschaltet hat
+create or replace function public.lk_role(p_unit text) returns text
+language sql stable security definer set search_path = public as $$
+  select m.role from lk_members m join lk_units u on u.id = m.unit
+  where m.unit = p_unit and m.uid = auth.uid() and m.status = 'ok'
+    and not (m.role = 'fixed' and u.links_off)
+    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled)) $$;
 create or replace function public.lk_ok(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and status = 'ok') $$;
+  select public.lk_role(p_unit) is not null $$;
+-- Mitglied der Einheit (kein Gast): Admin, Führungskraft oder altes Stammgerät
 create or replace function public.lk_fixed(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and status = 'ok' and role = 'fixed') $$;
+  select coalesce(public.lk_role(p_unit) in ('admin', 'lead', 'fixed'), false) $$;
+-- Admin: Konten, Rollen, FE2, Links. Alte Stammgeräte behalten diese Rechte bis zum Abschalten der Links (Einrichtung des ersten Admins).
+create or replace function public.lk_admin(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false) $$;
 create or replace function public.lk_key() returns text language sql volatile as $$
   select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') $$;
 
@@ -53,8 +92,8 @@ declare v_id text := substr(lk_key(), 1, 12); v_f text := lk_key(); v_g text := 
 begin
   if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
   -- Nur die erste Einheit darf jeder anlegen, weitere nur ein Stammgerät (verhindert Missbrauch des Projekts)
-  if exists (select 1 from lk_units) and not exists (select 1 from lk_members where uid = auth.uid() and role = 'fixed' and status = 'ok')
-    then raise exception 'Neue Einheiten kann nur ein Stammgerät anlegen'; end if;
+  if exists (select 1 from lk_units) and not exists (select 1 from lk_members where uid = auth.uid() and role in ('fixed', 'admin') and status = 'ok')
+    then raise exception 'Neue Einheiten kann nur ein Admin anlegen'; end if;
   insert into lk_units (id, name, fixed_key, guest_key) values (v_id, p_name, v_f, v_g);
   insert into lk_members (unit, uid, name, role, status) values (v_id, auth.uid(), p_dev, 'fixed', 'ok');
   return json_build_object('id', v_id, 'name', p_name, 'fixed_key', v_f, 'guest_key', v_g);
@@ -68,20 +107,25 @@ begin
   select * into un from lk_units where id = p_unit;
   if not found then raise exception 'Einheit unbekannt'; end if;
   select * into m from lk_members where unit = p_unit and uid = auth.uid();
-  if p_key = un.fixed_key then v_role := 'fixed';
+  if p_key = un.fixed_key then
+    if un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
+    v_role := 'fixed';
   elsif p_key = un.guest_key then
     -- Gast-Links gelten nur, solange ein Einsatz läuft (und werden beim Einsatzende erneuert)
     if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
       then raise exception 'Gast-Link ungültig: kein laufender Einsatz'; end if;
     v_role := 'guest';
-  elsif found and m.status = 'ok' then v_role := m.role;   -- schon freigegeben: erneuerte Links trennen das Gerät nicht
+  elsif found and m.status = 'ok' then   -- schon freigegeben (auch per Konto): erneuerte Links trennen das Gerät nicht
+    if m.role = 'fixed' and un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
+    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and disabled) then raise exception 'Konto gesperrt – bitte an einen Admin wenden'; end if;
+    v_role := m.role;
   else raise exception 'Link ungültig oder erneuert'; end if;
   if not found then
     insert into lk_members (unit, uid, name, role, status)
     values (p_unit, auth.uid(), p_dev, v_role, case when v_role = 'fixed' then 'ok' else 'pending' end);
   elsif m.status <> 'blocked' then
     update lk_members set name = p_dev, updated = now(),
-      role = case when v_role = 'fixed' then 'fixed' else role end,
+      role = case when v_role = 'fixed' and role = 'guest' then 'fixed' else role end,
       status = case when v_role = 'fixed' then 'ok' else status end
     where unit = p_unit and uid = auth.uid();
   end if;
@@ -92,9 +136,11 @@ end $$;
 create or replace function public.lk_set_member(p_unit text, p_uid uuid, p_status text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte dürfen freigeben'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Führungskräfte dürfen freigeben'; end if;
   if p_status not in ('ok', 'pending', 'blocked') then raise exception 'Status ungültig'; end if;
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät nicht änderbar'; end if;
+  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
+    then raise exception 'Geräte der Einheit kann nur ein Admin sperren'; end if;
   update lk_members set status = p_status, updated = now() where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -111,7 +157,9 @@ create or replace function public.lk_remove_member(p_unit text, p_uid uuid) retu
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Einheit verlassen“'; end if;
+  if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
+  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
+    then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
   delete from lk_members where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -124,10 +172,12 @@ create or replace function public.lk_keys(p_unit text, p_renew boolean default f
 language plpgsql security definer set search_path = public as $$
 declare un lk_units;
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if p_renew and not lk_admin(p_unit) then raise exception 'Links erneuern darf nur ein Admin'; end if;
   if p_renew then update lk_units set fixed_key = lk_key(), guest_key = lk_key() where id = p_unit; end if;
   select * into un from lk_units where id = p_unit;
-  return json_build_object('fixed_key', un.fixed_key, 'guest_key', un.guest_key);
+  -- Stammgerät-Link nur für Admins und nur, solange die alten Links nicht abgeschaltet sind
+  return json_build_object('fixed_key', case when lk_admin(p_unit) and not un.links_off then un.fixed_key end, 'guest_key', un.guest_key);
 end $$;
 
 revoke all on public.lk_units, public.lk_members, public.lk_items from anon;
@@ -153,7 +203,7 @@ revoke all on public.lk_fe2 from anon, authenticated;
 create or replace function public.lk_fe2_setup(p_unit text, p_hash text, p_pub jsonb, p_cfg jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   if p_hash is null then
     delete from lk_fe2 where unit = p_unit;
     delete from lk_items where unit = p_unit and room = p_unit || ':fe2';
@@ -225,11 +275,13 @@ revoke all on public.lk_feedback from anon, authenticated;
 create table if not exists public.lk_fb_readers (
   unit text not null references public.lk_units(id) on delete cascade,
   uid uuid not null, name text not null default '', primary key (unit, uid));
+alter table public.lk_fb_readers add column if not exists acc text;   -- v97: Empfänger bleibt es auch nach Neuinstallation (gleiches Konto)
 alter table public.lk_fb_readers enable row level security;
 revoke all on public.lk_fb_readers from anon, authenticated;
 create or replace function public.lk_fb_reader(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers where unit = p_unit and uid = auth.uid()) $$;
+  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers r where r.unit = p_unit and (r.uid = auth.uid()
+    or (r.acc is not null and r.acc = (select m.acc from lk_members m where m.unit = p_unit and m.uid = auth.uid())))) $$;
 
 -- Stand für dieses Gerät: Empfänger? Gibt es schon einen? (nur Stammgeräte)
 create or replace function public.lk_fb_status(p_unit text) returns json
@@ -242,9 +294,9 @@ end $$;
 -- Empfänger festlegen: das eigene Gerät, solange es noch keinen gibt; sonst gibt ein Empfänger weitere Stammgeräte frei
 create or replace function public.lk_fb_grant(p_unit text, p_uid uuid, p_on boolean default true) returns void
 language plpgsql security definer set search_path = public as $$
-declare v_name text;
+declare v_name text; v_acc text;
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
   if exists (select 1 from lk_fb_readers where unit = p_unit) and not lk_fb_reader(p_unit)
     then raise exception 'Rückmeldungen empfängt bereits ein anderes Gerät'; end if;
   if not exists (select 1 from lk_fb_readers where unit = p_unit) and p_uid <> auth.uid()
@@ -253,9 +305,10 @@ begin
     if p_uid = auth.uid() and (select count(*) from lk_fb_readers where unit = p_unit) = 1
       then raise exception 'Mindestens ein Empfänger-Gerät muss bleiben'; end if;
     delete from lk_fb_readers where unit = p_unit and uid = p_uid; return; end if;
-  select name into v_name from lk_members where unit = p_unit and uid = p_uid and role = 'fixed' and status = 'ok';
-  if not found then raise exception 'Nur freigegebene Stammgeräte'; end if;
-  insert into lk_fb_readers (unit, uid, name) values (p_unit, p_uid, v_name) on conflict (unit, uid) do update set name = excluded.name;
+  select name, acc into v_name, v_acc from lk_members where unit = p_unit and uid = p_uid and role in ('fixed', 'admin', 'lead') and status = 'ok';
+  if not found then raise exception 'Nur freigegebene Geräte der Einheit'; end if;
+  insert into lk_fb_readers (unit, uid, name, acc) values (p_unit, p_uid, v_name, v_acc)
+    on conflict (unit, uid) do update set name = excluded.name, acc = excluded.acc;
 end $$;
 create or replace function public.lk_fb_readers_list(p_unit text) returns setof public.lk_fb_readers
 language plpgsql stable security definer set search_path = public as $$
@@ -298,48 +351,87 @@ revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text
 grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
   public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
 
--- Zugangskonten (v96): Geräte ohne Kamera (z. B. Großbildschirm) melden sich mit Name + Passwort an.
--- Hier liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256) und der Einheitsschlüssel,
--- auf dem Gerät mit dem Passwort verschlüsselt. Nach 5 Fehlversuchen wird das Konto gesperrt (15 min, dann länger).
-alter table public.lk_members add column if not exists acc text;
-create table if not exists public.lk_accounts (
-  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
-  name text not null, proof text not null, blob jsonb not null,
-  fails int not null default 0, locked_until timestamptz,
-  created timestamptz not null default now(), last_login timestamptz);
-alter table public.lk_accounts enable row level security;
-revoke all on public.lk_accounts from anon, authenticated;
-
-create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb) returns void
+-- Benutzerkonten (v97): Admins legen Konten an. Nach 5 falschen Passwörtern wird das Konto gesperrt (15 min, dann länger).
+drop function if exists public.lk_acc_create(text, text, text, text, jsonb);
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if not lk_admin(p_unit) then raise exception 'Konten anlegen darf nur ein Admin'; end if;
   if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
+  if p_role not in ('admin', 'lead') or p_kind not in ('person', 'device') then raise exception 'Rolle oder Kontoart ungültig'; end if;
   if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
-  insert into lk_accounts (login, unit, name, proof, blob)
-  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob);
+  insert into lk_accounts (login, unit, name, proof, blob, role, kind)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind);
 end $$;
 
 create or replace function public.lk_acc_list(p_unit text) returns json
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'created', a.created,
-    'last_login', a.last_login, 'locked', a.locked_until > now(),
-    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.name)
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
+    'disabled', a.disabled, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
+    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
 end $$;
+
+-- Es muss immer ein aktiver Admin bleiben
+create or replace function public.lk_acc_last_admin(p_unit text, p_login text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from lk_accounts where unit = p_unit and login = p_login and role = 'admin' and not disabled)
+    and (select count(*) from lk_accounts where unit = p_unit and role = 'admin' and not disabled) = 1 $$;
 
 -- Konto löschen: alle damit angemeldeten Geräte verlieren sofort den Zugriff
 create or replace function public.lk_acc_delete(p_unit text, p_login text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid();
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gelöscht werden'; end if;
+  if lk_acc_last_admin(p_unit, p_login) then raise exception 'Der letzte Admin kann nicht gelöscht werden'; end if;
+  delete from lk_members where unit = p_unit and acc = p_login;
   delete from lk_accounts where unit = p_unit and login = p_login;
 end $$;
 
--- Anmelden: bei Erfolg wird das Gerät Stammgerät der Einheit und erhält den verschlüsselten Schlüssel
+-- Rolle ändern oder Konto sperren/entsperren (wirkt sofort auf allen Geräten des Kontos)
+create or replace function public.lk_acc_update(p_unit text, p_login text, p_role text, p_disabled boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if p_role not in ('admin', 'lead') then raise exception 'Rolle ungültig'; end if;
+  if not exists (select 1 from lk_accounts where unit = p_unit and login = p_login) then raise exception 'Konto unbekannt'; end if;
+  if (p_role <> 'admin' or p_disabled) and lk_acc_last_admin(p_unit, p_login) then raise exception 'Es muss mindestens ein aktiver Admin bleiben'; end if;
+  if p_disabled and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gesperrt werden'; end if;
+  update lk_accounts set role = p_role, disabled = p_disabled where unit = p_unit and login = p_login;
+  update lk_members set role = p_role, updated = now() where unit = p_unit and acc = p_login and role <> 'guest';
+end $$;
+
+-- Admin vergibt ein neues Passwort (Passwort vergessen). p_logout: alle Geräte des Kontos abmelden.
+create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null
+  where unit = p_unit and login = p_login;
+  if not found then raise exception 'Konto unbekannt'; end if;
+  if p_logout then delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid(); end if;
+end $$;
+
+-- Eigenes Passwort ändern (nur auf einem Gerät, das mit diesem Konto angemeldet ist, und mit dem alten Passwort)
+create or replace function public.lk_acc_passwd(p_login text, p_old text, p_proof text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare a lk_accounts;
+begin
+  select * into a from lk_accounts where login = p_login for update;
+  if not found or a.disabled or not exists (select 1 from lk_members where unit = a.unit and uid = auth.uid() and acc = p_login and status = 'ok')
+    then raise exception 'Nur auf einem mit diesem Konto angemeldeten Gerät'; end if;
+  if a.proof <> encode(sha256(convert_to(p_old, 'UTF8')), 'hex') then perform pg_sleep(0.5); raise exception 'Bisheriges Passwort falsch'; end if;
+  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob where login = p_login;
+end $$;
+
+-- Anmelden: bei Erfolg bekommt das Gerät die Rolle des Kontos und den verschlüsselten Schlüssel
+drop function if exists public.lk_acc_login(text, text, text);
 create or replace function public.lk_acc_login(p_login text, p_proof text, p_dev text) returns json
 language plpgsql security definer set search_path = public as $$
 declare a lk_accounts; un lk_units; m lk_members;
@@ -356,18 +448,60 @@ begin
     perform pg_sleep(0.5);
     return json_build_object('error', 'Name oder Passwort falsch');
   end if;
+  if a.disabled then return json_build_object('error', 'Dieses Konto ist gesperrt – bitte an einen Admin wenden'); end if;
   update lk_accounts set fails = 0, locked_until = null, last_login = now() where login = p_login;
   select * into m from lk_members where unit = a.unit and uid = auth.uid();
   if found and m.status = 'blocked' then return json_build_object('error', 'Dieses Gerät ist für die Einheit gesperrt'); end if;
-  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), 'fixed', 'ok', a.login)
-  on conflict (unit, uid) do update set role = 'fixed', status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), a.role, 'ok', a.login)
+  on conflict (unit, uid) do update set role = a.role, status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  -- war dieses Gerät schon Empfänger der Rückmeldungen, gilt das künftig für das Konto
+  update lk_fb_readers set acc = a.login where unit = a.unit and uid = auth.uid() and acc is null;
   select * into un from lk_units where id = a.unit;
-  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob);
+  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob,
+    'role', a.role, 'kind', a.kind, 'prefs', case when a.kind = 'device' then a.prefs end);
 end $$;
-revoke execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) from public, anon;
-grant execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) to authenticated;`;
+
+-- Gerätekonten: Einstellungen (Fahrzeug, Name …) verschlüsselt im Konto, damit eine Neuinstallation sofort eingerichtet ist
+create or replace function public.lk_acc_prefs(p_unit text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if coalesce(p_blob->>'e2e', '') <> '1' or octet_length(p_blob::text) > 20000 then raise exception 'Daten ungültig'; end if;
+  update lk_accounts set prefs = p_blob where kind = 'device'
+    and login = (select acc from lk_members where unit = p_unit and uid = auth.uid());
+end $$;
+
+-- Stand für dieses Gerät: Rolle, Konto, gibt es schon einen Admin, wie viele alte Stammgeräte sind noch verbunden
+create or replace function public.lk_info(p_unit text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare m lk_members; un lk_units;
+begin
+  select * into m from lk_members where unit = p_unit and uid = auth.uid();
+  select * into un from lk_units where id = p_unit;
+  if m.uid is null or un.id is null then return json_build_object('role', null); end if;
+  return json_build_object('role', lk_role(p_unit), 'acc', m.acc, 'links_off', un.links_off,
+    'kind', (select kind from lk_accounts where login = m.acc),
+    'has_admin', exists (select 1 from lk_accounts where unit = p_unit and role = 'admin' and not disabled),
+    'legacy', case when lk_fixed(p_unit) then (select count(*) from lk_members where unit = p_unit and role = 'fixed' and status = 'ok') end);
+end $$;
+
+-- Alte Stammgerät-Links abschalten (nach dem Umzug aller Geräte auf Konten). Nur ein Admin mit Konto.
+create or replace function public.lk_links_off(p_unit text, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(lk_role(p_unit), '') <> 'admin' then raise exception 'Nur ein Admin mit Benutzerkonto'; end if;
+  update lk_units set links_off = p_on, fixed_key = case when p_on then lk_key() else fixed_key end where id = p_unit;
+end $$;
+
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
+  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_acc_last_admin(text, text),
+  public.lk_role(text), public.lk_admin(text) from public, anon;
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
+  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
