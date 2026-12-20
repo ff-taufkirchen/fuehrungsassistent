@@ -284,7 +284,7 @@ export const adminUrl = (c, kind = 'alarm') => `${fnUrl()}?k=${c.token}` + TPL[k
   : `&${names(c, f)[0] || f}=[${FIELDS.find(x => x[0] === f)[1].replace(/\s*\(.*\)$/, '').replace(/ bei Status.*$/, '')}]`).join('');
 export const allUrls = c => `1) Alarm (Hausalarm-Schleife):\n${adminUrl(c)}\n\n2) Statusmeldung eines eigenen Fahrzeugs (bei jedem Statuswechsel):\n${adminUrl(c, 'status')}\n\n3) Fahrzeug bucht sich auf den Einsatz (ohne Status):\n${adminUrl(c, 'fahrzeug')}`;
 export async function fe2Dlg() {
-  if (!ctx?.fixed()) return toast('Die FE2-Anbindung kann nur ein Stammgerät einrichten', 4000);
+  if (!ctx?.admin()) return toast('Die FE2-Anbindung kann nur ein Admin einrichten', 4000);
   const c = await loadCfg(true);
   if (c?._err) {
     const missing = /lk_fe2|function|schema cache|does not exist/i.test(c._err.message || '');

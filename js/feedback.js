@@ -141,7 +141,7 @@ let st = { reader: false, any: true, open: 0 };
 export const fbState = () => st;
 // st.why: warum weder „ansehen“ noch „empfangen“ angeboten wird (wird in den Einstellungen angezeigt)
 export async function refreshStatus() {
-  if (!isFixed()) { st = { reader: false, any: true, open: 0, why: unitId() ? 'Rückmeldungen empfangen: nur auf einem Stammgerät, das gerade mit der Einheit verbunden ist.' : 'Rückmeldungen empfangen: erst eine Einheit einrichten.' }; return st; }
+  if (!isFixed()) { st = { reader: false, any: true, open: 0, why: unitId() ? 'Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist.' : 'Rückmeldungen empfangen: erst eine Einheit einrichten.' }; return st; }
   try {
     const sb = await api();
     const { data, error } = await sb.rpc('lk_fb_status', { p_unit: unitId() });
@@ -171,7 +171,7 @@ async function readersDlg() {
     const sb = await api();
     const [{ data: rd, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
       sb.rpc('lk_fb_readers_list', { p_unit: unitId() }),
-      sb.from('lk_members').select('uid,name,role,status').eq('unit', unitId()).eq('role', 'fixed').eq('status', 'ok')]);
+      sb.from('lk_members').select('uid,name,role,status').eq('unit', unitId()).in('role', ['fixed', 'admin', 'lead']).eq('status', 'ok')]);
     if (e1 || e2) throw e1 || e2;
     const on = new Set((rd || []).map(r => r.uid));
     const sh = sheet({ title: 'Empfänger-Geräte', body: `<div class="hint">Nur angehakte Geräte sehen die Rückmeldungen. Hake nur deine eigenen Geräte an.</div>
