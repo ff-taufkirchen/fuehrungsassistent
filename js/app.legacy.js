@@ -1001,6 +1001,12 @@ async function zip(files) {
   return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
 }
 
+// js/config.js
+var SB_DEFAULT = {
+  url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
+  key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
+};
+
 // js/sync.js
 init_state();
 init_util();
@@ -1050,6 +1056,22 @@ async function openRows(rows) {
     }
   }
   return { rows: out, bad };
+}
+var accLogin = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+async function accKeys(name, pw) {
+  const enc2 = new TextEncoder();
+  const base2 = await crypto.subtle.importKey("raw", enc2.encode(String(pw)), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc2.encode("lagekarte-konto:" + accLogin(name)), iterations: 31e4 }, base2, 512));
+  return { proof: b64(bits.subarray(0, 32)), key: await crypto.subtle.importKey("raw", bits.subarray(32, 64), "AES-GCM", false, ["encrypt", "decrypt"]) };
+}
+async function sealWith(k, data) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(JSON.stringify(data)));
+  return { iv: toB64(iv), c: toB64(new Uint8Array(c)) };
+}
+async function openWith(k, d) {
+  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(d.iv) }, k, fromB64(d.c));
+  return JSON.parse(new TextDecoder().decode(p));
 }
 
 // vendor/qr/qrcode.mjs
@@ -3047,7 +3069,78 @@ end $$;
 revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
   public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text), public.lk_fb_reader(text) from public, anon;
 grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
-  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;`;
+  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
+
+-- Zugangskonten (v96): Geräte ohne Kamera (z. B. Großbildschirm) melden sich mit Name + Passwort an.
+-- Hier liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256) und der Einheitsschlüssel,
+-- auf dem Gerät mit dem Passwort verschlüsselt. Nach 5 Fehlversuchen wird das Konto gesperrt (15 min, dann länger).
+alter table public.lk_members add column if not exists acc text;
+create table if not exists public.lk_accounts (
+  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
+  name text not null, proof text not null, blob jsonb not null,
+  fails int not null default 0, locked_until timestamptz,
+  created timestamptz not null default now(), last_login timestamptz);
+alter table public.lk_accounts enable row level security;
+revoke all on public.lk_accounts from anon, authenticated;
+
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
+  if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
+  insert into lk_accounts (login, unit, name, proof, blob)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob);
+end $$;
+
+create or replace function public.lk_acc_list(p_unit text) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'created', a.created,
+    'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.name)
+    from lk_accounts a where a.unit = p_unit), '[]'::json);
+end $$;
+
+-- Konto löschen: alle damit angemeldeten Geräte verlieren sofort den Zugriff
+create or replace function public.lk_acc_delete(p_unit text, p_login text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
+  delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid();
+  delete from lk_accounts where unit = p_unit and login = p_login;
+end $$;
+
+-- Anmelden: bei Erfolg wird das Gerät Stammgerät der Einheit und erhält den verschlüsselten Schlüssel
+create or replace function public.lk_acc_login(p_login text, p_proof text, p_dev text) returns json
+language plpgsql security definer set search_path = public as $$
+declare a lk_accounts; un lk_units; m lk_members;
+begin
+  if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
+  select * into a from lk_accounts where login = p_login for update;
+  if not found then perform pg_sleep(0.5); return json_build_object('error', 'Name oder Passwort falsch'); end if;
+  if a.locked_until > now() then
+    return json_build_object('error', 'Konto nach mehreren Fehlversuchen gesperrt bis ' || to_char(a.locked_until at time zone 'Europe/Berlin', 'HH24:MI') || ' Uhr'); end if;
+  if a.proof <> encode(sha256(convert_to(p_proof, 'UTF8')), 'hex') then
+    update lk_accounts set fails = fails + 1,
+      locked_until = case when fails + 1 >= 5 then now() + interval '15 minutes' * power(2, least(fails + 1 - 5, 6)) else null end
+    where login = p_login;
+    perform pg_sleep(0.5);
+    return json_build_object('error', 'Name oder Passwort falsch');
+  end if;
+  update lk_accounts set fails = 0, locked_until = null, last_login = now() where login = p_login;
+  select * into m from lk_members where unit = a.unit and uid = auth.uid();
+  if found and m.status = 'blocked' then return json_build_object('error', 'Dieses Gerät ist für die Einheit gesperrt'); end if;
+  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), 'fixed', 'ok', a.login)
+  on conflict (unit, uid) do update set role = 'fixed', status = 'ok', acc = a.login, name = excluded.name, updated = now();
+  select * into un from lk_units where id = a.unit;
+  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob);
+end $$;
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) from public, anon;
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb), public.lk_acc_list(text),
+  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text) to authenticated;`;
 var BROADCAST_MAX = 12e4;
 var sb = null;
 var chan = null;
@@ -3081,7 +3174,10 @@ var loadHashes = (id) => {
 var saveHashes = () => {
   if (eid) localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
 };
-var configured = () => !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+var configured = () => {
+  if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
+  return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+};
 async function lib3() {
   var _a3;
   if ((_a3 = window.supabase) == null ? void 0 : _a3.createClient) return window.supabase;
@@ -15165,7 +15261,7 @@ function removed() {
   if (vehicleActive()) stopVehicle();
   if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U()) == null ? void 0 : _d.id)) app.home();
   leave(((_e = U()) == null ? void 0 : _e.role) === "guest");
-  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt. Zum erneuten Beitritt wird ein Einladungslink gebraucht.`, 7e3);
+  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt. Zum erneuten Beitritt wird ein Einladungslink oder Zugangskonto gebraucht.`, 7e3);
 }
 function lostAccess() {
   var _a3, _b2, _c;
@@ -15622,7 +15718,8 @@ async function unitDlg() {
     const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Tablets deiner Feuerwehr. <b>Stammgeräte</b> sind automatisch freigegeben und immer verbunden. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) müssen von einem Stammgerät freigegeben werden. Startet ein Tablet einen Einsatz, werden alle anderen automatisch eingebucht.</div>
       <div class="list"><button class="list-btn" data-a="new">Neue Einheit anlegen (einmalig, auf dem ersten Tablet)</button>
       <button class="list-btn" data-a="scan">📷 Einheit beitreten: Einladungs-QR-Code scannen</button>
-      <button class="list-btn" data-a="join">Einheit beitreten (Einladungslink einfügen)</button></div>` });
+      <button class="list-btn" data-a="join">Einheit beitreten (Einladungslink einfügen)</button>
+      <button class="list-btn" data-a="login">Mit Zugangskonto anmelden (Name + Passwort)</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a4;
       const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -15637,6 +15734,7 @@ async function unitDlg() {
         const c = await promptDlg("Einheit beitreten", "", "Einladungslink einfügen");
         if (c) joinUnit(c);
       }
+      if (a === "login") loginDlg();
     });
     return;
   }
@@ -15713,6 +15811,7 @@ async function unitDlg() {
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ""}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
+      ${fixed ? '<button class="list-btn" data-a="acc">Zugangskonten (Anmeldung mit Name + Passwort, z. B. Großbildschirm)</button>' : ""}
       ${fixed ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ""}
       ${fixed ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ""}
       <button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button>
@@ -15788,6 +15887,7 @@ async function unitDlg() {
     }
     if (a === "open") follow(true);
     if (a === "fe2") fe2Dlg();
+    if (a === "acc") accountsDlg();
     if (a === "take") takeover();
     if (a === "end") endForAll();
     if (a === "name") nameDlg();
@@ -15803,6 +15903,178 @@ async function unitDlg() {
       leave();
       toast("Einheit verlassen");
     }
+  });
+}
+var sqlHint = (e) => /lk_acc_|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
+async function accountsDlg() {
+  const { data, error } = await sb3.rpc("lk_acc_list", { p_unit: U().id });
+  if (error) return toast(sqlHint(error), 7e3);
+  const when = (t) => t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie";
+  const rows = (data || []).map((a) => `<div class="dev-row ok" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>
+      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.locked ? ' · <b class="warn">gesperrt (Fehlversuche)</b>' : ""}</small>
+      <button class="btn small danger" data-del>Löschen</button></span></div>`).join("");
+  const sh = sheet({ title: "Zugangskonten", wide: true, body: `<div class="hint">Mit einem Zugangskonto meldet sich ein Gerät ohne Link oder QR-Code an: auf der Startseite <b>Beitreten</b> › Name und Passwort. Es wird dann Stammgerät dieser Einheit. Gedacht für Geräte ohne Kamera, z. B. den Großbildschirm im Gerätehaus. Nach 5 falschen Passwörtern wird das Konto vorübergehend gesperrt.</div>
+    ${rows || '<div class="hint">Noch keine Zugangskonten.</div>'}
+    <div class="list"><button class="list-btn" data-a="new">+ Zugangskonto anlegen</button></div>` });
+  sh.body.addEventListener("click", async (ev) => {
+    var _a3;
+    if (ev.target.closest('[data-a="new"]')) {
+      sh.close();
+      return newAccountDlg();
+    }
+    const row = (_a3 = ev.target.closest("[data-del]")) == null ? void 0 : _a3.closest("[data-login]");
+    if (!row) return;
+    const a = (data || []).find((x) => x.login === row.dataset.login);
+    if (!a) return;
+    if (!await confirmDlg(`Zugangskonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? "s Gerät verliert" : " Geräte verlieren"} sofort den Zugriff.` : ""}`, "Löschen", true)) return;
+    const { error: e2 } = await sb3.rpc("lk_acc_delete", { p_unit: U().id, p_login: a.login });
+    if (e2) return toast(sqlHint(e2), 6e3);
+    notifyMembers();
+    sh.close();
+    toast("Zugangskonto gelöscht");
+    accountsDlg();
+  });
+}
+function newAccountDlg() {
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `<div class="hint">Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert und lässt sich nicht wiederherstellen (dann Konto löschen und neu anlegen).</div>
+    <label>Kontoname<input class="input" name="name" placeholder="z. B. Bildschirm Gerätehaus" autocomplete="off"></label>
+    <label>Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+  sheet({ title: "Zugangskonto anlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Anlegen", cls: "primary", onClick: async (api2) => {
+    var _a3, _b2;
+    const f = new FormData(body), name = String(f.get("name")).trim().replace(/\s+/g, " "), pw = String(f.get("pw"));
+    if (accLogin(name).length < 3) {
+      toast("Bitte einen Kontonamen mit mindestens 3 Zeichen eingeben", 4e3);
+      return false;
+    }
+    if (pw.length < 10) {
+      toast("Das Passwort braucht mindestens 10 Zeichen", 4e3);
+      return false;
+    }
+    if (pw !== String(f.get("pw2"))) {
+      toast("Die Passwörter stimmen nicht überein", 4e3);
+      return false;
+    }
+    const btn = (_a3 = api2.el) == null ? void 0 : _a3.querySelector(".btn.primary");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Wird angelegt…";
+    }
+    try {
+      const k = await accKeys(name, pw);
+      const blob = await sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
+      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: blob });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Anlegen";
+        }
+        return false;
+      }
+      toast(`Zugangskonto „${name}“ angelegt`, 4e3);
+      (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
+      accountsDlg();
+    } catch (err) {
+      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Anlegen";
+      }
+    }
+    return false;
+  } }] });
+}
+function loginDlg() {
+  var _a3;
+  if (((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok") return unitDlg();
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `<div class="hint">Mit dem Zugangskonto anmelden, das ein Stammgerät unter <b>Einheit › Zugangskonten</b> angelegt hat.</div>
+    <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
+    <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label>
+    <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen</button></div>`;
+  let busy8 = false;
+  const go = async (api2) => {
+    var _a4, _b2, _c;
+    if (busy8) return false;
+    const f = new FormData(body), name = String(f.get("name")).trim(), pw = String(f.get("pw"));
+    if (!name || !pw) {
+      toast("Bitte Kontoname und Passwort eingeben", 3500);
+      return false;
+    }
+    if (!configured()) {
+      toast("Keine Supabase-Verbindung eingerichtet", 5e3);
+      return false;
+    }
+    const btn = (_a4 = api2.el) == null ? void 0 : _a4.querySelector(".btn.primary");
+    busy8 = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Anmelden…";
+    }
+    const reset = () => {
+      busy8 = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Anmelden";
+      }
+    };
+    try {
+      sb3 = await api();
+      const k = await accKeys(name, pw);
+      const { data, error } = await sb3.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        reset();
+        return false;
+      }
+      if (data == null ? void 0 : data.error) {
+        toast(data.error, 5e3);
+        reset();
+        return false;
+      }
+      const inner = await openWith(k.key, data.blob);
+      if (((_b2 = U()) == null ? void 0 : _b2.id) && U().id !== data.unit) {
+        disconnectUnit();
+        delete prefs.unitActive;
+        delete prefs.unitFollowed;
+        active = null;
+        activeU = 0;
+      }
+      prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: "fixed", acc: accLogin(name) };
+      savePrefs();
+      (_c = api2.close) == null ? void 0 : _c.call(api2);
+      if (!prefs.guestAs) {
+        const as = await asDlg({ cur: null });
+        if (as) applyAs(as);
+      }
+      await connectUnit();
+      if (ustate === "ok") {
+        toast(`Angemeldet: Einheit „${U().name}“, dieses Gerät ist Stammgerät`, 4500);
+        follow(true);
+      } else unitDlg();
+    } catch (err) {
+      toast("Anmeldung fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 6e3);
+      reset();
+    }
+    return false;
+  };
+  const sh = sheet({ title: "Einheit beitreten", body, buttons: [{ label: "Abbrechen" }, { label: "Anmelden", cls: "primary", onClick: go }] });
+  body.querySelector('[name="pw"]').addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      go(sh);
+    }
+  });
+  body.querySelector("[data-link]").addEventListener("click", async () => {
+    sh.close();
+    const c = await promptDlg("Einheit beitreten", "", "Einladungslink einfügen");
+    if (c) joinUnit(c);
   });
 }
 function render4() {
@@ -16382,10 +16654,7 @@ initPreview();
 initHomeInfo();
 initSaver();
 window.addEventListener("lk:plans", () => renderMenu());
-$("#joinBtn").addEventListener("click", async () => {
-  const c = await promptDlg("Einheit beitreten", "", "Einladungslink einfügen");
-  if (c) joinUnit(c);
-});
+$("#joinBtn").addEventListener("click", () => loginDlg());
 $("#syncBadge").addEventListener("click", () => unitDlg());
 $("#importFile").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -17174,7 +17443,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "95";
+var APP_VERSION = "96";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

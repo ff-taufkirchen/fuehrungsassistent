@@ -6,7 +6,7 @@
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
 import { S, prefs, savePrefs, saveEinsatz, commit, onChange } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
-import { configured, setupDlg, api, sbError, dropChannel, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
+import { configured, setupDlg, api, api as api_, sbError, dropChannel, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
 import { symbolById } from './symbols.js';
 import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
@@ -130,7 +130,7 @@ function removed() {
   if (AFS.vehicleActive()) AFS.stopVehicle();
   if (S.e?.sync?.unit === U()?.id) app.home();
   leave(U()?.role === 'guest');
-  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt. Zum erneuten Beitritt wird ein Einladungslink gebraucht.`, 7000);
+  toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt. Zum erneuten Beitritt wird ein Einladungslink oder Zugangskonto gebraucht.`, 7000);
 }
 function lostAccess() {
   if (S.e?.sync?.unit === U()?.id) { toast('Zugriff auf die Einheit wurde beendet', 5000); app.home(); }
@@ -446,13 +446,15 @@ export async function unitDlg() {
     const sh = sheet({ title: 'Einheit', body: `<div class="hint">Eine <b>Einheit</b> verbindet die Tablets deiner Feuerwehr. <b>Stammgeräte</b> sind automatisch freigegeben und immer verbunden. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) müssen von einem Stammgerät freigegeben werden. Startet ein Tablet einen Einsatz, werden alle anderen automatisch eingebucht.</div>
       <div class="list"><button class="list-btn" data-a="new">Neue Einheit anlegen (einmalig, auf dem ersten Tablet)</button>
       <button class="list-btn" data-a="scan">📷 Einheit beitreten: Einladungs-QR-Code scannen</button>
-      <button class="list-btn" data-a="join">Einheit beitreten (Einladungslink einfügen)</button></div>` });
+      <button class="list-btn" data-a="join">Einheit beitreten (Einladungslink einfügen)</button>
+      <button class="list-btn" data-a="login">Mit Zugangskonto anmelden (Name + Passwort)</button></div>` });
     sh.body.addEventListener('click', async ev => {
       const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
       sh.close();
       if (a === 'new') createUnit();
       if (a === 'scan') { const t = await scanQR('Einladung scannen', x => /[#&]unit=/.test(x)); if (t) joinUnit(t); }
       if (a === 'join') { const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen'); if (c) joinUnit(c); }
+      if (a === 'login') loginDlg();
     });
     return;
   }
@@ -510,6 +512,7 @@ export async function unitDlg() {
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ''}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
+      ${fixed ? '<button class="list-btn" data-a="acc">Zugangskonten (Anmeldung mit Name + Passwort, z. B. Großbildschirm)</button>' : ''}
       ${fixed ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ''}
       ${fixed ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ''}
       <button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button>
@@ -551,6 +554,7 @@ export async function unitDlg() {
     }
     if (a === 'open') follow(true);
     if (a === 'fe2') fe2Dlg();
+    if (a === 'acc') accountsDlg();
     if (a === 'take') takeover();
     if (a === 'end') endForAll();
     if (a === 'name') nameDlg();
@@ -561,6 +565,92 @@ export async function unitDlg() {
       prefs.unit = { ...U(), key: data.fixed_key }; savePrefs(); toast('Einladungslinks erneuert');
     }
     if (a === 'leave' && await confirmDlg(`Einheit „${U().name}“ auf diesem Tablet verlassen?`, 'Verlassen', true)) { leave(); toast('Einheit verlassen'); }
+  });
+}
+
+// ---------------------------------------------------------------- Zugangskonten (Name + Passwort)
+// Für Geräte ohne Kamera oder mit umständlicher Tastatur (z. B. Großbildschirm im Gerätehaus): Ein Stammgerät legt ein
+// Konto an, das Gerät meldet sich mit Name + Passwort an und wird Stammgerät. Konto löschen = Geräte fliegen raus.
+const sqlHint = e => /lk_acc_|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
+async function accountsDlg() {
+  const { data, error } = await sb.rpc('lk_acc_list', { p_unit: U().id });
+  if (error) return toast(sqlHint(error), 7000);
+  const when = t => t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+  const rows = (data || []).map(a => `<div class="dev-row ok" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>
+      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.locked ? ' · <b class="warn">gesperrt (Fehlversuche)</b>' : ''}</small>
+      <button class="btn small danger" data-del>Löschen</button></span></div>`).join('');
+  const sh = sheet({ title: 'Zugangskonten', wide: true, body: `<div class="hint">Mit einem Zugangskonto meldet sich ein Gerät ohne Link oder QR-Code an: auf der Startseite <b>Beitreten</b> › Name und Passwort. Es wird dann Stammgerät dieser Einheit. Gedacht für Geräte ohne Kamera, z. B. den Großbildschirm im Gerätehaus. Nach 5 falschen Passwörtern wird das Konto vorübergehend gesperrt.</div>
+    ${rows || '<div class="hint">Noch keine Zugangskonten.</div>'}
+    <div class="list"><button class="list-btn" data-a="new">+ Zugangskonto anlegen</button></div>` });
+  sh.body.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-a="new"]')) { sh.close(); return newAccountDlg(); }
+    const row = ev.target.closest('[data-del]')?.closest('[data-login]'); if (!row) return;
+    const a = (data || []).find(x => x.login === row.dataset.login); if (!a) return;
+    if (!await confirmDlg(`Zugangskonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? 's Gerät verliert' : ' Geräte verlieren'} sofort den Zugriff.` : ''}`, 'Löschen', true)) return;
+    const { error: e2 } = await sb.rpc('lk_acc_delete', { p_unit: U().id, p_login: a.login });
+    if (e2) return toast(sqlHint(e2), 6000);
+    notifyMembers(); sh.close(); toast('Zugangskonto gelöscht'); accountsDlg();
+  });
+}
+function newAccountDlg() {
+  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
+  body.innerHTML = `<div class="hint">Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert und lässt sich nicht wiederherstellen (dann Konto löschen und neu anlegen).</div>
+    <label>Kontoname<input class="input" name="name" placeholder="z. B. Bildschirm Gerätehaus" autocomplete="off"></label>
+    <label>Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+  sheet({ title: 'Zugangskonto anlegen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Anlegen', cls: 'primary', onClick: async api => {
+    const f = new FormData(body), name = String(f.get('name')).trim().replace(/\s+/g, ' '), pw = String(f.get('pw'));
+    if (E2E.accLogin(name).length < 3) { toast('Bitte einen Kontonamen mit mindestens 3 Zeichen eingeben', 4000); return false; }
+    if (pw.length < 10) { toast('Das Passwort braucht mindestens 10 Zeichen', 4000); return false; }
+    if (pw !== String(f.get('pw2'))) { toast('Die Passwörter stimmen nicht überein', 4000); return false; }
+    const btn = api.el?.querySelector('.btn.primary'); if (btn) { btn.disabled = true; btn.textContent = 'Wird angelegt…'; }
+    try {
+      const k = await E2E.accKeys(name, pw);
+      const blob = await E2E.sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
+      const { error } = await sb.rpc('lk_acc_create', { p_unit: U().id, p_login: E2E.accLogin(name), p_name: name, p_proof: k.proof, p_blob: blob });
+      if (error) { toast(sqlHint(error), 6000); if (btn) { btn.disabled = false; btn.textContent = 'Anlegen'; } return false; }
+      toast(`Zugangskonto „${name}“ angelegt`, 4000); api.close?.(); accountsDlg();
+    } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); if (btn) { btn.disabled = false; btn.textContent = 'Anlegen'; } }
+    return false;
+  } }] });
+}
+// Auf diesem Gerät mit einem Zugangskonto anmelden (Startseite „Beitreten“)
+export function loginDlg() {
+  if (U()?.id && ustate === 'ok') return unitDlg();
+  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
+  body.innerHTML = `<div class="hint">Mit dem Zugangskonto anmelden, das ein Stammgerät unter <b>Einheit › Zugangskonten</b> angelegt hat.</div>
+    <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
+    <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label>
+    <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen</button></div>`;
+  let busy = false;
+  const go = async api => {
+    if (busy) return false;
+    const f = new FormData(body), name = String(f.get('name')).trim(), pw = String(f.get('pw'));
+    if (!name || !pw) { toast('Bitte Kontoname und Passwort eingeben', 3500); return false; }
+    if (!configured()) { toast('Keine Supabase-Verbindung eingerichtet', 5000); return false; }
+    const btn = api.el?.querySelector('.btn.primary'); busy = true; if (btn) { btn.disabled = true; btn.textContent = 'Anmelden…'; }
+    const reset = () => { busy = false; if (btn) { btn.disabled = false; btn.textContent = 'Anmelden'; } };
+    try {
+      sb = await api_();
+      const k = await E2E.accKeys(name, pw);
+      const { data, error } = await sb.rpc('lk_acc_login', { p_login: E2E.accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
+      if (error) { toast(sqlHint(error), 6000); reset(); return false; }
+      if (data?.error) { toast(data.error, 5000); reset(); return false; }
+      const inner = await E2E.openWith(k.key, data.blob);
+      if (U()?.id && U().id !== data.unit) { disconnectUnit(); delete prefs.unitActive; delete prefs.unitFollowed; active = null; activeU = 0; }
+      prefs.unit = { id: data.unit, key: 'konto', ek: inner.ek, name: data.unit_name || inner.name || 'Einheit', role: 'fixed', acc: E2E.accLogin(name) };
+      savePrefs(); api.close?.();
+      if (!prefs.guestAs) { const as = await asDlg({ cur: null }); if (as) applyAs(as); }
+      await connectUnit();
+      if (ustate === 'ok') { toast(`Angemeldet: Einheit „${U().name}“, dieses Gerät ist Stammgerät`, 4500); follow(true); }
+      else unitDlg();
+    } catch (err) { toast('Anmeldung fehlgeschlagen: ' + (err?.message || err), 6000); reset(); }
+    return false;
+  };
+  const sh = sheet({ title: 'Einheit beitreten', body, buttons: [{ label: 'Abbrechen' }, { label: 'Anmelden', cls: 'primary', onClick: go }] });
+  body.querySelector('[name="pw"]').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(sh); } });
+  body.querySelector('[data-link]').addEventListener('click', async () => {
+    sh.close(); const c = await promptDlg('Einheit beitreten', '', 'Einladungslink einfügen'); if (c) joinUnit(c);
   });
 }
 
