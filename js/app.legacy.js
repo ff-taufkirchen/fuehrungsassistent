@@ -2917,6 +2917,9 @@ begin
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät nicht änderbar'; end if;
   if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
     then raise exception 'Geräte der Einheit kann nur ein Admin sperren'; end if;
+  -- Admin-Geräte nie über die Geräteliste sperren (nur über Benutzerkonten), damit der Admin nicht verloren geht
+  if p_status <> 'ok' and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
+    then raise exception 'Admin-Geräte können hier nicht gesperrt werden (unter Benutzerkonten verwalten)'; end if;
   update lk_members set status = p_status, updated = now() where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -2936,6 +2939,8 @@ begin
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
   if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
     then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
+  if exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
+    then raise exception 'Admin-Geräte können hier nicht entfernt werden (unter Benutzerkonten verwalten)'; end if;
   delete from lk_members where unit = p_unit and uid = p_uid;
 end $$;
 
@@ -3178,6 +3183,8 @@ begin
   if p_role not in ('admin', 'lead') then raise exception 'Rolle ungültig'; end if;
   if not exists (select 1 from lk_accounts where unit = p_unit and login = p_login) then raise exception 'Konto unbekannt'; end if;
   if (p_role <> 'admin' or p_disabled) and lk_acc_last_admin(p_unit, p_login) then raise exception 'Es muss mindestens ein aktiver Admin bleiben'; end if;
+  if p_role <> 'admin' and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login)
+    then raise exception 'Das eigene Konto kann nicht herabgestuft werden'; end if;
   if p_disabled and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gesperrt werden'; end if;
   update lk_accounts set role = p_role, disabled = p_disabled where unit = p_unit and login = p_login;
   update lk_members set role = p_role, updated = now() where unit = p_unit and acc = p_login and role <> 'guest';
@@ -15976,7 +15983,7 @@ async function unitDlg() {
     info = (await sb3.rpc("lk_info", { p_unit: U().id })).data || {};
   } catch (e) {
   }
-  const canManage = (m) => admin || fixed && m.role === "guest";
+  const canManage = (m) => m.role !== "admin" && (admin || fixed && m.role === "guest");
   const onl = new Set(online.map((o) => o.uid));
   const inE2 = new Set(online.filter((o) => active && o.room === active.room).map((o) => o.uid));
   const list = fixed ? members.slice() : online.map((o) => ({ uid: o.uid, name: o.name, role: o.role, status: "ok" }));
@@ -16119,7 +16126,7 @@ async function accountsDlg() {
   const rows = (data || []).map((a) => `<div class="dev-row ${a.disabled ? "blocked" : "ok"}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? " <small>(du)</small>" : ""}
       <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND2[a.kind] || ""}</span>
       <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.must_change ? " · Startpasswort (noch nicht geändert)" : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
-      <button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>
+      ${a.mine ? "" : `<button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>`}
       <button class="btn small" data-x="pw">Neues Passwort</button>
       ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
   const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
@@ -17789,7 +17796,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "98";
+var APP_VERSION = "99";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
