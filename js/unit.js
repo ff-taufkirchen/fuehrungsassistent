@@ -73,7 +73,7 @@ async function connectUnit() {
   if (error) {
     // Gast nach Einsatzende entfernt: Verbindung komplett lösen (Schlüssel und Zugangsdaten der Einheit vergessen)
     if (/ungültig|unbekannt/i.test(error.message) && U().role === 'guest') { guestDone(); return; }
-    if (/ungültig|unbekannt|abgeschaltet|gesperrt/i.test(error.message)) { ustate = 'invalid'; uerr = /abgeschaltet|gesperrt/i.test(error.message) ? error.message : ''; render(); return; }
+    if (/ungültig|unbekannt|abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message)) { ustate = 'invalid'; uerr = /abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message) ? error.message : ''; render(); return; }
     return fail(sbError(error));
   }
   prefs.unit = { ...U(), name: data.name, role: data.role, uid: sb._uid }; savePrefs();
@@ -622,7 +622,7 @@ async function accountsDlg() {
   const when = t => t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
   const rows = (data || []).map(a => `<div class="dev-row ${a.disabled ? 'blocked' : 'ok'}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? ' <small>(du)</small>' : ''}
       <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND[a.kind] || ''}</span>
-      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ''}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ''}</small>
+      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ''}${a.must_change ? ' · Startpasswort (noch nicht geändert)' : ''}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ''}</small>
       <button class="btn small" data-x="role">${a.role === 'admin' ? 'Zu Führungskraft' : 'Zu Admin'}</button>
       <button class="btn small" data-x="pw">Neues Passwort</button>
       ${a.mine ? '' : `<button class="btn small" data-x="${a.disabled ? 'on' : 'off'}">${a.disabled ? 'Entsperren' : 'Sperren'}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join('');
@@ -667,8 +667,15 @@ function newAccountDlg(opt = {}) {
     ${boot ? '' : `<label>Kontoart<select class="input" name="kind"><option value="person">Person (meldet sich an und ab)</option><option value="device">Gerät (bleibt angemeldet, z. B. HLF-iPad, Großbildschirm)</option></select></label>
     <label>Rolle<select class="input" name="role"><option value="lead">Führungskraft</option><option value="admin">Admin</option></select></label>`}
     <label>Kontoname<input class="input" name="name" placeholder="${boot ? 'z. B. Simon' : 'z. B. Kommandant oder HLF iPad'}" autocomplete="off"></label>
-    <label>Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+    <label>${boot ? 'Passwort' : 'Startpasswort'}<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>${boot ? 'Passwort' : 'Startpasswort'} wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
+    ${boot ? '' : `<label class="check"><input type="checkbox" name="temp" checked> Beim ersten Anmelden ein eigenes Passwort verlangen</label>
+    <label class="check"><input type="checkbox" name="std" ${prefs.accStartPw ? 'checked' : ''}> Als Standard-Startpasswort für neue Konten merken (nur auf diesem Gerät)</label>`}`;
+  if (!boot) {
+    if (prefs.accStartPw) for (const n of ['pw', 'pw2']) body.querySelector(`[name="${n}"]`).value = prefs.accStartPw;
+    // Gerätekonten (Großbildschirm, Fahrzeug-iPad) richtet meist der Admin selbst ein: dort standardmäßig kein Wechsel
+    body.querySelector('[name="kind"]').addEventListener('change', e => { body.querySelector('[name="temp"]').checked = e.target.value === 'person'; });
+  }
   sheet({ title: boot ? 'Admin-Konto anlegen' : 'Benutzerkonto anlegen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Anlegen', cls: 'primary', onClick: async api => {
     const f = new FormData(body), name = String(f.get('name')).trim().replace(/\s+/g, ' ');
     const role = boot ? 'admin' : String(f.get('role')), kind = boot ? 'person' : String(f.get('kind'));
@@ -678,8 +685,9 @@ function newAccountDlg(opt = {}) {
     const reset = () => { if (btn) { btn.disabled = false; btn.textContent = 'Anlegen'; } };
     try {
       const k = await E2E.accKeys(name, pw);
-      const { error } = await sb.rpc('lk_acc_create', { p_unit: U().id, p_login: E2E.accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind });
+      const { error } = await sb.rpc('lk_acc_create', { p_unit: U().id, p_login: E2E.accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind, p_temp: !boot && !!f.get('temp') });
       if (error) { toast(sqlHint(error), 6000); reset(); return false; }
+      if (!boot) { if (f.get('std')) prefs.accStartPw = pw; else delete prefs.accStartPw; savePrefs(); }
       api.close?.();
       if (boot) { await accLogin(name, pw, k); toast(`Admin-Konto „${name}“ angelegt – dieses Gerät ist damit angemeldet`, 5000); unitDlg(); }
       else { toast(`Benutzerkonto „${name}“ angelegt`, 4000); accountsDlg(); }
@@ -693,12 +701,13 @@ function resetDlg(a) {
   body.innerHTML = `<div class="hint">Neues Passwort für <b>${esc(a.name)}</b> (mindestens 10 Zeichen). Das alte Passwort gilt danach nicht mehr.</div>
     <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
     <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${a.mine ? '' : `<label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
+    ${a.mine ? '' : `<label class="check"><input type="checkbox" name="temp" ${a.kind === 'person' ? 'checked' : ''}> Beim nächsten Anmelden ein eigenes Passwort verlangen</label>
+    <label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
   sheet({ title: 'Neues Passwort', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: async api => {
     const f = new FormData(body), pw = pwOk(f); if (!pw) return false;
     try {
       const k = await E2E.accKeys(a.login, pw);
-      const { error } = await sb.rpc('lk_acc_reset', { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get('out') });
+      const { error } = await sb.rpc('lk_acc_reset', { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get('out') || !!f.get('temp'), p_temp: !!f.get('temp') });
       if (error) { toast(sqlHint(error), 6000); return false; }
       if (f.get('out')) notifyMembers();
       toast(`Neues Passwort für „${a.name}“ gespeichert`, 4000); api.close?.(); accountsDlg();
@@ -735,6 +744,28 @@ async function accLogin(name, pw, k) {
   prefs.unit = { id: data.unit, key: 'konto', ek: inner.ek, name: data.unit_name || inner.name || 'Einheit', role: data.role || 'lead', acc: E2E.accLogin(name), accName: data.name || name, kind: data.kind || 'device' };
   savePrefs();
   await restoreAccPrefs(data.prefs);
+  return { mustChange: !!data.must_change, k };
+}
+// Erstes Anmelden mit Startpasswort: eigenes Passwort festlegen (Pflicht – vorher gibt der Server keinen Zugriff)
+function firstPwDlg(old) {
+  return new Promise(res => {
+    let done = false;
+    const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
+    body.innerHTML = `<div class="hint">Du hast dich mit einem <b>Startpasswort</b> angemeldet. Bitte lege jetzt dein eigenes Passwort fest (mindestens 10 Zeichen). Nur du kennst es danach.</div>
+      <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+      <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+    const sh = sheet({ title: 'Eigenes Passwort festlegen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: async api => {
+      const f = new FormData(body), pw = pwOk(f); if (!pw) return false;
+      try {
+        const k = await E2E.accKeys(U().acc, pw);
+        if (k.proof === old.proof) { toast('Bitte ein anderes Passwort als das Startpasswort wählen', 4000); return false; }
+        const { error } = await sb.rpc('lk_acc_passwd', { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+        if (error) { toast(sqlHint(error), 6000); return false; }
+        done = true; toast('Passwort gespeichert', 3000); res(true);
+      } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); return false; }
+    } }] });
+    sh.onClose = () => { if (!done) res(false); };
+  });
 }
 // Auf diesem Gerät mit einem Benutzerkonto anmelden (Startseite „Anmelden“). force: auch wenn schon verbunden (Umstieg vom alten Link)
 export function loginDlg(force = false) {
@@ -753,8 +784,9 @@ export function loginDlg(force = false) {
     const btn = api.el?.querySelector('.btn.primary'); busy = true; if (btn) { btn.disabled = true; btn.textContent = 'Anmelden…'; }
     const reset = () => { busy = false; if (btn) { btn.disabled = false; btn.textContent = 'Anmelden'; } };
     try {
-      await accLogin(name, pw);
+      const r = await accLogin(name, pw);
       api.close?.();
+      if (r.mustChange && !await firstPwDlg(r.k)) { leave(); toast('Anmeldung abgebrochen – ohne eigenes Passwort ist kein Zugriff möglich', 5000); return false; }
       if (!prefs.guestAs) { const as = await asDlg({ cur: null }); if (as) applyAs(as); }
       await connectUnit();
       if (ustate === 'ok') { toast(`Angemeldet als ${U().accName} (${roleName(U().role)}) · Einheit „${U().name}“`, 4500); follow(true); }
