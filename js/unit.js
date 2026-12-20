@@ -514,7 +514,7 @@ export async function unitDlg() {
   const host = isHost(), fixed = isFixed(), admin = isAdmin();
   let info = {};
   if (fixed) try { info = (await sb.rpc('lk_info', { p_unit: U().id })).data || {}; } catch {}
-  const canManage = m => admin || (fixed && m.role === 'guest');
+  const canManage = m => m.role !== 'admin' && (admin || (fixed && m.role === 'guest'));   // Admin-Geräte nur über Benutzerkonten
   const onl = new Set(online.map(o => o.uid));
   const inE = new Set(online.filter(o => active && o.room === active.room).map(o => o.uid));
   const list = fixed ? members.slice() : online.map(o => ({ uid: o.uid, name: o.name, role: o.role, status: 'ok' }));
@@ -623,7 +623,7 @@ async function accountsDlg() {
   const rows = (data || []).map(a => `<div class="dev-row ${a.disabled ? 'blocked' : 'ok'}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? ' <small>(du)</small>' : ''}
       <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND[a.kind] || ''}</span>
       <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ''}${a.must_change ? ' · Startpasswort (noch nicht geändert)' : ''}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ''}</small>
-      <button class="btn small" data-x="role">${a.role === 'admin' ? 'Zu Führungskraft' : 'Zu Admin'}</button>
+      ${a.mine ? '' : `<button class="btn small" data-x="role">${a.role === 'admin' ? 'Zu Führungskraft' : 'Zu Admin'}</button>`}
       <button class="btn small" data-x="pw">Neues Passwort</button>
       ${a.mine ? '' : `<button class="btn small" data-x="${a.disabled ? 'on' : 'off'}">${a.disabled ? 'Entsperren' : 'Sperren'}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join('');
   const sh = sheet({ title: 'Benutzerkonten', wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
