@@ -1,0 +1,34 @@
+# Führt das SQL der App nach jedem Merge automatisch in Supabase aus (statt von Hand im SQL Editor).
+# Das SQL ist so geschrieben, dass mehrfaches Ausführen nichts kaputt macht.
+# Einmal einrichten: Repository › Settings › Secrets and variables › Actions › „New repository secret“
+#   SUPABASE_DB_URL = Verbindungstext aus Supabase › „Connect“ › „Session pooler“ (postgresql://postgres.xxxx:PASSWORT@aws-…pooler.supabase.com:5432/postgres)
+#   [YOUR-PASSWORD] darin durch das Datenbank-Passwort ersetzen (Project Settings › Database › Reset database password, falls unbekannt).
+# Manuell starten: Actions › „Supabase-SQL ausführen“ › „Run workflow“.
+name: Supabase-SQL ausführen
+on:
+  push:
+    branches: [main]
+    paths: ['js/sync.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: supabase-sql, cancel-in-progress: false }
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: SQL ausführen
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DB" ]; then echo "::warning::Secret SUPABASE_DB_URL fehlt – SQL wurde nicht ausgeführt (Anleitung oben in .github/workflows/supabase-sql.yml)"; exit 0; fi
+          case "$DB" in *YOUR-PASSWORD*) echo "::error::Im Verbindungstext steht noch [YOUR-PASSWORD] – bitte durch das Datenbank-Passwort ersetzen"; exit 1;; esac
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          node tools/extract-sql.mjs > app.sql
+          echo "SQL: $(wc -l < app.sql) Zeilen"
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f app.sql
+          echo "SQL erfolgreich in Supabase ausgeführt"
