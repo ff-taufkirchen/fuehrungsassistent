@@ -2818,6 +2818,8 @@ alter table public.lk_accounts add column if not exists role text not null defau
 alter table public.lk_accounts add column if not exists kind text not null default 'device';
 alter table public.lk_accounts add column if not exists disabled boolean not null default false;
 alter table public.lk_accounts add column if not exists prefs jsonb;
+-- v98: Startpasswort vom Admin – beim ersten Anmelden muss ein eigenes Passwort festgelegt werden
+alter table public.lk_accounts add column if not exists must_change boolean not null default false;
 alter table public.lk_accounts drop constraint if exists lk_accounts_role_check;
 alter table public.lk_accounts add constraint lk_accounts_role_check check (role in ('admin', 'lead'));
 alter table public.lk_accounts drop constraint if exists lk_accounts_kind_check;
@@ -2837,7 +2839,7 @@ language sql stable security definer set search_path = public as $$
   select m.role from lk_members m join lk_units u on u.id = m.unit
   where m.unit = p_unit and m.uid = auth.uid() and m.status = 'ok'
     and not (m.role = 'fixed' and u.links_off)
-    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled)) $$;
+    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled and not a.must_change)) $$;
 create or replace function public.lk_ok(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select public.lk_role(p_unit) is not null $$;
@@ -2891,6 +2893,7 @@ begin
   elsif found and m.status = 'ok' then   -- schon freigegeben (auch per Konto): erneuerte Links trennen das Gerät nicht
     if m.role = 'fixed' and un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
     if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and disabled) then raise exception 'Konto gesperrt – bitte an einen Admin wenden'; end if;
+    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and must_change) then raise exception 'Bitte neu anmelden und ein eigenes Passwort festlegen'; end if;
     v_role := m.role;
   else raise exception 'Link ungültig oder erneuert'; end if;
   if not found then
@@ -3126,15 +3129,17 @@ grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text)
 
 -- Benutzerkonten (v97): Admins legen Konten an. Nach 5 falschen Passwörtern wird das Konto gesperrt (15 min, dann länger).
 drop function if exists public.lk_acc_create(text, text, text, text, jsonb);
-create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text) returns void
+drop function if exists public.lk_acc_create(text, text, text, text, jsonb, text, text);
+-- p_temp: Startpasswort, beim ersten Anmelden muss ein eigenes festgelegt werden
+create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text, p_temp boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Konten anlegen darf nur ein Admin'; end if;
   if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
   if p_role not in ('admin', 'lead') or p_kind not in ('person', 'device') then raise exception 'Rolle oder Kontoart ungültig'; end if;
   if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
-  insert into lk_accounts (login, unit, name, proof, blob, role, kind)
-  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind);
+  insert into lk_accounts (login, unit, name, proof, blob, role, kind, must_change)
+  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind, coalesce(p_temp, false));
 end $$;
 
 create or replace function public.lk_acc_list(p_unit text) returns json
@@ -3142,7 +3147,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
-    'disabled', a.disabled, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'disabled', a.disabled, 'must_change', a.must_change, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
     'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
     'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
@@ -3179,12 +3184,14 @@ begin
 end $$;
 
 -- Admin vergibt ein neues Passwort (Passwort vergessen). p_logout: alle Geräte des Kontos abmelden.
-create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false) returns void
+drop function if exists public.lk_acc_reset(text, text, text, jsonb, boolean);
+create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false, p_temp boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null,
+    must_change = coalesce(p_temp, false)
   where unit = p_unit and login = p_login;
   if not found then raise exception 'Konto unbekannt'; end if;
   if p_logout then delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid(); end if;
@@ -3200,7 +3207,7 @@ begin
     then raise exception 'Nur auf einem mit diesem Konto angemeldeten Gerät'; end if;
   if a.proof <> encode(sha256(convert_to(p_old, 'UTF8')), 'hex') then perform pg_sleep(0.5); raise exception 'Bisheriges Passwort falsch'; end if;
   if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob where login = p_login;
+  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, must_change = false where login = p_login;
 end $$;
 
 -- Anmelden: bei Erfolg bekommt das Gerät die Rolle des Kontos und den verschlüsselten Schlüssel
@@ -3231,7 +3238,7 @@ begin
   update lk_fb_readers set acc = a.login where unit = a.unit and uid = auth.uid() and acc is null;
   select * into un from lk_units where id = a.unit;
   return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob,
-    'role', a.role, 'kind', a.kind, 'prefs', case when a.kind = 'device' then a.prefs end);
+    'role', a.role, 'kind', a.kind, 'must_change', a.must_change, 'prefs', case when a.kind = 'device' then a.prefs end);
 end $$;
 
 -- Gerätekonten: Einstellungen (Fahrzeug, Name …) verschlüsselt im Konto, damit eine Neuinstallation sofort eingerichtet ist
@@ -3266,14 +3273,14 @@ begin
   update lk_units set links_off = p_on, fixed_key = case when p_on then lk_key() else fixed_key end where id = p_unit;
 end $$;
 
-revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_acc_last_admin(text, text),
   public.lk_role(text), public.lk_admin(text) from public, anon;
-grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text), public.lk_acc_list(text),
+grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
+  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
 var BROADCAST_MAX = 12e4;
 var sb = null;
@@ -15285,9 +15292,9 @@ async function connectUnit() {
       guestDone();
       return;
     }
-    if (/ungültig|unbekannt|abgeschaltet|gesperrt/i.test(error.message)) {
+    if (/ungültig|unbekannt|abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message)) {
       ustate = "invalid";
-      uerr = /abgeschaltet|gesperrt/i.test(error.message) ? error.message : "";
+      uerr = /abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message) ? error.message : "";
       render4();
       return;
     }
@@ -16111,7 +16118,7 @@ async function accountsDlg() {
   const when = (t) => t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie";
   const rows = (data || []).map((a) => `<div class="dev-row ${a.disabled ? "blocked" : "ok"}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? " <small>(du)</small>" : ""}
       <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND2[a.kind] || ""}</span>
-      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
+      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.must_change ? " · Startpasswort (noch nicht geändert)" : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
       <button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>
       <button class="btn small" data-x="pw">Neues Passwort</button>
       ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
@@ -16171,8 +16178,16 @@ function newAccountDlg(opt = {}) {
     ${boot ? "" : `<label>Kontoart<select class="input" name="kind"><option value="person">Person (meldet sich an und ab)</option><option value="device">Gerät (bleibt angemeldet, z. B. HLF-iPad, Großbildschirm)</option></select></label>
     <label>Rolle<select class="input" name="role"><option value="lead">Führungskraft</option><option value="admin">Admin</option></select></label>`}
     <label>Kontoname<input class="input" name="name" placeholder="${boot ? "z. B. Simon" : "z. B. Kommandant oder HLF iPad"}" autocomplete="off"></label>
-    <label>Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+    <label>${boot ? "Passwort" : "Startpasswort"}<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>${boot ? "Passwort" : "Startpasswort"} wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
+    ${boot ? "" : `<label class="check"><input type="checkbox" name="temp" checked> Beim ersten Anmelden ein eigenes Passwort verlangen</label>
+    <label class="check"><input type="checkbox" name="std" ${prefs.accStartPw ? "checked" : ""}> Als Standard-Startpasswort für neue Konten merken (nur auf diesem Gerät)</label>`}`;
+  if (!boot) {
+    if (prefs.accStartPw) for (const n of ["pw", "pw2"]) body.querySelector(`[name="${n}"]`).value = prefs.accStartPw;
+    body.querySelector('[name="kind"]').addEventListener("change", (e) => {
+      body.querySelector('[name="temp"]').checked = e.target.value === "person";
+    });
+  }
   sheet({ title: boot ? "Admin-Konto anlegen" : "Benutzerkonto anlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Anlegen", cls: "primary", onClick: async (api2) => {
     var _a3, _b2;
     const f = new FormData(body), name = String(f.get("name")).trim().replace(/\s+/g, " ");
@@ -16196,11 +16211,16 @@ function newAccountDlg(opt = {}) {
     };
     try {
       const k = await accKeys(name, pw);
-      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind });
+      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind, p_temp: !boot && !!f.get("temp") });
       if (error) {
         toast(sqlHint(error), 6e3);
         reset();
         return false;
+      }
+      if (!boot) {
+        if (f.get("std")) prefs.accStartPw = pw;
+        else delete prefs.accStartPw;
+        savePrefs();
       }
       (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
       if (boot) {
@@ -16225,14 +16245,15 @@ function resetDlg(a) {
   body.innerHTML = `<div class="hint">Neues Passwort für <b>${esc(a.name)}</b> (mindestens 10 Zeichen). Das alte Passwort gilt danach nicht mehr.</div>
     <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
     <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${a.mine ? "" : `<label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
+    ${a.mine ? "" : `<label class="check"><input type="checkbox" name="temp" ${a.kind === "person" ? "checked" : ""}> Beim nächsten Anmelden ein eigenes Passwort verlangen</label>
+    <label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
   sheet({ title: "Neues Passwort", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (api2) => {
     var _a3;
     const f = new FormData(body), pw = pwOk(f);
     if (!pw) return false;
     try {
       const k = await accKeys(a.login, pw);
-      const { error } = await sb3.rpc("lk_acc_reset", { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get("out") });
+      const { error } = await sb3.rpc("lk_acc_reset", { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get("out") || !!f.get("temp"), p_temp: !!f.get("temp") });
       if (error) {
         toast(sqlHint(error), 6e3);
         return false;
@@ -16291,6 +16312,43 @@ async function accLogin2(name, pw, k) {
   prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
   savePrefs();
   await restoreAccPrefs(data.prefs);
+  return { mustChange: !!data.must_change, k };
+}
+function firstPwDlg(old) {
+  return new Promise((res) => {
+    let done = false;
+    const body = document.createElement("form");
+    body.className = "form";
+    body.onsubmit = (e) => e.preventDefault();
+    body.innerHTML = `<div class="hint">Du hast dich mit einem <b>Startpasswort</b> angemeldet. Bitte lege jetzt dein eigenes Passwort fest (mindestens 10 Zeichen). Nur du kennst es danach.</div>
+      <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+      <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+    const sh = sheet({ title: "Eigenes Passwort festlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (api2) => {
+      const f = new FormData(body), pw = pwOk(f);
+      if (!pw) return false;
+      try {
+        const k = await accKeys(U().acc, pw);
+        if (k.proof === old.proof) {
+          toast("Bitte ein anderes Passwort als das Startpasswort wählen", 4e3);
+          return false;
+        }
+        const { error } = await sb3.rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+        if (error) {
+          toast(sqlHint(error), 6e3);
+          return false;
+        }
+        done = true;
+        toast("Passwort gespeichert", 3e3);
+        res(true);
+      } catch (err) {
+        toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+        return false;
+      }
+    } }] });
+    sh.onClose = () => {
+      if (!done) res(false);
+    };
+  });
 }
 function loginDlg(force = false) {
   var _a3;
@@ -16329,8 +16387,13 @@ function loginDlg(force = false) {
       }
     };
     try {
-      await accLogin2(name, pw);
+      const r = await accLogin2(name, pw);
       (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
+      if (r.mustChange && !await firstPwDlg(r.k)) {
+        leave();
+        toast("Anmeldung abgebrochen – ohne eigenes Passwort ist kein Zugriff möglich", 5e3);
+        return false;
+      }
       if (!prefs.guestAs) {
         const as = await asDlg({ cur: null });
         if (as) applyAs(as);
@@ -17726,7 +17789,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "97";
+var APP_VERSION = "98";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
