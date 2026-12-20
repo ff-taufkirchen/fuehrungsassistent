@@ -1,0 +1,29 @@
+# Hält das Kompatibilitäts-Paket für ältere Browser aktuell (js/app.legacy.js, vendor/supabase/supabase.legacy.js).
+# Ältere Android-Geräte (z. B. Hisense-Großbildschirm mit Chrome < 85) laden dieses Paket statt js/app.js (siehe js/boot.js).
+# Läuft nach jedem Push auf main, der App-Code ändert; baut neu und speichert nur, wenn sich etwas geändert hat.
+name: Kompatibilitäts-Paket bauen
+on:
+  push:
+    branches: [main]
+    paths: ['js/**', 'doku/js/**', 'vendor/taktische-zeichen/**', 'vendor/qr/**', 'vendor/supabase/supabase.js', 'tools/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: legacy-build, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: sh tools/build-legacy.sh
+      - name: Speichern, falls geändert
+        run: |
+          git add js/app.legacy.js vendor/supabase/supabase.legacy.js
+          if git diff --cached --quiet; then echo "Paket ist aktuell"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Kompatibilitäts-Paket neu gebaut"
+          git push

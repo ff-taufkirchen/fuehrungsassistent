@@ -380,7 +380,7 @@
     const P = PROT[k], ts = Date.now();
     const n = await Repo.addNotiz(e.id, k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`); cur.notes.push(n);
     const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: n.id };
-    (e.prots ||= []).push(pr); await Repo.saveEinsatz(e);
+    (e.prots || (e.prots = [])).push(pr); await Repo.saveEinsatz(e);
     renderTL(); renderProtCard(); renderProts(pr.id);
     document.querySelector(`[data-prot="${pr.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -416,7 +416,7 @@
         const k = b.dataset.tadd, st0 = b.closest('.step'), r = { id: C.uid(), ts: Date.now() }; let any = false;
         st0.querySelectorAll('[data-tc]').forEach(i => { r[i.dataset.tc] = i.value.trim(); if (r[i.dataset.tc]) any = true; });
         if (!any) return toast('Bitte mindestens einen Wert eintragen.');
-        ((pr.rows ||= {})[k] ||= []).push(r); await Repo.saveEinsatz(e); renderProts(pr.id);
+        { const rw = pr.rows || (pr.rows = {}); (rw[k] || (rw[k] = [])).push(r); } await Repo.saveEinsatz(e); renderProts(pr.id);
       });
       d.querySelectorAll('[data-tdel]').forEach(b => b.onclick = async () => {
         if (!(await ask('Messung löschen?', 'Löschen'))) return;
