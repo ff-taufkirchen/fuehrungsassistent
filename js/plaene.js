@@ -32,7 +32,12 @@ async function tx(mode, fn) {
   });
 }
 export async function loadPlans() {
-  try { cache = ((await tx('readonly', s => s.getAll())) || []).sort((a, b) => a.name.localeCompare(b.name, 'de')); }
+  try {
+    cache = ((await tx('readonly', s => s.getAll())) || []);
+    // ältere Einträge: Doppelpunkte/getrennte Umlaute aus dem PDF in der Anzeige bereinigen (gespeichert wird beim nächsten „Daten“ › Speichern)
+    for (const p of cache) { p.name = cleanText(p.name) || p.name; if (p.adresse) p.adresse = cleanText(p.adresse); }
+    cache.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
   catch { cache = []; }
   // Pläne einer Einheit, mit der dieses Gerät nicht (mehr) verbunden ist, sofort löschen
   const gone = cache.filter(p => p.cloud && p.unit !== unitId());
@@ -274,12 +279,31 @@ const PAGE_KINDS = [[/objektinformation|allgemeine gebäudedaten/i, 'Objektinfor
   [/übersichtsplan/i, 'Übersichtsplan'], [/geschossplan/i, 'Geschossplan'], [/wasserplan/i, 'Wasserplan'],
   [/umgebungsplan/i, 'Umgebungsplan'], [/sonderplan|detailplan/i, 'Sonderplan']];
 const FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+// Text aus PDFs säubern: Umlaute als getrenntes Trema („u¨“ oder „¨u“) zusammensetzen, Unicode vereinheitlichen,
+// führende Doppelpunkte (Spalte „:“ im Formular) entfernen
+const UML = { a: 'ä', o: 'ö', u: 'ü', A: 'Ä', O: 'Ö', U: 'Ü' };
+export const cleanText = s => String(s || '').normalize('NFC')
+  .replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v])
+  .replace(/\u00DF\s+(?=e\b|en\b)/g, 'ß').replace(/[\u00A0\s]+/g, ' ').replace(/^[\s:;,.\-–]+/, '').replace(/\s*,\s*:\s*/g, ', ').trim();
+// pdf.js liefert Wörter oft in Stücken („Stra“ + „ße“): direkt aneinanderstoßende Stücke einer Zeile zusammenfügen
+function mergeItems(raw) {
+  const its = raw.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], w: i.width || 0, h: Math.abs(i.transform[3]) || i.height || 10, s: i.str }))
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+  const out = [];
+  for (const i of its) {
+    const prev = out[out.length - 1];
+    if (prev && Math.abs(prev.y - i.y) <= 1.5 && i.x >= prev.x && i.x - (prev.x + prev.w) < Math.max(0.8, prev.h * 0.12)) {
+      prev.s += i.s; prev.w = i.x + i.w - prev.x;
+    } else out.push({ ...i });
+  }
+  return out.map(i => ({ x: i.x, y: i.y, s: cleanText(i.s.replace(/\s+/g, ' ')) || i.s.trim() })).filter(i => i.s);
+}
 async function extractMeta(p) {
   const out = { titles: [], fields: {} };
   if (p.kind !== 'pdf') return out;
   const doc = await openDoc(p);
   for (let n = 1; n <= doc.numPages; n++) {
-    const items = (await (await doc.getPage(n)).getTextContent()).items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], s: i.str.trim() }));
+    const items = mergeItems((await (await doc.getPage(n)).getTextContent()).items);
     const text = items.map(i => i.s).join(' ');
     let title = (PAGE_KINDS.find(([rx]) => rx.test(text)) || [null, 'Seite ' + n])[1];
     if (title === 'Geschossplan') { const f = text.match(FLOOR_RX); if (f) title = 'Geschossplan ' + f[1]; }
@@ -288,7 +312,9 @@ async function extractMeta(p) {
     const val = rx => {
       const l = items.find(i => rx.test(i.s)); if (!l) return '';
       const row = items.filter(i => i !== l && Math.abs(i.y - l.y) <= 3 && i.x > l.x + 30).sort((a, b) => a.x - b.x);
-      return row.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+      // Wert steht im selben Textstück hinter einem Doppelpunkt („Straße: Hauptstraße 5“)
+      const inl = l.s.includes(':') ? l.s.slice(l.s.indexOf(':') + 1) : '';
+      return cleanText([inl, ...row.map(i => i.s)].join(' '));
     };
     const f = out.fields;
     f.nr ||= val(/^Gebäude-?Nr/i); f.name ||= val(/^Bezeichnung/i); f.str ||= val(/^Straße/i); f.ort ||= val(/^Postleitzahl/i);
@@ -439,7 +465,7 @@ function editPlan(id, after) {
     { label: hold ? 'Verwerfen' : 'Löschen', cls: 'danger', onClick: async () => { if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, 'Löschen', true)) { await deletePlanShared(p); after?.(); } } },
     { label: hold ? 'Speichern und hochladen' : 'Speichern', cls: 'primary', onClick: async () => {
       const d = new FormData(body);
-      Object.assign(p, { name: d.get('name').trim() || p.name, adresse: d.get('adresse').trim(), ll,
+      Object.assign(p, { name: cleanText(d.get('name')) || p.name, adresse: cleanText(d.get('adresse')), ll,
         info: { bma: d.get('bma').trim(), fsd: d.get('fsd').trim(), zufahrt: d.get('zufahrt').trim(), kontakt: d.get('kontakt').trim(), notiz: d.get('notiz').trim() } });
       if (p.cloud || p.pending) await savePlanShared(p, 'meta'); else await savePlan(p);
       after?.();
@@ -555,7 +581,7 @@ export function objPlan(e = S.e) {
   return (e?.objPlan && plans().find(p => p.id === e.objPlan)) || addrPlan(e) || nearPlans(e)[0] || null;
 }
 // Zuordnung über die Adresse aus Fax/FE2: Straße + Hausnummer gleich (Schreibweisen wie „Str.“/„Straße“ egal)
-const normStr = s => String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/strasse\b|str\.?(?=\s|\d|$)/g, 'str').replace(/[^a-z0-9äöü]+/g, '');
+const normStr = s => String(s || '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/strasse\b|str\.?(?=\s|\d|$)/g, 'str').replace(/[^a-z0-9äöü]+/g, '');
 const streetKey = a => { const m = String(a || '').split(',')[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i); return m ? normStr(m[1]) + '|' + normStr(m[2]) : ''; };
 export function addrPlan(e = S.e) {
   const keys = [e?.alarm?.strasse, e?.ort].map(streetKey).filter(Boolean); if (!keys.length) return null;
