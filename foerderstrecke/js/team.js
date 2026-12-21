@@ -1,6 +1,7 @@
 // Aufbau der Strecke: Fahrzeuge je Pumpe, Stand des Aufbaus, Abgleich mit der Beladung, Abschnitt in den Kräften.
 // Reine Rechenfunktionen ohne Seite und Netz (tools/test-team.mjs).
 import { stepLen } from './calc.js';
+import { normOf } from './norm.js';
 
 // Funkrufname vergleichbar machen: „FL Taufkirchen 40/1“ = „Florian Taufkirchen 40/1“ (wie funkKey im FA, js/kraefte.js)
 export function vkey(s) {
@@ -48,15 +49,21 @@ export function progress(r, mark) {
 
 // Beladung: fleet = [{ name, typ, b: B-Schläuche, p: PFPN 10-1000, d: Druckbegrenzungsventile, s: Sätze Schlauchbrücken }]
 export const LOAD = { b: 'B-Schläuche', p: 'Pumpen PFPN 10-1000', d: 'Druckbegrenzungsventile', s: 'Schlauchbrücken (Sätze)' };
-const filled = f => f && Object.keys(LOAD).some(k => f[k] != null);
+// Beladung eines Fahrzeugs: eigene Angaben, was fehlt nach Normbeladung des Typs. norm = Angabe stammt (teilweise) aus der Norm. null = nichts bekannt
+export function loadOf(v, fleet) {
+  const f = fleet.find(x => sameVeh({ name: x.name }, v)), n = normOf(f?.typ || v.typ), l = { norm: false }; let any = false;
+  for (const k of Object.keys(LOAD)) { l[k] = f?.[k] ?? n?.[k] ?? null; if (l[k] != null) any = true; if (f?.[k] == null && n?.[k] != null) l.norm = true; }
+  return any ? l : null;
+}
 export function compare(r, mat, fleet) {
-  const need = { b: mat.hoses + mat.spareHoses, p: mat.pumps + mat.sparePumps, d: mat.valves, s: mat.bridges }, have = { b: 0, p: 0, d: 0, s: 0 }, unknown = [];
+  const need = { b: mat.hoses + mat.spareHoses, p: mat.pumps + mat.sparePumps, d: mat.valves, s: mat.bridges }, have = { b: 0, p: 0, d: 0, s: 0 }, unknown = [], assumed = [];
   for (const v of allVeh(r)) {
-    const f = fleet.find(x => sameVeh({ name: x.name }, v));
-    if (!filled(f)) { unknown.push(v); continue; }
-    for (const k of Object.keys(LOAD)) have[k] += +f[k] || 0;
+    const l = loadOf(v, fleet);
+    if (!l) { unknown.push(v); continue; }
+    if (l.norm) assumed.push(v);
+    for (const k of Object.keys(LOAD)) have[k] += +l[k] || 0;
   }
-  return { rows: Object.keys(LOAD).filter(k => need[k] > 0).map(k => ({ k, name: LOAD[k], need: need[k], have: have[k], miss: Math.max(0, need[k] - have[k]) })), unknown };
+  return { rows: Object.keys(LOAD).filter(k => need[k] > 0).map(k => ({ k, name: LOAD[k], need: need[k], have: have[k], miss: Math.max(0, need[k] - have[k]) })), unknown, assumed };
 }
 
 // Abschnitt „Wasserförderung“ in den Kräften des FA nachführen. Ändert forces und sections, gibt Einträge für den Verlauf zurück.

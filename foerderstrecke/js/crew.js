@@ -2,6 +2,7 @@
 import { $, esc, toast, sheet, confirmDlg, fmtTime } from '../../js/util.js';
 import { prefs } from '../../js/state.js';
 import * as T from './team.js';
+import { normOf, moduleOf } from './norm.js';
 import * as cloud from './cloud.js';
 import { de } from './profile.js';
 
@@ -81,7 +82,7 @@ function pick(r, k) {
   const live = r.room && r.room === cloud.net.active?.room, fleet = cloud.list('fv'), used = T.allVeh(r);
   const f = live ? cloud.net.forces.filter(x => !x.person && x.status !== 'ab' && x.name) : [], rest = fleet.filter(x => !f.some(y => T.sameVeh({ name: y.name }, { name: x.name })));
   const all = [...f.map(x => ({ id: x.id, name: x.name, typ: x.typ || '' })), ...rest.map(x => ({ id: null, name: x.name, typ: x.typ || '' }))];
-  const row = (v, i) => { const u = used.find(x => T.sameVeh(x, v)), b = fleet.find(x => T.sameVeh({ name: x.name }, v)); return `<button class="list ${u?.k === k ? 'on' : ''}" data-i="${i}">${esc(T.vehLabel(v))}<small>${[u && `steht bei „${T.slotName(r, u.k)}“`, b?.b != null && `${b.b} B-Schläuche`, b?.p != null && T_pl(b.p)].filter(Boolean).join(' · ') || 'Beladung nicht eingetragen'}</small></button>`; };
+  const row = (v, i) => { const u = used.find(x => T.sameVeh(x, v)), b = T.loadOf(v, fleet); return `<button class="list ${u?.k === k ? 'on' : ''}" data-i="${i}">${esc(T.vehLabel(v))}<small>${[u && `steht bei „${T.slotName(r, u.k)}“`, b?.b != null && `${b.b} B-Schläuche`, b?.p > 0 && T_pl(b.p), b?.norm && 'Normbeladung'].filter(Boolean).join(' · ') || 'Beladung nicht bekannt'}</small></button>`; };
   const s = sheet({ title: `Fahrzeug für „${T.slotName(r, k)}“`, body: `${f.length ? `<h4>Im Einsatz</h4>${all.slice(0, f.length).map(row).join('')}` : ''}${rest.length ? `<h4>${f.length ? 'Weitere Fahrzeuge der Einheit' : 'Fahrzeuge der Einheit'}</h4>${all.slice(f.length).map((v, i) => row(v, i + f.length)).join('')}` : ''}
     <h4>Anderes Fahrzeug</h4><form class="other"><input class="input" name="n" placeholder="Funkrufname, z. B. Florian Taufkirchen 40/1" autocomplete="off"><button class="btn primary">Zuteilen</button></form>` });
   const take = v => { T.assign(r, k, v); s.close(); saved(r); };
@@ -90,24 +91,30 @@ function pick(r, k) {
 }
 const T_pl = n => `${n} ${+n === 1 ? 'Pumpe' : 'Pumpen'}`;
 
+const loadBtn = v => `<button class="chip add" data-load="${esc(T.vkey(v.name))}">${esc(v.name)} eintragen</button>`;
 // Abgleich mit der Beladung für die Ansicht „Material“
 export function loadHTML(mat) {
   const r = X.route(); if (!T.allVeh(r).length) return '';
   const c = T.compare(r, mat, cloud.list('fv')), ed = cloud.unit()?.role !== 'guest';
   return `<h3>Dabei auf den zugeteilten Fahrzeugen</h3><table><tr><th></th><th>Bedarf</th><th>Dabei</th><th>Fehlt</th></tr>${c.rows.map(x => `<tr class="${x.miss ? 'red' : ''}"><td>${x.name}</td><td>${num(x.need)}</td><td>${num(x.have)}</td><td>${x.miss ? num(x.miss) : '✓'}</td></tr>`).join('')}</table>
-    <p class="fine">Bedarf mit Reserve, ohne die Pumpe an der Einsatzstelle.</p>${c.unknown.length ? `<div class="note">Ohne eingetragene Beladung, daher nicht mitgezählt: ${c.unknown.map(v => esc(T.vehLabel(v))).join(', ')}${ed ? `<div class="chips">${c.unknown.map(v => `<button class="chip add" data-load="${esc(T.vkey(v.name))}">${esc(v.name)} eintragen</button>`).join('')}</div>` : ''}</div>` : ''}`;
+    <p class="fine">Bedarf mit Reserve, ohne die Pumpe an der Einsatzstelle. Als Pumpen zählen nur Tragkraftspritzen, keine eingebauten Pumpen.</p>${c.assumed.length ? `<div class="note">Angenommen nach Normbeladung: ${c.assumed.map(v => esc(T.vehLabel(v))).join(', ')}. Die tatsächliche Beladung kann abweichen.${ed ? `<div class="chips">${c.assumed.map(loadBtn).join('')}</div>` : ''}</div>` : ''}${c.unknown.length ? `<div class="note">Beladung nicht bekannt, daher nicht mitgezählt: ${c.unknown.map(v => esc(T.vehLabel(v))).join(', ')}${ed ? `<div class="chips">${c.unknown.map(loadBtn).join('')}</div>` : ''}</div>` : ''}`;
 }
 
 // ---------------------------------------------------------------- Fahrzeuge der Einheit
+const loadText = f => { const l = T.loadOf(f, [f]); return l ? Object.entries(T.LOAD).filter(([k]) => l[k] > 0 || f[k] != null).map(([k, n]) => `${l[k]} ${n}`).join(' · ') + (l.norm ? ' (Normbeladung)' : '') : 'Beladung nicht bekannt'; };
 export function fleetDlg() {
-  const html = () => `<p>Einmal eintragen, was welches Fahrzeug dabeihat. Die App zeigt dann, ob es für die Strecke reicht.</p>${cloud.list('fv').sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })).map(f => `<button class="list" data-id="${esc(f.id)}">${esc(T.vehLabel(f))}<small>${Object.entries(T.LOAD).filter(([k]) => f[k] != null).map(([k, n]) => `${f[k]} ${n}`).join(' · ') || 'Beladung nicht eingetragen'}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug eingetragen.</p>'}`;
+  const html = () => `<p>Ohne eigene Angaben nimmt die App bei gängigen Fahrzeugtypen die Normbeladung an. Trage hier ein, was davon abweicht, vor allem zusätzliche B-Schläuche und Tragkraftspritzen.</p>${cloud.list('fv').sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })).map(f => `<button class="list" data-id="${esc(f.id)}">${esc(T.vehLabel(f))}<small>${loadText(f)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug eingetragen.</p>'}`;
   const s = sheet({ title: 'Fahrzeuge und Beladung', body: html(), buttons: [{ label: '+ Fahrzeug', cls: 'primary', onClick: () => { editVeh(null, null, () => { s.body.innerHTML = html(); }); return false; } }] });
   s.body.addEventListener('click', e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) editVeh(cloud.get(id, 'fv'), null, () => { s.body.innerHTML = html(); }); });
 }
 function editVeh(f, pre, after = () => X.render()) {
   const v = f || pre || {}, b = document.createElement('form'); b.className = 'form'; b.onsubmit = e => e.preventDefault();
   b.innerHTML = `<label>Funkrufname<input class="input" name="name" value="${esc(v.name || '')}" placeholder="z. B. Florian Taufkirchen 40/1" autocomplete="off"></label><label>Fahrzeugtyp<input class="input" name="typ" value="${esc(v.typ || '')}" placeholder="z. B. LF 20" autocomplete="off"></label>
-    <div class="g2">${Object.entries(T.LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div>`;
+    <div class="g2">${Object.entries(T.LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div><p class="fine" data-norm></p><button type="button" class="btn small" data-mod hidden></button>`;
+  // Leere Felder: Normbeladung des Typs als Platzhalter
+  const hint = () => { const n = normOf(b.elements.typ.value); for (const k of Object.keys(T.LOAD)) b.elements[k].placeholder = n?.[k] ?? ''; b.querySelector('[data-norm]').textContent = n ? 'Graue Zahlen: Mindestausrüstung für Normfahrzeuge der Staatlichen Feuerwehrschule Regensburg. Sie gilt, solange das Feld leer ist.' : 'Für diesen Typ ist keine Normbeladung hinterlegt. Leere Felder zählen als nicht vorhanden.';
+    const m = moduleOf(b.elements.typ.value), mb = b.querySelector('[data-mod]'); mb.hidden = !m; mb.textContent = m ? `${m.name} eintragen (${m.b} B)` : ''; mb.onclick = () => { for (const k of Object.keys(T.LOAD)) b.elements[k].value = m[k]; }; };
+  b.elements.typ.addEventListener('input', hint); hint();
   sheet({ title: f ? 'Fahrzeug ändern' : 'Fahrzeug eintragen', body: b, buttons: [
     ...(f ? [{ label: 'Löschen', cls: 'danger', onClick: () => { cloud.remove(f); after(); } }] : []), { label: 'Abbrechen' },
     { label: 'Speichern', cls: 'primary', onClick: () => {

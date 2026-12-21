@@ -32,3 +32,13 @@ test('Abschnitt in den Kräften', () => {
   assert.deepEqual(T.toForces(F, S, [r]), []);                       // nichts doppelt
   F[2].sec = 'wasserf'; T.unassign(r, { id: 'a' }); T.toForces(F, S, [r]); assert.deepEqual(F.map(f => f.sec), [null, 'wasserf', 'wasserf']);   // von Hand Zugeordnetes bleibt
 });
+
+test('Normbeladung als Annahme, eigene Angaben gehen vor', () => {
+  const fleet = [{ name: 'Florian Testort 40/1', typ: 'LF 20', b: 20 }], l = v => T.loadOf(v, fleet);
+  assert.deepEqual([l({ name: 'Testort 40/1', typ: 'LF 20' }).b, l({ name: 'Testort 40/1', typ: 'LF 20' }).p], [20, 0]);
+  assert.deepEqual([l({ name: 'X 41/1', typ: 'lf20 kats' }).b, l({ name: 'X 44/1', typ: 'TSF-W' }).p], [30, 1]);
+  assert.equal(l({ name: 'X 44/1', typ: 'TSF' }).norm, true);
+  assert.deepEqual(['TLF 3000', 'TLF 3000 St'].map(typ => l({ name: 'X 21/1', typ }).b), [6, 10]);
+  assert.equal(l({ name: 'X 42/1', typ: 'LF 20 KatS' }).d, 3);
+  for (const typ of ['GW-L2', 'LF 16/12', 'LF 20/16', '']) assert.equal(l({ name: 'X 55/1', typ }), null, typ);
+});
