@@ -519,7 +519,7 @@ grant execute on function public.lk_acc_create(text, text, text, text, jsonb, te
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
 
--- Feuerwehrpläne zentral (v100): Admins und Führungskräfte mit Personenkonto laden Pläne hoch, ändern und löschen sie.
+-- Feuerwehrpläne zentral (v100, v101): Alle Konten der Einheit (auch Tablets) legen Pläne an; ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
 -- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
 -- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
 -- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
@@ -538,7 +538,11 @@ revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
 grant select, insert, update, delete on public.lk_plans to authenticated;
 grant select on public.lk_plan_share to authenticated;
 
--- Pläne bearbeiten: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+-- Pläne anlegen (nur neue, einmalig mit Objektdaten): alle Mitglieder der Einheit, auch Gerätekonten (Tablets); keine Gäste
+create or replace function public.lk_plan_add(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_fixed(p_unit) $$;
+-- Pläne ändern und löschen: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
 create or replace function public.lk_plan_edit(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
@@ -556,7 +560,7 @@ language sql stable security definer set search_path = public as $$
 drop policy if exists "lk plans read" on public.lk_plans;
 create policy "lk plans read" on public.lk_plans for select to authenticated using (public.lk_plan_read(unit, id));
 drop policy if exists "lk plans add" on public.lk_plans;
-create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_edit(unit));
+create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_add(unit) and (not deleted or public.lk_plan_edit(unit)));
 drop policy if exists "lk plans edit" on public.lk_plans;
 create policy "lk plans edit" on public.lk_plans for update to authenticated using (public.lk_plan_edit(unit)) with check (public.lk_plan_edit(unit));
 drop policy if exists "lk plans del" on public.lk_plans;
@@ -567,7 +571,7 @@ create policy "lk plan share" on public.lk_plan_share for select to authenticate
 -- Rechte dieses Geräts (für die Anzeige in der App; durchgesetzt wird serverseitig über die Regeln oben)
 create or replace function public.lk_plan_rights(p_unit text) returns json
 language sql stable security definer set search_path = public as $$
-  select json_build_object('edit', public.lk_plan_edit(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
+  select json_build_object('edit', public.lk_plan_edit(p_unit), 'add', public.lk_plan_add(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
 
 -- Plan des laufenden Einsatzes für Gäste (und Geräte ohne Offline-Pläne) freigeben. p_ids: alle für diesen Einsatz freigegebenen Pläne.
 create or replace function public.lk_plan_share_set(p_unit text, p_ids text[]) returns void
@@ -591,9 +595,9 @@ begin
   if not found then raise exception 'Gerätekonto unbekannt'; end if;
 end $$;
 
-revoke execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+revoke execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
   public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) from public, anon;
-grant execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+grant execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
   public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) to authenticated;
 
 -- Speicher für die (verschlüsselten) PDF-Dateien: privat, höchstens 50 MB je Datei (Grenze des Gratis-Tarifs)
@@ -604,7 +608,7 @@ create policy "lk plans file read" on storage.objects for select to authenticate
   using (bucket_id = 'lk-plans' and public.lk_plan_read(split_part(name, '/', 1), split_part(name, '/', 2)));
 drop policy if exists "lk plans file add" on storage.objects;
 create policy "lk plans file add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+  with check (bucket_id = 'lk-plans' and public.lk_plan_add(split_part(name, '/', 1)));
 drop policy if exists "lk plans file edit" on storage.objects;
 create policy "lk plans file edit" on storage.objects for update to authenticated
   using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)))
