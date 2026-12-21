@@ -1073,6 +1073,17 @@ async function openWith(k, d) {
   const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(d.iv) }, k, fromB64(d.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
+async function sealBytes(u8) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key(), u8));
+  const out = new Uint8Array(12 + c.length);
+  out.set(iv);
+  out.set(c, 12);
+  return out;
+}
+async function openBytes(u8) {
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u8.subarray(0, 12) }, await key(), u8.subarray(12)));
+}
 
 // vendor/qr/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
@@ -2930,6 +2941,8 @@ begin
   -- Gäste gehören nur zu einem Einsatz: komplett aus der Einheit entfernen und Gast-Link erneuern
   delete from lk_members where unit = p_unit and role = 'guest';
   update lk_units set guest_key = lk_key() where id = p_unit;
+  -- Feuerwehrpläne, die für diesen Einsatz an Gäste freigegeben waren, wieder sperren
+  delete from lk_plan_share where unit = p_unit;
 end $$;
 
 create or replace function public.lk_remove_member(p_unit text, p_uid uuid) returns void
@@ -3152,7 +3165,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
-    'disabled', a.disabled, 'must_change', a.must_change, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'disabled', a.disabled, 'must_change', a.must_change, 'plans_offline', a.plans_offline, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
     'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
     'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
@@ -3288,7 +3301,101 @@ revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, t
 grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
-  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
+
+-- Feuerwehrpläne zentral (v100): Admins und Führungskräfte mit Personenkonto laden Pläne hoch, ändern und löschen sie.
+-- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
+-- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
+-- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
+alter table public.lk_accounts add column if not exists plans_offline boolean not null default true;
+create table if not exists public.lk_plans (
+  unit text not null references public.lk_units(id) on delete cascade,
+  id text not null, meta jsonb, size bigint not null default 0,
+  u bigint not null, deleted boolean not null default false, by_name text not null default '',
+  primary key (unit, id));
+create table if not exists public.lk_plan_share (
+  unit text not null references public.lk_units(id) on delete cascade,
+  id text not null, created timestamptz not null default now(), primary key (unit, id));
+alter table public.lk_plans enable row level security;
+alter table public.lk_plan_share enable row level security;
+revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
+grant select, insert, update, delete on public.lk_plans to authenticated;
+grant select on public.lk_plan_share to authenticated;
+
+-- Pläne bearbeiten: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+create or replace function public.lk_plan_edit(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
+    or (public.lk_role(p_unit) = 'lead' and exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
+      where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'person')) $$;
+-- Alle Pläne offline: Mitglieder der Einheit, außer Gerätekonten mit „Pläne offline“ aus
+create or replace function public.lk_plan_all(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_fixed(p_unit) and not exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
+    where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'device' and not a.plans_offline) $$;
+create or replace function public.lk_plan_read(p_unit text, p_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_plan_all(p_unit) or (public.lk_ok(p_unit) and exists (select 1 from lk_plan_share s where s.unit = p_unit and s.id = p_id)) $$;
+
+drop policy if exists "lk plans read" on public.lk_plans;
+create policy "lk plans read" on public.lk_plans for select to authenticated using (public.lk_plan_read(unit, id));
+drop policy if exists "lk plans add" on public.lk_plans;
+create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_edit(unit));
+drop policy if exists "lk plans edit" on public.lk_plans;
+create policy "lk plans edit" on public.lk_plans for update to authenticated using (public.lk_plan_edit(unit)) with check (public.lk_plan_edit(unit));
+drop policy if exists "lk plans del" on public.lk_plans;
+create policy "lk plans del" on public.lk_plans for delete to authenticated using (public.lk_plan_edit(unit));
+drop policy if exists "lk plan share" on public.lk_plan_share;
+create policy "lk plan share" on public.lk_plan_share for select to authenticated using (public.lk_ok(unit));
+
+-- Rechte dieses Geräts (für die Anzeige in der App; durchgesetzt wird serverseitig über die Regeln oben)
+create or replace function public.lk_plan_rights(p_unit text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('edit', public.lk_plan_edit(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
+
+-- Plan des laufenden Einsatzes für Gäste (und Geräte ohne Offline-Pläne) freigeben. p_ids: alle für diesen Einsatz freigegebenen Pläne.
+create or replace function public.lk_plan_share_set(p_unit text, p_ids text[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
+    then raise exception 'Kein laufender Einsatz'; end if;
+  if coalesce(array_length(p_ids, 1), 0) > 5 then raise exception 'Höchstens 5 Pläne je Einsatz'; end if;
+  delete from lk_plan_share where unit = p_unit and not (id = any(coalesce(p_ids, '{}')));
+  insert into lk_plan_share (unit, id) select p_unit, x from unnest(coalesce(p_ids, '{}')) x
+    where exists (select 1 from lk_plans p where p.unit = p_unit and p.id = x and not p.deleted) on conflict do nothing;
+end $$;
+
+-- Admin: „Pläne offline speichern“ je Gerätekonto
+create or replace function public.lk_acc_plans(p_unit text, p_login text, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  update lk_accounts set plans_offline = p_on where unit = p_unit and login = p_login and kind = 'device';
+  if not found then raise exception 'Gerätekonto unbekannt'; end if;
+end $$;
+
+revoke execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) from public, anon;
+grant execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) to authenticated;
+
+-- Speicher für die (verschlüsselten) PDF-Dateien: privat, höchstens 50 MB je Datei (Grenze des Gratis-Tarifs)
+insert into storage.buckets (id, name, public, file_size_limit)
+  values ('lk-plans', 'lk-plans', false, 52428800) on conflict (id) do update set public = false, file_size_limit = 52428800;
+drop policy if exists "lk plans file read" on storage.objects;
+create policy "lk plans file read" on storage.objects for select to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_read(split_part(name, '/', 1), split_part(name, '/', 2)));
+drop policy if exists "lk plans file add" on storage.objects;
+create policy "lk plans file add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+drop policy if exists "lk plans file edit" on storage.objects;
+create policy "lk plans file edit" on storage.objects for update to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)))
+  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+drop policy if exists "lk plans file del" on storage.objects;
+create policy "lk plans file del" on storage.objects for delete to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));`;
 var BROADCAST_MAX = 12e4;
 var sb = null;
 var chan = null;
@@ -3722,7 +3829,7 @@ function setupDlg(after) {
     ]
   });
 }
-async function join(code, unitId2, openFn) {
+async function join(code, unitId3, openFn) {
   var _a3;
   const { listEinsaetze: listEinsaetze2, loadEinsatz: loadEinsatz2 } = await Promise.resolve().then(() => (init_state(), state_exports));
   for (const x of listEinsaetze2()) {
@@ -3751,7 +3858,7 @@ async function join(code, unitId2, openFn) {
     map: { center: null, zoom: null, base: "hybrid", objects: [] },
     log: [],
     floors: [],
-    sync: { room: code, unit: unitId2 }
+    sync: { room: code, unit: unitId3 }
   };
   const hs = {};
   for (const r of plain) {
@@ -8810,19 +8917,246 @@ async function loadPlans() {
   } catch (e) {
     cache3 = [];
   }
+  const gone = cache3.filter((p) => p.cloud && p.unit !== unitId());
+  if (gone.length) {
+    for (const p of gone) await dropLocal(p.id);
+    cache3 = cache3.filter((p) => !gone.includes(p));
+  }
   changed();
   return cache3;
 }
 var plans = () => cache3 || [];
 async function savePlan(p) {
   await tx2("readwrite", (s) => s.put(p));
+  docs.delete(p.id);
   await loadPlans();
 }
 async function deletePlan(id) {
   await tx2("readwrite", (s) => s.delete(id));
   await loadPlans();
 }
+async function dropLocal(id) {
+  try {
+    await tx2("readwrite", (s) => s.delete(id));
+  } catch (e) {
+  }
+  docs.delete(id);
+}
 loadPlans();
+var BUCKET = "lk-plans";
+var LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
+var unitId = () => {
+  var _a3;
+  return ((_a3 = prefs.unit) == null ? void 0 : _a3.id) || null;
+};
+var cloudOn = () => {
+  var _a3;
+  return !!(unitId() && configured() && ((_a3 = prefs.unit) == null ? void 0 : _a3.ek));
+};
+var rights = () => {
+  var _a3;
+  return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
+};
+var canEdit = () => !cloudOn() || !!rights().edit;
+var planSyncInfo = () => {
+  var _a3;
+  return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
+};
+var path = (id) => `${unitId()}/${id}`;
+var metaOf = (p) => {
+  const m = {};
+  for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k];
+  return m;
+};
+var syncing = null;
+var syncErr = "";
+var again = false;
+function syncPlans() {
+  if (syncing) {
+    again = true;
+    return syncing;
+  }
+  syncing = doSync().catch((err) => {
+    syncErr = (err == null ? void 0 : err.message) || String(err);
+  }).finally(() => {
+    syncing = null;
+    changed();
+    if (again) {
+      again = false;
+      syncPlans();
+    }
+  });
+  changed();
+  return syncing;
+}
+async function doSync() {
+  var _a3, _b2;
+  if (!cloudOn() || navigator.onLine === false) return;
+  const sb4 = await api(), unit3 = unitId();
+  const { data: r, error: e0 } = await sb4.rpc("lk_plan_rights", { p_unit: unit3 });
+  if (e0) {
+    syncErr = /lk_plan|does not exist|could not find/i.test(e0.message) ? "Das SQL der App ist noch nicht aktuell (Feuerwehrpläne)" : e0.message;
+    return;
+  }
+  if (!(r == null ? void 0 : r.ok)) return;
+  prefs.planRights = { unit: unit3, edit: !!r.edit, all: !!r.all };
+  savePrefs();
+  if (r.edit) await pushPending(sb4);
+  const { data: rows, error } = await sb4.from("lk_plans").select("id,u,deleted").eq("unit", unit3);
+  if (error) {
+    syncErr = error.message;
+    return;
+  }
+  const local = new Map(plans().map((p) => [p.id, p])), seen = /* @__PURE__ */ new Set();
+  let n = 0;
+  for (const row of rows) {
+    seen.add(row.id);
+    const l = local.get(row.id);
+    if (row.deleted) {
+      if (l == null ? void 0 : l.cloud) {
+        await dropLocal(row.id);
+        n++;
+      }
+      continue;
+    }
+    if (l == null ? void 0 : l.pending) continue;
+    if ((l == null ? void 0 : l.cloud) && l.unit === unit3 && l.u >= row.u) continue;
+    await fetchPlan(sb4, row.id, l);
+    n++;
+  }
+  for (const l of local.values()) if (l.cloud && !l.pending && !seen.has(l.id)) {
+    await dropLocal(l.id);
+    n++;
+  }
+  syncErr = "";
+  prefs.planSyncAt = { unit: unit3, t: Date.now() };
+  savePrefs();
+  if (n) {
+    await loadPlans();
+    if (r.all) (_b2 = (_a3 = navigator.storage) == null ? void 0 : _a3.persist) == null ? void 0 : _b2.call(_a3).catch(() => {
+    });
+  }
+}
+async function fetchPlan(sb4, id, old) {
+  var _a3;
+  const { data, error } = await sb4.from("lk_plans").select("meta,u").eq("unit", unitId()).eq("id", id);
+  if (error || !((_a3 = data == null ? void 0 : data[0]) == null ? void 0 : _a3.meta)) return;
+  const meta = await open(data[0].meta);
+  let file = (old == null ? void 0 : old.cloud) && old.fv === meta.fv ? old.file : null;
+  if (!file) {
+    const { data: blob, error: e2 } = await sb4.storage.from(BUCKET).download(path(id));
+    if (e2 || !blob) throw new Error(`Plan „${meta.name}“ konnte nicht geladen werden`);
+    file = new Blob([await openBytes(new Uint8Array(await blob.arrayBuffer()))], { type: meta.type || "application/pdf" });
+  }
+  await tx2("readwrite", (s) => s.put({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u }));
+  docs.delete(id);
+}
+async function pushPending(sb4) {
+  const dels = (prefs.planDel || []).filter((d) => d.unit === unitId());
+  for (const d of dels) {
+    const { error } = await sb4.from("lk_plans").upsert([{ unit: d.unit, id: d.id, meta: null, size: 0, u: Date.now(), deleted: true, by_name: who() }]);
+    if (error) throw new Error("Löschen fehlgeschlagen: " + error.message);
+    await sb4.storage.from(BUCKET).remove([`${d.unit}/${d.id}`]).catch(() => {
+    });
+    prefs.planDel = (prefs.planDel || []).filter((x) => x.id !== d.id);
+    savePrefs();
+  }
+  const up = plans().filter((x) => x.pending);
+  for (const p of up) await upload(sb4, p);
+  if (up.length) await loadPlans();
+}
+var who = () => {
+  var _a3;
+  return ((_a3 = prefs.unit) == null ? void 0 : _a3.accName) || prefs.devName || "";
+};
+async function upload(sb4, p) {
+  var _a3;
+  const u = Date.now();
+  if (p.pending === "all" || !p.fv) {
+    p.fv = u;
+    const enc2 = await sealBytes(new Uint8Array(await p.file.arrayBuffer()));
+    const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: true, contentType: "application/octet-stream", cacheControl: "0" });
+    if (error2) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
+  }
+  const meta = await seal({ ...metaOf(p), type: ((_a3 = p.file) == null ? void 0 : _a3.type) || "application/pdf", by: who() });
+  const { error } = await sb4.from("lk_plans").upsert([{ unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() }]);
+  if (error) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
+  const rec = { ...p, cloud: true, unit: unitId(), u };
+  delete rec.pending;
+  await tx2("readwrite", (s) => s.put(rec));
+}
+async function savePlanShared(p, what) {
+  if (cloudOn() && rights().edit) {
+    p.pending = p.pending === "all" ? "all" : what;
+    p.unit = unitId();
+  }
+  await savePlan(p);
+  if (p.pending) syncPlans().then(() => {
+    if (syncErr) toast(syncErr + " – wird später erneut versucht", 5e3);
+  });
+}
+async function deletePlanShared(p) {
+  if ((p.cloud || p.pending) && p.unit === unitId()) {
+    prefs.planDel = [...prefs.planDel || [], { unit: p.unit, id: p.id }];
+    savePrefs();
+  }
+  await deletePlan(p.id);
+  if (p.cloud || p.pending) syncPlans().then(() => {
+    if (syncErr) toast(syncErr + " – Löschen wird später erneut versucht", 5e3);
+  });
+}
+async function uploadLocal() {
+  const list = plans().filter((p) => !p.cloud && !p.pending);
+  for (const p of list) {
+    p.pending = "all";
+    p.unit = unitId();
+    await tx2("readwrite", (s) => s.put(p));
+  }
+  await loadPlans();
+  toast(`${list.length} Plan${list.length === 1 ? " wird" : "e werden"} hochgeladen…`, 3e3);
+  await syncPlans();
+  toast(syncErr ? syncErr : "Pläne sind jetzt auf allen Geräten der Einheit", 5e3);
+}
+window.addEventListener("lk:unitok", () => syncPlans());
+window.addEventListener("online", () => syncPlans());
+window.addEventListener("lk:unitlost", async () => {
+  const list = plans().filter((p) => p.cloud || p.pending);
+  for (const p of list) await dropLocal(p.id);
+  if (list.length) await loadPlans();
+});
+window.addEventListener("lk:unit", async () => {
+  var _a3;
+  if (((_a3 = prefs.unitActive) == null ? void 0 : _a3.a) || rights().all) return;
+  const list = plans().filter((p) => p.cloud);
+  for (const p of list) await dropLocal(p.id);
+  if (list.length) await loadPlans();
+  syncPlans();
+});
+var shareKey = "";
+var shareT = null;
+function shareSoon() {
+  clearTimeout(shareT);
+  shareT = setTimeout(share, 2e3);
+}
+async function share() {
+  var _a3, _b2;
+  const e = S.e, a = (_a3 = prefs.unitActive) == null ? void 0 : _a3.a;
+  if (!e || !cloudOn() || !rights().all || !a || ((_b2 = e.sync) == null ? void 0 : _b2.room) !== a.room) return;
+  const p = objPlan(e);
+  if (!(p == null ? void 0 : p.cloud)) return;
+  const key2 = a.room + "|" + p.id;
+  if (key2 === shareKey) return;
+  shareKey = key2;
+  try {
+    const { error } = await (await api()).rpc("lk_plan_share_set", { p_unit: unitId(), p_ids: [p.id] });
+    if (error) shareKey = "";
+  } catch (e2) {
+    shareKey = "";
+  }
+}
+onChange(shareSoon);
+window.addEventListener("lk:plans", shareSoon);
+window.addEventListener("lk:unit", shareSoon);
 function distM(a, b) {
   const R = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
@@ -8970,41 +9304,69 @@ async function addFiles(files) {
       }
       p.file = new Blob([await f.arrayBuffer()], { type: kind === "pdf" ? "application/pdf" : f.type });
       docs.delete(p.id);
+      if (cloudOn() && rights().edit) {
+        p.pending = "all";
+        p.unit = unitId();
+      }
       await savePlan(p);
       n++;
     } catch (err) {
       toast(`${f.name} konnte nicht gelesen werden`, 4e3);
     }
   }
-  if (n) toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – Objektdaten bitte kurz prüfen`, 3500);
+  if (n) toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? ". Wird für alle Geräte der Einheit hochgeladen." : ""}`, 4e3);
+  if (n && cloudOn()) syncPlans();
 }
 async function geocode(q) {
   const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=${encodeURIComponent(q)}`)).json();
   return r.length ? [+(+r[0].lat).toFixed(6), +(+r[0].lon).toFixed(6)] : null;
 }
 var libSheet = null;
+var STALE_MS = 7 * 864e5;
+var planStale = () => {
+  const i2 = planSyncInfo();
+  return i2.on && plans().some((p) => p.cloud) && (!i2.at || Date.now() - i2.at > STALE_MS);
+};
+function syncLine() {
+  const i2 = planSyncInfo();
+  if (!i2.on) return "";
+  const local = plans().filter((p) => !p.cloud && !p.pending).length, wait = plans().filter((p) => p.pending).length + (prefs.planDel || []).filter((d) => d.unit === unitId()).length;
+  const st2 = i2.busy ? "Wird abgeglichen…" : i2.at ? `Zuletzt abgeglichen: ${fmtDateTime(i2.at)}` : "Noch nicht abgeglichen";
+  const mode = i2.all ? "Alle Pläne der Einheit liegen offline auf diesem Gerät." : "Dieses Gerät bekommt nur den Plan des laufenden Einsatzes (wird nach Einsatzende gelöscht).";
+  return `<div class="plan-sync ${planStale() || i2.err ? "warn" : ""}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st2)}${wait ? ` · ${wait} Änderung${wait === 1 ? "" : "en"} warte${wait === 1 ? "t" : "n"} auf Upload` : ""}${planStale() ? " · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>" : ""}${i2.err ? ` · <b>${esc(i2.err)}</b>` : ""}</small></div>
+    <button class="btn small" data-a="sync" ${i2.busy ? "disabled" : ""}>Jetzt abgleichen</button></div>
+    ${i2.edit && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? " liegt" : "e liegen"} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ""}`;
+}
 function planLibDlg() {
   const body = document.createElement("div");
   libSheet = sheet({ title: "Feuerwehrpläne", body, wide: true });
+  if (cloudOn()) syncPlans();
   const draw = () => {
-    const at2 = einsatzPos(), list = plans().slice();
+    const at2 = einsatzPos(), list = plans().slice(), ed = canEdit(), cl = cloudOn();
     if (at2) list.sort((a, b) => (a.ll ? distM(at2, a.ll) : 1e9) - (b.ll ? distM(at2, b.ll) : 1e9));
-    body.innerHTML = `<div class="row plan-actions">
+    const empty = cl && !ed ? `<p class="hint">${rights().all ? "Sobald ein Admin oder eine Führungskraft Pläne hochlädt, erscheinen sie hier automatisch." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
+    body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
         <button class="btn" data-a="export" ${list.length ? "" : "disabled"}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button></div>
+        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
+      const tag = !cl ? "" : p.pending ? " · <em>wartet auf Upload</em>" : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
-            <small>${p.pages} Seite${p.pages === 1 ? "" : "n"} · ${(p.size / 1048576).toFixed(1).replace(".", ",")} MB${p.ll ? "" : " · <em>keine Position</em>"}${d != null ? ` · ${d < 1e3 ? Math.round(d) + " m" : (d / 1e3).toFixed(1).replace(".", ",") + " km"} vom Einsatzort` : ""}</small></div>
-          <button class="btn small" data-edit="${p.id}">Daten</button></div>`;
-    }).join("") || '<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p><p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets.</p></div>'}</div>`;
+            <small>${p.pages} Seite${p.pages === 1 ? "" : "n"} · ${(p.size / 1048576).toFixed(1).replace(".", ",")} MB${tag}${p.ll ? "" : " · <em>keine Position</em>"}${d != null ? ` · ${d < 1e3 ? Math.round(d) + " m" : (d / 1e3).toFixed(1).replace(".", ",") + " km"} vom Einsatzort` : ""}</small></div>
+          ${ed || !p.cloud ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ""}</div>`;
+    }).join("") || `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`}</div>`;
   };
   body.addEventListener("click", async (e) => {
     var _a3, _b2, _c;
     const a = (_a3 = e.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
+    if (a === "sync") {
+      syncPlans().then(() => syncErr && toast(syncErr, 5e3));
+      return;
+    }
+    if (a === "up") return uploadLocal();
     if (a === "add" || a === "import") {
       const inp = document.createElement("input");
       inp.type = "file";
@@ -9036,6 +9398,7 @@ function editPlan(id, after) {
   var _a3, _b2;
   const p = plans().find((x) => x.id === id);
   if (!p) return;
+  if (p.cloud && !canEdit()) return toast("Pläne der Einheit ändern nur Admins und Führungskräfte mit Personenkonto", 4e3);
   const i2 = p.info || {};
   const body = document.createElement("form");
   body.className = "form";
@@ -9080,8 +9443,8 @@ function editPlan(id, after) {
   });
   sheet({ title: "Objektdaten", body, buttons: [
     { label: "Löschen", cls: "danger", onClick: async () => {
-      if (await confirmDlg(`Plan „${p.name}“ von diesem Gerät löschen?`, "Löschen", true)) {
-        await deletePlan(id);
+      if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, "Löschen", true)) {
+        await deletePlanShared(p);
         after == null ? void 0 : after();
       }
     } },
@@ -9093,7 +9456,8 @@ function editPlan(id, after) {
         ll,
         info: { bma: d.get("bma").trim(), fsd: d.get("fsd").trim(), zufahrt: d.get("zufahrt").trim(), kontakt: d.get("kontakt").trim(), notiz: d.get("notiz").trim() }
       });
-      await savePlan(p);
+      if (p.cloud || p.pending) await savePlanShared(p, "meta");
+      else await savePlan(p);
       after == null ? void 0 : after();
     } }
   ] });
@@ -9102,7 +9466,7 @@ async function exportBundle() {
   const list = plans();
   if (!list.length) return;
   toast("Datei wird erstellt…");
-  const head = list.map(({ file, ...m }) => ({ ...m, bytes: file.size, type: file.type }));
+  const head = list.map((p) => ({ ...metaOf(p), bytes: p.file.size, type: p.file.type }));
   const hb = new TextEncoder().encode(JSON.stringify({ v: 1, plans: head }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, hb.length);
@@ -9121,11 +9485,17 @@ async function importBundle(f) {
       const { bytes, type, ...rest } = m;
       const old = plans().find((x) => x.id === m.id);
       if (old && old.t >= m.t && old.size === m.size) continue;
-      await tx2("readwrite", (s) => s.put({ ...rest, file }));
+      const rec = { ...rest, file };
+      if (cloudOn() && rights().edit) {
+        rec.pending = "all";
+        rec.unit = unitId();
+      }
+      await tx2("readwrite", (s) => s.put(rec));
       docs.delete(m.id);
       n++;
     }
     await loadPlans();
+    if (n && cloudOn()) syncPlans();
     toast(n ? `${n} Plan${n === 1 ? "" : "e"} übernommen` : "Alle Pläne waren schon vorhanden", 3500);
   } catch (err) {
     toast("Pläne-Datei konnte nicht gelesen werden: " + err.message, 4500);
@@ -9246,7 +9616,18 @@ async function openViewer(id, pageNo = 1) {
   show2();
 }
 function objPlan(e = S.e) {
-  return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || nearPlans(e)[0] || null;
+  return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || addrPlan(e) || nearPlans(e)[0] || null;
+}
+var normStr = (s) => String(s || "").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+var streetKey = (a) => {
+  const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
+  return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
+};
+function addrPlan(e = S.e) {
+  var _a3;
+  const keys = [(_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.strasse, e == null ? void 0 : e.ort].map(streetKey).filter(Boolean);
+  if (!keys.length) return null;
+  return plans().find((p) => keys.includes(streetKey(p.adresse))) || null;
 }
 var hiddenCards = /* @__PURE__ */ new Set();
 function objCardHTML(e = S.e) {
@@ -10198,7 +10579,7 @@ function roomRegion(fl, it) {
             if (xx >= 0 && yy >= 0 && xx < g.W && yy < g.H && !g.out[yy * g.W + xx]) M[yy * g.W + xx] = 1;
           }
         }
-        let path = "";
+        let path2 = "";
         for (let y = 0; y < g.H; y++) {
           let x = 0;
           while (x < g.W) {
@@ -10208,10 +10589,10 @@ function roomRegion(fl, it) {
             }
             const a = x;
             while (x < g.W && M[y * g.W + x]) x++;
-            path += `M${+(g.x0 + (a - 0.5) * RES).toFixed(2)} ${+(g.y0 + (y - 0.5) * RES).toFixed(2)}h${+((x - a) * RES).toFixed(2)}v${RES + 5e-3}h${-((x - a) * RES).toFixed(2)}z`;
+            path2 += `M${+(g.x0 + (a - 0.5) * RES).toFixed(2)} ${+(g.y0 + (y - 0.5) * RES).toFixed(2)}h${+((x - a) * RES).toFixed(2)}v${RES + 5e-3}h${-((x - a) * RES).toFixed(2)}z`;
           }
         }
-        res = { area: area2, seen, path };
+        res = { area: area2, seen, path: path2 };
       }
     }
   }
@@ -13580,7 +13961,7 @@ async function drawObjectsCanvas(ctx3) {
     const p = map.latLngToContainerPoint(ll);
     return [p.x, p.y];
   };
-  const path = (pts, close2) => {
+  const path2 = (pts, close2) => {
     ctx3.beginPath();
     pts.forEach((p, i2) => i2 ? ctx3.lineTo(...p) : ctx3.moveTo(...p));
     if (close2) ctx3.closePath();
@@ -13598,7 +13979,7 @@ async function drawObjectsCanvas(ctx3) {
       const pts = o.pts.map(P);
       ctx3.setLineDash([]);
       if (o.kind === "area") {
-        path(pts, true);
+        path2(pts, true);
         ctx3.fillStyle = o.color + "38";
         ctx3.fill();
         ctx3.setLineDash([10, 7]);
@@ -13607,7 +13988,7 @@ async function drawObjectsCanvas(ctx3) {
         ctx3.stroke();
         ctx3.setLineDash([]);
       } else if (o.kind === "barrier") {
-        path(pts);
+        path2(pts);
         ctx3.strokeStyle = "#fff";
         ctx3.lineWidth = 7;
         ctx3.stroke();
@@ -13618,7 +13999,7 @@ async function drawObjectsCanvas(ctx3) {
         ctx3.setLineDash([]);
         ctx3.lineCap = "round";
       } else {
-        path(pts);
+        path2(pts);
         ctx3.strokeStyle = "rgba(0,0,0,.35)";
         ctx3.lineWidth = WEIGHT[o.kind] + 3;
         ctx3.stroke();
@@ -14689,7 +15070,7 @@ var ctx2 = null;
 var cfg = null;
 var cfgT = 0;
 var busy7 = false;
-var again = false;
+var again2 = false;
 var waiting = [];
 var AUTO_MAX = 60 * 6e4;
 function initFe2(c) {
@@ -14869,7 +15250,7 @@ async function checkFe2() {
     return;
   }
   if (busy7) {
-    again = true;
+    again2 = true;
     return;
   }
   busy7 = true;
@@ -14938,8 +15319,8 @@ async function checkFe2() {
     if (list.length && S.e) toast(`Neuer FE2-Alarm: ${summary(list[list.length - 1].r)} – auf der Startseite anlegen`, 8e3);
   } finally {
     busy7 = false;
-    if (again) {
-      again = false;
+    if (again2) {
+      again2 = false;
       setTimeout(checkFe2, 300);
     }
   }
@@ -15300,6 +15681,7 @@ async function connectUnit() {
       return;
     }
     if (/ungültig|unbekannt|abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message)) {
+      unitLost();
       ustate = "invalid";
       uerr = /abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message) ? error.message : "";
       render4();
@@ -15317,6 +15699,7 @@ async function connectUnit() {
     return;
   }
   if (data.status === "blocked") {
+    unitLost();
     ustate = "blocked";
     render4();
     return;
@@ -15349,7 +15732,9 @@ async function connectUnit() {
     checkFe2();
   }
   pushAccPrefs();
+  window.dispatchEvent(new Event("lk:unitok"));
 }
+var unitLost = () => window.dispatchEvent(new Event("lk:unitlost"));
 async function checkPending() {
   var _a3;
   if (!sb3 || ustate !== "pending") return clearInterval(poll);
@@ -15363,6 +15748,7 @@ async function checkPending() {
   }
   if (st2 === "blocked") {
     clearInterval(poll);
+    unitLost();
     ustate = "blocked";
     render4();
   }
@@ -15392,8 +15778,9 @@ async function refresh() {
   var _a3;
   if (!((_a3 = U()) == null ? void 0 : _a3.id) || !configured()) return;
   if (ustate !== "ok") return connectUnit();
-  const { data } = await sb3.from("lk_members").select("status").eq("unit", U().id).eq("uid", myUid());
+  const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U().id).eq("uid", myUid());
   if (!(data == null ? void 0 : data[0]) || data[0].status !== "ok") {
+    if (!error) unitLost();
     lostAccess();
     return connectUnit();
   }
@@ -15404,6 +15791,7 @@ async function refresh() {
     checkFe2();
   }
   pushAccPrefs();
+  window.dispatchEvent(new Event("lk:unitok"));
 }
 var ACC_PREFS = ["myVeh", "guestAs", "asU", "devName", "saverMin", "recMin", "einsatzTon", "hydrants", "homeWx", "level"];
 async function pushAccPrefs() {
@@ -15902,6 +16290,7 @@ function leave(guest = false) {
   members = [];
   savePrefs();
   render4();
+  unitLost();
 }
 async function unitDlg() {
   var _a3, _b2, _c;
@@ -16117,7 +16506,7 @@ async function unitDlg() {
     }
   });
 }
-var sqlHint = (e) => /lk_acc_|lk_info|lk_links|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
+var sqlHint = (e) => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
 var KIND2 = { person: "Person", device: "Gerät" };
 async function accountsDlg() {
   const { data, error } = await sb3.rpc("lk_acc_list", { p_unit: U().id });
@@ -16128,8 +16517,9 @@ async function accountsDlg() {
       <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.must_change ? " · Startpasswort (noch nicht geändert)" : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
       ${a.mine ? "" : `<button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>`}
       <button class="btn small" data-x="pw">Neues Passwort</button>
+      ${a.kind === "device" ? `<button class="btn small" data-x="plans" title="Feuerwehrpläne dauerhaft auf dem Gerät speichern">Pläne offline: ${a.plans_offline === false ? "aus" : "an"}</button>` : ""}
       ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
-  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
+  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> hochladen und ändern dürfen Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
     ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
     <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
   sh.body.addEventListener("click", async (ev) => {
@@ -16146,6 +16536,15 @@ async function accountsDlg() {
     if (x === "pw") {
       sh.close();
       return resetDlg(a);
+    }
+    if (x === "plans") {
+      const on = a.plans_offline === false;
+      if (!on && !await confirmDlg(`Feuerwehrpläne auf „${a.name}“ nicht mehr dauerhaft speichern? Das Gerät löscht die Pläne beim nächsten Abgleich und bekommt dann nur noch den Plan des laufenden Einsatzes (nach Einsatzende wieder gelöscht).`, "Ausschalten", true)) return;
+      const { error: e2 } = await sb3.rpc("lk_acc_plans", { p_unit: U().id, p_login: a.login, p_on: on });
+      if (e2) return toast(sqlHint(e2), 6e3);
+      sh.close();
+      toast(on ? "Pläne werden auf dem Gerät wieder offline gespeichert" : "Pläne werden auf dem Gerät nicht mehr gespeichert");
+      return accountsDlg();
     }
     if (x === "del") {
       if (!await confirmDlg(`Benutzerkonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? "s Gerät verliert" : " Geräte verlieren"} sofort den Zugriff.` : ""}`, "Löschen", true)) return;
@@ -16488,7 +16887,7 @@ var setQueue = (q) => {
   } catch (e) {
   }
 };
-var unitId = () => {
+var unitId2 = () => {
   var _a3;
   return (_a3 = prefs.unit) == null ? void 0 : _a3.id;
 };
@@ -16547,7 +16946,7 @@ async function flush() {
   const rest = [];
   let sent = 0;
   for (const it of q) {
-    if (it.unit !== unitId()) {
+    if (it.unit !== unitId2()) {
       rest.push(it);
       continue;
     }
@@ -16601,8 +17000,8 @@ function feedbackDlg() {
         img: image
       };
       if (f.get("tech")) Object.assign(data, { ver: version, sys: device(), lvl: ((_a3 = S.e) == null ? void 0 : _a3.level) || "" });
-      if (!unitId()) return offerShare(data);
-      const item = { id: uid(), unit: unitId(), data };
+      if (!unitId2()) return offerShare(data);
+      const item = { id: uid(), unit: unitId2(), data };
       if (unitReady() && navigator.onLine) {
         try {
           await send(item);
@@ -16680,12 +17079,12 @@ var st = { reader: false, any: true, open: 0 };
 var fbState = () => st;
 async function refreshStatus() {
   if (!isFixed()) {
-    st = { reader: false, any: true, open: 0, why: unitId() ? "Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist." : "Rückmeldungen empfangen: erst eine Einheit einrichten." };
+    st = { reader: false, any: true, open: 0, why: unitId2() ? "Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist." : "Rückmeldungen empfangen: erst eine Einheit einrichten." };
     return st;
   }
   try {
     const sb4 = await api();
-    const { data, error } = await sb4.rpc("lk_fb_status", { p_unit: unitId() });
+    const { data, error } = await sb4.rpc("lk_fb_status", { p_unit: unitId2() });
     if (error) throw error;
     if (data) st = { ...data, why: data.reader || !data.any ? "" : data.open === void 0 ? "Rückmeldungen empfangen: Supabase führt dieses Gerät nicht als freigegebenes Stammgerät der Einheit (unter „Einheit“ prüfen)." : "Rückmeldungen empfängt bereits ein anderes Gerät. Dort unter „Rückmeldungen ansehen“ › „Empfänger-Geräte“ dieses Gerät anhaken." };
   } catch (err) {
@@ -16698,7 +17097,7 @@ async function claimReader() {
   if (!await confirmDlg("Rückmeldungen nur auf diesem Gerät empfangen? Danach kann sie niemand sonst lesen; weitere eigene Geräte kannst du hier freischalten.", "Hier empfangen")) return;
   try {
     const sb4 = await api();
-    const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId(), p_uid: sb4._uid, p_on: true });
+    const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId2(), p_uid: sb4._uid, p_on: true });
     if (error) throw error;
     await refreshStatus();
     toast("Dieses Gerät empfängt jetzt die Rückmeldungen");
@@ -16711,8 +17110,8 @@ async function readersDlg() {
   try {
     const sb4 = await api();
     const [{ data: rd, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
-      sb4.rpc("lk_fb_readers_list", { p_unit: unitId() }),
-      sb4.from("lk_members").select("uid,name,role,status").eq("unit", unitId()).in("role", ["fixed", "admin", "lead"]).eq("status", "ok")
+      sb4.rpc("lk_fb_readers_list", { p_unit: unitId2() }),
+      sb4.from("lk_members").select("uid,name,role,status").eq("unit", unitId2()).in("role", ["fixed", "admin", "lead"]).eq("status", "ok")
     ]);
     if (e1 || e2) throw e1 || e2;
     const on = new Set((rd || []).map((r) => r.uid));
@@ -16721,7 +17120,7 @@ async function readersDlg() {
     sh.body.addEventListener("change", async (e) => {
       const u = e.target.dataset.uid;
       if (!u) return;
-      const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId(), p_uid: u, p_on: e.target.checked });
+      const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId2(), p_uid: u, p_on: e.target.checked });
       if (error) {
         e.target.checked = !e.target.checked;
         toast(sbError(error), 5e3);
@@ -16741,7 +17140,7 @@ async function feedbackList() {
   async function load2() {
     try {
       const sb4 = await api();
-      const { data, error } = await sb4.rpc("lk_fb_list", { p_unit: unitId() });
+      const { data, error } = await sb4.rpc("lk_fb_list", { p_unit: unitId2() });
       if (error) throw error;
       const r = await openRows(data);
       rows = r.rows;
@@ -16792,7 +17191,7 @@ async function feedbackList() {
     if (a === "delete" && !await confirmDlg("Rückmeldung endgültig löschen?", "Löschen", true)) return;
     try {
       const sb4 = await api();
-      const { error } = await sb4.rpc("lk_fb_set", { p_unit: unitId(), p_id: id, p_status: a });
+      const { error } = await sb4.rpc("lk_fb_set", { p_unit: unitId2(), p_id: id, p_status: a });
       if (error) throw error;
       if (a === "delete") rows = rows.filter((x) => x.id !== id);
       else r.status = a;
@@ -17717,6 +18116,7 @@ function privacy() {
     <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
     <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
+    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Hochladen und ändern dürfen nur Admins und Führungskräfte mit Personenkonto. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -17796,7 +18196,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "99";
+var APP_VERSION = "100";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
