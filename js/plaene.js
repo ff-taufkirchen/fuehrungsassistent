@@ -1,8 +1,9 @@
 // Feuerwehrpläne: Objektbibliothek der Einheit (PDF nach DIN 14095 oder Bilder), offline in IndexedDB.
 // Betrachter mit Zoom, FwP-Zeichen auf der Lagekarte, Hinweis bei Einsätzen in der Nähe, Übersichtsplan als Kartenbild.
 // Zentral (v100): Ist das Gerät mit einer Einheit verbunden, liegen die Pläne Ende-zu-Ende-verschlüsselt in Supabase
-// (Objektdaten in lk_plans, PDF im Storage-Bucket lk-plans) und jedes Gerät hält eine Offline-Kopie. Hochladen, ändern und
-// löschen dürfen alle Konten der Einheit (Personen und Geräte), keine Gäste. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur
+// (Objektdaten in lk_plans, PDF im Storage-Bucket lk-plans) und jedes Gerät hält eine Offline-Kopie.
+// Neu anlegen dürfen alle Konten (auch Tablets); ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
+// Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur
 // den Plan des laufenden Einsatzes (vom Einsatz freigegeben, nach Einsatzende gelöscht).
 import { S, commit, prefs, savePrefs, onChange } from './state.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, fmtDate, fmtDateTime } from './util.js';
@@ -54,6 +55,8 @@ export const cloudOn = () => !!(unitId() && configured() && prefs.unit?.ek);
 const rights = () => (prefs.planRights?.unit === unitId() && prefs.planRights) || { edit: false, all: false };
 // Ohne Einheit bleibt alles wie bisher (Pläne nur auf diesem Gerät)
 export const canEdit = () => !cloudOn() || !!rights().edit;
+// Neue Pläne anlegen (einmalig mit Objektdaten): auch Tablets mit Gerätekonto; ändern/löschen nur canEdit
+export const canAdd = () => !cloudOn() || !!rights().edit || !!rights().add;
 export const planSyncInfo = () => ({ on: cloudOn(), ...rights(), at: prefs.planSyncAt?.unit === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr });
 const path = id => `${unitId()}/${id}`;
 const metaOf = p => { const m = {}; for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k]; return m; };
@@ -74,8 +77,8 @@ async function doSync() {
   const { data: r, error: e0 } = await sb.rpc('lk_plan_rights', { p_unit: unit });
   if (e0) { syncErr = /lk_plan|does not exist|could not find/i.test(e0.message) ? 'Das SQL der App ist noch nicht aktuell (Feuerwehrpläne)' : e0.message; return; }
   if (!r?.ok) return;   // (noch) kein Zugriff, z. B. Gast wartet auf Freigabe
-  prefs.planRights = { unit, edit: !!r.edit, all: !!r.all }; savePrefs();
-  if (r.edit) await pushPending(sb);
+  prefs.planRights = { unit, edit: !!r.edit, add: !!r.add, all: !!r.all }; savePrefs();
+  if (r.edit || r.add) await pushPending(sb);
   const { data: rows, error } = await sb.from('lk_plans').select('id,u,deleted').eq('unit', unit);
   if (error) { syncErr = error.message; return; }
   const local = new Map(plans().map(p => [p.id, p])), seen = new Set();
@@ -109,43 +112,46 @@ async function fetchPlan(sb, id, old) {
 }
 // Eigene neue/geänderte Pläne hochladen (auch nachträglich, wenn das Gerät beim Speichern offline war)
 async function pushPending(sb) {
-  const dels = (prefs.planDel || []).filter(d => d.unit === unitId());
+  const dels = rights().edit ? (prefs.planDel || []).filter(d => d.unit === unitId()) : [];
   for (const d of dels) {
     const { error } = await sb.from('lk_plans').upsert([{ unit: d.unit, id: d.id, meta: null, size: 0, u: Date.now(), deleted: true, by_name: who() }]);
     if (error) throw new Error('Löschen fehlgeschlagen: ' + error.message);
     await sb.storage.from(BUCKET).remove([`${d.unit}/${d.id}`]).catch(() => {});
     prefs.planDel = (prefs.planDel || []).filter(x => x.id !== d.id); savePrefs();
   }
-  const up = plans().filter(x => x.pending);
+  const up = plans().filter(x => x.pending && x.pending !== 'hold');   // 'hold': Tablet hat die Objektdaten noch nicht bestätigt
   for (const p of up) await upload(sb, p);
   if (up.length) await loadPlans();   // Zwischenspeicher auf den hochgeladenen Stand bringen
 }
 const who = () => prefs.unit?.accName || prefs.devName || '';
 async function upload(sb, p) {
-  const u = Date.now();
+  const u = Date.now(), ed = !!rights().edit;
   if (p.pending === 'all' || !p.fv) {
     p.fv = u;
     const enc = await E2E.sealBytes(new Uint8Array(await p.file.arrayBuffer()));
-    const { error } = await sb.storage.from(BUCKET).upload(path(p.id), new Blob([enc], { type: 'application/octet-stream' }), { upsert: true, contentType: 'application/octet-stream', cacheControl: '0' });
-    if (error) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error.message}`);
+    const { error } = await sb.storage.from(BUCKET).upload(path(p.id), new Blob([enc], { type: 'application/octet-stream' }), { upsert: ed, contentType: 'application/octet-stream', cacheControl: '0' });
+    // Tablets dürfen nur neu anlegen: liegt die Datei schon da (früherer, abgebrochener Versuch), weitermachen
+    if (error && !(!ed && /exist|duplicate|409/i.test(error.message + ' ' + (error.statusCode || '')))) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error.message}`);
   }
   const meta = await E2E.seal({ ...metaOf(p), type: p.file?.type || 'application/pdf', by: who() });
-  const { error } = await sb.from('lk_plans').upsert([{ unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() }]);
-  if (error) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
+  const row = { unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() };
+  const { error } = ed ? await sb.from('lk_plans').upsert([row]) : await sb.from('lk_plans').insert([row]);
+  if (error && !(!ed && error.code === '23505')) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
   await tx('readwrite', s => s.put(rec));
 }
 // Änderung merken und hochladen (offline: beim nächsten Abgleich)
 async function savePlanShared(p, what) {
-  if (cloudOn() && rights().edit) { p.pending = p.pending === 'all' ? 'all' : what; p.unit = unitId(); }
+  if (cloudOn() && p.pending === 'hold') { p.pending = 'all'; p.unit = unitId(); }   // Tablet bestätigt die Objektdaten: jetzt hochladen
+  else if (cloudOn() && rights().edit) { p.pending = p.pending === 'all' ? 'all' : what; p.unit = unitId(); }
   await savePlan(p);
   if (p.pending) syncPlans().then(() => { if (syncErr) toast(syncErr + ' – wird später erneut versucht', 5000); });
 }
 async function deletePlanShared(p) {
-  if ((p.cloud || p.pending) && p.unit === unitId()) { prefs.planDel = [...(prefs.planDel || []), { unit: p.unit, id: p.id }]; savePrefs(); }
+  if (p.cloud && p.unit === unitId()) { prefs.planDel = [...(prefs.planDel || []), { unit: p.unit, id: p.id }]; savePrefs(); }
   await deletePlan(p.id);
-  if (p.cloud || p.pending) syncPlans().then(() => { if (syncErr) toast(syncErr + ' – Löschen wird später erneut versucht', 5000); });
+  if (p.cloud) syncPlans().then(() => { if (syncErr) toast(syncErr + ' – Löschen wird später erneut versucht', 5000); });
 }
 // Bisher nur auf diesem Gerät gespeicherte Pläne für die ganze Einheit hochladen
 async function uploadLocal() {
@@ -281,7 +287,7 @@ async function extractMeta(p) {
 }
 
 async function addFiles(files) {
-  let n = 0;
+  let n = 0; const added = [];
   for (const f of files) {
     const kind = f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : f.type.startsWith('image/') ? 'img' : null;
     if (!kind) { toast(`${f.name}: nur PDF oder Bild möglich`, 3500); continue; }
@@ -303,12 +309,19 @@ async function addFiles(files) {
       // Gespeichert wird eine Kopie als Blob (iPad: File-Objekte aus der Dateien-App sind sonst später ggf. nicht mehr lesbar)
       p.file = new Blob([await f.arrayBuffer()], { type: kind === 'pdf' ? 'application/pdf' : f.type });
       docs.delete(p.id);
-      if (cloudOn() && rights().edit) { p.pending = 'all'; p.unit = unitId(); }
-      await savePlan(p); n++;
+      // Tablets (nur anlegen): erst hochladen, wenn die Objektdaten bestätigt sind – ändern geht danach nur noch für Führungskräfte/Admins
+      if (cloudOn()) { p.pending = rights().edit ? 'all' : 'hold'; p.unit = unitId(); }
+      await savePlan(p); n++; added.push(p.id);
     } catch (err) { toast(`${f.name} konnte nicht gelesen werden`, 4000); }
   }
-  if (n) toast(`${n} Plan${n === 1 ? '' : 'e'} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? '. Wird für alle Geräte der Einheit hochgeladen.' : ''}`, 4000);
-  if (n && cloudOn()) syncPlans();
+  if (!n) return;
+  if (cloudOn() && !rights().edit) {
+    toast(`${n} Plan${n === 1 ? '' : 'e'} hinzugefügt – bitte die Objektdaten prüfen und mit „Speichern und hochladen“ bestätigen`, 5000);
+    editPlan(added[0]);
+    return;
+  }
+  toast(`${n} Plan${n === 1 ? '' : 'e'} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? '. Wird für alle Geräte der Einheit hochgeladen.' : ''}`, 4000);
+  if (cloudOn()) syncPlans();
 }
 
 async function geocode(q) {
@@ -327,25 +340,26 @@ function syncLine() {
   const mode = i.all ? 'Alle Pläne der Einheit liegen offline auf diesem Gerät.' : 'Dieses Gerät bekommt nur den Plan des laufenden Einsatzes (wird nach Einsatzende gelöscht).';
   return `<div class="plan-sync ${planStale() || i.err ? 'warn' : ''}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st)}${wait ? ` · ${wait} Änderung${wait === 1 ? '' : 'en'} warte${wait === 1 ? 't' : 'n'} auf Upload` : ''}${planStale() ? ' · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>' : ''}${i.err ? ` · <b>${esc(i.err)}</b>` : ''}</small></div>
     <button class="btn small" data-a="sync" ${i.busy ? 'disabled' : ''}>Jetzt abgleichen</button></div>
-    ${i.edit && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? ' liegt' : 'e liegen'} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ''}`;
+    ${(i.edit || i.add) && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? ' liegt' : 'e liegen'} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ''}`;
 }
 export function planLibDlg() {
   const body = document.createElement('div');
   libSheet = sheet({ title: 'Feuerwehrpläne', body, wide: true });
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const at = einsatzPos(), list = plans().slice(), ed = canEdit(), cl = cloudOn();
+    const at = einsatzPos(), list = plans().slice(), ed = canEdit(), add = canAdd(), cl = cloudOn();
     if (at) list.sort((a, b) => (a.ll ? distM(at, a.ll) : 1e9) - (b.ll ? distM(at, b.ll) : 1e9));
-    const empty = cl && !ed
+    const empty = cl && !add
       ? `<p class="hint">${rights().all ? 'Sobald ein Gerät der Einheit Pläne hochlädt, erscheinen sie hier automatisch.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
       : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? 'Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline.' : 'Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets.'}</p>`;
-    body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
+    body.innerHTML = `${syncLine()}${add ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        <button class="btn" data-a="export" ${list.length ? '' : 'disabled'}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ''}
+        ${ed ? `<button class="btn" data-a="export" ${list.length ? '' : 'disabled'}>Alle als Datei weitergeben</button>
+        <button class="btn" data-a="import">Pläne-Datei laden</button>` : ''}</div>
+        ${ed ? '' : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ''}
       <div class="plan-list">${list.map(p => {
         const d = at && p.ll ? distM(at, p.ll) : null;
-        const tag = !cl ? '' : p.pending ? ' · <em>wartet auf Upload</em>' : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
+        const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>Daten prüfen, dann hochladen</em>' : p.pending ? ' · <em>wartet auf Upload</em>' : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
         return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ''}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
@@ -373,10 +387,11 @@ export function planLibDlg() {
 
 function editPlan(id, after) {
   const p = plans().find(x => x.id === id); if (!p) return;
-  if (p.cloud && !canEdit()) return toast('Pläne der Einheit ändern nur Geräte und Personen mit Benutzerkonto, keine Gäste', 4000);
+  if (p.cloud && !canEdit()) return toast('Pläne der Einheit ändern und löschen nur Führungskräfte und Admins', 4000);
+  const hold = p.pending === 'hold';
   const i = p.info || {};
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
-  body.innerHTML = `
+  body.innerHTML = `${hold ? '<div class="hint">Bitte die Objektdaten prüfen. Nach dem Hochladen können sie nur noch Führungskräfte und Admins ändern.</div>' : ''}
     <label>Objekt<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || '')}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : 'Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte.'}</div>
@@ -405,8 +420,8 @@ function editPlan(id, after) {
     }
   });
   sheet({ title: 'Objektdaten', body, buttons: [
-    { label: 'Löschen', cls: 'danger', onClick: async () => { if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, 'Löschen', true)) { await deletePlanShared(p); after?.(); } } },
-    { label: 'Speichern', cls: 'primary', onClick: async () => {
+    { label: hold ? 'Verwerfen' : 'Löschen', cls: 'danger', onClick: async () => { if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, 'Löschen', true)) { await deletePlanShared(p); after?.(); } } },
+    { label: hold ? 'Speichern und hochladen' : 'Speichern', cls: 'primary', onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, { name: d.get('name').trim() || p.name, adresse: d.get('adresse').trim(), ll,
         info: { bma: d.get('bma').trim(), fsd: d.get('fsd').trim(), zufahrt: d.get('zufahrt').trim(), kontakt: d.get('kontakt').trim(), notiz: d.get('notiz').trim() } });
