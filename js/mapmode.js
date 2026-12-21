@@ -957,8 +957,8 @@ function layerDlg() {
       : `<button class="btn primary" data-img="load">Bild laden…</button>`)
     + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? 'checked' : ''}> Beschriftungen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? 'checked' : ''}> Uhrzeiten an Zeichen anzeigen</label>`
-    + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten aus OpenStreetMap anzeigen</label>`
-    + `<div class="hint">Hydranten erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
+    + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>`
+    + `<div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
   const sh = sheet({ title: 'Kartenansicht', body });
   sh.body.addEventListener('click', e => {
     const k = e.target.closest('[data-k]')?.dataset.k;
@@ -984,6 +984,7 @@ const HYD_MINZ = 15;
 const HYD_SYM = { uh: 'UH', ueh: 'ÜH', wh: 'WH', rohr: 'SR', h: 'H', saug: 'S', tank: 'LB', teich: 'LT' };
 // kompaktes eigenes Zeichen: Hydranten rund, Wandhydrant und offene Entnahmestellen eckig (an DIN 14034 angelehnt)
 export function hydIcon(kind, sz) {
+  if (kind === 'rtp') return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}"><rect x="4" y="4" width="56" height="56" rx="8" fill="#008a3e" stroke="#fff" stroke-width="5"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#fff"/></svg>`;
   const lab = HYD_SYM[kind] || 'H', round = !['wh', 'saug', 'tank', 'teich'].includes(kind), fs = lab.length > 1 ? 25 : 32;
   const shape = round ? '<circle cx="32" cy="32" r="28" fill="#0057b8" stroke="#fff" stroke-width="5"/>'
     : `<rect x="5" y="5" width="54" height="54" rx="${kind === 'wh' ? 4 : 14}" fill="${kind === 'wh' ? '#0057b8' : '#2a9fd8'}" stroke="#fff" stroke-width="5"/>`;
@@ -1014,11 +1015,11 @@ async function drawHyd(fetchMissing = true) {
     L.marker([lat, lon], {
       pane: 'hyd', keyboard: false,
       icon: L.divIcon({ className: 'hyd-icon', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2],
-        html: `${hydIcon(kind, sz)}${dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
+        html: `${hydIcon(kind, sz)}${kind === 'rtp' ? (ref ? `<span class="hyd-dn rtp">${esc(ref)}</span>` : '') : dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
     }).on('click', () => sheet({ title: HYD.KIND_NAME[kind] || 'Hydrant', body: `<div class="list">
         ${dn ? `<div class="kv"><b>Nennweite</b> DN ${esc(dnTxt)}</div>` : ''}${ref ? `<div class="kv"><b>Nummer</b> ${esc(ref)}</div>` : ''}
         ${info ? `<div class="kv">${esc(info)}</div>` : ''}<div class="kv"><b>Lage</b> ${lat.toFixed(5)}, ${lon.toFixed(5)}</div></div>
-        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` }))
+        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten und Rettungstreffpunkte können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` }))
       .addTo(hydLayer);
   }
   if (fetchMissing && await HYD.ensure(b)) drawHyd(false);

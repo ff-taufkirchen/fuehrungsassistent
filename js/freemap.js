@@ -78,7 +78,7 @@ function baseDlg() {
   const cur = prefs.freeMap?.base || 'hybrid';
   const sh = sheet({ title: 'Kartenart', body: `<div class="list">${Object.entries(BASES).filter(([k]) => k !== 'none')
     .map(([k, b]) => `<button class="list-btn ${k === cur ? 'on' : ''}" data-k="${k}">${esc(b.name)}</button>`).join('')}</div>
-    <label class="check"><input type="checkbox" name="hyd" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten aus OpenStreetMap anzeigen</label>` });
+    <label class="check"><input type="checkbox" name="hyd" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>` });
   sh.body.addEventListener('click', e => { const k = e.target.closest('[data-k]')?.dataset.k; if (k) { setBase(k); sh.close(); } });
   sh.body.addEventListener('change', e => { if (e.target.name === 'hyd') { prefs.hydrants = e.target.checked; savePrefs(); drawHyd(); } });
 }
@@ -118,7 +118,7 @@ async function drawHyd(fetchMissing = true) {
     const dnTxt = String(dn).replace(/^(DN|dn)\s*/, '');
     L.marker([lat, lon], { pane: 'hyd', keyboard: false,
       icon: L.divIcon({ className: 'hyd-icon', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2],
-        html: `${hydIcon(kind, sz)}${dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
+        html: `${hydIcon(kind, sz)}${kind === 'rtp' ? (ref ? `<span class="hyd-dn rtp">${esc(ref)}</span>` : '') : dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
     }).on('click', () => sheet({ title: HYD.KIND_NAME[kind] || 'Hydrant', body: `<div class="list">
         ${dn ? `<div class="kv"><b>Nennweite</b> DN ${esc(dnTxt)}</div>` : ''}${ref ? `<div class="kv"><b>Nummer</b> ${esc(ref)}</div>` : ''}
         ${info ? `<div class="kv">${esc(info)}</div>` : ''}<div class="kv"><b>Lage</b> ${lat.toFixed(5)}, ${lon.toFixed(5)}</div></div>

@@ -1,9 +1,12 @@
 // Hydranten und Löschwasserentnahmestellen aus OpenStreetMap (Overpass-API, kostenlos, ohne Schlüssel).
 // Abgefragte Gebiete werden auf dem Gerät gespeichert und sind danach auch offline sichtbar.
-const KEY = 'lk:hyd', CELL = 0.02, MAX_AGE = 30 * 864e5;
+// v2: enthält zusätzlich Rettungstreffpunkte (Wald), daher neuer Speicher; alter wird verworfen
+const KEY = 'lk:hyd2', CELL = 0.02, MAX_AGE = 30 * 864e5;
 // Hauptserver und kostenloser Spiegel (Rückfall, wenn der Hauptserver ausgelastet ist oder zu lange braucht)
 const APIS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-const SEL = 'node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]';
+// Löschwasser + Rettungstreffpunkte (highway=emergency_access_point, Nummer in ref, z. B. „ED-123“)
+const SEL = f => `(node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]${f};node["highway"="emergency_access_point"]${f};);`;
+try { localStorage.removeItem('lk:hyd'); } catch { /* egal */ }
 async function query(q, ms) {
   for (const url of APIS) {
     const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
@@ -32,7 +35,7 @@ function cellsOf(s, w, n, e) {
   for (let i = Math.floor(s / CELL); i <= Math.floor(n / CELL); i++) for (let j = Math.floor(w / CELL); j <= Math.floor(e / CELL); j++) out.push([i, j]);
   return out;
 }
-const KIND = t => t.emergency === 'fire_hydrant' ? ({ underground: 'uh', pillar: 'ueh', wall: 'wh', pipe: 'rohr' }[t['fire_hydrant:type']] || 'h')
+const KIND = t => t.highway === 'emergency_access_point' ? 'rtp' : t.emergency === 'fire_hydrant' ? ({ underground: 'uh', pillar: 'ueh', wall: 'wh', pipe: 'rohr' }[t['fire_hydrant:type']] || 'h')
   : t.emergency === 'suction_point' ? 'saug' : t.emergency === 'water_tank' ? 'tank' : t.emergency === 'fire_water_pond' ? 'teich' : 'h';
 function pack(el) {
   const t = el.tags || {};
@@ -50,7 +53,7 @@ export async function ensure(b) {
   if (!miss.length || miss.length > 64) return false;   // zu großer Ausschnitt: erst näher heranzoomen
   const s = Math.min(...miss.map(c => c[0])) * CELL, n = (Math.max(...miss.map(c => c[0])) + 1) * CELL;
   const w = Math.min(...miss.map(c => c[1])) * CELL, e = (Math.max(...miss.map(c => c[1])) + 1) * CELL;
-  const q = `[out:json][timeout:25];${SEL}(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});out body;`;
+  const q = `[out:json][timeout:25];${SEL(`(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})`)}out body;`;
   busy = true;
   try {
     const els = await query(q, 20000);
@@ -74,7 +77,7 @@ export async function near(ll) {
   if (c && Date.now() - c.t < MAX_AGE) return false;   // Gebiet schon vollständig da
   nearBusy.add(k);
   try {
-    const els = await query(`[out:json][timeout:10];${SEL}(around:${NEAR_R},${ll[0].toFixed(3)},${ll[1].toFixed(3)});out body;`, 8000);
+    const els = await query(`[out:json][timeout:10];${SEL(`(around:${NEAR_R},${ll[0].toFixed(3)},${ll[1].toFixed(3)})`)}out body;`, 8000);
     if (!els) return false;
     d.near[k] = { t: Date.now(), h: els.filter(el => el.lat != null).map(pack) };
     const ks = Object.keys(d.near); if (ks.length > 50) ks.sort((a, b) => d.near[a].t - d.near[b].t).slice(0, ks.length - 50).forEach(x => delete d.near[x]);
@@ -89,4 +92,4 @@ export function within(b) {
   for (const v of Object.values(d.near || {})) v.h.forEach(add);
   return out;
 }
-export const KIND_NAME = { uh: 'Unterflurhydrant', ueh: 'Überflurhydrant', wh: 'Wandhydrant', rohr: 'Steigrohr/Saugrohr', h: 'Hydrant', saug: 'Saugstelle', tank: 'Löschwasserbehälter', teich: 'Löschteich' };
+export const KIND_NAME = { uh: 'Unterflurhydrant', ueh: 'Überflurhydrant', wh: 'Wandhydrant', rohr: 'Steigrohr/Saugrohr', h: 'Hydrant', saug: 'Saugstelle', tank: 'Löschwasserbehälter', teich: 'Löschteich', rtp: 'Rettungstreffpunkt' };
