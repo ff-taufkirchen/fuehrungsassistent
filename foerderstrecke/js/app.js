@@ -11,7 +11,7 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 
-export const APP_VERSION = '5';
+export const APP_VERSION = '6';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -41,7 +41,12 @@ function accLabel() {
 }
 function item(r) {
   const c = r.calc, sub = c ? `${num(c.len)} m · ${pl(c.pumps.length * c.perSite, 'Pumpe', 'Pumpen')} · ${pl(c.hoses, 'B-Schlauch', 'B-Schläuche')}` : r.pts?.length > 1 ? 'noch nicht berechnet' : 'noch nicht eingezeichnet';
-  return `<button class="item ${c && !c.ok ? 'warn' : ''}" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${sub}</span><small>${fmtDateTime(r.updated)}${r.einsatz && r.room !== cloud.net.active?.room ? ' · Einsatz: ' + esc(r.einsatz) : ''}</small></button>`;
+  return `<div class="itemrow"><button class="item ${c && !c.ok ? 'warn' : ''}" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${sub}</span><small>${fmtDateTime(r.updated)}${r.einsatz && r.room !== cloud.net.active?.room ? ' · Einsatz: ' + esc(r.einsatz) : ''}</small></button>${cloud.canEdit(r) ? `<button class="del" data-del="${esc(r.id)}" aria-label="${esc(r.name)} löschen"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>` : ''}</div>`;
+}
+async function delRoute(r) {
+  const live = r?.room && r.room === cloud.net.active?.room;
+  if (!r || !await confirmDlg(`„${r.name}“ löschen?${live ? ' Sie verschwindet bei allen Geräten im Einsatz, auch von der Lagekarte.' : r.unit && !r.room ? ' Sie verschwindet bei allen Geräten der Einheit.' : ''}`, 'Löschen', true)) return false;
+  cloud.remove(r); if (ui.mine?.id === r.id) { delete ui.mine; saveUi(); } return true;
 }
 function renderHome() {
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
@@ -63,6 +68,8 @@ function renderHome() {
 }
 $('#homeBody').addEventListener('click', e => {
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
+  const del = e.target.closest('[data-del]')?.dataset.del;
+  if (del) return delRoute(cloud.get(del)).then(ok => { if (ok) renderHome(); });
   if (id) return openRoute(cloud.get(id));
   if (e.target.closest('[data-fleet]')) return crew.fleetDlg();
   if (e.target.closest('[data-my]')) { const m = crew.mine()[+e.target.closest('[data-my]').dataset.my]; return m && crew.openPump(m.r, m.k); }
@@ -426,7 +433,7 @@ $('#menuBtn').addEventListener('click', () => {
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
     if (m === 'copy') { const { name, pts, way, veh, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); const n = cloud.create({ name, pts, way, veh, opt, fixed, dz, calc, ea: 1, room: a.room, einsatz: a.title }); crew.queueForces(n); openRoute(n); toast('In den Einsatz übernommen'); }
-    if (m === 'del' && await confirmDlg(`„${R.name}“ löschen?`, 'Löschen', true)) { cloud.remove(R); home(); }
+    if (m === 'del' && await delRoute(R)) home();
   };
 });
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (R) { map.invalidateSize(); renderSide(); } }, 150); });

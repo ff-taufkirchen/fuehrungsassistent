@@ -61,6 +61,8 @@ svg .press { fill: none; stroke: var(--blue); stroke-width: 2.5; stroke-linejoin
 .step { display: flex; align-items: center; gap: 6px; } .step button { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 22px; } .step b { min-width: 26px; text-align: center; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th, td { text-align: left; padding: 8px 6px 8px 0; border-bottom: 1px solid #e9ecf0; } th { font-size: 13px; color: var(--muted); } .cmp th.on { color: var(--text); }
 
+.itemrow { display: flex; gap: 8px; align-items: stretch; margin-bottom: 10px; } .itemrow .item { flex: 1; min-width: 0; margin: 0; } .itemrow .del { width: 50px; flex: none; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: #b3261e; display: grid; place-items: center; }
+
 /* Aufbau, Meine Pumpe */
 .p0.ok i, .pu.ok i { background: #1f9d55; } .pe.ok i { border-color: #1f9d55; } .p0.wm i, .pu.wm i { background: #1f9d55; box-shadow: 0 0 0 4px #39b8ff, 0 1px 6px rgba(0,0,0,.5); } .pe.wm i { border-color: #1f9d55; box-shadow: 0 0 0 4px #39b8ff; }
 .prog { margin: 0 0 12px; } .slot { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }

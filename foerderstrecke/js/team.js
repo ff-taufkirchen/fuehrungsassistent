@@ -109,8 +109,7 @@ export function toForces(forces, sections, routes, { stands = [], add = [], del 
     if (f.sec !== sec.id) { f.sec = sec.id; log.push(`${vehLabel(f)}: Abschnitt ${sec.name}, ${slotName(v.r, v.k)}`); }
     if (stands.some(s => s.rid === v.r.id && s.k === v.k) && ['anfahrt', 'vorort', 'bereit'].includes(f.status)) { f.status = 'einsatz'; f.ankunft ||= now; log.push(`${vehLabel(f)}: Im Einsatz`); }
   }
-  // Nur Fahrzeuge zurückstellen, die diese App selbst zugeordnet hat
-  for (const f of forces) if (f.fs && !keep.has(f.id)) { delete f.fs; if (f.sec === sec.id) { f.sec = null; log.push(`${vehLabel(f)}: nicht mehr im Abschnitt ${sec.name}`); } }
+  // Ohne Strecke bleiben Fahrzeuge im Abschnitt, bis sie jemand abzieht
   for (const v of del) { const f = find(v); if (f && f.sec === sec.id && !keep.has(f.id)) { f.sec = null; delete f.fs; log.push(`${vehLabel(f)}: nicht mehr im Abschnitt ${sec.name}`); } }
   return log;
 }

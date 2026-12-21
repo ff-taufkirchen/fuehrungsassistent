@@ -2,7 +2,7 @@
 // Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (fs:<Strecke>, fp:<Strecke>:<Pumpe> = Stand des Aufbaus), Live-Hinweis lk:<room>:fs.
 // Eine Kopie liegt in e.fs, damit die Strecke auch offline und nach Einsatzende auf der Karte bleibt.
 import { S, prefs, saveEinsatz, onChange } from './state.js';
-import { sheet, esc, fmtTime, toast } from './util.js';
+import { sheet, esc, fmtTime, toast, confirmDlg } from './util.js';
 import { api, dropChannel } from './sync.js';
 import * as E2E from './e2e.js';
 import { editSection, renderRadio } from './kraefte.js';
@@ -56,7 +56,7 @@ export const foerderCount = () => routes().length;
 export function drawFoerder(L, layer) {
   layer.clearLayers();
   if (!S.e || F?.eid !== S.e.id || prefs.foerder === false) return;
-  if (F.list.size) S.e.fs = Object.fromEntries(F.list);   // „Rückgängig“ holt sonst eine alte Kopie zurück
+  if (F.list.size || S.e.fs) S.e.fs = Object.fromEntries(F.list);   // „Rückgängig“ holt sonst eine alte Kopie zurück
   for (const r of routes()) {
     if (!(r.pts?.length > 1)) continue;
     const two = r.opt?.lines === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L.polyline(r.pts, { color, weight, interactive: false, pane: 'hyd', ...o }).addTo(layer);
@@ -103,6 +103,19 @@ async function writeRoute(id, fn) {
     return true;
   } catch (err) { console.warn('Förderstrecke', err); return false; }
 }
+// Strecke mitsamt Aufbaustand für alle löschen
+async function removeRoute(r) {
+  const f = F, ids = [...f.list.keys()].filter(k => k === 'fs:' + r.id || k.startsWith(`fp:${r.id}:`));
+  try {
+    const sb = await api(), now = Date.now();
+    const { error } = await sb.from('lk_items').upsert(ids.map(id => ({ unit: prefs.unit.id, room: f.room + ':fs', id, kind: id.slice(0, 2), data: null, u: Math.max(now, (f.list.get(id).u || 0) + 1), deleted: true })));
+    if (error) throw error;
+  } catch (err) { console.warn('Förderstrecke', err); return false; }
+  for (const id of ids) f.list.delete(id);
+  f.ch?.send({ type: 'broadcast', event: 'm', payload: { t: Date.now() } })?.catch?.(() => {});
+  if (F === f && S.e?.id === f.eid) { S.e.fs = Object.fromEntries(f.list); saveEinsatz(S.e); redraw(); renderRadio(); }
+  return true;
+}
 // Ein aus dem Abschnitt genommenes Fahrzeug betreibt auch keine Pumpe mehr
 export function dropFromRoutes(f) {
   const v = { id: f.id, name: f.name }; if (!canWrite()) return;
@@ -129,6 +142,9 @@ function infoDlg(r) {
       return `<tr><td>${s.k === 'e' ? 'Einsatzstelle' : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? 'Entnahme' : bar(s.pin)}${s.pout ? ' / ' + bar(s.pout) : ''}</td><td>${((t = l.filter(v => v.ks.includes(s.k)).map(v => esc(v.name || v.typ)).join('<br>')) => (ed ? `<button class="btn small" data-p="${s.k}">${t || 'festlegen'}</button>` : t || '–'))()}</td><td>${[m.p && (mv ? 'Standort geändert' : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join('<br>') || '–'}</td></tr>`; }).join('')}</table>
     <p><b>Fahrzeuge der Strecke:</b> ${l.map(v => esc(vehLabel(v))).join(', ') || 'noch keine'}</p>
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>`
-    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>', buttons: S.view ? [] : [{ label: 'Fahrzeuge zuordnen', cls: 'primary', onClick: () => { openWater(); } }] });
+    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>', buttons: S.view ? [] : [...(canWrite() ? [{ label: 'Löschen', cls: 'danger', onClick: async () => {
+    if (!await confirmDlg(`„${r.name || 'Förderstrecke'}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, 'Löschen', true)) return false;
+    if (!await removeRoute(r)) { toast('Nicht gelöscht: keine Verbindung zum Server', 4000); return false; }
+  } }] : []), { label: 'Fahrzeuge zuordnen', cls: 'primary', onClick: () => { openWater(); } }] });
   s.body.addEventListener('click', e => { const k = e.target.closest('[data-p]')?.dataset.p; if (k != null) { s.close(); pumpDlg(r, k); } });
 }
