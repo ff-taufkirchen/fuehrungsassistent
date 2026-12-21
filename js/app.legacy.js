@@ -1017,6 +1017,10 @@ var b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/
 var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 var cache = { raw: null, key: null };
 var newKey = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+var hasKey = () => {
+  var _a3;
+  return !!((_a3 = prefs.unit) == null ? void 0 : _a3.ek);
+};
 async function key() {
   var _a3;
   const raw = (_a3 = prefs.unit) == null ? void 0 : _a3.ek;
@@ -1954,18 +1958,18 @@ var QRMath = function() {
   };
   return _this;
 }();
-var qrPolynomial = function(num2, shift) {
-  if (typeof num2.length == "undefined") {
-    throw num2.length + "/" + shift;
+var qrPolynomial = function(num3, shift) {
+  if (typeof num3.length == "undefined") {
+    throw num3.length + "/" + shift;
   }
   const _num = function() {
     let offset = 0;
-    while (offset < num2.length && num2[offset] == 0) {
+    while (offset < num3.length && num3[offset] == 0) {
       offset += 1;
     }
-    const _num2 = new Array(num2.length - offset + shift);
-    for (let i2 = 0; i2 < num2.length - offset; i2 += 1) {
-      _num2[i2] = num2[i2 + offset];
+    const _num2 = new Array(num3.length - offset + shift);
+    for (let i2 = 0; i2 < num3.length - offset; i2 += 1) {
+      _num2[i2] = num3[i2 + offset];
     }
     return _num2;
   }();
@@ -1977,27 +1981,27 @@ var qrPolynomial = function(num2, shift) {
     return _num.length;
   };
   _this.multiply = function(e) {
-    const num3 = new Array(_this.getLength() + e.getLength() - 1);
+    const num4 = new Array(_this.getLength() + e.getLength() - 1);
     for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
       for (let j = 0; j < e.getLength(); j += 1) {
-        num3[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
+        num4[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
       }
     }
-    return qrPolynomial(num3, 0);
+    return qrPolynomial(num4, 0);
   };
   _this.mod = function(e) {
     if (_this.getLength() - e.getLength() < 0) {
       return _this;
     }
     const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
-    const num3 = new Array(_this.getLength());
+    const num4 = new Array(_this.getLength());
     for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
-      num3[i2] = _this.getAt(i2);
+      num4[i2] = _this.getAt(i2);
     }
     for (let i2 = 0; i2 < e.getLength(); i2 += 1) {
-      num3[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
+      num4[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
     }
-    return qrPolynomial(num3, 0).mod(e);
+    return qrPolynomial(num4, 0).mod(e);
   };
   return _this;
 };
@@ -2259,9 +2263,9 @@ var qrBitBuffer = function() {
     const bufIndex = Math.floor(index / 8);
     return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
   };
-  _this.put = function(num2, length) {
+  _this.put = function(num3, length) {
     for (let i2 = 0; i2 < length; i2 += 1) {
-      _this.putBit((num2 >>> length - i2 - 1 & 1) == 1);
+      _this.putBit((num3 >>> length - i2 - 1 & 1) == 1);
     }
   };
   _this.getLengthInBits = function() {
@@ -2305,11 +2309,11 @@ var qrNumber = function(data) {
     }
   };
   const strToNum = function(s) {
-    let num2 = 0;
+    let num3 = 0;
     for (let i2 = 0; i2 < s.length; i2 += 1) {
-      num2 = num2 * 10 + chatToNum(s.charAt(i2));
+      num3 = num3 * 10 + chatToNum(s.charAt(i2));
     }
-    return num2;
+    return num3;
   };
   const chatToNum = function(c) {
     if ("0" <= c && c <= "9") {
@@ -5192,6 +5196,100 @@ async function maybeSend(tick3 = false) {
     notify(`lk:${V.room}:gps`, { d: await seal({ uid: V.myUid, ...V.pos }) });
   } catch (e) {
   }
+}
+
+// js/foerder.js
+init_state();
+init_util();
+var F = null;
+var redraw2 = () => {
+};
+function initFoerder(fn) {
+  redraw2 = fn;
+  onChange(track);
+  setInterval(() => {
+    if (document.visibilityState === "visible") load();
+  }, 3e4);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") load();
+  });
+  window.addEventListener("online", load);
+  track();
+}
+function track() {
+  var _a3, _b2;
+  const e = S.e, room2 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room2) return;
+  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
+  F = e ? { eid: e.id, room: room2, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
+  load();
+}
+async function load() {
+  var _a3;
+  const f = F;
+  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
+  f.busy = true;
+  try {
+    const sb4 = await api();
+    if (F !== f) return;
+    if (!f.ch) {
+      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
+      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
+    }
+    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
+    if (error || F !== f) return;
+    let ch = false;
+    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
+    const want = heads.filter((h) => {
+      var _a4;
+      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
+    }).map((h) => h.id);
+    if (want.length) {
+      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
+      if (r.error || F !== f) return;
+      for (const x of (await openRows(r.data)).rows) if (x.data) {
+        f.list.set(x.id, { u: x.u, data: x.data });
+        ch = true;
+      }
+    }
+    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+  } catch (e) {
+  } finally {
+    f.busy = false;
+  }
+}
+var num = (v) => Math.round(v).toLocaleString("de-DE");
+var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
+var foerderCount = () => (F == null ? void 0 : F.list.size) || 0;
+function drawFoerder(L2, layer) {
+  var _a3, _b2;
+  layer.clearLayers();
+  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
+  if (F.list.size) S.e.fs = Object.fromEntries(F.list);
+  for (const { data: r } of F.list.values()) {
+    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
+    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L2.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
+    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
+    ln("#0b63ce", two ? 8 : 5);
+    if (two) ln("#fff", 2);
+    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
+    const mk = (ll, cls, t) => L2.marker(ll, { pane: "hyd", keyboard: false, icon: L2.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
+    mk(r.pts[r.pts.length - 1], "e", "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, p.bad ? "bad" : i2 ? "" : "w", i2 + 1));
+    else mk(r.pts[0], "w", "");
+  }
+}
+function infoDlg(r) {
+  const c = r.calc, kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  sheet({ title: r.name || "Förderstrecke", body: c ? `
+    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
+    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
+      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${kv("Druck an der Einsatzstelle", bar(c.end))}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>${c.pumps.map((p, i2) => `<tr><td>${i2 + 1}</td><td>${num(p.m)}</td><td>${p.pin == null ? "Entnahme" : bar(p.pin)}</td><td>${bar(p.pout)}</td></tr>`).join("")}</table>
+    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>" });
 }
 
 // js/mapmode.js
@@ -9813,7 +9911,7 @@ async function query(q, ms) {
   return null;
 }
 var db4 = null;
-function load() {
+function load2() {
   if (db4) return db4;
   try {
     db4 = JSON.parse(localStorage.getItem(KEY)) || { cells: {} };
@@ -9823,7 +9921,7 @@ function load() {
   return db4;
 }
 function save() {
-  const d = load(), keys = Object.keys(d.cells);
+  const d = load2(), keys = Object.keys(d.cells);
   if (keys.length > 400) keys.sort((a, b) => d.cells[a].t - d.cells[b].t).slice(0, keys.length - 400).forEach((k) => delete d.cells[k]);
   try {
     localStorage.setItem(KEY, JSON.stringify(d));
@@ -9860,7 +9958,7 @@ function pack(el2) {
 var busy4 = false;
 async function ensure(b) {
   if (busy4 || navigator.onLine === false) return false;
-  const d = load(), now = Date.now();
+  const d = load2(), now = Date.now();
   const miss = cellsOf(b.s, b.w, b.n, b.e).filter(([i2, j]) => !d.cells[ck(i2, j)] || now - d.cells[ck(i2, j)].t > MAX_AGE);
   if (!miss.length || miss.length > 64) return false;
   const s = Math.min(...miss.map((c) => c[0])) * CELL, n = (Math.max(...miss.map((c) => c[0])) + 1) * CELL;
@@ -9889,7 +9987,7 @@ var NEAR_GRID = 2e-3;
 var nearBusy = /* @__PURE__ */ new Set();
 async function near(ll) {
   if (!ll || navigator.onLine === false) return false;
-  const d = load();
+  const d = load2();
   d.near || (d.near = {});
   ll = [Math.round(ll[0] / NEAR_GRID) * NEAR_GRID, Math.round(ll[1] / NEAR_GRID) * NEAR_GRID];
   const k = `${ll[0].toFixed(3)},${ll[1].toFixed(3)}`;
@@ -9911,7 +10009,7 @@ async function near(ll) {
 }
 function within(b) {
   var _a3;
-  const d = load(), out = [], seen = /* @__PURE__ */ new Set();
+  const d = load2(), out = [], seen = /* @__PURE__ */ new Set();
   const add = (h) => {
     if (!seen.has(h[0]) && h[1] >= b.s && h[1] <= b.n && h[2] >= b.w && h[2] <= b.e) {
       seen.add(h[0]);
@@ -9933,27 +10031,27 @@ function detectRoof(rgba, inside, w, h) {
   let maxD = 0;
   for (let i2 = 0; i2 < N; i2++) if (dist2[i2] > maxD) maxD = dist2[i2];
   if (maxD < 4) return null;
-  const F2 = new Float32Array(N * 3);
+  const F3 = new Float32Array(N * 3);
   for (let i2 = 0; i2 < N; i2++) {
     const r2 = rgba[i2 * 4], g = rgba[i2 * 4 + 1], b = rgba[i2 * 4 + 2];
-    F2[i2 * 3] = 0.299 * r2 + 0.587 * g + 0.114 * b;
-    F2[i2 * 3 + 1] = (r2 - g) * 1.2;
-    F2[i2 * 3 + 2] = ((r2 + g) / 2 - b) * 1.2;
+    F3[i2 * 3] = 0.299 * r2 + 0.587 * g + 0.114 * b;
+    F3[i2 * 3 + 1] = (r2 - g) * 1.2;
+    F3[i2 * 3 + 2] = ((r2 + g) / 2 - b) * 1.2;
   }
-  const F1 = F2.slice();
+  const F1 = F3.slice();
   blurFeatures(F1, w, h, 1);
-  const tex = localStd(F2, w, h, 2);
-  blurFeatures(F2, w, h, 2);
+  const tex = localStd(F3, w, h, 2);
+  blurFeatures(F3, w, h, 2);
   const K = 4, idx = [];
   for (let i2 = 0; i2 < N; i2 += 2) if (inside[i2]) idx.push(i2);
   if (idx.length < 50) return null;
   const C = [];
   let ci = 0;
   for (let i2 = 0; i2 < N; i2++) if (dist2[i2] > dist2[ci]) ci = i2;
-  C.push([F2[ci * 3], F2[ci * 3 + 1], F2[ci * 3 + 2]]);
+  C.push([F3[ci * 3], F3[ci * 3 + 1], F3[ci * 3 + 2]]);
   for (let k = 1; k < K; k++) {
     const j = idx[Math.floor(k / K * idx.length)];
-    C.push([F2[j * 3], F2[j * 3 + 1], F2[j * 3 + 2]]);
+    C.push([F3[j * 3], F3[j * 3 + 1], F3[j * 3 + 2]]);
   }
   const lab = new Int8Array(N).fill(-1);
   for (let it = 0; it < 10; it++) {
@@ -9961,7 +10059,7 @@ function detectRoof(rgba, inside, w, h) {
     for (const i2 of idx) {
       let bk = 0, bd = Infinity;
       for (let k = 0; k < K; k++) {
-        const d = (F2[i2 * 3] - C[k][0]) ** 2 + (F2[i2 * 3 + 1] - C[k][1]) ** 2 + (F2[i2 * 3 + 2] - C[k][2]) ** 2;
+        const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
         if (d < bd) {
           bd = d;
           bk = k;
@@ -9969,9 +10067,9 @@ function detectRoof(rgba, inside, w, h) {
       }
       lab[i2] = bk;
       const s = S2[bk];
-      s[0] += F2[i2 * 3];
-      s[1] += F2[i2 * 3 + 1];
-      s[2] += F2[i2 * 3 + 2];
+      s[0] += F3[i2 * 3];
+      s[1] += F3[i2 * 3 + 1];
+      s[2] += F3[i2 * 3 + 2];
       s[3]++;
     }
     for (let k = 0; k < K; k++) if (S2[k][3]) C[k] = [S2[k][0] / S2[k][3], S2[k][1] / S2[k][3], S2[k][2] / S2[k][3]];
@@ -9980,7 +10078,7 @@ function detectRoof(rgba, inside, w, h) {
     if (!inside[i2]) continue;
     let bk = 0, bd = Infinity;
     for (let k = 0; k < K; k++) {
-      const d = (F2[i2 * 3] - C[k][0]) ** 2 + (F2[i2 * 3 + 1] - C[k][1]) ** 2 + (F2[i2 * 3 + 2] - C[k][2]) ** 2;
+      const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
       if (d < bd) {
         bd = d;
         bk = k;
@@ -10011,11 +10109,11 @@ function detectRoof(rgba, inside, w, h) {
     const d = Math.hypot(C[k][1] - C[roof][1], C[k][2] - C[roof][2]);
     if (d < 18 && core[k] > rim[k] * 1.5 || core[k] / coreTot > 0.12 && core[k] > rim[k] * 1.2) use[k] = 1;
   }
-  const far = (i2, c) => (F2[i2 * 3] - c[0]) ** 2 + (F2[i2 * 3 + 1] - c[1]) ** 2 + (F2[i2 * 3 + 2] - c[2]) ** 2 > 32 * 32;
+  const far = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2 > 32 * 32;
   for (let k = 0; k < K; k++) if (k !== roof && C[k][0] < 70 && !(C[roof][0] < 95 && C[roof][0] - C[k][0] < 30) && !sameHue(C[k], C[roof])) use[k] = 0;
   for (let i2 = 0; i2 < N; i2++) B[i2] = lab[i2] >= 0 && use[lab[i2]] && !far(i2, C[lab[i2]]) ? 1 : 0;
   let pv = new Uint8Array(N);
-  for (let i2 = 0; i2 < N; i2++) if (inside[i2] && (isPV(F2, i2) || F2[i2 * 3] < 70 && Math.abs(F2[i2 * 3 + 1]) < 12 && F2[i2 * 3 + 2] < 8 && F2[i2 * 3 + 2] > -14 && tex[i2] > 14)) pv[i2] = 1;
+  for (let i2 = 0; i2 < N; i2++) if (inside[i2] && (isPV(F3, i2) || F3[i2 * 3] < 70 && Math.abs(F3[i2 * 3 + 1]) < 12 && F3[i2 * 3 + 2] < 8 && F3[i2 * 3 + 2] > -14 && tex[i2] > 14)) pv[i2] = 1;
   pv = dilate(erode(pv, w, h, 2), w, h, 2);
   if (!isPVc(C[roof])) {
     for (let i2 = 0; i2 < N; i2++) if (pv[i2]) B[i2] = 1;
@@ -10133,14 +10231,14 @@ function keepLargest(M, w, h) {
   const best = size.indexOf(Math.max(...size));
   for (let i2 = 0; i2 < N; i2++) if (M[i2] && comp[i2] !== best) M[i2] = 0;
 }
-function localStd(F2, w, h, r) {
+function localStd(F3, w, h, r) {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0, q = 0, n = 0;
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const xx = x + dx, yy = y + dy;
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-      const v = F2[(yy * w + xx) * 3];
+      const v = F3[(yy * w + xx) * 3];
       s += v;
       q += v * v;
       n++;
@@ -10157,25 +10255,25 @@ function sameHue(a, b) {
   return d < 0.6;
 }
 var isPVc = (c) => c[0] < 95 && c[2] < -14;
-var isPV = (F2, i2) => F2[i2 * 3] < 95 && F2[i2 * 3 + 2] < -14;
-function refineEdge(M, F2, inside, w, h, pv, extraBg = []) {
+var isPV = (F3, i2) => F3[i2 * 3] < 95 && F3[i2 * 3 + 2] < -14;
+function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
   const N = w * h, inner = erode(M, w, h, 4), outer = dilate(M, w, h, 4);
   const mi = [0, 0, 0, 0], mo = [0, 0, 0, 0];
   for (let i2 = 0; i2 < N; i2++) {
     const t = inner[i2] ? mi : !outer[i2] && inside[i2] ? mo : null;
     if (t) {
-      t[0] += F2[i2 * 3];
-      t[1] += F2[i2 * 3 + 1];
-      t[2] += F2[i2 * 3 + 2];
+      t[0] += F3[i2 * 3];
+      t[1] += F3[i2 * 3 + 1];
+      t[2] += F3[i2 * 3 + 2];
       t[3]++;
     }
   }
   if (mi[3] < 20 || mo[3] < 20) return;
   const band = dilate(M, w, h, 7), mb = [0, 0, 0, 0];
   for (let i2 = 0; i2 < N; i2++) if (band[i2] && !outer[i2] && inside[i2]) {
-    mb[0] += F2[i2 * 3];
-    mb[1] += F2[i2 * 3 + 1];
-    mb[2] += F2[i2 * 3 + 2];
+    mb[0] += F3[i2 * 3];
+    mb[1] += F3[i2 * 3 + 1];
+    mb[2] += F3[i2 * 3 + 2];
     mb[3]++;
   }
   const ci = mi.slice(0, 3).map((v) => v / mi[3]);
@@ -10183,7 +10281,7 @@ function refineEdge(M, F2, inside, w, h, pv, extraBg = []) {
   if (mb[3] > 20) bgs.push(mb.slice(0, 3).map((v) => v / mb[3]));
   const minL = Math.min(ci[0], ...bgs.map((c) => c[0])) - 20;
   bgs.push(...extraBg.filter((c) => c[0] < minL));
-  const d2 = (i2, c) => (F2[i2 * 3] - c[0]) ** 2 + (F2[i2 * 3 + 1] - c[1]) ** 2 + (F2[i2 * 3 + 2] - c[2]) ** 2;
+  const d2 = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2;
   const R = new Uint8Array(N);
   for (let i2 = 0; i2 < N; i2++) {
     if (inner[i2]) {
@@ -10202,7 +10300,7 @@ function refineEdge(M, F2, inside, w, h, pv, extraBg = []) {
     }
     let s = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += R[i2 + dy * w + dx];
-    M[i2] = s >= 5 || M[i2] && F2[i2 * 3] < 75 ? 1 : 0;
+    M[i2] = s >= 5 || M[i2] && F3[i2 * 3] < 75 ? 1 : 0;
   }
 }
 function chamfer(d, w, h) {
@@ -10233,10 +10331,10 @@ function chamfer(d, w, h) {
     d[i2] = v;
   }
 }
-function blurFeatures(F2, w, h, r) {
-  const tmp = new Float32Array(F2.length);
+function blurFeatures(F3, w, h, r) {
+  const tmp = new Float32Array(F3.length);
   for (let pass = 0; pass < 2; pass++) {
-    const src = pass ? tmp : F2, dst = pass ? F2 : tmp;
+    const src = pass ? tmp : F3, dst = pass ? F3 : tmp;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       for (let c = 0; c < 3; c++) {
         let s = 0, n = 0;
@@ -10392,17 +10490,17 @@ async function detectRoom(bg, wx, wy) {
   const px = Math.round((wx - bg.x) * pxm), py = Math.round((wy - bg.y) * H2 / bg.h);
   if (px < 0 || py < 0 || px >= W || py >= H2) return { error: "Außerhalb des Plans" };
   const r = Math.max(1, Math.min(6, Math.round(0.18 * pxm)));
-  let bar = R.grown.get(r);
-  if (!bar) {
-    bar = dilate2(R.dark, W, H2, r);
-    R.grown.set(r, bar);
+  let bar2 = R.grown.get(r);
+  if (!bar2) {
+    bar2 = dilate2(R.dark, W, H2, r);
+    R.grown.set(r, bar2);
   }
   let s = py * W + px;
-  if (bar[s]) {
+  if (bar2[s]) {
     s = -1;
     for (let k = 1; k < 4 * r && s < 0; k++) for (const [dx, dy] of D8) {
       const x = px + dx * k, y = py + dy * k;
-      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar[y * W + x]) {
+      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar2[y * W + x]) {
         s = y * W + x;
         break;
       }
@@ -10418,7 +10516,7 @@ async function detectRoom(bg, wx, wy) {
     const i2 = q[qh++], x = i2 % W;
     n++;
     if (x === 0 || x === W - 1 || i2 < W || i2 >= W * (H2 - 1) || n > limit) return { error: "Raum ist nicht geschlossen (Linien im Plan haben Lücken) – Rechteck über den Raum ziehen" };
-    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar[j] && !seen[j]) {
+    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar2[j] && !seen[j]) {
       seen[j] = 1;
       q[qt++] = j;
     }
@@ -10710,7 +10808,7 @@ var NORTH = () => {
   var _a3;
   return (S.view ? S.view.north : (_a3 = S.e) == null ? void 0 : _a3.north) || 0;
 };
-var F = () => FL().find((f) => f.id === floorId) || FL()[0];
+var F2 = () => FL().find((f) => f.id === floorId) || FL()[0];
 var BG = (fl) => {
   var _a3, _b2;
   return ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.floorBg) == null ? void 0 : _b2[fl.id]) || null;
@@ -10722,7 +10820,7 @@ function openFloor() {
   if (!inited) init2();
   if (!S.e.floors.length) S.e.floors.push(blankFloor("EG"));
   if (!FL().some((f) => f.id === floorId)) floorId = (FL().find((f) => f.name === "EG") || FL()[0]).id;
-  setTool(F().walls.length ? "hand" : "wall");
+  setTool(F2().walls.length ? "hand" : "wall");
   requestAnimationFrame(() => {
     fit();
     render();
@@ -10840,7 +10938,7 @@ function fit() {
   const svg = $("#floorSvg");
   const r = svg.getBoundingClientRect();
   if (!r.width) return;
-  const b = contentBounds(F()) || [0, 0, 20, 14];
+  const b = contentBounds(F2()) || [0, 0, 20, 14];
   const pad = Math.max(2, 0.1 * Math.max(b[2] - b[0], b[3] - b[1])), w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
   V2.s = clamp(Math.min(r.width / w, r.height / h), 2, 200);
   V2.ox = r.width / 2 - (b[0] + b[2]) / 2 * V2.s;
@@ -10858,7 +10956,7 @@ function render() {
   const svg = $("#floorSvg");
   const r = svg.getBoundingClientRect();
   if (!r.width || !r.height) return;
-  const fl = F();
+  const fl = F2();
   const idx = FL().indexOf(fl);
   const below = idx > 0 ? FL()[idx - 1] : null;
   const x0 = -V2.ox / V2.s, y0 = -V2.oy / V2.s, x1 = x0 + r.width / V2.s, y1 = y0 + r.height / V2.s;
@@ -11070,7 +11168,7 @@ function floorSVG(fl, { dims = false, sel } = {}) {
   return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
 }
 function hitTest(w) {
-  const fl = F(), tol = Math.max(0.25, 14 / V2.s);
+  const fl = F2(), tol = Math.max(0.25, 14 / V2.s);
   for (const it of [...fl.items].reverse()) {
     if (it.type === "symbol") {
       const s = (it.size || 1.2) / 2 + 0.1;
@@ -11112,7 +11210,7 @@ function hitTest(w) {
 function endpointAt(w) {
   const tol = Math.max(0.3, 18 / V2.s);
   let best = null, bd = tol;
-  for (const wall of F().walls) for (const p of [wall.a, wall.b]) {
+  for (const wall of F2().walls) for (const p of [wall.a, wall.b]) {
     const d = dist(w, p);
     if (d < bd) {
       bd = d;
@@ -11161,7 +11259,7 @@ function bindGestures() {
         return;
       }
       if (tool === "bgmove") {
-        const bg = BG(F());
+        const bg = BG(F2());
         if (bg) drag2 = { kind: "bg", start: w, orig: [bg.x, bg.y], snap: false };
         return;
       }
@@ -11185,7 +11283,7 @@ function bindGestures() {
           snapshot();
           drag2.snap = true;
         }
-        const fl = F();
+        const fl = F2();
         if (drag2.kind === "vertex") {
           let np = [snapG(w[0]), snapG(w[1])];
           for (const wall of fl.walls) for (const k of ["a", "b"]) if (dist(wall[k], drag2.p) < 1e-6) wall[k] = np.slice();
@@ -11253,7 +11351,7 @@ function bindGestures() {
         const d = drag2;
         drag2 = null;
         if (d.snap) {
-          cleanupWalls(F());
+          cleanupWalls(F2());
           persist();
           emit();
           return;
@@ -11284,29 +11382,29 @@ function bindGestures() {
         preview = null;
         $("#fPreview").innerHTML = "";
         if (isTap || pathLen(pts) < 0.3) return;
-        if (tool === "sketch") return commit(() => F().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V2.s).map((q) => q.map(f3)) }));
-        const probe = strokeToWalls(pts, F().walls);
-        if (probe.length) commit(() => addStrokeToFloor(F(), pts));
+        if (tool === "sketch") return commit(() => F2().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V2.s).map((q) => q.map(f3)) }));
+        const probe = strokeToWalls(pts, F2().walls);
+        if (probe.length) commit(() => addStrokeToFloor(F2(), pts));
         return;
       }
       if (!isTap) return;
       if (tool === "door" || tool === "window") return addOpening(w, tool);
-      if (tool === "stairs") return commit(() => F().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+      if (tool === "stairs") return commit(() => F2().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
       if (tool === "search") {
-        const rm = roomAt(F(), w[0], w[1]) || (((_b2 = (_a3 = hitTest(w)) == null ? void 0 : _a3.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
+        const rm = roomAt(F2(), w[0], w[1]) || (((_b2 = (_a3 = hitTest(w)) == null ? void 0 : _a3.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
         if (rm) return setSearch(rm, ((((_c = rm.search) == null ? void 0 : _c.n) || 0) + 1) % 3);
-        if (!BG(F())) return toast("Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen");
+        if (!BG(F2())) return toast("Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen");
         return planRoomAt(w, true).then((poly) => {
           if (!poly) return;
-          const it = { id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: nextRoomNr(S.e, F()), name: "", size: roomSize(poly), poly };
-          commit(() => F().items.push(it));
-          setSearch(F().items.find((x) => x.id === it.id), 1);
+          const it = { id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: nextRoomNr(S.e, F2()), name: "", size: roomSize(poly), poly };
+          commit(() => F2().items.push(it));
+          setSearch(F2().items.find((x) => x.id === it.id), 1);
         });
       }
       if (tool === "text") return promptDlg("Text", "", "z. B. Whg. Müller, Gasabsperrung").then((t) => {
-        if (t) commit(() => F().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
+        if (t) commit(() => F2().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
       });
-      if (tool === "symbol" && placingSym) return commit(() => F().items.push({ id: uid(), type: "symbol", sym: placingSym, x: w[0], y: w[1], size: 1.2, label: "" }));
+      if (tool === "symbol" && placingSym) return commit(() => F2().items.push({ id: uid(), type: "symbol", sym: placingSym, x: w[0], y: w[1], size: 1.2, label: "" }));
     }
   });
 }
@@ -11317,7 +11415,7 @@ function eraseAt(w) {
     snapshot();
     drag2.snap = true;
   }
-  const fl = F();
+  const fl = F2();
   if (hit.type === "wall") {
     fl.walls = fl.walls.filter((x) => x.id !== hit.id);
     fl.openings = fl.openings.filter((o) => o.wall !== hit.id);
@@ -11328,7 +11426,7 @@ function eraseAt(w) {
   render();
 }
 function addOpening(w, type) {
-  const fl = F();
+  const fl = F2();
   let best = null, bd = Math.max(0.6, 24 / V2.s);
   for (const wall of fl.walls) {
     const d = segDist(w, wall.a, wall.b);
@@ -11344,7 +11442,7 @@ function addOpening(w, type) {
   const pr = segProj(w, best.a, best.b);
   const pos = clamp(Math.round(pr.tc * inf.L / 0.05) * 0.05, width / 2, inf.L - width / 2);
   const side = (w[0] - pr.pt[0]) * inf.n[0] + (w[1] - pr.pt[1]) * inf.n[1] >= 0 ? 1 : -1;
-  commit(() => F().openings.push({ id: uid(), wall: best.id, pos, w: width, type, side, flip: false }));
+  commit(() => F2().openings.push({ id: uid(), wall: best.id, pos, w: width, type, side, flip: false }));
 }
 function snapAngle(a) {
   const q = Math.PI / 2, e = Math.PI / 4;
@@ -11539,10 +11637,10 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   return out;
 }
 function convertSketch() {
-  const fl = F();
+  const fl = F2();
   if (!fl.sketch.length) return toast("Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen");
   commit(() => {
-    const f = F();
+    const f = F2();
     for (const s of f.sketch) addStrokeToFloor(f, s.pts);
     f.sketch = [];
   });
@@ -11640,7 +11738,7 @@ function cleanupWalls(fl) {
   fl.openings = fl.openings.filter((o) => ids.has(o.wall));
 }
 function outlineTarget() {
-  return S.e.floors.find((f) => f.name === "EG") || F();
+  return S.e.floors.find((f) => f.name === "EG") || F2();
 }
 function importOutline(walls, replace, north = null) {
   const fl = outlineTarget();
@@ -11657,7 +11755,7 @@ function importOutline(walls, replace, north = null) {
 }
 function editHit(hit) {
   var _a3;
-  const fl = F();
+  const fl = F2();
   if (hit.type === "wall") {
     const wall = fl.walls.find((w) => w.id === hit.id);
     if (!wall) return;
@@ -11670,7 +11768,7 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.walls = f.walls.filter((w) => w.id !== hit.id);
           f.openings = f.openings.filter((o) => o.wall !== hit.id);
         }) },
@@ -11681,7 +11779,7 @@ function editHit(hit) {
           if (api2.body.querySelector("[name=scaleAll]").checked) {
             const k = nl / L2;
             return commit(() => {
-              const f = F(), sc = (p) => [f3(p[0] * k), f3(p[1] * k)];
+              const f = F2(), sc = (p) => [f3(p[0] * k), f3(p[1] * k)];
               f.walls.forEach((x) => {
                 x.a = sc(x.a);
                 x.b = sc(x.b);
@@ -11699,7 +11797,7 @@ function editHit(hit) {
             });
           }
           commit(() => {
-            const f = F(), w = f.walls.find((x) => x.id === hit.id), inf = wallInfo(w);
+            const f = F2(), w = f.walls.find((x) => x.id === hit.id), inf = wallInfo(w);
             const old = w.b.slice(), nb = [f3(w.a[0] + inf.u[0] * nl), f3(w.a[1] + inf.u[1] * nl)];
             for (const x of f.walls) for (const k of ["a", "b"]) if (dist(x[k], old) < 1e-6) x[k] = nb.slice();
           });
@@ -11724,7 +11822,7 @@ function editHit(hit) {
       if (a === "flip") st2.flip = !st2.flip;
       if (a === "side") st2.side = -(st2.side || 1);
       if (a) commit(() => {
-        const x = F().openings.find((y) => y.id === o.id);
+        const x = F2().openings.find((y) => y.id === o.id);
         x.flip = st2.flip;
         x.side = st2.side;
       });
@@ -11734,15 +11832,15 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.openings = f.openings.filter((x) => x.id !== o.id);
         }) },
         { label: "Fertig", cls: "primary", onClick: () => {
           const f = new FormData(body);
           commit(() => {
-            const x = F().openings.find((y) => y.id === o.id);
+            const x = F2().openings.find((y) => y.id === o.id);
             if (!x) return;
-            const wall = F().walls.find((w) => w.id === x.wall), L2 = wallInfo(wall).L;
+            const wall = F2().walls.find((w) => w.id === x.wall), L2 = wallInfo(wall).L;
             x.type = f.get("type");
             x.w = clamp(parseFloat(String(f.get("w")).replace(",", ".")) || x.w, 0.3, L2);
             x.pos = clamp(x.pos, x.w / 2, L2 - x.w / 2);
@@ -11769,7 +11867,7 @@ function editHit(hit) {
       <button type="button" class="btn" data-act="rot">⟳ Um 90° drehen</button>`;
     wireRadios(body);
     (_a3 = body.querySelector("[data-act=rot]")) == null ? void 0 : _a3.addEventListener("click", () => commit(() => {
-      const x = F().items.find((y) => y.id === it.id);
+      const x = F2().items.find((y) => y.id === it.id);
       x.rot = ((x.rot || 0) + 90) % 360;
     }));
     return sheet({
@@ -11777,13 +11875,13 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.items = f.items.filter((x) => x.id !== it.id);
         }) },
         { label: "Fertig", cls: "primary", onClick: () => {
           const f = new FormData(body);
           commit(() => {
-            const x = F().items.find((y) => y.id === it.id);
+            const x = F2().items.find((y) => y.id === it.id);
             if (!x) return;
             if (f.has("text")) x.text = f.get("text").trim() || x.text;
             if (f.has("stext")) x.text = f.get("stext").trim();
@@ -11815,7 +11913,7 @@ function suggestName(name, dir) {
   return name + " -1";
 }
 function addFloorDlg() {
-  const cur = F();
+  const cur = F2();
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
@@ -11865,7 +11963,7 @@ function addFloorDlg() {
   });
 }
 function floorMenu() {
-  const cur = F();
+  const cur = F2();
   const i2 = S.e.floors.indexOf(cur);
   const body = `<div class="list">
     <button class="list-btn" data-act="rename">Umbenennen</button>
@@ -11885,7 +11983,7 @@ function floorMenu() {
     if (a === "rename") {
       const n = await promptDlg("Geschoss umbenennen", cur.name);
       if (n) commit(() => {
-        F().name = n;
+        F2().name = n;
       });
     }
     if (a === "dup") {
@@ -11917,7 +12015,7 @@ function floorMenu() {
       [ev.floors[i2], ev.floors[j]] = [ev.floors[j], ev.floors[i2]];
     });
     if (a === "clear" && await confirmDlg(`Inhalt von ${cur.name} wirklich leeren?`, "Leeren", true)) commit(() => {
-      const f = F();
+      const f = F2();
       f.walls = [];
       f.openings = [];
       f.items = [];
@@ -11937,7 +12035,7 @@ function exportFloorDlg() {
   const sh = sheet({
     title: "Grundriss exportieren",
     body: `<div class="list">
-      <button class="list-btn" data-act="cur">Aktuelles Geschoss (${esc(F().name)})</button>
+      <button class="list-btn" data-act="cur">Aktuelles Geschoss (${esc(F2().name)})</button>
       <button class="list-btn" data-act="all">Alle Geschosse in einem Bild</button></div>`
   });
   sh.body.addEventListener("click", (e) => {
@@ -11945,7 +12043,7 @@ function exportFloorDlg() {
     const a = (_a3 = e.target.closest("[data-act]")) == null ? void 0 : _a3.dataset.act;
     if (!a) return;
     sh.close();
-    exportFloors(a === "all" ? FL().slice().reverse() : [F()]);
+    exportFloors(a === "all" ? FL().slice().reverse() : [F2()]);
   });
 }
 function floorsReportBlob() {
@@ -12041,9 +12139,9 @@ window.addEventListener("lk:floorbg", (ev) => {
   body.className = "form";
   body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
     var _a4;
-    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
+    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F2()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
   }).join("")}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
+    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F2()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
     <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
     <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
   body.addEventListener("change", (e) => {
@@ -12062,7 +12160,7 @@ window.addEventListener("lk:floorbg", (ev) => {
     commit((e) => {
       if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
         var _a4;
-        return z.id === ((_a4 = F()) == null ? void 0 : _a4.id);
+        return z.id === ((_a4 = F2()) == null ? void 0 : _a4.id);
       })) + 1, 0, nf);
       e.floorBg || (e.floorBg = {});
       e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
@@ -12079,7 +12177,7 @@ window.addEventListener("lk:floorbg", (ev) => {
 });
 function bgDlg() {
   var _a3;
-  const fl = F(), bg = BG(fl);
+  const fl = F2(), bg = BG(fl);
   if (!bg) return;
   const body = document.createElement("form");
   body.className = "form";
@@ -12097,7 +12195,7 @@ function bgDlg() {
       snapshot();
       snap = true;
     }
-    BG(F()).op = +e.target.value;
+    BG(F2()).op = +e.target.value;
     render();
   });
   const sh = sheet({ title: "Feuerwehrplan anpassen", body, buttons: [{ label: "Fertig", cls: "primary", onClick: () => {
@@ -12136,17 +12234,17 @@ async function calibrate(a, b) {
   if (!(real > 0)) return;
   const k = real / L2;
   commit((e) => {
-    const bg = e.floorBg[F().id];
+    const bg = e.floorBg[F2().id];
     Object.assign(bg, { x: f3(a[0] + (bg.x - a[0]) * k), y: f3(a[1] + (bg.y - a[1]) * k), w: f3(bg.w * k), h: f3(bg.h * k), scale: +(bg.scale * k).toFixed(1) });
   });
-  toast(`Plan eingemessen (Maßstab ca. 1:${Math.round(BG(F()).scale)})`);
+  toast(`Plan eingemessen (Maßstab ca. 1:${Math.round(BG(F2()).scale)})`);
 }
 var roomSize = (poly) => {
   const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
   return f3(clamp(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 7, 0.45, 4));
 };
 async function planRoomAt(w, loud = false) {
-  const fl = F(), bg = BG(fl);
+  const fl = F2(), bg = BG(fl);
   if (!bg) return null;
   if (fl.walls.length && roomArea(fl, { x: w[0], y: w[1] })) return null;
   const r = await detectRoom(bg, w[0], w[1]).catch((err) => ({ error: err.message }));
@@ -12157,7 +12255,7 @@ async function planRoomAt(w, loud = false) {
   return r.poly;
 }
 function roomDlg(it, w, poly) {
-  const fl = F();
+  const fl = F2();
   const nr = it ? it.nr : nextRoomNr(S.e, fl);
   const body = document.createElement("form");
   body.className = "form";
@@ -12181,13 +12279,13 @@ function roomDlg(it, w, poly) {
     const f = new FormData(body), n = String(f.get("nr")).trim() || nr, name = String(f.get("name")).trim();
     if (it && f.has("search") && +f.get("search") !== (((_a3 = it.search) == null ? void 0 : _a3.n) || 0)) {
       commit(() => {
-        const x = F().items.find((y) => y.id === it.id);
+        const x = F2().items.find((y) => y.id === it.id);
         if (x) {
           x.nr = n;
           x.name = name;
         }
       });
-      setSearch(F().items.find((y) => y.id === it.id), +f.get("search"));
+      setSearch(F2().items.find((y) => y.id === it.id), +f.get("search"));
       return;
     }
     if (fl.items.some((x) => x.type === "room" && x.nr === n && x.id !== (it == null ? void 0 : it.id))) {
@@ -12196,17 +12294,17 @@ function roomDlg(it, w, poly) {
     }
     commit(() => {
       if (it) {
-        const x = F().items.find((y) => y.id === it.id);
+        const x = F2().items.find((y) => y.id === it.id);
         if (x) {
           x.nr = n;
           x.name = name;
         }
-      } else F().items.push({ id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...poly ? { poly } : {} });
+      } else F2().items.push({ id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...poly ? { poly } : {} });
     });
   };
   sheet({ title: it ? `Raum ${it.nr}` : "Neuer Raum", body, onOpen: (api2) => setTimeout(() => api2.body.querySelector("[name=name]").focus(), 60), buttons: [
     ...it ? [{ label: "Löschen", cls: "danger", onClick: () => commit(() => {
-      const f = F();
+      const f = F2();
       f.items = f.items.filter((x) => x.id !== it.id);
     }) }] : [{ label: "Abbrechen" }],
     { label: it ? "Fertig" : "Anlegen", cls: "primary", onClick: save2 }
@@ -12231,7 +12329,7 @@ function roomListDlg() {
       floorId = tr.dataset.floor;
       fit();
       render();
-      const it = F().items.find((x) => x.id === tr.dataset.id);
+      const it = F2().items.find((x) => x.id === tr.dataset.id);
       if (it) roomDlg(it);
       return;
     }
@@ -12250,10 +12348,10 @@ function roomListDlg() {
   });
 }
 function setSearch(rm, n) {
-  const fl = F(), label = roomLabel(rm) || "Raum";
+  const fl = F2(), label = roomLabel(rm) || "Raum";
   commit((e) => {
     var _a3;
-    const x = F().items.find((y) => y.id === rm.id);
+    const x = F2().items.find((y) => y.id === rm.id);
     if (!x) return;
     const t = (((_a3 = x.search) == null ? void 0 : _a3.t) || []).slice(0, n);
     while (t.length < n) t.push(Date.now());
@@ -12312,6 +12410,7 @@ var locLayer;
 var planLayer;
 var hydLayer;
 var afsLayer;
+var foerderLayer;
 var imgLayer = null;
 var inited2 = false;
 var tool2 = "select";
@@ -12416,6 +12515,10 @@ function init3() {
   planLayer = L.layerGroup().addTo(map);
   map.createPane("hyd").style.zIndex = 380;
   hydLayer = L.layerGroup().addTo(map);
+  foerderLayer = L.layerGroup().addTo(map);
+  initFoerder(() => {
+    if (inited2 && !S.view) drawFoerder(L, foerderLayer);
+  });
   afsLayer = L.layerGroup().addTo(map);
   window.addEventListener("lk:afs", () => {
     if (inited2) drawAfs(L, afsLayer);
@@ -13021,6 +13124,8 @@ function render2() {
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
   for (const o of objs) drawObj(eff(o));
+  if (S.view) foerderLayer.clearLayers();
+  else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
   planLayer.clearLayers();
   for (const p of plans()) if (p.ll) {
@@ -13491,7 +13596,7 @@ function buildControls() {
 function layerDlg() {
   var _a3;
   const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("") + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div><h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>` + (S.e.map.image ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
-         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a3 = S.e.map.image.opacity) != null ? _a3 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten aus OpenStreetMap anzeigen</label><div class="hint">Hydranten erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
+         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a3 = S.e.map.image.opacity) != null ? _a3 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten aus OpenStreetMap anzeigen</label><div class="hint">Hydranten erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
   const sh = sheet({ title: "Kartenansicht", body });
   sh.body.addEventListener("click", (e) => {
     var _a4, _b2;
@@ -13514,6 +13619,7 @@ function layerDlg() {
   sh.body.addEventListener("change", (e) => {
     if (e.target.name === "labels") prefs.showLabels = e.target.checked;
     if (e.target.name === "times") prefs.showTimes = e.target.checked;
+    if (e.target.name === "foerder") prefs.foerder = e.target.checked;
     if (e.target.name === "hydrants") {
       prefs.hydrants = e.target.checked;
       savePrefs();
@@ -14530,13 +14636,13 @@ function renderWx() {
     el2.innerHTML = `<span class="hi-muted">${loading2 ? "Wetter wird geladen…" : "Wetter nicht verfügbar – antippen zum Laden"}</span>`;
     return;
   }
-  const num2 = (v) => String(v).replace(".", ",");
+  const num3 = (v) => String(v).replace(".", ",");
   const al = (_a3 = wx.alerts) == null ? void 0 : _a3[0];
   const next = (wx.hours || []).find((h) => h.t > Date.now() + 2 * 36e5);
   el2.innerHTML = `${windArrow(52, c.wdir)}
-    <div class="hi-wx-main"><b>${c.temp != null ? num2(c.temp) + " °C" : "–"}${c.cond ? ` <small>${esc(c.cond)}</small>` : ""}</b>
+    <div class="hi-wx-main"><b>${c.temp != null ? num3(c.temp) + " °C" : "–"}${c.cond ? ` <small>${esc(c.cond)}</small>` : ""}</b>
       <span>Wind aus ${dirName2(c.wdir)} ${(_b2 = c.wspd) != null ? _b2 : "–"} km/h (Bft ${(_c = bft(c.wspd)) != null ? _c : "–"})${c.gust ? `, Böen ${c.gust}` : ""}</span>
-      <span class="hi-muted">${c.hum != null ? `Feuchte ${c.hum} % · ` : ""}${next ? `um ${fmtTime(next.t)} ${next.temp != null ? num2(next.temp) + " °C" : ""}${next.pp ? `, Regen ${next.pp} %` : ""} · ` : ""}Stand ${fmtTime(wx.obs || wx.t)}${loading2 ? " · lädt…" : ""}</span>
+      <span class="hi-muted">${c.hum != null ? `Feuchte ${c.hum} % · ` : ""}${next ? `um ${fmtTime(next.t)} ${next.temp != null ? num3(next.temp) + " °C" : ""}${next.pp ? `, Regen ${next.pp} %` : ""} · ` : ""}Stand ${fmtTime(wx.obs || wx.t)}${loading2 ? " · lädt…" : ""}</span>
       ${al ? `<span class="hi-alert" style="--c:${SEV_COL[al.sev] || "#ff9500"}">⚠ ${esc(al.ev)}${wx.alerts.length > 1 ? ` (+${wx.alerts.length - 1})` : ""}</span>` : ""}</div>`;
 }
 
@@ -14875,7 +14981,7 @@ function dhdnToWgs([lat, lon]) {
   const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p);
   const s = 1 + 67e-7, as = RAD / 3600, rx = 0.202 * as, ry = 0.045 * as, rz = -2.455 * as;
   const X2 = 598.1 + s * (X - rz * Y + ry * Z), Y2 = 73.7 + s * (rz * X + Y - rx * Z), Z2 = 418.2 + s * (-ry * X + rx * Y + Z);
-  const A2 = 6378137, F2 = 1 / 298.257223563, E2 = F2 * (2 - F2), P = Math.hypot(X2, Y2);
+  const A2 = 6378137, F3 = 1 / 298.257223563, E2 = F3 * (2 - F3), P = Math.hypot(X2, Y2);
   let la = Math.atan2(Z2, P * (1 - E2));
   for (let i2 = 0; i2 < 6; i2++) {
     const n = A2 / Math.sqrt(1 - E2 * Math.sin(la) ** 2);
@@ -14884,7 +14990,7 @@ function dhdnToWgs([lat, lon]) {
   return [la / RAD, Math.atan2(Y2, X2) / RAD];
 }
 var inDE = ([la, lo]) => la > 47 && la < 55.2 && lo > 5.5 && lo < 15.5;
-function num(s) {
+function num2(s) {
   s = s.replace(/[oO]/g, "0").replace(/[lI|]/g, "1").replace(/\s/g, "");
   if (/^\d{1,3}([.,]\d{3}){2,}([.,]\d{1,3})?$/.test(s)) {
     const m = s.match(/^(.*?)([.,]\d{1,3})?$/);
@@ -14895,7 +15001,7 @@ function num(s) {
 }
 function parseKoord(text) {
   const t = String(text || "");
-  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num).filter((n) => isFinite(n));
+  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num2).filter((n) => isFinite(n));
   const dec = nums.filter((n) => n % 1 !== 0 && n > 5 && n < 56);
   if (dec.length >= 2) {
     let [a, b] = dec;
@@ -15466,12 +15572,12 @@ function renderWaiting() {
   if (waiting.length) window.dispatchEvent(new Event("lk:alarm"));
   let box = document.getElementById("fe2Bar");
   if (!box) {
-    const bar = document.getElementById("unitBar");
-    if (!bar) return;
+    const bar2 = document.getElementById("unitBar");
+    if (!bar2) return;
     box = document.createElement("div");
     box.id = "fe2Bar";
     box.className = "fe2-bar";
-    bar.after(box);
+    bar2.after(box);
     box.addEventListener("click", onWaitingClick);
   }
   box.innerHTML = waiting.map((w) => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm2(w.at)}</span>
@@ -15774,7 +15880,7 @@ async function connectUnit() {
       uerr = "";
       retryN = 0;
       clearTimeout(retryT);
-      track();
+      track2();
       render4();
     } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT") fail(s === "TIMED_OUT" ? "Live-Verbindung: Zeitüberschreitung" : "Live-Verbindung: " + ((err == null ? void 0 : err.message) ? sbError(err) : "getrennt"));
   });
@@ -15901,7 +16007,7 @@ function lostAccess() {
     app.home();
   }
 }
-function track() {
+function track2() {
   var _a3, _b2;
   if (!chU || ustate !== "ok") return;
   chU.track({ uid: myUid(), name: myName(), role: U().role, room: ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
@@ -15939,7 +16045,7 @@ function setActive(a, u) {
   prefs.unitActive = { a, u };
   savePrefs();
   render4();
-  track();
+  track2();
   window.dispatchEvent(new Event("lk:unit"));
   if (!a && vehicleActive()) {
     stopVehicle(`Die AFS-Lage „${(prev2 == null ? void 0 : prev2.title) || ""}“ wurde beendet`);
@@ -16054,7 +16160,7 @@ async function announceName() {
   if (sb3 && ((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() }).then(() => {
   }, () => {
   });
-  track();
+  track2();
   notifyMembers();
   pushAccPrefs();
 }
@@ -16227,7 +16333,7 @@ async function endForAll() {
   await beforeEnd(room2);
   if (await writeActive(null)) {
     if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U().id });
-    await sb3.from("lk_items").delete().eq("unit", U().id).eq("room", room2);
+    await sb3.from("lk_items").delete().eq("unit", U().id).in("room", [room2, room2 + ":fs"]);
     notifyMembers();
     toast(`Einsatz „${t}“ beendet`);
     app.home();
@@ -16322,7 +16428,7 @@ function nameDlg() {
     prefs.devName = v;
     savePrefs();
     if (sb3 && U()) await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() });
-    track();
+    track2();
     notifyMembers();
     unitDlg();
   });
@@ -16885,7 +16991,7 @@ function loginDlg(force = false) {
 }
 function render4() {
   var _a3, _b2, _c, _d, _e, _f;
-  const bar = $("#unitBar"), tag = $("#hostTag");
+  const bar2 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
   if (chip) {
@@ -16894,9 +17000,9 @@ function render4() {
     const sub = [vsub, ((_b2 = U()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U().name)} · ${label}` : label].filter(Boolean).join(" · ");
     chip.innerHTML = `<div class="unit-show">${((_c = U()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
-  if (bar) {
-    bar.innerHTML = ((_d = U()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
-    bar.hidden = !bar.innerHTML;
+  if (bar2) {
+    bar2.innerHTML = ((_d = U()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
+    bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
     const inUnit = active && ((_f = (_e = S.e) == null ? void 0 : _e.sync) == null ? void 0 : _f.room) === active.room;
@@ -17192,7 +17298,7 @@ async function feedbackList() {
   if (!st.reader) return toast("Rückmeldungen sind nur auf den Empfänger-Geräten sichtbar");
   let rows = [], show2 = "open", bad = 0;
   const sh = sheet({ title: "Rückmeldungen", wide: true, body: '<div class="hint">Wird geladen…</div>' });
-  async function load2() {
+  async function load3() {
     try {
       const sb4 = await api();
       const { data, error } = await sb4.rpc("lk_fb_list", { p_unit: unitId2() });
@@ -17256,7 +17362,7 @@ async function feedbackList() {
       toast(sbError(err), 5e3);
     }
   });
-  load2();
+  load3();
 }
 function initFeedback(ver) {
   version = ver;
@@ -17284,7 +17390,7 @@ function showHome() {
   S.e = null;
   S.view = null;
   document.body.classList.remove("afs");
-  track();
+  track2();
   render4();
   refreshPreview();
   const list = listEinsaetze();
@@ -17497,7 +17603,7 @@ function openEinsatz(id, fresh = false) {
   document.body.classList.toggle("afs", !!e.afs);
   if (e.afs) startAfs(e);
   startRecording();
-  track();
+  track2();
   render4();
   autoSearch = !!e.ort;
 }
@@ -18251,7 +18357,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "103";
+var APP_VERSION = "106";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
