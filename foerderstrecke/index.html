@@ -43,9 +43,17 @@
       <div class="draw" id="drawBar"></div>
     </div>
     <button id="sum" aria-label="Wassermenge und Leitung ändern"></button>
-    <div id="side"><div id="profPane"></div><div id="matPane"></div></div>
+    <div id="side"><div id="profPane"></div><div id="matPane"></div><div id="teamPane"></div></div>
   </main>
-  <nav class="tabs" id="tabs"><button data-t="map">Karte</button><button data-t="prof">Profil</button><button data-t="mat">Material</button></nav>
+  <nav class="tabs" id="tabs"><button data-t="map">Karte</button><button data-t="prof">Profil</button><button data-t="mat">Material</button><button data-t="team">Aufbau</button></nav>
+</section>
+
+<section id="pump">
+  <header class="bar">
+    <button class="ib" id="pumpBack" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+    <div class="rt" id="pumpTitle"></div>
+  </header>
+  <div class="scroll" id="pumpBody"></div>
 </section>
 
 <div id="sheets"></div>
