@@ -4,6 +4,7 @@ import { S, commit, hooks } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
+import { foerderCount, waterSec, isWater, waterBox, openWater, dropFromRoutes } from './foerder.js';
 
 export const STATUS = {
   anfahrt: { name: 'Anfahrt', color: '#8a8f98' },
@@ -439,6 +440,7 @@ export function renderRadio() {
       if (drag?.moved) return;
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'addsec') return editSection(null);
+      if (a === 'water') return openWater();
       if (a === 'png') return exportRadio();
       if (a === 'el') return editEL();
       if (a === 'addunit') return editForce(null, { status: 'anfahrt' });
@@ -453,7 +455,7 @@ export function renderRadio() {
   const pool = poolItems();
   v.innerHTML = `<div class="page wide radio-page">
     <div class="page-head"><h2>Funkskizze &amp; Einsatzabschnitte</h2>
-      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
+      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button>${foerderCount() && !waterSec(e) ? '<button class="btn" data-a="water">Wasserförderung</button>' : ''}<button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
     <div class="radio-grid">
       <aside class="pool" data-drop="pool:">
         <div class="pool-head"><b>Alarmierte Mittel</b><span class="badge">${pool.length}</span><button class="btn small" data-a="addunit">+ Fahrzeug</button></div>
@@ -521,16 +523,21 @@ function assign(key, target) {
   const sec = t === 'pool' ? null : t === 'el' ? 'el' : tid;
   if (k === 'map') { if (!sec) return; id = importOne(id); k = 'force'; }
   commit(e => {
-    const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
-    const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
-    if (f.at) detachLeader(e, f);
-    const prev = f.sec;
-    f.sec = sec;
-    if (isLeader(f)) setSectionLead(e, f, prev, sec);
-    if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
-    else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
-    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
+    const f = (e.forces || []).find(x => x.id === id); if (f) setSec(e, f, sec);
   });
+}
+// Einheit einem Abschnitt zuordnen (sec = null: zurück zu „Alarmierte Mittel“)
+function setSec(e, f, sec) {
+  if ((f.sec || null) === sec) return;
+  const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
+  if (f.at) detachLeader(e, f);
+  const prev = f.sec;
+  if (prev && prev === waterSec(e)?.id) dropFromRoutes(f);   // betreibt auch keine Pumpe mehr
+  f.sec = sec;
+  if (isLeader(f)) setSectionLead(e, f, prev, sec);
+  if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
+  else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
 }
 
 // Funkskizze: Führungskraft auf einen Abschnitt (bzw. die Einsatzleitung) gezogen → leitet ihn.
@@ -648,6 +655,11 @@ export function editSection(id, after) {
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || '')}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || '')}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map(c => `<label class="sw ${c === s.color ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? 'checked' : ''}></label>`).join('')}</div></label>`;
+  // Fahrzeuge direkt im Abschnitt zuordnen (Bereitstellungsräume laufen über die Karte)
+  const units = s.br ? [] : (e.forces || []).filter(f => f.status !== 'ab' && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), 'de', { numeric: true }));
+  const water = !!id && isWater(s);      // dort geht es vor allem um die Fahrzeuge: oben anzeigen
+  if (!s.br) body.insertAdjacentHTML(water ? 'afterbegin' : 'beforeend', `<div class="sec-units"><b>Fahrzeuge in diesem Abschnitt</b>${units.map(f => `<label class="check"><input type="checkbox" name="unit" value="${esc(f.id)}" ${id && f.sec === id ? 'checked' : ''}> <span>${esc(forceLabel(f))}${f.sec && f.sec !== id && secName(f.sec) ? ` <small>zurzeit ${esc(secName(f.sec))}</small>` : ''}</span></label>`).join('') || '<div class="hint">Noch keine Fahrzeuge im Einsatz erfasst.</div>'}</div>`);
+  if (water) body.firstElementChild.after(waterBox());
   body.addEventListener('change', ev => { if (ev.target.name === 'color') body.querySelectorAll('.sw').forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); });
   const buttons = [{ label: 'Abbrechen' }, { label: id ? 'Speichern' : 'Anlegen', cls: 'primary', onClick: () => {
     const d = new FormData(body);
@@ -661,6 +673,11 @@ export function editSection(id, after) {
       if (x.leiter !== was) delete x.leiterF;   // von Hand geändert
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
       logLead(ev, x, false, was, x.leiter);
+      const on = new Set(d.getAll('unit'));
+      for (const u of units) {
+        const f = (ev.forces || []).find(y => y.id === u.id), was = !!id && u.sec === id; if (!f || on.has(u.id) === was) continue;   // nur, was hier geändert wurde
+        if (!was) setSec(ev, f, nid); else if (f.sec === id) setSec(ev, f, null);
+      }
     });
     after?.(nid);
   } }];

@@ -5,7 +5,7 @@
 // Eingebaute Pumpen zählen nicht mit. Was die Liste nicht nennt, ist 0.
 const L = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
 const NORM = {
-  'LF 10': L(14, 0, 1), 'HLF 10': L(14, 0, 1), 'LF 20': L(14, 0, 1), 'HLF 20': L(14, 0, 1), 'LF 20 KatS': L(30, 1, 1, 3), MLF: L(10, 0, 1),
+  'LF 10': L(14, 0, 1), 'HLF 10': L(14, 0, 1), 'LF 20': L(14, 0, 1), 'HLF 20': L(14, 0, 1), 'LF 20 KatS': L(30, 1, 1, 3), 'LF KatS': L(30, 1, 1, 3), MLF: L(10, 0, 1),
   TSF: L(10, 1, 1), 'TSF-W': L(10, 1, 1), 'TSF-L': L(10, 1, 1), 'GW-TS': L(6, 1), TSA: L(8, 1),
   'TLF 2000': L(4), 'TLF 2000 St': L(8), 'TLF 3000': L(6), 'TLF 3000 St': L(10), 'TLF 4000': L(6)   // St = mit Staffelkabine
 };

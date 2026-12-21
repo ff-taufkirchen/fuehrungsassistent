@@ -11,9 +11,18 @@ test('Funkrufnamen', () => {
 test('Plätze, Abstände, Schläuche', () => {
   const s = T.slots(route()); assert.deepEqual(s.map(x => x.k), ['0', '1', '2', 'e']); assert.deepEqual(s.map(x => x.hoses), [40, 40, 20, 0]); assert.equal(s[3].pin, 4); assert.equal(T.slots({}).length, 0);
 });
-test('Fahrzeug steht nur an einem Platz, wegfallende Pumpe', () => {
-  const r = route(); T.assign(r, '1', { id: 'a', name: 'Florian Taufkirchen 40/1' }); T.assign(r, '2', { name: 'Taufkirchen 40/1' }); assert.deepEqual(Object.keys(r.veh), ['2']);
-  T.assign(r, 'e', { name: 'Florian Velden 40/1' }); r.calc.pumps.length = 2; assert.equal(T.prune(r).length, 1); assert.equal(r.veh.x.length, 1); assert.equal(r.veh.e.length, 1); assert.ok(!r.veh['2']);
+test('Ein Fahrzeug darf mehrere Pumpen betreiben, Pumpen brauchen kein festes Fahrzeug', () => {
+  const r = route(), ab = { name: 'Taufkirchen 58/1' }; T.assign(r, 'x', ab); assert.deepEqual(T.crewOf(r).list[0].ks, []);
+  T.assign(r, '0', ab); T.assign(r, '2', ab); T.assign(r, '2', ab); T.assign(r, 'x', ab); assert.deepEqual(Object.keys(r.veh), ['0', '2']); assert.deepEqual(T.crewOf(r).list.map(v => v.ks), [['0', '2']]);
+  r.calc.pumps.length = 2; assert.equal(T.prune(r).length, 1); assert.deepEqual(Object.keys(r.veh), ['0']);
+  T.unassign(r, ab, '0'); assert.deepEqual(Object.keys(r.veh), ['x']); T.unassign(r, ab); assert.deepEqual(r.veh, {});
+});
+test('Abschnitt im FA und Fahrzeuge der Strecke sind dasselbe', () => {
+  const S = [{ id: 'q', name: 'Wasserförderung' }], F = [{ id: 'a', name: 'A 1/1', sec: 'q', status: 'anfahrt' }, { id: 'b', name: 'B 40/1', sec: 'ea', fs: 1, status: 'anfahrt' }, { id: 'c', name: 'KBM', person: true, sec: 'q' }], r = route(); T.assign(r, '0', { id: 'b', name: 'B 40/1' });
+  assert.deepEqual(T.crewOf(r, F, S, [r]).list.map(v => v.id), ['a']);                                // a hineingezogen, b im FA herausgezogen
+  T.toForces(F, S, [r]); assert.equal(F[1].sec, 'ea'); T.toForces(F, S, [r], { add: [{ id: 'b' }] }); assert.equal(F[1].sec, 'q');
+  T.toForces(F, S, [r], { del: [{ id: 'a' }] }); assert.equal(F[0].sec, null);
+  F[0].sec = 'q'; const c = T.crewOf(r, F, S, [r, { ...route(), id: 'r2' }]); assert.deepEqual([c.list.length, c.free.length], [1, 1]);   // zwei Strecken: Mensch entscheidet
 });
 test('Stand des Aufbaus und verschobene Pumpe', () => {
   const marks = { 0: { p: 1, l: 1, m: 0 }, 1: { p: 1, m: 300 }, e: { p: 1, w: 1, m: 1000 } };
@@ -21,14 +30,14 @@ test('Stand des Aufbaus und verschobene Pumpe', () => {
 });
 test('Beladung', () => {
   const r = route(); T.assign(r, '0', { name: 'Florian Taufkirchen 40/1' }); T.assign(r, 'x', { name: 'Florian Velden 58/1' });
-  const c = T.compare(r, { hoses: 50, spareHoses: 6, pumps: 3, sparePumps: 1, valves: 3, bridges: 0 }, [{ name: 'Taufkirchen 40/1', b: 14, p: 1 }, { name: 'Florian Velden 58/1' }]);
+  const c = T.compare(T.crewOf(r).list, { hoses: 50, spareHoses: 6, pumps: 3, sparePumps: 1, valves: 3, bridges: 0 }, [{ name: 'Taufkirchen 40/1', b: 14, p: 1 }, { name: 'Florian Velden 58/1' }]);
   assert.deepEqual(c.rows.map(x => [x.k, x.need, x.have, x.miss]), [['b', 56, 14, 42], ['p', 4, 1, 3], ['d', 3, 0, 3]]); assert.equal(c.unknown.length, 1);
 });
 test('Abschnitt in den Kräften', () => {
-  const F = [{ id: 'a', name: 'Florian Taufkirchen 40/1', typ: 'LF 20', status: 'anfahrt', sec: null }, { id: 'b', name: 'Florian Velden 40/1', status: 'vorort', sec: 'ea1' }, { id: 'c', name: 'Florian Dorfen 1/1', status: 'vorort', sec: null }], S = [{ id: 'ea1', name: 'EA 1' }], r = { ...route(), ea: 1 };
-  assert.deepEqual(T.toForces(F, S, [{ ...r, ea: 0 }]), []); assert.deepEqual(T.toForces(F, S, [r]), []); assert.equal(S.length, 1);
+  const F = [{ id: 'a', name: 'Florian Taufkirchen 40/1', typ: 'LF 20', status: 'anfahrt', sec: null }, { id: 'b', name: 'Florian Velden 40/1', status: 'vorort', sec: 'ea1' }, { id: 'c', name: 'Florian Dorfen 1/1', status: 'vorort', sec: null }], S = [{ id: 'ea1', name: 'EA 1' }], r = route();
+  assert.deepEqual(T.toForces(F, S, [r]), []); assert.equal(S.length, 1);
   T.assign(r, '0', { id: 'a', name: 'x' }); T.assign(r, '1', { name: 'Velden 40/1' });
-  assert.equal(T.toForces(F, S, [r], [{ rid: 'r', k: '0' }]).length, 4); assert.equal(S.length, 2); assert.deepEqual(F.map(f => f.sec), ['wasserf', 'wasserf', null]); assert.deepEqual(F.map(f => f.status), ['einsatz', 'vorort', 'vorort']);
+  assert.equal(T.toForces(F, S, [r], { stands: [{ rid: 'r', k: '0' }] }).length, 4); assert.equal(S.length, 2); assert.deepEqual(F.map(f => f.sec), ['wasserf', 'wasserf', null]); assert.deepEqual(F.map(f => f.status), ['einsatz', 'vorort', 'vorort']);
   assert.deepEqual(T.toForces(F, S, [r]), []);                       // nichts doppelt
   F[2].sec = 'wasserf'; T.unassign(r, { id: 'a' }); T.toForces(F, S, [r]); assert.deepEqual(F.map(f => f.sec), [null, 'wasserf', 'wasserf']);   // von Hand Zugeordnetes bleibt
 });

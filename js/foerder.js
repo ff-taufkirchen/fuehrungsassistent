@@ -1,23 +1,25 @@
-// Förderstrecken auf der Lagekarte (nur Anzeige). Geplant werden sie in der eigenen App unter foerderstrecke/.
+// Förderstrecken auf der Lagekarte und Abschnitt „Wasserförderung“. Geplant werden sie in der eigenen App unter foerderstrecke/.
 // Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (fs:<Strecke>, fp:<Strecke>:<Pumpe> = Stand des Aufbaus), Live-Hinweis lk:<room>:fs.
 // Eine Kopie liegt in e.fs, damit die Strecke auch offline und nach Einsatzende auf der Karte bleibt.
-import { S, prefs, saveEinsatz, onChange } from './state.js';
-import { sheet, esc, fmtTime } from './util.js';
+import { S, prefs, saveEinsatz, onChange, commit } from './state.js';
+import { sheet, esc, fmtTime, toast, uid } from './util.js';
 import { api, dropChannel } from './sync.js';
 import * as E2E from './e2e.js';
-import { slots, moved, progress, vehLabel, allVeh } from '../foerderstrecke/js/team.js';
+import { editSection, renderRadio } from './kraefte.js';
+import { slots, slotName, moved, progress, vehLabel, allVeh, sameVeh, crewOf, secOf, assign, unassign, SEC } from '../foerderstrecke/js/team.js';
 import { slice } from '../foerderstrecke/js/calc.js';
 
 let F = null;      // { eid, room, ch, list: Map id → { u, data }, busy }
 let redraw = () => {};
-export function initFoerder(fn) {
-  redraw = fn;
+export function initFoerder(fn) { redraw = fn; fn(); }
+// Gleich beim Start, nicht erst mit der Lagekarte: Funkskizze und Kräfte brauchen die Strecken auch
+setTimeout(() => {
   onChange(track);
   setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30e3);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
   window.addEventListener('online', load);
   track();
-}
+});
 function track() {
   const e = S.e, room = (prefs.unit?.id && e?.sync?.room) || null;
   if ((F?.eid || null) === (e?.id || null) && (F?.room || null) === room) return;
@@ -43,7 +45,7 @@ async function load() {
       for (const x of (await E2E.openRows(r.data)).rows) if (x.data) { f.list.set(x.id, { u: x.u, data: x.data }); ch = true; }
     }
     if (F !== f || !ch || S.e?.id !== f.eid) return;
-    S.e.fs = Object.fromEntries(f.list); saveEinsatz(S.e); redraw();
+    S.e.fs = Object.fromEntries(f.list); saveEinsatz(S.e); redraw(); renderRadio();
   } catch { /* offline: nächster Versuch in 30 s */ } finally { f.busy = false; }
 }
 
@@ -67,15 +69,67 @@ export function drawFoerder(L, layer) {
     if (r.calc) r.calc.pumps.forEach((p, i) => mk(p.ll, (p.bad ? 'bad' : i ? '' : 'w') + st(i), i + 1)); else mk(r.pts[0], 'w', '');
   }
 }
+// ---------------------------------------------------------------- Abschnitt „Wasserförderung“
+// Wer im Abschnitt steht, gehört zur Strecke (f.sec, wie jede Zuordnung). An der Strecke selbst steht nur, wer welche Pumpe betreibt (r.veh).
+export const waterSec = e => secOf(e?.sections);
+export const isWater = s => !!secOf([s]);
+export function openWater() {
+  if (!waterSec(S.e)) commit(e => { (e.sections ||= []).push({ id: 'wasserf', t: Date.now(), name: SEC, leiter: '', funk: '', auftrag: 'Wasserförderung über lange Schlauchstrecke', color: '#00a3a3' }); e.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${SEC}“ gebildet` }); });
+  editSection(waterSec(S.e).id);
+}
+export function waterBox() {
+  const b = document.createElement('div'), l = routes(); if (!l.length) return b;
+  b.className = 'sec-units'; b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i) => `<button type="button" class="btn" data-r="${i}">${esc(r.name || 'Förderstrecke')}: Pumpen und Stand</button>`).join('')}`;
+  b.addEventListener('click', e => { const i = e.target.closest('[data-r]')?.dataset.r; if (i) infoDlg(l[i]); });
+  return b;
+}
+const crew = r => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
+const canWrite = () => !!F?.room && prefs.unit?.role !== 'guest';
+// Strecke ändern: neuesten Stand holen, ändern, zurückschreiben
+let chain = Promise.resolve();      // nacheinander, sonst überschreiben sich zwei Änderungen derselben Strecke
+const patchRoute = (id, fn) => (chain = chain.then(() => writeRoute(id, fn)));
+async function writeRoute(id, fn) {
+  const f = F, key = 'fs:' + id;
+  try {
+    const sb = await api(), q = await sb.from('lk_items').select('id,data,u,deleted').eq('room', f.room + ':fs').eq('id', key);
+    if (q.error) throw q.error;
+    if (!q.data[0] || q.data[0].deleted) throw new Error('Strecke gibt es nicht mehr');
+    const x = (await E2E.openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {}); fn(data);
+    if (JSON.stringify(data.veh || {}) === was) return true;
+    const u = Math.max(Date.now(), x.u + 1); data.updated = u;
+    const { error } = await sb.from('lk_items').upsert([{ unit: prefs.unit.id, room: f.room + ':fs', id: key, kind: 'fs', data: await E2E.seal(data), u, deleted: false }]);
+    if (error) throw error;
+    f.list.set(key, { u, data }); f.ch?.send({ type: 'broadcast', event: 'm', payload: { t: u } })?.catch?.(() => {});
+    if (F === f && S.e?.id === f.eid) { S.e.fs = Object.fromEntries(f.list); saveEinsatz(S.e); redraw(); }
+    return true;
+  } catch (err) { console.warn('Förderstrecke', err); return false; }
+}
+// Ein aus dem Abschnitt genommenes Fahrzeug betreibt auch keine Pumpe mehr
+export function dropFromRoutes(f) {
+  const v = { id: f.id, name: f.name }; if (!canWrite()) return;
+  for (const r of routes()) if (allVeh(r).some(x => sameVeh(x, v))) patchRoute(r.id, d => unassign(d, v));
+}
+function pumpDlg(r, k) {
+  const l = crew(r).list, b = document.createElement('div');
+  b.innerHTML = l.map((v, i) => `<label class="check"><input type="checkbox" value="${i}" ${v.ks.includes(k) ? 'checked' : ''}> <span>${esc(vehLabel(v))}${v.ks.filter(x => x !== k).length ? ` <small>auch ${v.ks.filter(x => x !== k).map(x => slotName(r, x)).join(', ')}</small>` : ''}</span></label>`).join('') || `<p>Im Abschnitt „${SEC}“ ist noch kein Fahrzeug.</p>`;
+  b.insertAdjacentHTML('beforeend', '<div class="hint">Ein Fahrzeug darf mehrere Pumpen betreiben. Die Angabe ist freiwillig.</div>');
+  sheet({ title: `${slotName(r, k)}: betrieben von`, body: b, buttons: [{ label: 'Abbrechen', onClick: () => { infoDlg(r); } }, { label: 'Speichern', cls: 'primary', onClick: async () => {
+    const on = [...b.querySelectorAll('input:checked')].map(i => +i.value);
+    if (!await patchRoute(r.id, d => l.forEach((v, i) => { if (on.includes(i)) assign(d, k, v); else if (v.ks.includes(k)) unassign(d, v, k); }))) { toast('Nicht gespeichert: keine Verbindung zum Server', 4000); return false; }
+    const n = routes().find(x => x.id === r.id); if (n) infoDlg(n);
+  } }] });
+}
 function infoDlg(r) {
   const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
-  sheet({ title: r.name || 'Förderstrecke', body: c ? `
+  const l = c ? crew(r).list : [], ed = canWrite() && c;
+  const s = sheet({ title: r.name || 'Förderstrecke', body: c ? `
     ${c.ok ? '' : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
     <table class="fs-tab">${kv('Länge', num(c.len) + ' m')}${kv('Wassermenge', num(r.opt.q) + ' l/min')}${kv('Leitung', r.opt.lines === 2 ? 'Doppelleitung B' : 'einfache B-Leitung')}
       ${kv('Pumpen PFPN 10-1000', num(c.pumps.length * c.perSite))}${kv('B-Schläuche', num(c.hoses))}${kv('Druck an der Einsatzstelle', bar(c.end))}${kv('Aufbau', `${g.p} von ${g.n} Pumpen stehen, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
-    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Fahrzeug</th><th>Stand</th></tr>${slots(r).map(s => { const m = mark(s.k), mv = moved(s, m);
-      return `<tr><td>${s.k === 'e' ? 'Einsatzstelle' : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? 'Entnahme' : bar(s.pin)}${s.pout ? ' / ' + bar(s.pout) : ''}</td><td>${((r.veh || {})[s.k] || []).map(v => esc(vehLabel(v))).join('<br>') || '–'}</td><td>${[m.p && (mv ? 'Standort geändert' : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join('<br>') || '–'}</td></tr>`; }).join('')}</table>
-    ${allVeh(r).some(v => v.k === 'x') ? `<p>Material und Leitungsbau: ${r.veh.x.map(v => esc(vehLabel(v))).join(', ')}</p>` : ''}
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map(s => { const m = mark(s.k), mv = moved(s, m);
+      return `<tr><td>${s.k === 'e' ? 'Einsatzstelle' : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? 'Entnahme' : bar(s.pin)}${s.pout ? ' / ' + bar(s.pout) : ''}</td><td>${((t = l.filter(v => v.ks.includes(s.k)).map(v => esc(v.name || v.typ)).join('<br>')) => (ed ? `<button class="btn small" data-p="${s.k}">${t || 'festlegen'}</button>` : t || '–'))()}</td><td>${[m.p && (mv ? 'Standort geändert' : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join('<br>') || '–'}</td></tr>`; }).join('')}</table>
+    <p><b>Fahrzeuge der Strecke:</b> ${l.map(v => esc(vehLabel(v))).join(', ') || 'noch keine'}</p>
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>`
-    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>' });
+    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>', buttons: S.view ? [] : [{ label: 'Fahrzeuge zuordnen', cls: 'primary', onClick: () => { openWater(); } }] });
+  s.body.addEventListener('click', e => { const k = e.target.closest('[data-p]')?.dataset.p; if (k != null) { s.close(); pumpDlg(r, k); } });
 }
