@@ -609,17 +609,17 @@ async function makeDoc(title, { landscape = false } = {}) {
   doc.setTitle(safe(title));
   doc.setCreator("Führungsassistent");
   doc.setProducer("Führungsassistent");
-  const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+  const R2 = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
   const C = { ink: rgb(0.06, 0.11, 0.18), mut: rgb(0.38, 0.43, 0.5), line: rgb(0.82, 0.85, 0.89), navy: rgb(27 / 255, 51 / 255, 96 / 255), red: rgb(200 / 255, 16 / 255, 46 / 255), zebra: rgb(0.96, 0.97, 0.98), white: rgb(1, 1, 1) };
   const PW = landscape ? 841.89 : 595.28, PH = landscape ? 595.28 : 841.89, ML = 36, MR = 36, CW = PW - ML - MR, TOP = PH - 70, BOT = 46;
   const e = S.e;
-  const D = { doc, R, B, C, PW, PH, ML, CW, page: null, y: 0, pages: [] };
+  const D = { doc, R: R2, B, C, PW, PH, ML, CW, page: null, y: 0, pages: [] };
   D.newPage = () => {
     D.page = doc.addPage([PW, PH]);
     D.pages.push(D.page);
     D.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C.red });
     D.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C.navy });
-    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R, color: C.mut });
+    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R2, color: C.mut });
     D.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C.line });
     D.y = TOP;
   };
@@ -655,7 +655,7 @@ async function makeDoc(title, { landscape = false } = {}) {
     D.page.drawText(safe(text), { x: ML, y: D.y - 12, size: 12, font: B, color: C.navy });
     D.y -= 20;
   };
-  D.p = (text, { size = 9.5, font: font2 = R, color = C.ink, gap = 3 } = {}) => {
+  D.p = (text, { size = 9.5, font: font2 = R2, color = C.ink, gap = 3 } = {}) => {
     for (const l of D.wrap(text, font2, size, CW)) {
       D.need(size + gap);
       D.page.drawText(l, { x: ML, y: D.y - size, size, font: font2, color });
@@ -664,10 +664,10 @@ async function makeDoc(title, { landscape = false } = {}) {
   };
   D.kv = (rows, kw = 130) => {
     for (const [k, v] of rows) {
-      const lines = D.wrap(v || "–", R, 9.5, CW - kw);
+      const lines = D.wrap(v || "–", R2, 9.5, CW - kw);
       D.need(lines.length * 12.5 + 2);
       D.page.drawText(safe(k), { x: ML, y: D.y - 9.5, size: 9.5, font: B, color: C.mut });
-      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R, color: C.ink }));
+      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R2, color: C.ink }));
       D.y -= lines.length * 12.5 + 3;
     }
   };
@@ -686,7 +686,7 @@ async function makeDoc(title, { landscape = false } = {}) {
     };
     head();
     rows.forEach((r, ri) => {
-      const cl = r.map((v, i2) => D.wrap(v != null ? v : "", i2 === 0 ? B : R, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
+      const cl = r.map((v, i2) => D.wrap(v != null ? v : "", i2 === 0 ? B : R2, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
       if (D.y - rh < BOT) {
         D.newPage();
         head();
@@ -694,7 +694,7 @@ async function makeDoc(title, { landscape = false } = {}) {
       if (ri % 2) D.page.drawRectangle({ x: ML, y: D.y - rh, width: CW, height: rh, color: C.zebra });
       let x = ML;
       cl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R, color: C.ink }));
+        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R2, color: C.ink }));
         x += ws[i2];
       });
       D.page.drawLine({ start: { x: ML, y: D.y - rh }, end: { x: ML + CW, y: D.y - rh }, thickness: 0.4, color: C.line });
@@ -716,9 +716,9 @@ async function makeDoc(title, { landscape = false } = {}) {
   D.finish = async () => {
     const n = D.pages.length;
     D.pages.forEach((p, i2) => {
-      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R, color: C.mut });
+      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R2, color: C.mut });
       const s = `Seite ${i2 + 1} von ${n}`;
-      p.drawText(s, { x: PW - MR - R.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R, color: C.mut });
+      p.drawText(s, { x: PW - MR - R2.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R2, color: C.mut });
     });
     return new Blob([await doc.save()], { type: "application/pdf" });
   };
@@ -5201,6 +5201,60 @@ async function maybeSend(tick3 = false) {
 // js/foerder.js
 init_state();
 init_util();
+
+// foerderstrecke/js/calc.js
+var HOSE = 20;
+var R = 63710088e-1;
+var rad = (d) => d * Math.PI / 180;
+function meters2(a, b) {
+  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function cumLen(pts) {
+  const c = [0];
+  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
+  return c;
+}
+function pointAt(pts, cum, m) {
+  if (m <= 0) return pts[0];
+  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
+    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
+    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
+  }
+  return pts[pts.length - 1];
+}
+var stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
+function slice(pts, a, b) {
+  const c = cumLen(pts);
+  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
+}
+
+// foerderstrecke/js/team.js
+var vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
+function slots(r) {
+  const c = r.calc;
+  if (!c) return [];
+  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
+  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false });
+  return a.map((s, i2) => {
+    var _a3, _b2;
+    return {
+      ...s,
+      prev: a[i2 - 1] || null,
+      next: a[i2 + 1] || null,
+      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
+      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a3 = r.opt) == null ? void 0 : _a3.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
+    };
+  });
+}
+var allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
+var moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
+function progress(r, mark) {
+  const a = slots(r), on = (f) => a.filter((s) => mark(s.k)[f] && !(f === "p" && moved(s, mark(s.k)))).length;
+  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark(s.k).l).length };
+}
+
+// js/foerder.js
 var F = null;
 var redraw2 = () => {
 };
@@ -5263,32 +5317,46 @@ async function load() {
 }
 var num = (v) => Math.round(v).toLocaleString("de-DE");
 var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
-var foerderCount = () => (F == null ? void 0 : F.list.size) || 0;
+var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+var markOf = (r) => (k) => {
+  var _a3;
+  return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
+};
+var foerderCount = () => routes().length;
 function drawFoerder(L2, layer) {
   var _a3, _b2;
   layer.clearLayers();
   if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
   if (F.list.size) S.e.fs = Object.fromEntries(F.list);
-  for (const { data: r } of F.list.values()) {
+  for (const r of routes()) {
     if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
     const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L2.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
     ln("#fff", two ? 11 : 8, { opacity: 0.9 });
     ln("#0b63ce", two ? 8 : 5);
     if (two) ln("#fff", 2);
+    const sl = slots(r), mark = markOf(r), st2 = (i2) => {
+      const m = sl[i2] && mark(sl[i2].k);
+      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
+    };
+    for (const s of sl) if (s.next && mark(s.k).l) L2.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
     ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
     const mk = (ll, cls, t) => L2.marker(ll, { pane: "hyd", keyboard: false, icon: L2.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
-    mk(r.pts[r.pts.length - 1], "e", "");
-    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, p.bad ? "bad" : i2 ? "" : "w", i2 + 1));
+    mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
     else mk(r.pts[0], "w", "");
   }
 }
 function infoDlg(r) {
-  const c = r.calc, kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
   sheet({ title: r.name || "Förderstrecke", body: c ? `
     ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
     <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
-      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${kv("Druck an der Einsatzstelle", bar(c.end))}</table>
-    <table class="fs-tab"><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>${c.pumps.map((p, i2) => `<tr><td>${i2 + 1}</td><td>${num(p.m)}</td><td>${p.pin == null ? "Entnahme" : bar(p.pin)}</td><td>${bar(p.pout)}</td></tr>`).join("")}</table>
+      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${kv("Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen stehen, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Fahrzeug</th><th>Stand</th></tr>${slots(r).map((s) => {
+    const m = mark(s.k), mv = moved(s, m);
+    return `<tr><td>${s.k === "e" ? "Einsatzstelle" : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? "Entnahme" : bar(s.pin)}${s.pout ? " / " + bar(s.pout) : ""}</td><td>${((r.veh || {})[s.k] || []).map((v) => esc(vehLabel(v))).join("<br>") || "–"}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
+  }).join("")}</table>
+    ${allVeh(r).some((v) => v.k === "x") ? `<p>Material und Leitungsbau: ${r.veh.x.map((v) => esc(vehLabel(v))).join(", ")}</p>` : ""}
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>" });
 }
 
@@ -8904,7 +8972,7 @@ init_util();
 // js/gestures.js
 function attachGestures(el2, h) {
   const pts = /* @__PURE__ */ new Map();
-  let mode = null, start = null, moved = false, nav0 = null, strokeId = null;
+  let mode = null, start = null, moved2 = false, nav0 = null, strokeId = null;
   const pos = (e) => {
     const r = el2.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
@@ -8944,7 +9012,7 @@ function attachGestures(el2, h) {
     mode = "stroke";
     strokeId = e.pointerId;
     start = p;
-    moved = false;
+    moved2 = false;
     (_e = h.onStrokeStart) == null ? void 0 : _e.call(h, p, e);
   });
   el2.addEventListener("pointermove", (e) => {
@@ -8956,7 +9024,7 @@ function attachGestures(el2, h) {
     const p = pos(e);
     pts.set(e.pointerId, p);
     if (mode === "stroke" && e.pointerId === strokeId) {
-      if (!moved && Math.hypot(p[0] - start[0], p[1] - start[1]) > 6) moved = true;
+      if (!moved2 && Math.hypot(p[0] - start[0], p[1] - start[1]) > 6) moved2 = true;
       const evs = ((_b2 = e.getCoalescedEvents) == null ? void 0 : _b2.call(e)) || [];
       if (evs.length > 1) for (const ce of evs) (_c = h.onStrokeMove) == null ? void 0 : _c.call(h, pos(ce), e);
       else (_d = h.onStrokeMove) == null ? void 0 : _d.call(h, p, e);
@@ -8973,7 +9041,7 @@ function attachGestures(el2, h) {
     if (mode === "stroke" && e.pointerId === strokeId) {
       mode = null;
       if (cancel) (_a3 = h.onStrokeCancel) == null ? void 0 : _a3.call(h);
-      else (_b2 = h.onStrokeEnd) == null ? void 0 : _b2.call(h, p, !moved, e);
+      else (_b2 = h.onStrokeEnd) == null ? void 0 : _b2.call(h, p, !moved2, e);
     } else if (mode === "nav") {
       (_c = h.onNavEnd) == null ? void 0 : _c.call(h);
       if (pts.size) startNav();
@@ -9286,9 +9354,9 @@ onChange(shareSoon);
 window.addEventListener("lk:plans", shareSoon);
 window.addEventListener("lk:unit", shareSoon);
 function distM(a, b) {
-  const R = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+  const R2 = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
+  return 2 * R2 * Math.asin(Math.sqrt(x));
 }
 function einsatzPos(e = S.e) {
   const m = e == null ? void 0 : e.map;
@@ -10282,24 +10350,24 @@ function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
   const minL = Math.min(ci[0], ...bgs.map((c) => c[0])) - 20;
   bgs.push(...extraBg.filter((c) => c[0] < minL));
   const d2 = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2;
-  const R = new Uint8Array(N);
+  const R2 = new Uint8Array(N);
   for (let i2 = 0; i2 < N; i2++) {
     if (inner[i2]) {
-      R[i2] = 1;
+      R2[i2] = 1;
       continue;
     }
     if (!outer[i2] || !inside[i2]) continue;
     const dr = d2(i2, ci), db5 = Math.min(...bgs.map((c) => d2(i2, c)));
-    R[i2] = dr < db5 || pv && pv[i2] ? 1 : 0;
+    R2[i2] = dr < db5 || pv && pv[i2] ? 1 : 0;
   }
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i2 = y * w + x;
     if (inner[i2] || !outer[i2]) {
-      M[i2] = R[i2];
+      M[i2] = R2[i2];
       continue;
     }
     let s = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += R[i2 + dy * w + dx];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += R2[i2 + dy * w + dx];
     M[i2] = s >= 5 || M[i2] && F3[i2 * 3] < 75 ? 1 : 0;
   }
 }
@@ -10485,15 +10553,15 @@ function trace2(M, W, H2, s) {
   return pts;
 }
 async function detectRoom(bg, wx, wy) {
-  const R = await raster(bg), { W, H: H2 } = R;
+  const R2 = await raster(bg), { W, H: H2 } = R2;
   const pxm = W / bg.w;
   const px = Math.round((wx - bg.x) * pxm), py = Math.round((wy - bg.y) * H2 / bg.h);
   if (px < 0 || py < 0 || px >= W || py >= H2) return { error: "Außerhalb des Plans" };
   const r = Math.max(1, Math.min(6, Math.round(0.18 * pxm)));
-  let bar2 = R.grown.get(r);
+  let bar2 = R2.grown.get(r);
   if (!bar2) {
-    bar2 = dilate2(R.dark, W, H2, r);
-    R.grown.set(r, bar2);
+    bar2 = dilate2(R2.dark, W, H2, r);
+    R2.grown.set(r, bar2);
   }
   let s = py * W + px;
   if (bar2[s]) {
@@ -11005,10 +11073,10 @@ function renderPresFloors() {
   LABK = 1.35;
   const bb = fls.map(contentBounds), pad = 0.6;
   const gw = Math.max(...bb.map((b) => b[2] - b[0])) + pad * 2, gh = Math.max(...bb.map((b) => b[3] - b[1])) + pad * 2 + 0.9;
-  const R = box.getBoundingClientRect(), n = fls.length;
+  const R2 = box.getBoundingClientRect(), n = fls.length;
   let best = 1, bs = 0;
   for (let c = 1; c <= n; c++) {
-    const rows = Math.ceil(n / c), k = Math.min((R.width - 8 * (c + 1)) / c / gw, (R.height - 8 * (rows + 1)) / rows / gh);
+    const rows = Math.ceil(n / c), k = Math.min((R2.width - 8 * (c + 1)) / c / gw, (R2.height - 8 * (rows + 1)) / rows / gh);
     if (k > bs) {
       bs = k;
       best = c;
@@ -11666,7 +11734,7 @@ function raySeg(p, u, a, b) {
   return t >= -0.03 && t <= 1.03 ? s : null;
 }
 function integrate(existing, walls, scale) {
-  const R = Math.max(0.9, 30 / scale);
+  const R2 = Math.max(0.9, 30 / scale);
   const shared2 = (p) => walls.filter((w) => dist(w.a, p) < 1e-6 || dist(w.b, p) < 1e-6).length > 1;
   for (const w of walls) {
     for (const k of ["a", "b"]) {
@@ -11678,7 +11746,7 @@ function integrate(existing, walls, scale) {
         if (x === w) continue;
         if (Math.abs(cross(u, unit2(x))) < 0.2) continue;
         const sHit = raySeg(e, u, x.a, x.b);
-        if (sHit == null || Math.abs(sHit) > R) continue;
+        if (sHit == null || Math.abs(sHit) > R2) continue;
         if (dist(other, [e[0] + u[0] * sHit, e[1] + u[1] * sHit]) < 0.3) continue;
         if (!best || Math.abs(sHit) < Math.abs(best)) best = sHit;
       }
@@ -15027,7 +15095,7 @@ function parseKoord(text) {
 }
 var worker = null;
 var base = new URL("../vendor/tesseract/", import.meta.url).href;
-async function getWorker(progress) {
+async function getWorker(progress2) {
   if (worker) return worker;
   const T = (await import("../vendor/tesseract/tesseract.esm.min.js")).default;
   worker = await T.createWorker("deu", 1, {
@@ -15036,7 +15104,7 @@ async function getWorker(progress) {
     langPath: base + "lang/",
     gzip: true,
     workerBlobURL: false,
-    logger: (m) => progress == null ? void 0 : progress(m)
+    logger: (m) => progress2 == null ? void 0 : progress2(m)
   });
   await worker.setParameters({ preserve_interword_spaces: "1" });
   return worker;
@@ -15094,15 +15162,15 @@ function findPaper(full) {
   }
   if ((x1 - x0) * (y1 - y0) > n * 0.92) return null;
   const sc = full.width / gw, m = 1;
-  const R = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
-  R.w = Math.min(full.width, (x1 + 1 + m) * sc) - R.x;
-  R.h = Math.min(full.height, (y1 + 1 + m) * sc) - R.y;
-  R.inside = (fx, fy) => {
+  const R2 = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
+  R2.w = Math.min(full.width, (x1 + 1 + m) * sc) - R2.x;
+  R2.h = Math.min(full.height, (y1 + 1 + m) * sc) - R2.y;
+  R2.inside = (fx, fy) => {
     const py = Math.min(gh - 1, Math.max(0, fy / sc | 0)), px = fx / sc;
     for (let j = Math.max(0, py - 1); j <= Math.min(gh - 1, py + 1); j++) if (R0[j] >= 0 && px >= L0[j] - 1 && px <= R0[j] + 2) return true;
     return false;
   };
-  return R;
+  return R2;
 }
 async function prepare(file, soft = false, rot = 0) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(async () => {
@@ -15129,14 +15197,14 @@ async function prepare(file, soft = false, rot = 0) {
   const dw = side ? full.height : full.width, dh = side ? full.width : full.height;
   fx.drawImage(bmp, -dw / 2, -dh / 2, dw, dh);
   fx.setTransform(1, 0, 0, 1, 0, 0);
-  const pap = findPaper(full), R = pap || { x: 0, y: 0, w: full.width, h: full.height };
-  const k = Math.min(3, (soft ? 1500 : 2200) / R.w);
+  const pap = findPaper(full), R2 = pap || { x: 0, y: 0, w: full.width, h: full.height };
+  const k = Math.min(3, (soft ? 1500 : 2200) / R2.w);
   const cv = document.createElement("canvas");
-  cv.width = Math.round(R.w * k);
-  cv.height = Math.round(R.h * k);
+  cv.width = Math.round(R2.w * k);
+  cv.height = Math.round(R2.h * k);
   const cx = cv.getContext("2d", { willReadFrequently: true });
   cx.imageSmoothingQuality = "high";
-  cx.drawImage(full, R.x, R.y, R.w, R.h, 0, 0, cv.width, cv.height);
+  cx.drawImage(full, R2.x, R2.y, R2.w, R2.h, 0, 0, cv.width, cv.height);
   const bw = Math.max(8, Math.round(cv.width / 40)), bh = Math.max(8, Math.round(cv.height / 40));
   const sm = document.createElement("canvas");
   sm.width = bw;
@@ -15159,7 +15227,7 @@ async function prepare(file, soft = false, rot = 0) {
       const fx2 = Math.min(bw - 1.001, Math.max(0, (x + 0.5) * bw / W - 0.5)), x0 = fx2 | 0, tx3 = fx2 - x0, o = y0 * bw + x0;
       const bg = (P[o] * (1 - tx3) + P[o + 1] * tx3) * (1 - ty) + (P[o + bw] * (1 - tx3) + P[o + bw + 1] * tx3) * ty;
       const i2 = (y * W + x) * 4, l = 0.299 * d[i2] + 0.587 * d[i2 + 1] + 0.114 * d[i2 + 2];
-      if (pap && !pap.inside(x / W * R.w + R.x, y / H2 * R.h + R.y)) {
+      if (pap && !pap.inside(x / W * R2.w + R2.x, y / H2 * R2.h + R2.y)) {
         d[i2] = d[i2 + 1] = d[i2 + 2] = 255;
         continue;
       }
@@ -15170,15 +15238,15 @@ async function prepare(file, soft = false, rot = 0) {
   cx.putImageData(id, 0, 0);
   return cv;
 }
-async function readFaxImage(file, progress) {
+async function readFaxImage(file, progress2) {
   busy6 = true;
   try {
-    const [w, cv] = await Promise.all([getWorker(progress), prepare(file)]);
+    const [w, cv] = await Promise.all([getWorker(progress2), prepare(file)]);
     let best = (await w.recognize(cv)).data.text, bq = faxQuality(best);
     if (faxReadable(bq)) return best;
     const tries = [[false, 90], [false, 270], [true, 0], [false, 180]];
     for (let i2 = 0; i2 < tries.length; i2++) {
-      progress == null ? void 0 : progress({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
+      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
       const t = (await w.recognize(await prepare(file, ...tries[i2]))).data.text, q = faxQuality(t);
       if (q.labels > bq.labels || q.labels === bq.labels && q.junk < bq.junk) {
         best = t;
@@ -18357,7 +18425,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "106";
+var APP_VERSION = "108";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

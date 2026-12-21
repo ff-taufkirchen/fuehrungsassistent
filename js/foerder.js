@@ -1,10 +1,12 @@
 // Förderstrecken auf der Lagekarte (nur Anzeige). Geplant werden sie in der eigenen App unter foerderstrecke/.
-// Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (id fs:<Strecke>), Live-Hinweis lk:<room>:fs.
+// Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (fs:<Strecke>, fp:<Strecke>:<Pumpe> = Stand des Aufbaus), Live-Hinweis lk:<room>:fs.
 // Eine Kopie liegt in e.fs, damit die Strecke auch offline und nach Einsatzende auf der Karte bleibt.
 import { S, prefs, saveEinsatz, onChange } from './state.js';
-import { sheet } from './util.js';
+import { sheet, esc, fmtTime } from './util.js';
 import { api, dropChannel } from './sync.js';
 import * as E2E from './e2e.js';
+import { slots, moved, progress, vehLabel, allVeh } from '../foerderstrecke/js/team.js';
+import { slice } from '../foerderstrecke/js/calc.js';
 
 let F = null;      // { eid, room, ch, list: Map id → { u, data }, busy }
 let redraw = () => {};
@@ -46,28 +48,34 @@ async function load() {
 }
 
 const num = v => Math.round(v).toLocaleString('de-DE'), bar = v => v.toFixed(1).replace('.', ',') + ' bar';
-export const foerderCount = () => F?.list.size || 0;
+const routes = () => [...(F?.list || [])].filter(([id]) => id.startsWith('fs:')).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+const markOf = r => k => F?.list.get(`fp:${r.id}:${k}`)?.data || {};
+export const foerderCount = () => routes().length;
 export function drawFoerder(L, layer) {
   layer.clearLayers();
   if (!S.e || F?.eid !== S.e.id || prefs.foerder === false) return;
   if (F.list.size) S.e.fs = Object.fromEntries(F.list);   // „Rückgängig“ holt sonst eine alte Kopie zurück
-  for (const { data: r } of F.list.values()) {
+  for (const r of routes()) {
     if (!(r.pts?.length > 1)) continue;
     const two = r.opt?.lines === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L.polyline(r.pts, { color, weight, interactive: false, pane: 'hyd', ...o }).addTo(layer);
     ln('#fff', two ? 11 : 8, { opacity: 0.9 }); ln('#0b63ce', two ? 8 : 5); if (two) ln('#fff', 2);
+    const sl = slots(r), mark = markOf(r), st = i => { const m = sl[i] && mark(sl[i].k); return !m ? '' : m.w ? ' ok wm' : m.p && !moved(sl[i], m) ? ' ok' : ''; };
+    for (const s of sl) if (s.next && mark(s.k).l) L.polyline(slice(r.pts, s.m, s.next.m), { color: '#1f9d55', weight: two ? 8 : 5, interactive: false, pane: 'hyd' }).addTo(layer);   // Leitung liegt
     ln('#000', 26, { opacity: 0, interactive: true }).on('click', info);
     const mk = (ll, cls, t) => L.marker(ll, { pane: 'hyd', keyboard: false, icon: L.divIcon({ className: 'fs-pin', html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on('click', info).addTo(layer);
-    mk(r.pts[r.pts.length - 1], 'e', '');
-    if (r.calc) r.calc.pumps.forEach((p, i) => mk(p.ll, p.bad ? 'bad' : i ? '' : 'w', i + 1)); else mk(r.pts[0], 'w', '');
+    mk(r.pts[r.pts.length - 1], 'e' + st(sl.length - 1), '');
+    if (r.calc) r.calc.pumps.forEach((p, i) => mk(p.ll, (p.bad ? 'bad' : i ? '' : 'w') + st(i), i + 1)); else mk(r.pts[0], 'w', '');
   }
 }
 function infoDlg(r) {
-  const c = r.calc, kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
   sheet({ title: r.name || 'Förderstrecke', body: c ? `
     ${c.ok ? '' : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
     <table class="fs-tab">${kv('Länge', num(c.len) + ' m')}${kv('Wassermenge', num(r.opt.q) + ' l/min')}${kv('Leitung', r.opt.lines === 2 ? 'Doppelleitung B' : 'einfache B-Leitung')}
-      ${kv('Pumpen PFPN 10-1000', num(c.pumps.length * c.perSite))}${kv('B-Schläuche', num(c.hoses))}${kv('Druck an der Einsatzstelle', bar(c.end))}</table>
-    <table class="fs-tab"><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>${c.pumps.map((p, i) => `<tr><td>${i + 1}</td><td>${num(p.m)}</td><td>${p.pin == null ? 'Entnahme' : bar(p.pin)}</td><td>${bar(p.pout)}</td></tr>`).join('')}</table>
+      ${kv('Pumpen PFPN 10-1000', num(c.pumps.length * c.perSite))}${kv('B-Schläuche', num(c.hoses))}${kv('Druck an der Einsatzstelle', bar(c.end))}${kv('Aufbau', `${g.p} von ${g.n} Pumpen stehen, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Fahrzeug</th><th>Stand</th></tr>${slots(r).map(s => { const m = mark(s.k), mv = moved(s, m);
+      return `<tr><td>${s.k === 'e' ? 'Einsatzstelle' : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? 'Entnahme' : bar(s.pin)}${s.pout ? ' / ' + bar(s.pout) : ''}</td><td>${((r.veh || {})[s.k] || []).map(v => esc(vehLabel(v))).join('<br>') || '–'}</td><td>${[m.p && (mv ? 'Standort geändert' : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join('<br>') || '–'}</td></tr>`; }).join('')}</table>
+    ${allVeh(r).some(v => v.k === 'x') ? `<p>Material und Leitungsbau: ${r.veh.x.map(v => esc(vehLabel(v))).join(', ')}</p>` : ''}
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>`
     : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>' });
 }

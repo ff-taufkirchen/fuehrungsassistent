@@ -50,6 +50,9 @@ export function stations(pts, extra = 0) {
   return { len, step, m, ll: m.map(x => pointAt(pts, cum, x)) };
 }
 
+// Teilstück des Verlaufs von Meter a bis Meter b
+export function slice(pts, a, b) { const c = cumLen(pts); return [pointAt(pts, c, a), ...pts.filter((_, i) => c[i] > a && c[i] < b), pointAt(pts, c, b)]; }
+
 // h: Höhe je Kupplungspunkt (m). fixed: von Hand gesetzte Verstärkerpumpen als Nummern der Kupplungspunkte, sonst null.
 // Ergebnis: pumps [{ i, pin, pout, bad }] (erste = an der Wasserentnahme, pin null), p = Druck je Punkt
 // (an Pumpen der Eingangsdruck), end = Druck am Ende, issues = Hinweise.
