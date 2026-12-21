@@ -1,0 +1,393 @@
+// Förderstrecken-App: lange Schlauchstrecken planen (Stufe 1). Eigenständige PWA neben dem Führungsassistenten (FA).
+/* global L */
+import { $, $$, esc, toast, sheet, confirmDlg, promptDlg, fmtDateTime, clamp } from '../../js/util.js';
+import * as HYD from '../../js/hydranten.js';
+import * as C from './calc.js';
+import { heights } from './dem.js';
+import { profileSVG, indexAt, de } from './profile.js';
+import * as cloud from './cloud.js';
+
+export const APP_VERSION = '1';
+const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
+const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
+const BASES = {
+  hybrid: { name: 'Satellit + Straßen', layers: [[ESRI + '/World_Imagery' + XYZ, 19, 'Luftbild © Esri, Maxar, Earthstar Geographics'], [ESRI + '/Reference/World_Transportation' + XYZ, 18, ''], [ESRI + '/Reference/World_Boundaries_and_Places' + XYZ, 18, '']] },
+  osm: { name: 'Straßenkarte (OSM)', layers: [['https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, '© OpenStreetMap-Mitwirkende']] },
+  basemap: { name: 'basemap.de (amtlich)', layers: [['https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png', 18, '© basemap.de / BKG', false]] },
+};
+const ui = (() => { try { return JSON.parse(localStorage.getItem('fs:ui')) || {}; } catch { return {}; } })();
+const PAD = { paddingTopLeft: [40, 60], paddingBottomRight: [80, 100] };   // Platz für Hinweis, Knöpfe rechts und unten
+const saveUi = () => { try { localStorage.setItem('fs:ui', JSON.stringify(ui)); } catch { /* nur Bequemlichkeit */ } };
+const num = v => Math.round(v).toLocaleString('de-DE');
+const pl = (n, a, b) => `${num(n)} ${n === 1 ? a : b}`;
+const LINES = n => (n === 2 ? 'Doppelleitung' : 'einfache Leitung');
+
+let R = null;        // geöffnete Strecke
+let K = null;        // Rechenergebnis: { st, h, src, res, mat, opt }
+let calcNo = 0, drawing = false, cur = null;
+
+// ================================================================= Start
+function home() {
+  document.body.dataset.screen = 'home'; R = K = null; drawing = false; renderHome();
+}
+function accLabel() {
+  const u = cloud.unit(); if (!u) return 'Anmelden';
+  return { ok: u.accName || u.name, busy: 'Verbinden…', offline: 'Offline', err: 'Keine Verbindung', lost: 'Kein Zugriff' }[cloud.net.state] || u.name;
+}
+function item(r) {
+  const c = r.calc, sub = c ? `${num(c.len)} m · ${pl(c.pumps.length * c.perSite, 'Pumpe', 'Pumpen')} · ${pl(c.hoses, 'B-Schlauch', 'B-Schläuche')}` : r.pts?.length > 1 ? 'noch nicht berechnet' : 'noch nicht eingezeichnet';
+  return `<button class="item ${c && !c.ok ? 'warn' : ''}" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${sub}</span><small>${fmtDateTime(r.updated)}${r.einsatz && r.room !== cloud.net.active?.room ? ' · Einsatz: ' + esc(r.einsatz) : ''}</small></button>`;
+}
+function renderHome() {
+  $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
+  const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
+  const guest = cloud.unit()?.role === 'guest';
+  $('#homeBody').innerHTML = `
+    ${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
+    ${a ? `<div class="live"><div class="lh"><span>Laufender Einsatz</span><b>${esc(a.title)}</b>${a.ort ? `<small>${esc(a.ort)}</small>` : ''}</div>
+      ${inA.map(item).join('')}${guest ? (inA.length ? '' : '<p class="empty">Für diesen Einsatz ist noch keine Strecke geplant.</p>') : '<button class="btn primary" data-new="einsatz">+ Strecke für diesen Einsatz</button>'}
+      <p class="fine">Die Strecke erscheint bei allen Geräten im Einsatz auf der Lagekarte.</p></div>` : ''}
+    <h2>${a ? 'Weitere Strecken' : 'Gespeicherte Strecken'}</h2>
+    ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
+    <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
+    ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
+    <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, auf 10 m gemittelt</p>`;
+}
+$('#homeBody').addEventListener('click', e => {
+  const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
+  if (id) return openRoute(cloud.get(id));
+  if (!n) return;
+  const a = n === 'einsatz' ? cloud.net.active : null, count = cloud.list().filter(r => (r.room || null) === (a?.room || null)).length + 1;
+  openRoute(cloud.create({ name: 'Förderstrecke ' + count, pts: [], opt: { ...C.DEFAULTS }, fixed: null, dz: null, room: a?.room || null, einsatz: a?.title || null }));
+});
+$('#accBtn').addEventListener('click', accDlg);
+function accDlg() {
+  const u = cloud.unit();
+  if (u && cloud.net.state !== 'lost') {
+    const txt = { ok: 'Verbunden, alles abgeglichen.', busy: 'Verbindung wird hergestellt…', offline: 'Offline. Planen geht weiter, abgeglichen wird bei der nächsten Verbindung.', err: esc(cloud.net.msg || 'Keine Verbindung') }[cloud.net.state] || '';
+    return sheet({ title: u.accName || u.name, body: `<p>${esc(u.name)}<br>${txt}</p>`, buttons: [
+      { label: 'Abmelden', cls: 'danger', onClick: async () => { if (await confirmDlg('Abmelden? Strecken der Einheit werden von diesem Gerät entfernt. Im selben Browser wird auch der Führungsassistent abgemeldet.', 'Abmelden', true)) { await cloud.logout(); renderHome(); } } },
+      { label: 'Jetzt abgleichen', cls: 'primary', onClick: () => { cloud.sync(); } }] });
+  }
+  const f = document.createElement('form'); f.className = 'form';
+  f.innerHTML = `${u ? '<div class="note bad">Dieses Gerät hat keinen Zugriff mehr auf die Einheit. Bitte neu anmelden.</div>' : ''}<p>Mit demselben Konto wie im Führungsassistenten.</p>
+    <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
+    <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label><div class="err" hidden></div>`;
+  let run = false;
+  const go = async api => {
+    if (run) return false;
+    const name = f.elements.name.value.trim(), pw = f.elements.pw.value, er = f.querySelector('.err'), b = api.el.querySelector('.btn.primary');
+    if (!name || !pw) { er.hidden = false; er.textContent = 'Bitte Kontoname und Passwort eingeben.'; return false; }
+    run = true; b.disabled = true; b.textContent = 'Anmelden…'; er.hidden = true;
+    try { await cloud.login(name, pw); toast('Angemeldet'); renderHome(); return true; }
+    catch (err) { er.hidden = false; er.textContent = err.message; return false; }
+    finally { run = false; b.disabled = false; b.textContent = 'Anmelden'; }
+  };
+  const sh = sheet({ title: 'Anmelden', body: f, buttons: [{ label: 'Abbrechen' }, { label: 'Anmelden', cls: 'primary', onClick: go }] });
+  f.addEventListener('submit', async e => { e.preventDefault(); if (await go(sh)) sh.close(); });
+}
+
+// ================================================================= Strecke öffnen / ändern
+const editable = () => !!R && cloud.canEdit(R);
+function openRoute(r) {
+  if (!r) return;
+  R = r; K = null; cur = null; R.pts ||= []; R.opt = { ...C.DEFAULTS, ...R.opt };
+  document.body.dataset.screen = 'route'; setTab('map');
+  initMap(); map.invalidateSize();
+  drawing = editable() && R.pts.length < 2;
+  const a = cloud.net.active;
+  if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD, maxZoom: 18, animate: false });
+  else map.setView(R.pts[0] || (R.room && a?.room === R.room && a.ziel) || ui.c || START.c, R.pts[0] || R.room ? 16 : ui.z || START.z, { animate: false });
+  renderAll(); recalc(false);
+}
+// Änderung durch den Nutzer: zeichnen, rechnen, speichern
+function changed({ keepPumps = false } = {}) {
+  cur = null;
+  if (!keepPumps && R.fixed) { R.fixed = null; toast('Pumpen neu berechnet'); }
+  renderAll(); recalc(true);
+}
+async function recalc(persist) {
+  const no = ++calcNo, r = R;
+  if (persist) { r.calc = null; cloud.save(r); }     // sofort sichern, Ergebnis folgt
+  if (r.pts.length < 2) { K = null; renderAll(); return; }
+  const st = C.stations(r.pts, r.opt.extra);
+  let h = null, src = null;
+  if (r.dz != null) { h = st.m.map(v => r.dz * v / st.len); src = 'hand'; }
+  else ({ h, src } = await heights(st.ll));
+  if (no !== calcNo || R !== r) return;
+  if (!h) { K = { st, h: null, src: null, res: null }; renderAll(); return; }
+  const res = C.plan(h, { ...r.opt, fixed: r.fixed }), hoses = st.m.length - 1;
+  K = { st, m: st.m, h, src, res, hoses, mat: res.loss == null ? null : C.material(res, hoses, r.opt) };
+  // Ergebnis mitspeichern: der FA zeigt es an, ohne selbst zu rechnen
+  const sum = res.loss == null ? null : { ok: res.ok, len: Math.round(st.len), hoses: K.mat.hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
+    pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) };
+  if (persist || (editable() && !r.calc)) { r.calc = sum; cloud.save(r); }
+  renderAll();
+}
+cloud.onCloud(what => {
+  if (document.body.dataset.screen === 'home') return renderHome();
+  renderSync();
+  if (what !== 'routes' || !R) return;
+  if (!cloud.get(R.id)) { toast('Diese Strecke wurde auf einem anderen Gerät gelöscht', 4000); return home(); }
+  R.opt = { ...C.DEFAULTS, ...R.opt }; R.pts ||= []; renderAll(); recalc(false);
+});
+
+// ================================================================= Karte
+let map, baseL = [], hydL, lineL, ptL, pumpL, locL, curL, hydT;
+function initMap() {
+  if (map) return;
+  map = L.map('map', { zoomControl: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 21, minZoom: 6, tap: false, boxZoom: false, doubleClickZoom: false });
+  map.attributionControl.setPrefix('');
+  L.control.scale({ imperial: false, position: 'topleft' }).addTo(map);
+  map.createPane('hyd').style.zIndex = 380;
+  [hydL, lineL, ptL, pumpL, locL, curL] = Array.from({ length: 6 }, () => L.layerGroup().addTo(map));
+  setBase(ui.base || 'hybrid');
+  map.on('moveend', () => { const c = map.getCenter(); ui.c = [c.lat, c.lng]; ui.z = map.getZoom(); saveUi(); clearTimeout(hydT); hydT = setTimeout(drawHyd, 150); });
+  map.on('click', e => { if (drawing && editable()) addPoint([e.latlng.lat, e.latlng.lng]); });
+  $('#fabs').innerHTML = [['search', 'Adresse suchen', '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'], ['layers', 'Kartenart', '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'], ['locate', 'Mein Standort', '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7"/>'], ['fit', 'Ganze Strecke zeigen', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>']]
+    .map(([a, t, p]) => `<button data-a="${a}" title="${t}" aria-label="${t}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg></button>`).join('');
+}
+function setBase(k) {
+  if (!BASES[k]) k = 'hybrid';
+  baseL.forEach(l => l.remove());
+  baseL = BASES[k].layers.map(([url, z, attr, cors = true]) => L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, attribution: attr, crossOrigin: cors ? 'anonymous' : undefined }).addTo(map));
+  ui.base = k; saveUi();
+}
+const rnd = p => [+p[0].toFixed(6), +p[1].toFixed(6)];
+function addPoint(p) { R.pts.push(rnd(p)); changed(); }
+const divI = (cls, html, s) => L.divIcon({ className: cls, html, iconSize: [s, s], iconAnchor: [s / 2, s / 2] });
+function drawRoute() {
+  [lineL, ptL, pumpL, curL].forEach(l => l.clearLayers());
+  const pts = R.pts, ed = editable();
+  const z = cloud.net.active; if (z?.ziel && z.room === R.room) {
+    L.marker(z.ziel, { icon: divI('ziel', '<i></i>', 30), keyboard: false, title: 'Einsatzort' }).on('click', () => { if (drawing && ed) addPoint(z.ziel); }).addTo(ptL);
+  }
+  if (pts.length > 1) {
+    const two = R.opt.lines === 2;
+    L.polyline(pts, { color: '#fff', weight: two ? 11 : 8, opacity: 0.9, interactive: false }).addTo(lineL);
+    L.polyline(pts, { color: '#0b63ce', weight: two ? 8 : 5, interactive: false }).addTo(lineL);
+    if (two) L.polyline(pts, { color: '#fff', weight: 2, interactive: false }).addTo(lineL);
+    if (K?.res) for (const i of K.res.low || []) L.polyline([K.st.ll[i - 1], K.st.ll[i]], { color: '#d11', weight: 7, interactive: false }).addTo(lineL);
+    if (ed) L.polyline(pts, { weight: 30, opacity: 0 }).on('click', e => { L.DomEvent.stop(e); if (drawing) addPoint([e.latlng.lat, e.latlng.lng]); else lineDlg(e.latlng); }).addTo(lineL);
+  }
+  // Knickpunkte (nur beim Zeichnen), Anfang und Ende immer
+  pts.forEach((p, i) => {
+    const first = !i, last = i === pts.length - 1 && i > 0;
+    if (!first && !last && !drawing) return;
+    const m = L.marker(p, { icon: first ? divI('p0', '<i>1</i>', 44) : last ? divI('pe', '<i></i>', 44) : divI('pk', '<i></i>', 40), draggable: ed && (drawing || first || last), keyboard: false, zIndexOffset: first || last ? 500 : 0 });
+    m.on('dragstart', () => { m._drag = true; }).on('dragend', () => { const q = m.getLatLng(); R.pts[i] = rnd([q.lat, q.lng]); changed(); })
+      .on('click', () => (ed && drawing ? pointDlg(i) : first ? pumpDlg(0) : last && endDlg())).addTo(ptL);
+  });
+  (K?.res?.pumps || []).forEach((p, k) => {
+    if (!k) return;
+    const m = L.marker(K.st.ll[p.i], { icon: divI('pu' + (p.bad ? ' bad' : ''), `<i>${k + 1}</i>`, 44), draggable: ed, keyboard: false, zIndexOffset: 1000 });
+    m.on('dragend', () => { const q = m.getLatLng(); movePump(k, nearest([q.lat, q.lng])); }).on('click', () => pumpDlg(k)).addTo(pumpL);
+  });
+  if (cur != null && K?.st) L.circleMarker(K.st.ll[cur], { radius: 9, color: '#fff', weight: 3, fillColor: '#c8102e', fillOpacity: 1, interactive: false }).addTo(curL);
+}
+const nearest = ll => { let b = 0, bd = Infinity; K.st.ll.forEach((p, i) => { const d = C.meters(p, ll); if (d < bd) { bd = d; b = i; } }); return b; };
+const pumpIdx = () => K.res.pumps.slice(1).map(p => p.i);
+function setPumps(a) { R.fixed = [...new Set(a)].filter(i => i > 0 && i < K.st.m.length - 1).sort((x, y) => x - y); changed({ keepPumps: true }); }
+function movePump(k, i) {
+  const a = pumpIdx();
+  if (i <= 0 || i >= K.st.m.length - 1 || (a.includes(i) && a[k - 1] !== i)) { toast('Hier lässt sich keine eigene Pumpe setzen'); return drawRoute(); }
+  a[k - 1] = i; setPumps(a);
+}
+const hAt = i => (K.src === 'hand' ? '' : `<div class="kv"><span>Gelände</span><b>${num(K.h[i])} m</b></div>`);
+function pumpDlg(k) {
+  if (!K?.res?.pumps) return;
+  const p = K.res.pumps[k], n = K.res.perSite;
+  sheet({ title: k ? `Pumpe ${k + 1}` : 'Pumpe 1 an der Wasserentnahme', body: `
+    ${p.bad ? '<div class="note bad">Der Eingangsdruck ist zu niedrig. Pumpe näher an die vorherige setzen.</div>' : ''}
+    <div class="kv"><span>Standort</span><b>${num(K.st.m[p.i])} m ab Wasserentnahme</b></div>${hAt(p.i)}
+    ${n > 1 ? `<div class="kv"><span>Pumpen am Standort</span><b>${n} parallel</b></div>` : ''}
+    ${p.pin == null ? '' : `<div class="kv"><span>Eingangsdruck</span><b class="${p.bad ? 'red' : ''}">${de(p.pin)} bar</b></div>`}
+    <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>`,
+  buttons: k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : [] });
+}
+function endDlg() {
+  if (!K?.res) return;
+  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>` });
+}
+function pointDlg(i) {
+  const first = !i, last = i === R.pts.length - 1;
+  sheet({ title: first ? 'Wasserentnahme' : last ? 'Letzter Punkt' : 'Punkt der Strecke', body: '<p>Zum Verschieben den Punkt auf der Karte ziehen.</p>', buttons: [
+    { label: 'Punkt löschen', cls: 'danger', onClick: () => { R.pts.splice(i, 1); changed(); } }, { label: 'Schließen', cls: 'primary' }] });
+}
+function lineDlg(ll) {
+  if (!K?.st) return;
+  const i = nearest([ll.lat, ll.lng]);
+  sheet({ title: `Bei ${num(K.st.m[i])} m`, body: K.res?.p.length ? `${hAt(i)}<div class="kv"><span>Druck in der Leitung</span><b>${de(K.res.p[i])} bar</b></div>` : '', buttons: [
+    { label: 'Punkt zum Verschieben einfügen', onClick: () => { R.pts.splice(segAt(i), 0, rnd([ll.lat, ll.lng])); drawing = true; changed(); } },
+    ...(K.res?.pumps.length ? [{ label: 'Pumpe hier setzen', cls: 'primary', onClick: () => { if (i <= 0 || i >= K.st.m.length - 1) { toast('Hier lässt sich keine eigene Pumpe setzen'); return; } setPumps([...pumpIdx(), i]); } }] : [])] });
+}
+function segAt(i) { const c = C.cumLen(R.pts), m = K.st.m[i]; const j = c.findIndex(v => v > m); return j < 1 ? R.pts.length - 1 : j; }
+
+function hydIcon(kind) { return `<svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#0b63ce" stroke-width="2.5"/>${kind === 'saug' || kind === 'teich' || kind === 'tank' ? '<path d="M5 12q2-3 3.5 0t3.5 0 3.5 0 3.5 0" fill="none" stroke="#0b63ce" stroke-width="2.4"/>' : '<text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="800" fill="#0b63ce">H</text>'}</svg>`; }
+async function drawHyd(load = true) {
+  if (!map || !R) return;
+  hydL.clearLayers(); if (map.getZoom() < 14.5) return;
+  const p = map.getBounds().pad(0.15), b = { s: p.getSouth(), w: p.getWest(), n: p.getNorth(), e: p.getEast() };
+  for (const [, lat, lon, kind, dn, ref, info] of HYD.within(b)) {
+    if (!WATER.has(kind)) continue;
+    L.marker([lat, lon], { pane: 'hyd', keyboard: false, icon: divI('hy', hydIcon(kind), 26) }).on('click', () => {
+      const can = editable() && !R.pts.length;
+      sheet({ title: HYD.KIND_NAME[kind] || 'Wasserentnahme', body: `${dn ? `<div class="kv"><span>Nennweite</span><b>DN ${esc(String(dn).replace(/^dn\s*/i, ''))}</b></div>` : ''}${ref ? `<div class="kv"><span>Nummer</span><b>${esc(ref)}</b></div>` : ''}${info ? `<p>${esc(info)}</p>` : ''}<p class="fine">Daten © OpenStreetMap-Mitwirkende, ohne Gewähr. Ergiebigkeit vor Ort prüfen.</p>`,
+        buttons: can ? [{ label: 'Als Wasserentnahme verwenden', cls: 'primary', onClick: () => { drawing = true; addPoint([lat, lon]); } }] : [] });
+    }).addTo(hydL);
+  }
+  if (load && await HYD.ensure(b).catch(() => false)) drawHyd(false);
+}
+$('#fabs').addEventListener('click', async e => {
+  const a = e.target.closest('[data-a]')?.dataset.a;
+  if (a === 'fit') { if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD }); else toast('Noch keine Strecke eingezeichnet'); }
+  if (a === 'layers') { const s = sheet({ title: 'Kartenart', body: Object.entries(BASES).map(([k, b]) => `<button class="list ${k === ui.base ? 'on' : ''}" data-k="${k}">${esc(b.name)}</button>`).join('') }); s.body.onclick = ev => { const k = ev.target.closest('[data-k]')?.dataset.k; if (k) { setBase(k); s.close(); } }; }
+  if (a === 'search') {
+    const v = await promptDlg('Adresse suchen', '', 'Straße, Ort'); if (!v) return;
+    try { const x = (await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&countrycodes=de&q=${encodeURIComponent(v)}`)).json())[0]; if (x) map.setView([+x.lat, +x.lon], 17); else toast('Adresse nicht gefunden'); }
+    catch { toast('Adresssuche nicht erreichbar'); }
+  }
+  if (a === 'locate') {
+    if (!navigator.geolocation) return toast('Standort nicht verfügbar');
+    toast('Standort wird ermittelt…');
+    navigator.geolocation.getCurrentPosition(p => { const ll = [p.coords.latitude, p.coords.longitude]; locL.clearLayers();
+      L.circle(ll, { radius: p.coords.accuracy, color: '#0a84ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locL);
+      L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#0a84ff', fillOpacity: 1, interactive: false }).addTo(locL); map.setView(ll, Math.max(map.getZoom(), 16));
+    }, () => toast('Standort konnte nicht ermittelt werden'), { enableHighAccuracy: true, timeout: 15000 });
+  }
+});
+$('#drawBar').addEventListener('click', e => {
+  const a = e.target.closest('[data-d]')?.dataset.d;
+  if (a === 'on') { drawing = true; renderAll(); }
+  if (a === 'off') { drawing = false; renderAll(); if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD }); }
+  if (a === 'undo' && R.pts.length) { R.pts.pop(); changed(); }
+  if (a === 'ziel') { const p = cloud.net.active.ziel; drawing = false; addPoint(p); }
+});
+
+// ================================================================= Anzeige
+function setTab(t) { document.body.dataset.tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); if (map && t === 'map') setTimeout(() => map.invalidateSize(), 0); renderSide(); }
+$('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) setTab(t); });
+function renderSync() {
+  const d = $('#rSync'), s = !cloud.unit() || (R?.room && R.room !== cloud.net.active?.room) ? 'off' : R?.dirty && cloud.net.state === 'ok' ? 'busy' : cloud.net.state;
+  d.dataset.state = s; d.title = { off: 'Nur auf diesem Gerät', ok: 'Abgeglichen', busy: 'Wird abgeglichen', offline: 'Offline', err: 'Keine Verbindung', lost: 'Kein Zugriff' }[s];
+}
+function renderAll() {
+  if (!R) return;
+  $('#rTitle').innerHTML = `<b>${esc(R.name)}</b><small>${R.room && R.room === cloud.net.active?.room ? 'Einsatz: ' + esc(cloud.net.active.title) : R.einsatz ? 'Früherer Einsatz: ' + esc(R.einsatz) : 'Ohne Einsatz'}</small>`;
+  renderSync(); drawRoute();
+  const n = R.pts.length, a = cloud.net.active, ed = editable();
+  $('#hint').textContent = !drawing ? '' : !n ? 'Tippe auf die Wasserentnahme' : n === 1 ? 'Tippe weiter in Richtung Einsatzstelle' : 'Weiter tippen, Punkte ziehen oder „Fertig“';
+  $('#drawBar').innerHTML = !ed || (drawing && !n) ? '' : drawing
+    ? `<button data-d="undo">Punkt zurück</button>${a?.ziel && a.room === R.room ? '<button data-d="ziel">Bis Einsatzort</button>' : ''}<button class="p" data-d="off" ${n > 1 ? '' : 'disabled'}>Fertig</button>`
+    : '<button data-d="on">Strecke bearbeiten</button>';
+  $('#sum').innerHTML = sumHTML(); $('#sum').classList.toggle('bad', !!K?.res && !K.res.ok);
+  renderSide();
+}
+function problem() {
+  const r = K?.res; if (!r) return '';
+  if (r.issues.includes('flow')) return `${num(R.opt.q)} l/min sind für eine einfache B-Leitung zu viel. Bitte Doppelleitung wählen.`;
+  if (r.issues.includes('steep')) return 'Das Gelände ist an einer Stelle zu steil für diesen Ausgangsdruck.';
+  if (r.issues.includes('low')) return 'Der Druck fällt an der rot markierten Stelle unter 1,5 bar. Pumpen verschieben oder automatisch setzen.';
+  return '';
+}
+function sumHTML() {
+  const o = R.opt, foot = `<span class="sf">${num(o.q)} l/min · ${LINES(o.lines)} · ${de(o.pout, 0)} bar <u>Ändern</u></span>`;
+  if (R.pts.length < 2) return `<b>Noch keine Strecke</b>${foot}`;
+  if (!K) return `<b>Wird berechnet…</b>${foot}`;
+  if (!K.h) return `<b>Keine Höhendaten verfügbar</b><span class="sw">Tippe hier und trage den Höhenunterschied ein.</span>${foot}`;
+  if (!K.mat) return `<b>${esc(problem())}</b>${foot}`;
+  return `<b>${pl(K.mat.pumps, 'Pumpe', 'Pumpen')} · ${pl(K.mat.hoses, 'B-Schlauch', 'B-Schläuche')} · ${num(K.st.len)} m</b>${problem() ? `<span class="sw">${problem()}</span>` : ''}${K.src === 'grob' ? '<span class="sw o">Höhen ungenauer: außerhalb des amtlichen Datensatzes</span>' : K.src === 'hand' ? '<span class="sw o">Höhenunterschied von Hand eingetragen</span>' : ''}${foot}`;
+}
+function renderSide() {
+  if (!R) return;
+  const pp = $('#profPane'), mp = $('#matPane');
+  if (!K?.res || !K.mat) { const t = `<p class="empty">${R.pts.length < 2 ? 'Zeichne zuerst auf der Karte die Strecke ein.' : !K ? 'Wird berechnet…' : esc(problem() || 'Keine Höhendaten verfügbar. Trage den Höhenunterschied unter „Ändern“ ein.')}</p>`; pp.innerHTML = t; mp.innerHTML = t; return; }
+  const W = Math.max(300, pp.clientWidth - 20); if (cur != null && cur >= K.m.length) cur = null;
+  pp.innerHTML = `<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
+    <p class="read">${cur == null ? 'Über das Bild wischen, um Werte abzulesen.' : `<b>${num(K.m[cur])} m</b>${K.src === 'hand' ? '' : ` · Gelände ${num(K.h[cur])} m`} · Druck ${de(K.res.p[cur])} bar`}</p>
+    ${K.res.max > R.opt.pout + 0.05 ? `<div class="note">Durch Gefälle steigt der Druck in der Leitung auf bis zu ${de(K.res.max)} bar. Ausgangsdruck der Pumpe davor entsprechend senken.</div>` : ''}
+    <p class="fine">${{ dgm: 'Höhen: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, auf 10 m gemittelt', grob: 'Höhen: Freie Höhenkacheln (Terrain Tiles, EU-DEM, Raster rund 25 m), ungenauer als die amtlichen Daten', hand: 'Höhenunterschied von Hand eingetragen, gleichmäßig über die Strecke verteilt' }[K.src]}</p>`;
+  const m = K.mat, row = (a, b, c = '') => `<div class="kv"><span>${a}${c ? `<small>${c}</small>` : ''}</span><b>${b}</b></div>`;
+  mp.innerHTML = `<h3>Material</h3>
+    ${row('Pumpen PFPN 10-1000', num(m.pumps), `${m.pumps !== m.sites ? `${m.sites} Standorte mit je ${K.res.perSite} Pumpen, ` : ''}dazu die Pumpe an der Einsatzstelle`)}
+    ${row('B-Schläuche', num(m.hoses), `je 20 m${R.opt.lines === 2 ? ', zwei Leitungen' : ''}${R.opt.extra ? `, ${R.opt.extra} % Zuschlag für Bögen` : ''}`)}
+    ${row('Reserve B-Schläuche', num(m.spareHoses), '2 je Pumpe')}${row('Reservepumpen', num(m.sparePumps), '1 je 3 Pumpen')}
+    ${row('Löschfahrzeug als Reserve', '1', 'mindestens eines für die ganze Strecke')}
+    ${row('Druckbegrenzungsventile', num(m.valves), 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
+    <div class="kv"><span>Straßenquerungen<small>je Leitung ein Satz Schlauchbrücken${m.bridges ? `: ${pl(m.bridges, 'Satz', 'Sätze')}` : ''}</small></span>${editable() ? `<span class="step"><button data-b="-1" aria-label="Weniger">−</button><b>${R.opt.bridges}</b><button data-b="1" aria-label="Mehr">+</button></span>` : `<b>${R.opt.bridges}</b>`}</div>
+    ${row('Wasser in der Leitung', num(m.water) + ' l', 'zum Füllen der ganzen Strecke')}
+    <h3>Pumpenstandorte</h3><table><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>
+    ${K.res.pumps.map((p, k) => `<tr class="${p.bad ? 'red' : ''}"><td>${k + 1}</td><td>${num(K.m[p.i])}</td><td>${p.pin == null ? 'Entnahme' : de(p.pin) + ' bar'}</td><td>${de(p.pout)} bar</td></tr>`).join('')}
+    <tr><td>Einsatzstelle</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
+    <h3>Leitungen im Vergleich</h3>${compare()}
+    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, geschlossene Schaltreihe. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
+}
+function compare() {
+  const v = [1, 2].map(lines => { const o = { ...R.opt, lines }, r = C.plan(K.h, o); return { lines, r, m: r.loss == null ? null : C.material(r, K.hoses, o) }; });
+  return `<table class="cmp"><tr><th></th>${v.map(x => `<th class="${x.lines === R.opt.lines ? 'on' : ''}">${x.lines === 1 ? 'Einfach' : 'Doppelt'}</th>`).join('')}</tr>
+    <tr><td>Pumpen</td>${v.map(x => `<td>${x.m ? num(x.m.pumps) : 'nicht möglich'}</td>`).join('')}</tr><tr><td>B-Schläuche</td>${v.map(x => `<td>${x.m ? num(x.m.hoses) : ''}</td>`).join('')}</tr>
+    <tr><td>Druck am Ende</td>${v.map(x => `<td>${x.m ? de(x.r.end) + ' bar' : ''}</td>`).join('')}</tr>
+    ${editable() ? `<tr><td></td>${v.map(x => `<td>${x.lines === R.opt.lines ? 'gewählt' : x.m ? `<button class="btn small" data-l="${x.lines}">Wählen</button>` : ''}</td>`).join('')}</tr>` : ''}</table>`;
+}
+$('#matPane').addEventListener('click', e => {
+  const b = e.target.closest('[data-b]')?.dataset.b, l = e.target.closest('[data-l]')?.dataset.l;
+  if (b) { R.opt.bridges = clamp(R.opt.bridges + +b, 0, 50); changed({ keepPumps: true }); }
+  if (l) { R.opt.lines = +l; changed(); }
+});
+let dragP = false;
+const scrub = e => { const s = $('#svgBox svg'); if (!s || !K?.m) return; const b = s.getBoundingClientRect(), i = indexAt(K, b.width, e.clientX - b.left); if (i === cur) return; cur = i; renderSide(); drawRoute(); };
+$('#profPane').addEventListener('pointerdown', e => { if (e.target.closest('#svgBox')) { dragP = true; scrub(e); } });
+window.addEventListener('pointermove', e => { if (dragP) scrub(e); });
+for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, () => { dragP = false; });
+
+$('#sum').addEventListener('click', () => { if (editable()) optDlg(); });
+function optDlg() {
+  const o = { ...R.opt }, st = { dz: R.dz };
+  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
+  const seg = (name, vals, v) => `<div class="seg" data-n="${name}">${vals.map(([x, t]) => `<button type="button" data-v="${x}" class="${String(x) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const draw = () => {
+    body.innerHTML = `<label>Wassermenge in l/min</label>${seg('q', C.FLOWS.map(q => [q, num(q)]), o.q)}
+      ${o.q > C.PUMP_Q ? '<p class="fine">Über 1.000 l/min: zwei PFPN 10-1000 je Standort.</p>' : ''}
+      <label>Leitung</label>${seg('lines', [[1, 'Einfach'], [2, 'Doppelt']], o.lines)}
+      ${o.lines === 1 && o.q > C.LINE_MAX ? '<div class="note bad">Für eine einfache B-Leitung zu viel Wasser.</div>' : o.lines === 1 && o.q > C.ONE_LINE_MAX ? '<div class="note">Über 1.000 l/min empfiehlt das Merkblatt zwei Leitungen.</div>' : ''}
+      <label>Ausgangsdruck der Pumpen</label>${seg('pout', [[10, '10 bar'], [8, '8 bar (ältere Pumpen)']], o.pout)}
+      <label>Zuschlag für Bögen und Umwege</label>${seg('extra', [[0, 'Keiner'], [5, '5 %'], [10, '10 %']], o.extra)}
+      <label>Höhen</label>${seg('hm', [['auto', 'Aus Höhendaten'], ['hand', 'Von Hand']], st.dz == null ? 'auto' : 'hand')}
+      ${st.dz == null ? '' : `<label class="in">Höhenunterschied in m (Gefälle mit Minus)<input class="input" name="dz" type="text" inputmode="text" value="${String(st.dz).replace('.', ',')}"></label><p class="fine">Wird gleichmäßig verteilt. Kuppen und Senken dazwischen fehlen dann in der Rechnung.</p>`}`;
+  };
+  const readDz = () => { const i = body.elements.dz; if (i) { const v = parseFloat(i.value.replace(',', '.').replace('−', '-')); st.dz = isFinite(v) ? clamp(v, -500, 500) : st.dz; } };
+  body.addEventListener('click', e => {
+    const b = e.target.closest('[data-v]'); if (!b) return; readDz();
+    const n = b.parentElement.dataset.n, v = b.dataset.v;
+    if (n === 'hm') st.dz = v === 'hand' ? st.dz ?? 0 : null; else o[n] = +v;
+    if (n === 'q') o.lines = C.linesFor(o.q);
+    draw();
+  });
+  draw();
+  sheet({ title: 'Werte der Strecke', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => { readDz(); R.opt = o; R.dz = st.dz; changed(); } }] });
+}
+
+// ================================================================= Menü
+$('#backBtn').addEventListener('click', () => { if (R && !R.pts.length && editable()) cloud.remove(R); home(); });
+async function rename() { if (!editable()) return; const v = await promptDlg('Name der Strecke', R.name); if (v) { R.name = v.slice(0, 80); cloud.save(R); renderAll(); } }
+$('#rTitle').addEventListener('click', rename);
+$('#menuBtn').addEventListener('click', () => {
+  const a = cloud.net.active, ed = editable(), member = cloud.unit()?.role !== 'guest';
+  const s = sheet({ title: R.name, body: [
+    ed && ['name', 'Umbenennen'], ed && R.pts.length > 1 && ['rev', 'Richtung umkehren'], ed && R.fixed && ['auto', 'Pumpen automatisch setzen'],
+    a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], ed && ['del', 'Strecke löschen', 'danger'],
+  ].filter(Boolean).map(([k, t, c]) => `<button class="list ${c || ''}" data-m="${k}">${esc(t)}</button>`).join('') || '<p>Gäste können die Strecke nur ansehen.</p>' });
+  s.body.onclick = async e => {
+    const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
+    if (m === 'name') rename();
+    if (m === 'rev') { R.pts.reverse(); if (R.dz != null) R.dz = -R.dz; changed(); }
+    if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
+    if (m === 'copy') { const { name, pts, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
+    if (m === 'del' && await confirmDlg(`„${R.name}“ löschen?`, 'Löschen', true)) { cloud.remove(R); home(); }
+  };
+});
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (R) { map.invalidateSize(); renderSide(); } }, 150); });
+
+renderHome(); cloud.sync();
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
