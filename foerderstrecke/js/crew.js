@@ -4,6 +4,7 @@ import { prefs } from '../../js/state.js';
 import * as T from './team.js';
 import { normOf, moduleOf } from './norm.js';
 import * as cloud from './cloud.js';
+import { startLay } from './layview.js';
 import { de } from './profile.js';
 
 const num = v => Math.round(v).toLocaleString('de-DE');
@@ -12,7 +13,7 @@ let X = null;      // aus app.js: { route, editable, ui, saveUi, render, home, o
 export function initCrew(ctx) { X = ctx; }
 export const markOf = r => k => cloud.mark(r.id, k);
 // Gäste melden den Stand im laufenden Einsatz, ändern aber keine Strecke
-const canMark = r => cloud.canEdit(r) || r.room === cloud.net.active?.room;
+export const canMark = r => cloud.canEdit(r) || r.room === cloud.net.active?.room;
 
 // ---------------------------------------------------------------- Kräfte im FA
 // Änderungen werden vorgemerkt und bei der nächsten Verbindung eingetragen: { stands: [{ rid, k }], add: [Fahrzeug], del: [Fahrzeug] }
@@ -66,17 +67,17 @@ const steps = (r, s, big = false) => {
 const fleet = () => cloud.list('fv');
 const pumpsText = (r, v) => (v.ks.length ? 'betreibt ' + v.ks.map(k => (k === 'e' ? 'Pumpe an der Einsatzstelle' : T.slotName(r, k))).join(', ') : 'ohne feste Pumpe');
 const loadShort = v => { const b = T.loadOf(v, fleet()); return [b?.b != null && `${b.b} B-Schläuche`, b?.p > 0 && T_pl(b.p), b?.norm && 'Normbeladung'].filter(Boolean).join(' · ') || 'Beladung nicht bekannt'; };
-const trainLeft = r => { const l = crew(r).list; return fleet().filter(f => f.g && !l.some(v => T.sameVeh({ name: v.name }, { name: f.name }))); };
 export function teamHTML() {
   const r = X.route(), sl = T.slots(r); if (!sl.length) return '';
-  const ed = X.editable(), g = T.progress(r, markOf(r)), c = crew(r), tr = trainLeft(r);
+  const ed = X.editable(), g = T.progress(r, markOf(r)), c = crew(r);
   const chips = k => c.list.filter(v => v.ks.includes(k)).map(v => `<span class="chip">${esc(v.name || v.typ)}</span>`).join('');
   return `<h3>Fahrzeuge der Strecke</h3>
     ${c.list.map((v, i) => `<button class="list" data-veh="${i}" ${ed ? '' : 'disabled'}>${esc(T.vehLabel(v))}<small>${pumpsText(r, v)}<br>${loadShort(v)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug zugeteilt.</p>'}
-    ${ed ? `<div class="chips"><button class="chip add" data-add="x">+ Fahrzeug</button>${tr.length ? `<button class="chip add" data-train>+ Wasserzug (${tr.length})</button>` : ''}</div>` : ''}
+    ${ed ? `<div class="chips"><button class="chip add" data-add="x">+ Fahrzeug</button></div>` : ''}
     ${c.free.length && ed ? `<div class="note">Im Abschnitt „${T.SEC}“, aber noch keiner Strecke zugeteilt:<div class="chips">${c.free.map((v, i) => `<button class="chip add" data-free="${i}">+ ${esc(v.name || v.typ)}</button>`).join('')}</div></div>` : ''}
     ${isLive(r) ? `<p class="fine">Entspricht dem Abschnitt „${T.SEC}“ im Führungsassistenten. Du kannst die Fahrzeuge hier oder dort zuteilen.</p>` : ''}
     <h3>Aufbau</h3><p class="prog"><b>${g.p} von ${g.n}</b> Pumpen stehen · <b>${g.l} von ${g.sections}</b> Leitungen liegen · <b>${g.w} von ${g.n}</b> Wasser marsch</p>
+    <button class="btn lay" data-lay>Schlauch verlegen mit GPS</button>
     ${sl.map(s => `<div class="slot"><button class="sh" data-pump="${s.k}"><span class="no ${s.k === 'e' ? 'e' : ''}">${s.k === 'e' ? '' : +s.k + 1}</span><span><b>${s.name}</b><small>${num(s.m)} m${s.pout ? ` · Ausgang ${de(s.pout)} bar` : ''}${s.next ? ` · ${s.hoses} B bis ${s.next.name}` : ''}</small></span><i>›</i></button>
       <div class="chips">${chips(s.k)}${ed ? `<button class="chip add" data-add="${s.k}">Betrieben von …</button>` : ''}</div>${steps(r, s)}</div>`).join('')}
     ${ed && (g.p || g.l || g.w) ? '<button class="btn small" data-reset>Aufbaustand zurücksetzen</button>' : ''}`;
@@ -86,16 +87,14 @@ export async function teamClick(e) {
   if (t.closest('[data-st]')) return toggle(r, q('k'), q('st'));
   if (q('load')) { const v = crew(r).list.find(x => T.vkey(x.name) === q('load')); return v && editVeh(fleet().find(f => T.sameVeh({ name: f.name }, { name: v.name })) || null, v); }
   if (q('pump')) return openPump(r, q('pump'));
+  if (t.closest('[data-lay]')) return startLay(r);
   if (!X.editable()) return;
   if (q('add')) return pick(r, q('add'));
   if (q('veh')) return vehDlg(r, crew(r).list[+q('veh')]);
   if (q('free')) return put(r, 'x', crew(r).free[+q('free')]);
-  if (t.closest('[data-train]')) { for (const f of trainLeft(r)) put(r, 'x', known(r, f), false); return X.render(); }
   if (t.closest('[data-reset]') && await confirmDlg('Alle Häkchen des Aufbaus löschen? Die Fahrzeuge bleiben zugeteilt.', 'Zurücksetzen', true)) { cloud.clearMarks(r); X.render(); }
 }
-// Eintrag aus den Kräften des Einsatzes nehmen, wenn es ihn dort gibt
-function known(r, f) { const x = isLive(r) && cloud.net.forces.find(y => !y.person && y.status !== 'ab' && T.sameVeh({ name: y.name }, { name: f.name })); return x ? { id: x.id, name: x.name, typ: x.typ || f.typ || '' } : { name: f.name, typ: f.typ || '' }; }
-function put(r, k, v, draw = true) { T.assign(r, k, v); r.ea = 1; cloud.save(r); queueForces(r, { add: { id: v.id || null, name: v.name } }); if (draw) X.render(); }   // ea: Kennzeichen für ältere Versionen der App
+function put(r, k, v) { T.assign(r, k, v); r.ea = 1; cloud.save(r); queueForces(r, { add: { id: v.id || null, name: v.name } }); X.render(); }   // ea: Kennzeichen für ältere Versionen der App
 function off(r, v, k = null) { T.unassign(r, v, k); cloud.save(r); queueForces(r, k == null ? { del: { id: v.id || null, name: v.name } } : {}); X.render(); }
 
 // Ein Fahrzeug: welche Pumpen betreibt es?
@@ -139,16 +138,15 @@ export function loadHTML(mat) {
 
 // ---------------------------------------------------------------- Fahrzeuge der Einheit
 const loadText = f => { const l = T.loadOf(f, [f]); return l ? Object.entries(T.LOAD).filter(([k]) => l[k] > 0 || f[k] != null).map(([k, n]) => `${l[k]} ${n}`).join(' · ') + (l.norm ? ' (Normbeladung)' : '') : 'Beladung nicht bekannt'; };
-const trainTag = f => (f.g ? ' · Wasserzug' : '');
 export function fleetDlg() {
-  const html = () => `<p>Ohne eigene Angaben nimmt die App bei gängigen Fahrzeugtypen die Normbeladung an. Trage hier ein, was davon abweicht, vor allem zusätzliche B-Schläuche und Tragkraftspritzen.</p>${cloud.list('fv').sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })).map(f => `<button class="list" data-id="${esc(f.id)}">${esc(T.vehLabel(f))}<small>${loadText(f)}${trainTag(f)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug eingetragen.</p>'}`;
+  const html = () => `<p>Ohne eigene Angaben nimmt die App bei gängigen Fahrzeugtypen die Normbeladung an. Trage hier ein, was davon abweicht, vor allem zusätzliche B-Schläuche und Tragkraftspritzen.</p>${cloud.list('fv').sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })).map(f => `<button class="list" data-id="${esc(f.id)}">${esc(T.vehLabel(f))}<small>${loadText(f)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug eingetragen.</p>'}`;
   const s = sheet({ title: 'Fahrzeuge und Beladung', body: html(), buttons: [{ label: '+ Fahrzeug', cls: 'primary', onClick: () => { editVeh(null, null, () => { s.body.innerHTML = html(); }); return false; } }] });
   s.body.addEventListener('click', e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) editVeh(cloud.get(id, 'fv'), null, () => { s.body.innerHTML = html(); }); });
 }
 function editVeh(f, pre, after = () => X.render()) {
   const v = f || pre || {}, b = document.createElement('form'); b.className = 'form'; b.onsubmit = e => e.preventDefault();
   b.innerHTML = `<label>Funkrufname<input class="input" name="name" value="${esc(v.name || '')}" placeholder="z. B. Florian Taufkirchen 40/1" autocomplete="off"></label><label>Fahrzeugtyp<input class="input" name="typ" value="${esc(v.typ || '')}" placeholder="z. B. LF 20" autocomplete="off"></label>
-    <div class="g2">${Object.entries(T.LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div><label class="check"><input type="checkbox" name="g" ${v.g ? 'checked' : ''}><span>Gehört zum Wasserzug<small>Alle Fahrzeuge des Wasserzugs lassen sich einer Strecke mit einem Tipp zuteilen.</small></span></label><p class="fine" data-norm></p><button type="button" class="btn small" data-mod hidden></button>`;
+    <div class="g2">${Object.entries(T.LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div><p class="fine" data-norm></p><button type="button" class="btn small" data-mod hidden></button>`;
   // Leere Felder: Normbeladung des Typs als Platzhalter
   const hint = () => { const n = normOf(b.elements.typ.value); for (const k of Object.keys(T.LOAD)) b.elements[k].placeholder = n?.[k] ?? ''; b.querySelector('[data-norm]').textContent = n ? 'Graue Zahlen: Mindestausrüstung für Normfahrzeuge der Staatlichen Feuerwehrschule Regensburg. Sie gilt, solange das Feld leer ist.' : 'Für diesen Typ ist keine Normbeladung hinterlegt. Leere Felder zählen als nicht vorhanden.';
     const m = moduleOf(b.elements.typ.value), mb = b.querySelector('[data-mod]'); mb.hidden = !m; mb.textContent = m ? `${m.name} eintragen (${m.b} B)` : ''; mb.onclick = () => { for (const k of Object.keys(T.LOAD)) b.elements[k].value = m[k]; }; };
@@ -158,7 +156,6 @@ function editVeh(f, pre, after = () => X.render()) {
     { label: 'Speichern', cls: 'primary', onClick: () => {
       const d = { name: b.elements.name.value.trim().slice(0, 60), typ: b.elements.typ.value.trim().slice(0, 30) }; if (!d.name) { toast('Bitte den Funkrufnamen eintragen'); return false; }
       for (const k of Object.keys(T.LOAD)) { const n = parseInt(b.elements[k].value, 10); d[k] = isFinite(n) ? Math.max(0, Math.min(999, n)) : null; }
-      d.g = b.elements.g.checked ? 1 : 0;
       const x = f || cloud.list('fv').find(y => T.sameVeh({ name: y.name }, { name: d.name }));
       if (x) { Object.assign(x, d); cloud.save(x); } else cloud.create({ kind: 'fv', room: null, ...d });
       after();
@@ -192,11 +189,13 @@ export function renderPump() {
       ${s.next ? `<div class="kv"><span>Leitung bis ${s.next.name}</span><b>${num(s.toNext)} m, ${s.hoses} B</b></div>` : ''}
       <div class="kv"><span>Fahrzeug</span><b>${vehAt(r, s.k).map(v => esc(T.vehLabel(v))).join('<br>') || 'nicht festgelegt'}</b></div></div>
     <h3>Nachbarn</h3><div class="card">${s.prev ? `<div class="kv"><span>${s.prev.name} (davor)</span><b>${st(pre)}</b></div>` : ''}${s.next ? `<div class="kv"><span>${s.next.name} (danach)</span><b>${st(nxt)}</b></div>` : ''}</div>
+    <button class="btn" data-lay>Schlauch verlegen mit GPS</button>
     <button class="btn" data-mine>${is ? 'Nicht mehr meine Pumpe' : 'Als meine Pumpe merken'}</button>
     <p class="fine">Werte aus der Berechnung nach Merkblatt 5.008. Maßgeblich sind die Manometer vor Ort.</p>`;
 }
 $('#pumpBody').addEventListener('click', e => {
   const r = P && cloud.get(P.id); if (!r) return;
   const st = e.target.closest('[data-st]')?.dataset.st; if (st) return toggle(r, P.k, st);
+  if (e.target.closest('[data-lay]')) return startLay(r);
   if (e.target.closest('[data-mine]')) { const is = X.ui.mine?.id === r.id && X.ui.mine.k === P.k; if (is) delete X.ui.mine; else { X.ui.mine = { ...P }; toast('Steht jetzt auf der Startseite', 2500); } X.saveUi(); renderPump(); }
 });

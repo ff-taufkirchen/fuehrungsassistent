@@ -6,7 +6,7 @@ body { background: var(--dark); }
 button { font: inherit; color: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
 section { display: none; height: 100%; flex-direction: column; background: var(--bg); }
-body[data-screen=home] #home, body[data-screen=route] #route, body[data-screen=pump] #pump { display: flex; }
+body[data-screen=home] #home, body[data-screen=route] #route, body[data-screen=pump] #pump, body[data-screen=lay] #lay { display: flex; }
 
 /* Start */
 .head { display: flex; align-items: center; gap: 12px; background: var(--dark); color: #fff; border-bottom: 4px solid var(--red); padding: calc(var(--sat) + 12px) calc(var(--sar) + 14px) 12px calc(var(--sal) + 14px); }
@@ -74,6 +74,19 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 .item.my { background: var(--dark); color: #fff; border-left-color: var(--red); } .item.my small { color: #c9d4e8; } .check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0; font-weight: 600; } .check input { width: 24px; height: 24px; flex: none; } .check small { display: block; font-weight: 400; color: var(--muted); }
 .list small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); } h4 { margin: 16px 0 4px; } .other { display: flex; gap: 8px; margin-top: 8px; } .other .input { margin: 0; flex: 1; min-width: 0; } .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: end; }
 .tabs button { padding: 0 2px; }
+
+/* Schlauch verlegen */
+.btn.lay { width: 100%; margin-bottom: 12px; }
+#layTop { background: var(--dark); color: #fff; } #layTop .note { margin: 0; border-radius: 0; color: #111; }
+.big { display: flex; align-items: center; gap: 16px; padding: 10px 16px; } .big b { font-size: min(21vw, 104px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; white-space: nowrap; } .big i { font-style: normal; font-size: .45em; letter-spacing: 0; } .big span { display: block; font-size: 21px; font-weight: 700; line-height: 1.2; } .big small { display: block; font-size: 17px; margin-top: 4px; } .big.old b { opacity: .35; }
+.turn { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #2d4777; font-size: 21px; }
+#layMap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #ccd; } #layRot { position: absolute; transition: transform .6s linear; } #layRot .leaflet-marker-icon i { transform: rotate(var(--back, 0deg)); } #layRot .tg i { box-shadow: 0 0 0 5px #ffd500, 0 1px 6px rgba(0,0,0,.5); } #layMe { position: absolute; left: 50%; margin: -23px 0 0 -23px; z-index: 1000; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+#layBot { padding: 10px calc(var(--sar) + 12px) calc(var(--sab) + 10px) calc(var(--sal) + 12px); background: #fff; } #layBot .btn { min-height: 52px; } #layBot .fine { margin: 6px 0 0; } .row2 { display: flex; gap: 8px; } .row2 > * { flex: 1; min-width: 0; margin: 0 !important; }
+#lay.soon #layTop { background: #ffd500; color: #111; } #lay.soon .turn { background: #f0c400; }
+#lay.stop #layMap, #lay.done #layMap { display: none; } #lay.stop, #lay.stop #layTop { background: #c8102e; } #lay.stop #layTop, #lay.done #layTop { flex: 1; display: grid; align-content: center; }
+#lay.stop .big, #lay.done .big { display: block; text-align: center; } #lay.stop .big b { font-size: min(25vw, 170px); display: block; margin-bottom: 14px; } #lay.stop .big span { font-size: 28px; } #lay.stop .big small { font-size: 22px; } #lay.done .big b { font-size: 64px; }
+#lay.stop #layBot { background: #c8102e; display: grid; gap: 10px; } #lay.stop .btn { font-size: 18px; min-height: 60px; } #lay.stop .btn.primary { background: #1f9d55; border: 2px solid #fff; }
+@media (orientation: landscape) and (max-height: 560px) { #lay { display: none; } body[data-screen=lay] #lay { display: grid; grid-template: auto 1fr auto / 42% 58%; } #lay .bar { grid-area: 1 / 1 / 2 / 3; } #layMap { grid-area: 2 / 2 / 4 / 3; } #lay.stop #layTop, #lay.stop #layBot, #lay.done #layTop, #lay.done #layBot { grid-column: 1 / 3; } .big { flex-wrap: wrap; gap: 4px 12px; } .big b { font-size: 64px; } #lay.stop .big b { font-size: 80px; margin: 0; } }
 
 /* Dialoge */
 .sheet-wrap { position: fixed; z-index: 2000; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; } .sheet-wrap.open { background: rgba(0,0,0,.4); }

@@ -1,0 +1,125 @@
+// Ansicht „Schlauch verlegen“: Navi entlang der Strecke. Restmeter bis zur nächsten Pumpe per GPS, mitdrehende Karte,
+// Stopp-Meldung am Standort der Pumpe. Der eigene Standort bleibt auf dem Gerät.
+import { $, esc, sheet, toast } from '../../js/util.js';
+import * as C from './calc.js';
+import * as T from './team.js';
+import * as Y from './lay.js';
+import * as cloud from './cloud.js';
+
+const num = v => Math.round(v).toLocaleString('de-DE');
+let V = null, X = null;    // V: { id, dir, k, m, fix, d, acc, err, stop, soon, watch, wake, tick, snd }
+export function initLay(ctx) { X = ctx; }
+
+export function startLay(r) {
+  if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
+  const sl = T.slots(r); if (sl.length < 2) return;
+  const s = sheet({ title: 'Schlauch verlegen: Richtung', body: `<button class="list" data-dir="1">Von der Wasserentnahme zur Einsatzstelle</button><button class="list" data-dir="-1">Von der Einsatzstelle zur Wasserentnahme</button>
+    <p class="fine">Die App nutzt dafür den Standort dieses Geräts. Er wird nicht gespeichert und nicht übertragen.</p>` });
+  s.body.addEventListener('click', e => { const d = e.target.closest('[data-dir]')?.dataset.dir; if (!d) return; sound(); s.close(); begin(r, +d); });
+}
+function begin(r, dir) {
+  end(); V = { id: r.id, dir, k: null, m: null, fix: 0, t0: Date.now(), d: null, acc: null, err: '', stop: false, soon: false };
+  document.body.dataset.screen = 'lay'; watch(); V.tick = setInterval(render, 1000); render();
+}
+export function end() {
+  if (!V) return;
+  if (V.watch != null) navigator.geolocation.clearWatch(V.watch);
+  clearInterval(V.tick); hush(); V.wake?.release?.().catch(() => {}); V = null;
+}
+function watch() {
+  if (V.watch != null) navigator.geolocation.clearWatch(V.watch);
+  V.watch = navigator.geolocation.watchPosition(onFix, e => { if (V) { V.err = e.code === 1 ? 'Der Zugriff auf den Standort ist nicht erlaubt. Bitte in den Einstellungen des Geräts für diese App freigeben.' : V.err; render(); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  navigator.wakeLock?.request('screen').then(w => { if (V) V.wake = w; else w.release(); }).catch(() => {});
+}
+// Zurück aus dem Hintergrund: GPS und Bildschirmsperre laufen dort nicht weiter
+document.addEventListener('visibilitychange', () => { if (V && document.visibilityState === 'visible') watch(); });
+
+const route = () => V && cloud.get(V.id);
+function onFix(p) {
+  const r = route(); if (!r) return;
+  V.err = ''; V.acc = p.coords.accuracy; if (V.acc > Y.BAD) return render();
+  const cum = C.cumLen(r.pts), q = Y.project(r.pts, cum, [p.coords.latitude, p.coords.longitude], V.m);
+  V.ll = [p.coords.latitude, p.coords.longitude]; V.fix = Date.now(); V.d = q.d; if (q.d > Y.OFF) { V.m = null; return render(); }
+  V.m = q.m; check(r); render();
+}
+function check(r) {
+  const sl = T.slots(r); if (V.m == null) return;
+  if (!V.done && !sl.some(s => s.k === V.k)) { V.k = Y.nextStop(sl, V.m, V.dir)?.k ?? null; if (V.k == null) V.done = true; }
+  const s = sl.find(x => x.k === V.k); if (!s || V.stop) return;
+  const m = Y.rest(s, V.m, V.dir);
+  if (m <= Y.STOP) { V.stop = true; alarm(); }
+  else if (m <= Y.SOON && !V.soon) { V.soon = true; tone([[880, 0, 0.15]]); }
+}
+function next(r, laid) {
+  if (V.stop && !Y.after(T.slots(r), V.k, V.dir) && !laid) { end(); return X.back(); }
+  const sl = T.slots(r), k = Y.lineOf(sl, V.k, V.dir), n = Y.after(sl, V.k, V.dir);
+  if (laid && k != null && !cloud.mark(r.id, k).l) cloud.setMark(r, k, { l: Date.now() });
+  hush(); V.stop = V.soon = false; V.k = n?.k ?? null; V.done = !n; if (n) check(r); render();
+}
+
+export function render() {
+  const r = route(); if (!V) return; if (!r) { end(); return X.home(); }
+  const sl = T.slots(r); if (!sl.length) return;                  // wird gerade neu berechnet
+  const s = sl.find(x => x.k === V.k), old = Date.now() - (V.fix || V.t0), m = s && V.m != null ? Y.rest(s, V.m, V.dir) : null, can = X.canMark(r);
+  $('#layTitle').innerHTML = `<b>Schlauch verlegen</b><small>${esc(r.name)}</small>`;
+  const warn = V.err || (old > 10000 ? `Kein brauchbares GPS-Signal seit ${Math.round(old / 1000)} Sekunden${V.acc > Y.BAD ? ` (nur auf ${num(V.acc)} m genau)` : ''}. Restmeter nicht verlässlich.` : V.d > Y.OFF ? `Du bist ${num(V.d)} m neben der Strecke. Restmeter gibt es erst wieder auf der Strecke.` : '');
+  const cum = C.cumLen(r.pts), tn = m != null && !V.stop ? Y.turn(r.pts, cum, V.m, V.dir) : null, far = V.m == null && V.d > Y.OFF;
+  $('#lay').className = V.stop ? 'stop' : V.done ? 'done' : m != null && m <= Y.SOON ? 'soon' : '';
+  $('#layTop').innerHTML = V.done ? '<div class="big"><b>Fertig</b><span>Kein weiterer Halt in dieser Richtung</span></div>'
+    : V.stop ? `<div class="big" role="alert"><b>STOPP</b><span>Standort ${s.k === 'e' ? 'Einsatzstelle' : s.name}</span><small>${m == null ? '' : m < -Y.STOP ? `${num(-m)} m zu weit` : m > 0 ? `noch ${num(m)} m` : 'erreicht'}</small></div>`
+    : `<div class="big ${warn ? 'old' : ''}"><b>${m == null ? '…' : num(Y.shown(m))}<i>${m == null ? '' : ' m'}</i></b><div><span>${s ? `bis ${s.k === 'e' ? 'Einsatzstelle' : s.name}` : far ? 'Fahre zur Strecke' : 'Standort wird gesucht'}</span>${m == null ? '' : `<small>noch etwa ${Math.max(1, Math.ceil(m / C.stepLen(r.opt?.extra || 0)))} B${r.opt?.lines === 2 ? ' je Leitung' : ''}</small>`}</div></div>
+      ${tn && tn.m < m - Y.STOP ? `<div class="turn"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${tn.deg < 0 ? 'style="transform:scaleX(-1)"' : ''}><path d="M6 21v-8a4 4 0 0 1 4-4h9M14 4l5 5-5 5"/></svg><b>${tn.m <= 10 ? 'Jetzt' : `In ${Math.round(tn.m / 10) * 10} m`} ${Y.turnText(tn.deg)}</b></div>` : ''}`;
+  if (warn) $('#layTop').insertAdjacentHTML('beforeend', `<div class="note bad">${esc(warn)}</div>`);
+  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, sl.map(x => x.m)]);
+  if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst schließt sich die Auswahl jede Sekunde
+    V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : `zu ${x.name}`);
+    bot.innerHTML = V.stop ? `${can ? `<button class="btn primary" data-n="1">Leitung liegt${n ? `, weiter ${name(n)}` : ', fertig'}</button>` : ''}<button class="btn" data-n="0">${n ? `Weiter ${name(n)}` : 'Beenden'}${can ? ' ohne Meldung' : ''}</button>${V.snd ? '<button class="btn" data-q>Ton aus</button>' : ''}`
+      : `<div class="row2">${s ? `<select class="input" data-k aria-label="Nächster Halt">${sl.map(x => `<option value="${x.k}" ${x.k === V.k ? 'selected' : ''}>Halt: ${x.name}</option>`).join('')}</select>` : ''}<button class="btn" data-turn>Richtung wechseln</button></div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
+  }
+  drawMap(r, sl, cum);
+}
+// ---------------------------------------------------------------- Karte: Fahrtrichtung oben, eigener Standort fest im unteren Drittel
+let map = null, lines, rot = 0;
+const icon = (cls, html) => L.divIcon({ className: cls, html, iconSize: [44, 44], iconAnchor: [22, 22] });
+function drawMap(r, sl, cum) {
+  const box = $('#layMap'), el = $('#layRot'); if (V.stop || V.done || !box.clientHeight) return;
+  if (!map) { map = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0, maxZoom: 21, tap: false }); lines = L.layerGroup().addTo(map); }
+  // Quadrat um den Standort, groß genug für jede Drehung
+  const w = box.clientWidth, h = box.clientHeight, py = h * 0.7, size = Math.ceil(2 * Math.hypot(w / 2, py));
+  if (V.size !== size + 'x' + w) { V.size = size + 'x' + w; Object.assign(el.style, { width: size + 'px', height: size + 'px', left: (w - size) / 2 + 'px', top: py - size / 2 + 'px' }); $('#layMe').style.top = py + 'px'; map.invalidateSize({ animate: false }); }
+  if (V.base !== map) { V.base = map; V.attr = X.addBase(map); }
+  const at = $('#layAttr'); if (at && at.textContent !== V.attr) at.textContent = V.attr;
+  const here = V.m != null && V.d < 20 ? C.pointAt(r.pts, cum, V.m) : V.ll || r.pts[V.dir > 0 ? 0 : r.pts.length - 1];
+  const sig = here.join() + V.dir; if (sig !== V.pos) { const first = !V.pos; V.pos = sig; if (first) map.setView(here, 17.5, { animate: false }); else map.panTo(here, { animate: true, duration: 0.8, easeLinearity: 1 }); }
+  if (V.m != null) { const d = ((-Y.heading(r.pts, cum, V.m, V.dir) - rot + 540) % 360 + 360) % 360 - 180; rot += d; el.style.transform = `rotate(${rot}deg)`; el.style.setProperty('--back', `${-rot}deg`); }
+  $('#layMe').toggleAttribute('hidden', !V.ll);     // SVG kennt .hidden nicht
+  const ls = JSON.stringify([r.updated, V.k, sl.map(s => cloud.mark(r.id, s.k).l || 0)]); if (ls === V.ls) return; V.ls = ls;
+  lines.clearLayers(); const ln = (p, color, weight) => L.polyline(p, { color, weight, interactive: false }).addTo(lines);
+  ln(r.pts, '#fff', 13); ln(r.pts, '#0b63ce', 8);
+  for (const s of sl) if (s.next && cloud.mark(r.id, s.k).l) ln(C.slice(r.pts, s.m, s.next.m), '#1f9d55', 8);
+  for (const s of sl) L.marker(s.ll, { interactive: false, keyboard: false, zIndexOffset: s.k === V.k ? 900 : 0, icon: icon((s.k === 'e' ? 'pe' : s.k === '0' ? 'p0' : 'pu') + (s.k === V.k ? ' tg' : ''), `<i>${s.k === 'e' ? '' : +s.k + 1}</i>`) }).addTo(lines);
+}
+$('#layBot').addEventListener('click', e => {
+  const r = route(), n = e.target.closest('[data-n]')?.dataset.n; if (!r) return;
+  if (n) return next(r, n === '1');
+  if (e.target.closest('[data-q]')) { hush(); render(); }
+  if (e.target.closest('[data-turn]')) { V.dir = -V.dir; V.k = null; V.done = V.soon = false; check(r); render(); }
+});
+$('#layBot').addEventListener('change', e => { if (e.target.matches('[data-k]')) { V.k = e.target.value; V.soon = false; check(route()); render(); } });
+$('#layBack').addEventListener('click', () => { end(); X.back(); });
+window.addEventListener('resize', () => V && render());
+
+// ---------------------------------------------------------------- Ton (iPhone: erst nach einem Tipp erlaubt, deshalb sound() beim Start)
+let ac = null;
+function sound() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume?.().catch(() => {}); const s = ac.createBufferSource(); s.buffer = ac.createBuffer(1, 1, 22050); s.connect(ac.destination); s.start(0); } catch { /* ohne Ton */ }
+}
+function tone(list) {
+  if (!ac) return; if (ac.state !== 'running') ac.resume?.().catch(() => {});
+  for (const [f, at, len] of list) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at; o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.4, t); g.gain.setValueAtTime(0.4, t + len - 0.02); g.gain.linearRampToValueAtTime(0, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); }
+}
+function alarm() {
+  let n = 0; const go = () => { if (++n > 20) { hush(); return; } tone([[1000, 0, 0.25], [700, 0.3, 0.25], [1000, 0.6, 0.25]]); navigator.vibrate?.([300, 100, 300]); };
+  hush(); V.snd = setInterval(go, 1500); go();
+}
+function hush() { if (V?.snd) { clearInterval(V.snd); V.snd = null; } }

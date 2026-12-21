@@ -1,8 +1,8 @@
 // Förderstrecken auf der Lagekarte und Abschnitt „Wasserförderung“. Geplant werden sie in der eigenen App unter foerderstrecke/.
 // Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (fs:<Strecke>, fp:<Strecke>:<Pumpe> = Stand des Aufbaus), Live-Hinweis lk:<room>:fs.
 // Eine Kopie liegt in e.fs, damit die Strecke auch offline und nach Einsatzende auf der Karte bleibt.
-import { S, prefs, saveEinsatz, onChange, commit } from './state.js';
-import { sheet, esc, fmtTime, toast, uid } from './util.js';
+import { S, prefs, saveEinsatz, onChange } from './state.js';
+import { sheet, esc, fmtTime, toast } from './util.js';
 import { api, dropChannel } from './sync.js';
 import * as E2E from './e2e.js';
 import { editSection, renderRadio } from './kraefte.js';
@@ -73,10 +73,9 @@ export function drawFoerder(L, layer) {
 // Wer im Abschnitt steht, gehört zur Strecke (f.sec, wie jede Zuordnung). An der Strecke selbst steht nur, wer welche Pumpe betreibt (r.veh).
 export const waterSec = e => secOf(e?.sections);
 export const isWater = s => !!secOf([s]);
-export function openWater() {
-  if (!waterSec(S.e)) commit(e => { (e.sections ||= []).push({ id: 'wasserf', t: Date.now(), name: SEC, leiter: '', funk: '', auftrag: 'Wasserförderung über lange Schlauchstrecke', color: '#00a3a3' }); e.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${SEC}“ gebildet` }); });
-  editSection(waterSec(S.e).id);
-}
+export const WATER = SEC;
+// Abschnitt öffnen, sonst wie jeden anderen anlegen (Name schon eingetragen)
+const openWater = () => editSection(waterSec(S.e)?.id || null, null, SEC);
 export function waterBox() {
   const b = document.createElement('div'), l = routes(); if (!l.length) return b;
   b.className = 'sec-units'; b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i) => `<button type="button" class="btn" data-r="${i}">${esc(r.name || 'Förderstrecke')}: Pumpen und Stand</button>`).join('')}`;

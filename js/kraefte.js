@@ -4,7 +4,7 @@ import { S, commit, hooks } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
-import { foerderCount, waterSec, isWater, waterBox, openWater, dropFromRoutes } from './foerder.js';
+import { waterSec, isWater, waterBox, dropFromRoutes, WATER } from './foerder.js';
 
 export const STATUS = {
   anfahrt: { name: 'Anfahrt', color: '#8a8f98' },
@@ -440,7 +440,6 @@ export function renderRadio() {
       if (drag?.moved) return;
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'addsec') return editSection(null);
-      if (a === 'water') return openWater();
       if (a === 'png') return exportRadio();
       if (a === 'el') return editEL();
       if (a === 'addunit') return editForce(null, { status: 'anfahrt' });
@@ -455,7 +454,7 @@ export function renderRadio() {
   const pool = poolItems();
   v.innerHTML = `<div class="page wide radio-page">
     <div class="page-head"><h2>Funkskizze &amp; Einsatzabschnitte</h2>
-      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button>${foerderCount() && !waterSec(e) ? '<button class="btn" data-a="water">Wasserförderung</button>' : ''}<button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
+      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
     <div class="radio-grid">
       <aside class="pool" data-drop="pool:">
         <div class="pool-head"><b>Alarmierte Mittel</b><span class="badge">${pool.length}</span><button class="btn small" data-a="addunit">+ Fahrzeug</button></div>
@@ -643,21 +642,23 @@ function editEL() {
   } }] });
 }
 
-export function editSection(id, after) {
+export function editSection(id, after, name = '') {
   const e = E(), eas = (e.sections || []).filter(x => !x.br);   // Bereitstellungsräume zählen nicht mit: erster Abschnitt = EA 1
   let nr = eas.length + 1; while (eas.some(x => x.name === `EA ${nr}`)) nr++;
-  const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: `EA ${nr}` };
+  const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: name || `EA ${nr}` };
   if (!s) return;
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `
     <label>${s.br ? 'Name des Bereitstellungsraums' : 'Name des Abschnitts'}<input class="input" name="name" value="${esc(s.name || '')}" placeholder="${s.br ? 'z. B. BR Feuerwehrhaus' : 'z. B. EA 1 Brandbekämpfung Nord'}"></label>
+    ${s.br || waterSec(e) || name ? '' : `<button type="button" class="btn small" data-name>${WATER}</button>`}
     <label>${s.br ? 'Leiter Bereitstellungsraum' : 'Abschnittsleiter'}<input class="input" name="leiter" value="${esc(s.leiter || '')}" placeholder="Name / Funkrufname"></label>
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || '')}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || '')}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map(c => `<label class="sw ${c === s.color ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? 'checked' : ''}></label>`).join('')}</div></label>`;
   // Fahrzeuge direkt im Abschnitt zuordnen (Bereitstellungsräume laufen über die Karte)
   const units = s.br ? [] : (e.forces || []).filter(f => f.status !== 'ab' && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), 'de', { numeric: true }));
-  const water = !!id && isWater(s);      // dort geht es vor allem um die Fahrzeuge: oben anzeigen
+  body.querySelector('[data-name]')?.addEventListener('click', ev => { body.elements.name.value = WATER; ev.target.hidden = true; });   // Vorschlag für das Namensfeld
+  const water = isWater(s);      // dort geht es vor allem um die Fahrzeuge: oben anzeigen
   if (!s.br) body.insertAdjacentHTML(water ? 'afterbegin' : 'beforeend', `<div class="sec-units"><b>Fahrzeuge in diesem Abschnitt</b>${units.map(f => `<label class="check"><input type="checkbox" name="unit" value="${esc(f.id)}" ${id && f.sec === id ? 'checked' : ''}> <span>${esc(forceLabel(f))}${f.sec && f.sec !== id && secName(f.sec) ? ` <small>zurzeit ${esc(secName(f.sec))}</small>` : ''}</span></label>`).join('') || '<div class="hint">Noch keine Fahrzeuge im Einsatz erfasst.</div>'}</div>`);
   if (water) body.firstElementChild.after(waterBox());
   body.addEventListener('change', ev => { if (ev.target.name === 'color') body.querySelectorAll('.sw').forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); });

@@ -40,7 +40,7 @@ export function unassign(r, v, k = null) {
   if (k != null) assign(r, 'x', v);
 }
 // Abschnitt „Wasserförderung“ und Fahrzeuge der Strecke sind dasselbe: im FA hineingezogene zählen mit, dort herausgezogene nicht mehr.
-export const secOf = sections => (sections || []).find(s => !s.br && String(s.name || '').trim().toLowerCase() === SEC.toLowerCase()) || null;
+export const secOf = sections => (sections || []).find(s => !s.br && String(s.name || '').toLowerCase().includes(SEC.toLowerCase())) || null;
 const findForce = (forces, v) => forces.find(f => v.id && f.id === v.id) || forces.find(f => !f.person && f.status !== 'ab' && sameVeh({ name: f.name }, { name: v.name }));
 const gone = (v, forces, sec) => { const f = sec && findForce(forces, v); return !!f?.fs && f.sec !== sec.id; };
 // Alle Fahrzeuge der Strecke, jedes einmal: { id, name, typ, ks: [Plätze] }. free = im Abschnitt, aber bei mehreren Strecken noch keiner zugeteilt
