@@ -157,6 +157,8 @@ begin
   -- Gäste gehören nur zu einem Einsatz: komplett aus der Einheit entfernen und Gast-Link erneuern
   delete from lk_members where unit = p_unit and role = 'guest';
   update lk_units set guest_key = lk_key() where id = p_unit;
+  -- Feuerwehrpläne, die für diesen Einsatz an Gäste freigegeben waren, wieder sperren
+  delete from lk_plan_share where unit = p_unit;
 end $$;
 
 create or replace function public.lk_remove_member(p_unit text, p_uid uuid) returns void
@@ -379,7 +381,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
   return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
-    'disabled', a.disabled, 'must_change', a.must_change, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
+    'disabled', a.disabled, 'must_change', a.must_change, 'plans_offline', a.plans_offline, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
     'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
     'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
     from lk_accounts a where a.unit = p_unit), '[]'::json);
@@ -515,7 +517,101 @@ revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, t
 grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
   public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
-  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;`;
+  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
+
+-- Feuerwehrpläne zentral (v100): Admins und Führungskräfte mit Personenkonto laden Pläne hoch, ändern und löschen sie.
+-- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
+-- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
+-- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
+alter table public.lk_accounts add column if not exists plans_offline boolean not null default true;
+create table if not exists public.lk_plans (
+  unit text not null references public.lk_units(id) on delete cascade,
+  id text not null, meta jsonb, size bigint not null default 0,
+  u bigint not null, deleted boolean not null default false, by_name text not null default '',
+  primary key (unit, id));
+create table if not exists public.lk_plan_share (
+  unit text not null references public.lk_units(id) on delete cascade,
+  id text not null, created timestamptz not null default now(), primary key (unit, id));
+alter table public.lk_plans enable row level security;
+alter table public.lk_plan_share enable row level security;
+revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
+grant select, insert, update, delete on public.lk_plans to authenticated;
+grant select on public.lk_plan_share to authenticated;
+
+-- Pläne bearbeiten: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+create or replace function public.lk_plan_edit(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
+    or (public.lk_role(p_unit) = 'lead' and exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
+      where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'person')) $$;
+-- Alle Pläne offline: Mitglieder der Einheit, außer Gerätekonten mit „Pläne offline“ aus
+create or replace function public.lk_plan_all(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_fixed(p_unit) and not exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
+    where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'device' and not a.plans_offline) $$;
+create or replace function public.lk_plan_read(p_unit text, p_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_plan_all(p_unit) or (public.lk_ok(p_unit) and exists (select 1 from lk_plan_share s where s.unit = p_unit and s.id = p_id)) $$;
+
+drop policy if exists "lk plans read" on public.lk_plans;
+create policy "lk plans read" on public.lk_plans for select to authenticated using (public.lk_plan_read(unit, id));
+drop policy if exists "lk plans add" on public.lk_plans;
+create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_edit(unit));
+drop policy if exists "lk plans edit" on public.lk_plans;
+create policy "lk plans edit" on public.lk_plans for update to authenticated using (public.lk_plan_edit(unit)) with check (public.lk_plan_edit(unit));
+drop policy if exists "lk plans del" on public.lk_plans;
+create policy "lk plans del" on public.lk_plans for delete to authenticated using (public.lk_plan_edit(unit));
+drop policy if exists "lk plan share" on public.lk_plan_share;
+create policy "lk plan share" on public.lk_plan_share for select to authenticated using (public.lk_ok(unit));
+
+-- Rechte dieses Geräts (für die Anzeige in der App; durchgesetzt wird serverseitig über die Regeln oben)
+create or replace function public.lk_plan_rights(p_unit text) returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('edit', public.lk_plan_edit(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
+
+-- Plan des laufenden Einsatzes für Gäste (und Geräte ohne Offline-Pläne) freigeben. p_ids: alle für diesen Einsatz freigegebenen Pläne.
+create or replace function public.lk_plan_share_set(p_unit text, p_ids text[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
+    then raise exception 'Kein laufender Einsatz'; end if;
+  if coalesce(array_length(p_ids, 1), 0) > 5 then raise exception 'Höchstens 5 Pläne je Einsatz'; end if;
+  delete from lk_plan_share where unit = p_unit and not (id = any(coalesce(p_ids, '{}')));
+  insert into lk_plan_share (unit, id) select p_unit, x from unnest(coalesce(p_ids, '{}')) x
+    where exists (select 1 from lk_plans p where p.unit = p_unit and p.id = x and not p.deleted) on conflict do nothing;
+end $$;
+
+-- Admin: „Pläne offline speichern“ je Gerätekonto
+create or replace function public.lk_acc_plans(p_unit text, p_login text, p_on boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
+  update lk_accounts set plans_offline = p_on where unit = p_unit and login = p_login and kind = 'device';
+  if not found then raise exception 'Gerätekonto unbekannt'; end if;
+end $$;
+
+revoke execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) from public, anon;
+grant execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) to authenticated;
+
+-- Speicher für die (verschlüsselten) PDF-Dateien: privat, höchstens 50 MB je Datei (Grenze des Gratis-Tarifs)
+insert into storage.buckets (id, name, public, file_size_limit)
+  values ('lk-plans', 'lk-plans', false, 52428800) on conflict (id) do update set public = false, file_size_limit = 52428800;
+drop policy if exists "lk plans file read" on storage.objects;
+create policy "lk plans file read" on storage.objects for select to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_read(split_part(name, '/', 1), split_part(name, '/', 2)));
+drop policy if exists "lk plans file add" on storage.objects;
+create policy "lk plans file add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+drop policy if exists "lk plans file edit" on storage.objects;
+create policy "lk plans file edit" on storage.objects for update to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)))
+  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+drop policy if exists "lk plans file del" on storage.objects;
+create policy "lk plans file del" on storage.objects for delete to authenticated
+  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
