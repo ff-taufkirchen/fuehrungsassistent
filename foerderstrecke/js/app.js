@@ -9,8 +9,9 @@ import { profileSVG, indexAt, de } from './profile.js';
 import * as cloud from './cloud.js';
 import * as T from './team.js';
 import * as crew from './crew.js';
+import * as lay from './layview.js';
 
-export const APP_VERSION = '4';
+export const APP_VERSION = '5';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -48,7 +49,7 @@ function renderHome() {
   const guest = cloud.unit()?.role === 'guest';
   const my = crew.mine();
   $('#homeBody').innerHTML = `
-    ${my ? `<button class="item my" data-my><small>Meine Pumpe</small><b>${T.slotName(my.r, my.k)}</b><span>${esc(my.r.name)}</span></button>` : ''}
+    ${my.map((m, i) => `<button class="item my" data-my="${i}"><small>Meine Pumpe</small><b>${T.slotName(m.r, m.k)}</b><span>${esc(m.r.name)}</span></button>`).join('')}
     ${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
     ${a ? `<div class="live"><div class="lh"><span>Laufender Einsatz</span><b>${esc(a.title)}</b>${a.ort ? `<small>${esc(a.ort)}</small>` : ''}</div>
       ${inA.map(item).join('')}${guest ? (inA.length ? '' : '<p class="empty">Für diesen Einsatz ist noch keine Strecke geplant.</p>') : '<button class="btn primary" data-new="einsatz">+ Strecke für diesen Einsatz</button>'}
@@ -64,7 +65,7 @@ $('#homeBody').addEventListener('click', e => {
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   if (id) return openRoute(cloud.get(id));
   if (e.target.closest('[data-fleet]')) return crew.fleetDlg();
-  if (e.target.closest('[data-my]')) { const m = crew.mine(); return m && crew.openPump(m.r, m.k); }
+  if (e.target.closest('[data-my]')) { const m = crew.mine()[+e.target.closest('[data-my]').dataset.my]; return m && crew.openPump(m.r, m.k); }
   if (!n) return;
   const a = n === 'einsatz' ? cloud.net.active : null, count = cloud.list().filter(r => (r.room || null) === (a?.room || null)).length + 1;
   openRoute(cloud.create({ name: 'Förderstrecke ' + count, pts: [], way: [], opt: { ...C.DEFAULTS }, fixed: null, dz: null, room: a?.room || null, einsatz: a?.title || null }));
@@ -153,6 +154,7 @@ async function recalc(persist) {
 }
 cloud.onCloud(what => {
   crew.flushForces();
+  if (document.body.dataset.screen === 'lay') return lay.render();
   if (document.body.dataset.screen === 'pump') { crew.renderPump(); if (!R) return; }
   if (document.body.dataset.screen === 'home') return renderHome();
   renderSync();
@@ -218,8 +220,8 @@ function drawRoute() {
 }
 // Stand des Aufbaus am Zeichen: Haken = Pumpe steht, Tropfen = Wasser marsch
 function stCls(k) { const m = cloud.mark(R.id, k), s = T.slots(R).find(x => x.k === k); return !s ? '' : m.w ? ' wm' : m.p && !T.moved(s, m) ? ' ok' : ''; }
-const crewBtn = k => (T.slots(R).some(s => s.k === k) ? [{ label: 'Fahrzeug und Aufbau', cls: 'primary', onClick: () => crew.openPump(R, k) }] : []);
-const crewKv = k => ((R.veh || {})[k] || []).map(v => `<div class="kv"><span>Fahrzeug</span><b>${esc(T.vehLabel(v))}</b></div>`).join('');
+const crewBtn = k => (T.slots(R).some(s => s.k === k) ? [{ label: 'Aufbau dieser Pumpe', cls: 'primary', onClick: () => crew.openPump(R, k) }] : []);
+const crewKv = k => crew.vehAt(R, k).map(v => `<div class="kv"><span>Fahrzeug</span><b>${esc(T.vehLabel(v))}</b></div>`).join('');
 const nearest = ll => { let b = 0, bd = Infinity; K.st.ll.forEach((p, i) => { const d = C.meters(p, ll); if (d < bd) { bd = d; b = i; } }); return b; };
 const pumpIdx = () => K.res.pumps.slice(1).map(p => p.i);
 function setPumps(a) { R.fixed = [...new Set(a)].filter(i => i > 0 && i < K.st.m.length - 1).sort((x, y) => x - y); changed({ keepPumps: true }); }
@@ -367,7 +369,7 @@ function compare() {
     <tr><td>Druck am Ende</td>${v.map(x => `<td>${x.m ? de(x.r.end) + ' bar' : ''}</td>`).join('')}</tr>
     ${editable() ? `<tr><td></td>${v.map(x => `<td>${x.lines === R.opt.lines ? 'gewählt' : x.m ? `<button class="btn small" data-l="${x.lines}">Wählen</button>` : ''}</td>`).join('')}</tr>` : ''}</table>`;
 }
-$('#teamPane').addEventListener('click', crew.teamClick); $('#teamPane').addEventListener('change', crew.teamChange);
+$('#teamPane').addEventListener('click', crew.teamClick);
 $('#matPane').addEventListener('click', e => {
   if (e.target.closest('[data-load]')) return crew.teamClick(e);
   const b = e.target.closest('[data-b]')?.dataset.b, l = e.target.closest('[data-l]')?.dataset.l;
@@ -423,7 +425,7 @@ $('#menuBtn').addEventListener('click', () => {
     if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
-    if (m === 'copy') { const { name, pts, way, veh, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, way, veh, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
+    if (m === 'copy') { const { name, pts, way, veh, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); const n = cloud.create({ name, pts, way, veh, opt, fixed, dz, calc, ea: 1, room: a.room, einsatz: a.title }); crew.queueForces(n); openRoute(n); toast('In den Einsatz übernommen'); }
     if (m === 'del' && await confirmDlg(`„${R.name}“ löschen?`, 'Löschen', true)) { cloud.remove(R); home(); }
   };
 });
@@ -432,5 +434,6 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
+lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, canMark: crew.canMark });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

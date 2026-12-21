@@ -22,21 +22,47 @@ export function slots(r) {
   return a.map((s, i) => ({ ...s, prev: a[i - 1] || null, next: a[i + 1] || null, toNext: a[i + 1] ? a[i + 1].m - s.m : 0,
     hoses: a[i + 1] ? Math.ceil((a[i + 1].m - s.m) / stepLen(r.opt?.extra || 0) - 0.05) * (r.opt?.lines || 1) : 0 }));
 }
-export const slotName = (r, k) => (k === 'x' ? 'Material und Leitungsbau' : slots(r).find(s => s.k === k)?.name || 'Pumpe');
+export const slotName = (r, k) => (k === 'x' ? 'ohne feste Pumpe' : slots(r).find(s => s.k === k)?.name || 'Pumpe');
 
-// r.veh = { '0': [Fahrzeug], …, e: [], x: [] }, x = weitere Fahrzeuge (Schläuche, Leitungsbau, Reserve). Ein Fahrzeug steht nur an einem Platz.
+// r.veh = { '0': [Fahrzeug], …, e: [], x: [] }: wer welche Pumpe betreibt, x = Fahrzeuge der Strecke ohne feste Pumpe.
+// Ein Fahrzeug darf mehrere Pumpen betreiben, eine Pumpe braucht kein festes Fahrzeug.
 export const allVeh = r => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map(v => ({ ...v, k })));
+const has = (r, v, k) => (r.veh?.[k] || []).some(x => sameVeh(x, v));
 export function assign(r, k, v) {
-  unassign(r, v); r.veh ||= {}; (r.veh[k] ||= []).push({ id: v.id || null, name: v.name || '', typ: v.typ || '' });
+  if (k === 'x' ? allVeh(r).some(x => sameVeh(x, v)) : has(r, v, k)) return;
+  r.veh ||= {}; if (k !== 'x') drop(r, 'x', v);
+  (r.veh[k] ||= []).push({ id: v.id || null, name: v.name || '', typ: v.typ || '' });
 }
-export function unassign(r, v) {
-  for (const k of Object.keys(r.veh || {})) { r.veh[k] = r.veh[k].filter(x => !sameVeh(x, v)); if (!r.veh[k].length) delete r.veh[k]; }
+function drop(r, k, v) { if (!r.veh?.[k]) return; r.veh[k] = r.veh[k].filter(x => !sameVeh(x, v)); if (!r.veh[k].length) delete r.veh[k]; }
+// Mit k: nur von dieser Pumpe nehmen, das Fahrzeug bleibt an der Strecke. Ohne k: ganz abziehen
+export function unassign(r, v, k = null) {
+  for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
+  if (k != null) assign(r, 'x', v);
 }
+// Abschnitt „Wasserförderung“ und Fahrzeuge der Strecke sind dasselbe: im FA hineingezogene zählen mit, dort herausgezogene nicht mehr.
+export const secOf = sections => (sections || []).find(s => !s.br && String(s.name || '').toLowerCase().includes(SEC.toLowerCase())) || null;
+const findForce = (forces, v) => forces.find(f => v.id && f.id === v.id) || forces.find(f => !f.person && f.status !== 'ab' && sameVeh({ name: f.name }, { name: v.name }));
+const gone = (v, forces, sec) => { const f = sec && findForce(forces, v); return !!f?.fs && f.sec !== sec.id; };
+// Alle Fahrzeuge der Strecke, jedes einmal: { id, name, typ, ks: [Plätze] }. free = im Abschnitt, aber bei mehreren Strecken noch keiner zugeteilt
+export function crewOf(r, forces = [], sections = [], routes = [r]) {
+  const sec = secOf(sections), list = [], free = [];
+  for (const v of allVeh(r)) {
+    if (gone(v, forces, sec)) continue;
+    const o = list.find(x => sameVeh(x, v)) || (list.push({ id: v.id, name: v.name, typ: v.typ, ks: [] }), list[list.length - 1]);
+    if (v.k !== 'x') o.ks.push(v.k);
+  }
+  if (sec) for (const f of forces) {
+    if (f.sec !== sec.id || f.person || f.status === 'ab' || routes.some(q => allVeh(q).some(v => findForce(forces, v) === f))) continue;
+    (routes.length > 1 ? free : list).push({ id: f.id, name: f.name || '', typ: f.typ || '', ks: [] });
+  }
+  return { list, free };
+}
+
 // Weniger Pumpen als vorher: deren Fahrzeuge zu den weiteren Fahrzeugen stellen. Ergebnis: verschobene Fahrzeuge
 export function prune(r) {
   const n = r.calc?.pumps.length, out = []; if (!n || !r.veh) return out;
   for (const k of Object.keys(r.veh)) if (/^\d+$/.test(k) && +k >= n) { out.push(...r.veh[k]); delete r.veh[k]; }
-  if (out.length) (r.veh.x ||= []).push(...out);
+  for (const v of out) assign(r, 'x', v);
   return out;
 }
 
@@ -55,9 +81,9 @@ export function loadOf(v, fleet) {
   for (const k of Object.keys(LOAD)) { l[k] = f?.[k] ?? n?.[k] ?? null; if (l[k] != null) any = true; if (f?.[k] == null && n?.[k] != null) l.norm = true; }
   return any ? l : null;
 }
-export function compare(r, mat, fleet) {
+export function compare(list, mat, fleet) {
   const need = { b: mat.hoses + mat.spareHoses, p: mat.pumps + mat.sparePumps, d: mat.valves, s: mat.bridges }, have = { b: 0, p: 0, d: 0, s: 0 }, unknown = [], assumed = [];
-  for (const v of allVeh(r)) {
+  for (const v of list) {
     const l = loadOf(v, fleet);
     if (!l) { unknown.push(v); continue; }
     if (l.norm) assumed.push(v);
@@ -67,21 +93,24 @@ export function compare(r, mat, fleet) {
 }
 
 // Abschnitt „Wasserförderung“ in den Kräften des FA nachführen. Ändert forces und sections, gibt Einträge für den Verlauf zurück.
-// routes = Strecken des Einsatzes mit r.ea (gewünscht), stands = [{ rid, k }] = gerade als „Pumpe steht“ gemeldete Plätze.
+// routes = Strecken des Einsatzes, stands = [{ rid, k }] = gerade als „Pumpe steht“ gemeldete Plätze.
+// add/del = in dieser App gerade zugeteilte bzw. abgezogene Fahrzeuge. Sonst gilt, was im FA eingeteilt ist (f.fs = von dieser App in den Abschnitt gestellt).
 export const SEC = 'Wasserförderung';
-export function toForces(forces, sections, routes, stands = [], now = Date.now()) {
-  const log = [], ours = routes.filter(r => r.ea), want = ours.flatMap(r => allVeh(r).map(v => ({ ...v, r })));
-  let sec = sections.find(s => !s.br && String(s.name || '').trim().toLowerCase() === SEC.toLowerCase());
-  const find = v => forces.find(f => v.id && f.id === v.id) || forces.find(f => !f.person && f.status !== 'ab' && sameVeh({ name: f.name }, { name: v.name }));
+export function toForces(forces, sections, routes, { stands = [], add = [], del = [] } = {}, now = Date.now()) {
+  const log = [], want = routes.flatMap(r => allVeh(r).map(v => ({ ...v, r })));
+  const find = v => findForce(forces, v); let sec = secOf(sections);
   if (!sec && want.some(find)) { sec = { id: 'wasserf', t: now, name: SEC, leiter: '', funk: '', auftrag: 'Wasserförderung über lange Schlauchstrecke', color: '#00a3a3' }; sections.push(sec); log.push(`Einsatzabschnitt „${SEC}“ gebildet`); }
   if (!sec) return log;
   const keep = new Set();
   for (const v of want) {
     const f = find(v); if (!f) continue; keep.add(f.id);
-    if (f.sec !== sec.id) { f.sec = sec.id; f.fs = 1; log.push(`${vehLabel(f)}: Abschnitt ${sec.name}, ${slotName(v.r, v.k)}`); }
+    if (f.sec !== sec.id && f.fs && !add.some(x => find(x) === f)) continue;       // im FA woanders eingeteilt
+    f.fs = 1;
+    if (f.sec !== sec.id) { f.sec = sec.id; log.push(`${vehLabel(f)}: Abschnitt ${sec.name}, ${slotName(v.r, v.k)}`); }
     if (stands.some(s => s.rid === v.r.id && s.k === v.k) && ['anfahrt', 'vorort', 'bereit'].includes(f.status)) { f.status = 'einsatz'; f.ankunft ||= now; log.push(`${vehLabel(f)}: Im Einsatz`); }
   }
   // Nur Fahrzeuge zurückstellen, die diese App selbst zugeordnet hat
   for (const f of forces) if (f.fs && !keep.has(f.id)) { delete f.fs; if (f.sec === sec.id) { f.sec = null; log.push(`${vehLabel(f)}: nicht mehr im Abschnitt ${sec.name}`); } }
+  for (const v of del) { const f = find(v); if (f && f.sec === sec.id && !keep.has(f.id)) { f.sec = null; delete f.fs; log.push(`${vehLabel(f)}: nicht mehr im Abschnitt ${sec.name}`); } }
   return log;
 }
