@@ -73,12 +73,12 @@ async function connectUnit() {
   if (error) {
     // Gast nach Einsatzende entfernt: Verbindung komplett lösen (Schlüssel und Zugangsdaten der Einheit vergessen)
     if (/ungültig|unbekannt/i.test(error.message) && U().role === 'guest') { guestDone(); return; }
-    if (/ungültig|unbekannt|abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message)) { ustate = 'invalid'; uerr = /abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message) ? error.message : ''; render(); return; }
+    if (/ungültig|unbekannt|abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message)) { unitLost(); ustate = 'invalid'; uerr = /abgeschaltet|gesperrt|Passwort festlegen/i.test(error.message) ? error.message : ''; render(); return; }
     return fail(sbError(error));
   }
   prefs.unit = { ...U(), name: data.name, role: data.role, uid: sb._uid }; savePrefs();
   if (data.status === 'pending') { ustate = 'pending'; render(); clearInterval(poll); poll = setInterval(checkPending, 5000); return; }
-  if (data.status === 'blocked') { ustate = 'blocked'; render(); return; }
+  if (data.status === 'blocked') { unitLost(); ustate = 'blocked'; render(); return; }
   clearInterval(poll);
   chU = sb.channel(`lk:${U().id}:u`, { config: { private: true, broadcast: { self: false }, presence: { key: myUid() } } });
   chU.on('broadcast', { event: 'unit' }, ({ payload }) => onMsg(payload));
@@ -97,13 +97,16 @@ async function connectUnit() {
   pullAs();
   if (isFixed()) { loadMembers(); checkFe2(); }
   pushAccPrefs();
+  window.dispatchEvent(new Event('lk:unitok'));   // z. B. Feuerwehrpläne abgleichen
 }
+// Zugriff auf die Einheit verloren (gesperrt, entfernt, abgemeldet): Daten der Einheit auf dem Gerät löschen (Feuerwehrpläne)
+const unitLost = () => window.dispatchEvent(new Event('lk:unitlost'));
 async function checkPending() {
   if (!sb || ustate !== 'pending') return clearInterval(poll);
   const { data } = await sb.from('lk_members').select('status,role').eq('unit', U().id).eq('uid', myUid());
   const st = data?.[0]?.status;
   if (st === 'ok') { clearInterval(poll); toast('Freigegeben – dieses Tablet ist jetzt mit der Einheit verbunden', 4000); await connectUnit(); follow(true); }
-  if (st === 'blocked') { clearInterval(poll); ustate = 'blocked'; render(); }
+  if (st === 'blocked') { clearInterval(poll); unitLost(); ustate = 'blocked'; render(); }
   if (!st && U().role === 'guest') { clearInterval(poll); guestDone(); }
 }
 // Verbindungsfehler: Grund merken (wird unter „Einheit“ angezeigt) und selbst erneut versuchen (15 s, 30 s, 60 s, dann alle 2 min)
@@ -121,12 +124,13 @@ async function refresh() {
   if (!U()?.id || !configured()) return;
   if (ustate !== 'ok') return connectUnit();
   // Freigabe noch gültig? (gesperrt oder Gast nach Einsatzende)
-  const { data } = await sb.from('lk_members').select('status').eq('unit', U().id).eq('uid', myUid());
-  if (!data?.[0] || data[0].status !== 'ok') { lostAccess(); return connectUnit(); }
+  const { data, error } = await sb.from('lk_members').select('status').eq('unit', U().id).eq('uid', myUid());
+  if (!data?.[0] || data[0].status !== 'ok') { if (!error) unitLost(); lostAccess(); return connectUnit(); }
   await fetchActive();
   pullAs();
   if (isFixed()) { loadMembers(); checkFe2(); }
   pushAccPrefs();
+  window.dispatchEvent(new Event('lk:unitok'));
 }
 // Gerätekonten: Einstellungen dieses Geräts verschlüsselt im Konto sichern (eine Neuinstallation ist nach dem Anmelden sofort eingerichtet)
 const ACC_PREFS = ['myVeh', 'guestAs', 'asU', 'devName', 'saverMin', 'recMin', 'einsatzTon', 'hydrants', 'homeWx', 'level'];
@@ -464,6 +468,7 @@ export function leave(guest = false) {
   if (guest || U()?.role === 'guest') { delete prefs.sb; delete prefs.guestAs; }   // Gäste behalten keine Zugangsdaten der fremden Einheit
   delete prefs.accPrefsSent;
   disconnectUnit(); delete prefs.unit; delete prefs.unitActive; delete prefs.unitFollowed; active = null; members = []; savePrefs(); render();
+  unitLost();
 }
 
 export async function unitDlg() {
@@ -614,7 +619,7 @@ export async function unitDlg() {
 // Admins legen Konten an: Personenkonten (z. B. „Simon“) oder Gerätekonten (z. B. „HLF iPad“, „Großbildschirm“), je mit
 // Rolle Admin oder Führungskraft. Das Passwort verschlüsselt den Einheitsschlüssel auf dem Gerät (Ende-zu-Ende bleibt).
 // Passwort vergessen: Ein Admin vergibt ein neues (er hat den Einheitsschlüssel). Konto sperren/löschen wirkt sofort.
-const sqlHint = e => /lk_acc_|lk_info|lk_links|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
+const sqlHint = e => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
 const KIND = { person: 'Person', device: 'Gerät' };
 async function accountsDlg() {
   const { data, error } = await sb.rpc('lk_acc_list', { p_unit: U().id });
@@ -625,8 +630,9 @@ async function accountsDlg() {
       <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ''}${a.must_change ? ' · Startpasswort (noch nicht geändert)' : ''}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ''}</small>
       ${a.mine ? '' : `<button class="btn small" data-x="role">${a.role === 'admin' ? 'Zu Führungskraft' : 'Zu Admin'}</button>`}
       <button class="btn small" data-x="pw">Neues Passwort</button>
+      ${a.kind === 'device' ? `<button class="btn small" data-x="plans" title="Feuerwehrpläne dauerhaft auf dem Gerät speichern">Pläne offline: ${a.plans_offline === false ? 'aus' : 'an'}</button>` : ''}
       ${a.mine ? '' : `<button class="btn small" data-x="${a.disabled ? 'on' : 'off'}">${a.disabled ? 'Entsperren' : 'Sperren'}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join('');
-  const sh = sheet({ title: 'Benutzerkonten', wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
+  const sh = sheet({ title: 'Benutzerkonten', wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> hochladen und ändern dürfen Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
     ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
     <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
   sh.body.addEventListener('click', async ev => {
@@ -636,6 +642,13 @@ async function accountsDlg() {
     const x = b.dataset.x;
     let err;
     if (x === 'pw') { sh.close(); return resetDlg(a); }
+    if (x === 'plans') {
+      const on = a.plans_offline === false;
+      if (!on && !await confirmDlg(`Feuerwehrpläne auf „${a.name}“ nicht mehr dauerhaft speichern? Das Gerät löscht die Pläne beim nächsten Abgleich und bekommt dann nur noch den Plan des laufenden Einsatzes (nach Einsatzende wieder gelöscht).`, 'Ausschalten', true)) return;
+      const { error: e2 } = await sb.rpc('lk_acc_plans', { p_unit: U().id, p_login: a.login, p_on: on });
+      if (e2) return toast(sqlHint(e2), 6000);
+      sh.close(); toast(on ? 'Pläne werden auf dem Gerät wieder offline gespeichert' : 'Pläne werden auf dem Gerät nicht mehr gespeichert'); return accountsDlg();
+    }
     if (x === 'del') {
       if (!await confirmDlg(`Benutzerkonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? 's Gerät verliert' : ' Geräte verlieren'} sofort den Zugriff.` : ''}`, 'Löschen', true)) return;
       ({ error: err } = await sb.rpc('lk_acc_delete', { p_unit: U().id, p_login: a.login }));

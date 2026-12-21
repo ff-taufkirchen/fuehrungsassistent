@@ -57,3 +57,14 @@ export async function openWith(k, d) {
   const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(d.iv) }, k, fromB64(d.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
+
+// Dateien (z. B. Feuerwehrpläne) mit dem Einheitsschlüssel: Ergebnis = 12 Byte IV + verschlüsselte Daten
+export async function sealBytes(u8) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), u8));
+  const out = new Uint8Array(12 + c.length); out.set(iv); out.set(c, 12);
+  return out;
+}
+export async function openBytes(u8) {
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.subarray(0, 12) }, await key(), u8.subarray(12)));
+}
