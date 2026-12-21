@@ -28,7 +28,7 @@ async function tx(mode, fn) {
   return new Promise((res, rej) => {
     const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
     t.oncomplete = () => res(req?.result);
-    t.onerror = t.onabort = () => rej(t.error);
+    t.onerror = t.onabort = () => rej(t.error || new Error('Speichern auf dem Gerät fehlgeschlagen (Speicher voll?)'));
   });
 }
 export async function loadPlans() {
@@ -41,7 +41,13 @@ export async function loadPlans() {
   return cache;
 }
 export const plans = () => cache || [];
-async function savePlan(p) { await tx('readwrite', s => s.put(p)); docs.delete(p.id); await loadPlans(); }
+// iOS/Safari kann eine Datei (Blob), die aus IndexedDB gelesen wurde, nicht erneut speichern (Transaktion bricht ohne
+// Fehlertext ab). Deshalb vor jedem Speichern eine frische Kopie der Datei anlegen.
+async function putPlan(rec) {
+  if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || 'application/pdf' }) };
+  await tx('readwrite', s => s.put(rec));
+}
+async function savePlan(p) { await putPlan(p); docs.delete(p.id); await loadPlans(); }
 async function deletePlan(id) { await tx('readwrite', s => s.delete(id)); await loadPlans(); }
 async function dropLocal(id) { try { await tx('readwrite', s => s.delete(id)); } catch {} docs.delete(id); }
 loadPlans();
@@ -61,10 +67,14 @@ export const planSyncInfo = () => ({ on: cloudOn(), ...rights(), at: prefs.planS
 const path = id => `${unitId()}/${id}`;
 const metaOf = p => { const m = {}; for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k]; return m; };
 let syncing = null, syncErr = '', again = false;
+const planErr = {};   // letzter Upload-Fehler je Plan (wird am Plan angezeigt)
+const errText = err => !err ? 'Unbekannter Fehler (keine Meldung vom Gerät)' : typeof err === 'string' ? err
+  : String(err.message || '').trim() ? (err.name && err.name !== 'Error' && !String(err.message).includes(err.name) ? err.name + ': ' : '') + err.message
+  : err.name ? err.name : 'Unbekannter Fehler';
 
 export function syncPlans() {
   if (syncing) { again = true; return syncing; }
-  syncing = doSync().catch(err => { syncErr = err?.message || String(err); }).finally(() => {
+  syncing = doSync().catch(err => { syncErr = errText(err); }).finally(() => {
     syncing = null; changed();
     if (again) { again = false; syncPlans(); }
   });
@@ -80,7 +90,7 @@ async function doSync() {
   prefs.planRights = { unit, edit: !!r.edit, add: !!r.add, all: !!r.all }; savePrefs();
   if (r.edit || r.add) await pushPending(sb);
   const { data: rows, error } = await sb.from('lk_plans').select('id,u,deleted').eq('unit', unit);
-  if (error) { syncErr = error.message; return; }
+  if (error) { syncErr = errText(error); return; }
   const local = new Map(plans().map(p => [p.id, p])), seen = new Set();
   let n = 0;
   for (const row of rows) {
@@ -107,7 +117,7 @@ async function fetchPlan(sb, id, old) {
     if (e2 || !blob) throw new Error(`Plan „${meta.name}“ konnte nicht geladen werden`);
     file = new Blob([await E2E.openBytes(new Uint8Array(await blob.arrayBuffer()))], { type: meta.type || 'application/pdf' });
   }
-  await tx('readwrite', s => s.put({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u }));
+  await putPlan({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u });
   docs.delete(id);
 }
 // Eigene neue/geänderte Pläne hochladen (auch nachträglich, wenn das Gerät beim Speichern offline war)
@@ -120,8 +130,14 @@ async function pushPending(sb) {
     prefs.planDel = (prefs.planDel || []).filter(x => x.id !== d.id); savePrefs();
   }
   const up = plans().filter(x => x.pending && x.pending !== 'hold');   // 'hold': Tablet hat die Objektdaten noch nicht bestätigt
-  for (const p of up) await upload(sb, p);
-  if (up.length) await loadPlans();   // Zwischenspeicher auf den hochgeladenen Stand bringen
+  // jeden Plan einzeln: ein fehlerhafter Plan hält die anderen nicht auf
+  const bad = [];
+  for (const p of up) {
+    try { await upload(sb, p); delete planErr[p.id]; }
+    catch (err) { planErr[p.id] = errText(err); bad.push(`„${p.name}“: ${planErr[p.id]}`); }
+  }
+  if (up.length) await loadPlans();
+  if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join('; ')}`);   // Zwischenspeicher auf den hochgeladenen Stand bringen
 }
 const who = () => prefs.unit?.accName || prefs.devName || '';
 async function upload(sb, p) {
@@ -139,7 +155,7 @@ async function upload(sb, p) {
   if (error && !(!ed && error.code === '23505')) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
-  await tx('readwrite', s => s.put(rec));
+  await putPlan(rec);
 }
 // Änderung merken und hochladen (offline: beim nächsten Abgleich)
 async function savePlanShared(p, what) {
@@ -156,7 +172,7 @@ async function deletePlanShared(p) {
 // Bisher nur auf diesem Gerät gespeicherte Pläne für die ganze Einheit hochladen
 async function uploadLocal() {
   const list = plans().filter(p => !p.cloud && !p.pending);
-  for (const p of list) { p.pending = 'all'; p.unit = unitId(); await tx('readwrite', s => s.put(p)); }
+  for (const p of list) { p.pending = 'all'; p.unit = unitId(); await putPlan(p); }
   await loadPlans();
   toast(`${list.length} Plan${list.length === 1 ? ' wird' : 'e werden'} hochgeladen…`, 3000);
   await syncPlans();
@@ -359,7 +375,7 @@ export function planLibDlg() {
         ${ed ? '' : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ''}
       <div class="plan-list">${list.map(p => {
         const d = at && p.ll ? distM(at, p.ll) : null;
-        const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>Daten prüfen, dann hochladen</em>' : p.pending ? ' · <em>wartet auf Upload</em>' : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
+        const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>Daten prüfen, dann hochladen</em>' : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ''}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
         return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ''}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
