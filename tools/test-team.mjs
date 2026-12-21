@@ -39,7 +39,7 @@ test('Abschnitt in den Kräften', () => {
   T.assign(r, '0', { id: 'a', name: 'x' }); T.assign(r, '1', { name: 'Velden 40/1' });
   assert.equal(T.toForces(F, S, [r], { stands: [{ rid: 'r', k: '0' }] }).length, 4); assert.equal(S.length, 2); assert.deepEqual(F.map(f => f.sec), ['wasserf', 'wasserf', null]); assert.deepEqual(F.map(f => f.status), ['einsatz', 'vorort', 'vorort']);
   assert.deepEqual(T.toForces(F, S, [r]), []);                       // nichts doppelt
-  F[2].sec = 'wasserf'; T.unassign(r, { id: 'a' }); T.toForces(F, S, [r]); assert.deepEqual(F.map(f => f.sec), [null, 'wasserf', 'wasserf']);   // von Hand Zugeordnetes bleibt
+  F[2].sec = 'wasserf'; T.unassign(r, { id: 'a' }); T.toForces(F, S, [r], { del: [{ id: 'a' }] }); assert.deepEqual(F.map(f => f.sec), [null, 'wasserf', 'wasserf']);   // von Hand Zugeordnetes bleibt
 });
 
 test('Normbeladung als Annahme, eigene Angaben gehen vor', () => {
