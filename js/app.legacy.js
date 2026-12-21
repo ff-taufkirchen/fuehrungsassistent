@@ -3303,7 +3303,7 @@ grant execute on function public.lk_acc_create(text, text, text, text, jsonb, te
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
 
--- Feuerwehrpläne zentral (v100): Admins und Führungskräfte mit Personenkonto laden Pläne hoch, ändern und löschen sie.
+-- Feuerwehrpläne zentral (v100, v101): Alle Konten der Einheit (auch Tablets) legen Pläne an; ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
 -- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
 -- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
 -- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
@@ -3322,7 +3322,11 @@ revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
 grant select, insert, update, delete on public.lk_plans to authenticated;
 grant select on public.lk_plan_share to authenticated;
 
--- Pläne bearbeiten: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+-- Pläne anlegen (nur neue, einmalig mit Objektdaten): alle Mitglieder der Einheit, auch Gerätekonten (Tablets); keine Gäste
+create or replace function public.lk_plan_add(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_fixed(p_unit) $$;
+-- Pläne ändern und löschen: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
 create or replace function public.lk_plan_edit(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
@@ -3340,7 +3344,7 @@ language sql stable security definer set search_path = public as $$
 drop policy if exists "lk plans read" on public.lk_plans;
 create policy "lk plans read" on public.lk_plans for select to authenticated using (public.lk_plan_read(unit, id));
 drop policy if exists "lk plans add" on public.lk_plans;
-create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_edit(unit));
+create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_add(unit) and (not deleted or public.lk_plan_edit(unit)));
 drop policy if exists "lk plans edit" on public.lk_plans;
 create policy "lk plans edit" on public.lk_plans for update to authenticated using (public.lk_plan_edit(unit)) with check (public.lk_plan_edit(unit));
 drop policy if exists "lk plans del" on public.lk_plans;
@@ -3351,7 +3355,7 @@ create policy "lk plan share" on public.lk_plan_share for select to authenticate
 -- Rechte dieses Geräts (für die Anzeige in der App; durchgesetzt wird serverseitig über die Regeln oben)
 create or replace function public.lk_plan_rights(p_unit text) returns json
 language sql stable security definer set search_path = public as $$
-  select json_build_object('edit', public.lk_plan_edit(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
+  select json_build_object('edit', public.lk_plan_edit(p_unit), 'add', public.lk_plan_add(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
 
 -- Plan des laufenden Einsatzes für Gäste (und Geräte ohne Offline-Pläne) freigeben. p_ids: alle für diesen Einsatz freigegebenen Pläne.
 create or replace function public.lk_plan_share_set(p_unit text, p_ids text[]) returns void
@@ -3375,9 +3379,9 @@ begin
   if not found then raise exception 'Gerätekonto unbekannt'; end if;
 end $$;
 
-revoke execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+revoke execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
   public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) from public, anon;
-grant execute on function public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
+grant execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
   public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) to authenticated;
 
 -- Speicher für die (verschlüsselten) PDF-Dateien: privat, höchstens 50 MB je Datei (Grenze des Gratis-Tarifs)
@@ -3388,7 +3392,7 @@ create policy "lk plans file read" on storage.objects for select to authenticate
   using (bucket_id = 'lk-plans' and public.lk_plan_read(split_part(name, '/', 1), split_part(name, '/', 2)));
 drop policy if exists "lk plans file add" on storage.objects;
 create policy "lk plans file add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+  with check (bucket_id = 'lk-plans' and public.lk_plan_add(split_part(name, '/', 1)));
 drop policy if exists "lk plans file edit" on storage.objects;
 create policy "lk plans file edit" on storage.objects for update to authenticated
   using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)))
@@ -8958,6 +8962,7 @@ var rights = () => {
   return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
 };
 var canEdit = () => !cloudOn() || !!rights().edit;
+var canAdd = () => !cloudOn() || !!rights().edit || !!rights().add;
 var planSyncInfo = () => {
   var _a3;
   return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
@@ -8999,9 +9004,9 @@ async function doSync() {
     return;
   }
   if (!(r == null ? void 0 : r.ok)) return;
-  prefs.planRights = { unit: unit3, edit: !!r.edit, all: !!r.all };
+  prefs.planRights = { unit: unit3, edit: !!r.edit, add: !!r.add, all: !!r.all };
   savePrefs();
-  if (r.edit) await pushPending(sb4);
+  if (r.edit || r.add) await pushPending(sb4);
   const { data: rows, error } = await sb4.from("lk_plans").select("id,u,deleted").eq("unit", unit3);
   if (error) {
     syncErr = error.message;
@@ -9052,7 +9057,7 @@ async function fetchPlan(sb4, id, old) {
   docs.delete(id);
 }
 async function pushPending(sb4) {
-  const dels = (prefs.planDel || []).filter((d) => d.unit === unitId());
+  const dels = rights().edit ? (prefs.planDel || []).filter((d) => d.unit === unitId()) : [];
   for (const d of dels) {
     const { error } = await sb4.from("lk_plans").upsert([{ unit: d.unit, id: d.id, meta: null, size: 0, u: Date.now(), deleted: true, by_name: who() }]);
     if (error) throw new Error("Löschen fehlgeschlagen: " + error.message);
@@ -9061,7 +9066,7 @@ async function pushPending(sb4) {
     prefs.planDel = (prefs.planDel || []).filter((x) => x.id !== d.id);
     savePrefs();
   }
-  const up = plans().filter((x) => x.pending);
+  const up = plans().filter((x) => x.pending && x.pending !== "hold");
   for (const p of up) await upload(sb4, p);
   if (up.length) await loadPlans();
 }
@@ -9071,22 +9076,26 @@ var who = () => {
 };
 async function upload(sb4, p) {
   var _a3;
-  const u = Date.now();
+  const u = Date.now(), ed = !!rights().edit;
   if (p.pending === "all" || !p.fv) {
     p.fv = u;
     const enc2 = await sealBytes(new Uint8Array(await p.file.arrayBuffer()));
-    const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: true, contentType: "application/octet-stream", cacheControl: "0" });
-    if (error2) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
+    const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: ed, contentType: "application/octet-stream", cacheControl: "0" });
+    if (error2 && !(!ed && /exist|duplicate|409/i.test(error2.message + " " + (error2.statusCode || "")))) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
   }
   const meta = await seal({ ...metaOf(p), type: ((_a3 = p.file) == null ? void 0 : _a3.type) || "application/pdf", by: who() });
-  const { error } = await sb4.from("lk_plans").upsert([{ unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() }]);
-  if (error) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
+  const row = { unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() };
+  const { error } = ed ? await sb4.from("lk_plans").upsert([row]) : await sb4.from("lk_plans").insert([row]);
+  if (error && !(!ed && error.code === "23505")) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
   await tx2("readwrite", (s) => s.put(rec));
 }
 async function savePlanShared(p, what) {
-  if (cloudOn() && rights().edit) {
+  if (cloudOn() && p.pending === "hold") {
+    p.pending = "all";
+    p.unit = unitId();
+  } else if (cloudOn() && rights().edit) {
     p.pending = p.pending === "all" ? "all" : what;
     p.unit = unitId();
   }
@@ -9096,12 +9105,12 @@ async function savePlanShared(p, what) {
   });
 }
 async function deletePlanShared(p) {
-  if ((p.cloud || p.pending) && p.unit === unitId()) {
+  if (p.cloud && p.unit === unitId()) {
     prefs.planDel = [...prefs.planDel || [], { unit: p.unit, id: p.id }];
     savePrefs();
   }
   await deletePlan(p.id);
-  if (p.cloud || p.pending) syncPlans().then(() => {
+  if (p.cloud) syncPlans().then(() => {
     if (syncErr) toast(syncErr + " – Löschen wird später erneut versucht", 5e3);
   });
 }
@@ -9272,6 +9281,7 @@ async function extractMeta(p) {
 }
 async function addFiles(files) {
   let n = 0;
+  const added = [];
   for (const f of files) {
     const kind = f.type === "application/pdf" || /\.pdf$/i.test(f.name) ? "pdf" : f.type.startsWith("image/") ? "img" : null;
     if (!kind) {
@@ -9304,18 +9314,25 @@ async function addFiles(files) {
       }
       p.file = new Blob([await f.arrayBuffer()], { type: kind === "pdf" ? "application/pdf" : f.type });
       docs.delete(p.id);
-      if (cloudOn() && rights().edit) {
-        p.pending = "all";
+      if (cloudOn()) {
+        p.pending = rights().edit ? "all" : "hold";
         p.unit = unitId();
       }
       await savePlan(p);
       n++;
+      added.push(p.id);
     } catch (err) {
       toast(`${f.name} konnte nicht gelesen werden`, 4e3);
     }
   }
-  if (n) toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? ". Wird für alle Geräte der Einheit hochgeladen." : ""}`, 4e3);
-  if (n && cloudOn()) syncPlans();
+  if (!n) return;
+  if (cloudOn() && !rights().edit) {
+    toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – bitte die Objektdaten prüfen und mit „Speichern und hochladen“ bestätigen`, 5e3);
+    editPlan(added[0]);
+    return;
+  }
+  toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? ". Wird für alle Geräte der Einheit hochgeladen." : ""}`, 4e3);
+  if (cloudOn()) syncPlans();
 }
 async function geocode(q) {
   const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=${encodeURIComponent(q)}`)).json();
@@ -9335,23 +9352,24 @@ function syncLine() {
   const mode = i2.all ? "Alle Pläne der Einheit liegen offline auf diesem Gerät." : "Dieses Gerät bekommt nur den Plan des laufenden Einsatzes (wird nach Einsatzende gelöscht).";
   return `<div class="plan-sync ${planStale() || i2.err ? "warn" : ""}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st2)}${wait ? ` · ${wait} Änderung${wait === 1 ? "" : "en"} warte${wait === 1 ? "t" : "n"} auf Upload` : ""}${planStale() ? " · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>" : ""}${i2.err ? ` · <b>${esc(i2.err)}</b>` : ""}</small></div>
     <button class="btn small" data-a="sync" ${i2.busy ? "disabled" : ""}>Jetzt abgleichen</button></div>
-    ${i2.edit && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? " liegt" : "e liegen"} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ""}`;
+    ${(i2.edit || i2.add) && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? " liegt" : "e liegen"} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ""}`;
 }
 function planLibDlg() {
   const body = document.createElement("div");
   libSheet = sheet({ title: "Feuerwehrpläne", body, wide: true });
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const at2 = einsatzPos(), list = plans().slice(), ed = canEdit(), cl = cloudOn();
+    const at2 = einsatzPos(), list = plans().slice(), ed = canEdit(), add = canAdd(), cl = cloudOn();
     if (at2) list.sort((a, b) => (a.ll ? distM(at2, a.ll) : 1e9) - (b.ll ? distM(at2, b.ll) : 1e9));
-    const empty = cl && !ed ? `<p class="hint">${rights().all ? "Sobald ein Admin oder eine Führungskraft Pläne hochlädt, erscheinen sie hier automatisch." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
-    body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
+    const empty = cl && !add ? `<p class="hint">${rights().all ? "Sobald ein Gerät der Einheit Pläne hochlädt, erscheinen sie hier automatisch." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
+    body.innerHTML = `${syncLine()}${add ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        <button class="btn" data-a="export" ${list.length ? "" : "disabled"}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ""}
+        ${ed ? `<button class="btn" data-a="export" ${list.length ? "" : "disabled"}>Alle als Datei weitergeben</button>
+        <button class="btn" data-a="import">Pläne-Datei laden</button>` : ""}</div>
+        ${ed ? "" : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
-      const tag = !cl ? "" : p.pending ? " · <em>wartet auf Upload</em>" : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
+      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? " · <em>wartet auf Upload</em>" : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
@@ -9398,12 +9416,13 @@ function editPlan(id, after) {
   var _a3, _b2;
   const p = plans().find((x) => x.id === id);
   if (!p) return;
-  if (p.cloud && !canEdit()) return toast("Pläne der Einheit ändern nur Admins und Führungskräfte mit Personenkonto", 4e3);
+  if (p.cloud && !canEdit()) return toast("Pläne der Einheit ändern und löschen nur Führungskräfte und Admins", 4e3);
+  const hold = p.pending === "hold";
   const i2 = p.info || {};
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
-  body.innerHTML = `
+  body.innerHTML = `${hold ? '<div class="hint">Bitte die Objektdaten prüfen. Nach dem Hochladen können sie nur noch Führungskräfte und Admins ändern.</div>' : ""}
     <label>Objekt<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || "")}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : "Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte."}</div>
@@ -9442,13 +9461,13 @@ function editPlan(id, after) {
     }
   });
   sheet({ title: "Objektdaten", body, buttons: [
-    { label: "Löschen", cls: "danger", onClick: async () => {
+    { label: hold ? "Verwerfen" : "Löschen", cls: "danger", onClick: async () => {
       if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, "Löschen", true)) {
         await deletePlanShared(p);
         after == null ? void 0 : after();
       }
     } },
-    { label: "Speichern", cls: "primary", onClick: async () => {
+    { label: hold ? "Speichern und hochladen" : "Speichern", cls: "primary", onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, {
         name: d.get("name").trim() || p.name,
@@ -16519,7 +16538,7 @@ async function accountsDlg() {
       <button class="btn small" data-x="pw">Neues Passwort</button>
       ${a.kind === "device" ? `<button class="btn small" data-x="plans" title="Feuerwehrpläne dauerhaft auf dem Gerät speichern">Pläne offline: ${a.plans_offline === false ? "aus" : "an"}</button>` : ""}
       ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
-  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> hochladen und ändern dürfen Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
+  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> neu anlegen dürfen alle Konten (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
     ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
     <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
   sh.body.addEventListener("click", async (ev) => {
@@ -18116,7 +18135,7 @@ function privacy() {
     <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
     <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
-    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Hochladen und ändern dürfen nur Admins und Führungskräfte mit Personenkonto. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
+    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Neu anlegen dürfen alle Konten der Einheit (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto; Gäste nichts davon. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -18196,7 +18215,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "100";
+var APP_VERSION = "101";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
