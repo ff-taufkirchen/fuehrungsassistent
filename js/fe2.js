@@ -28,7 +28,7 @@ const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256
 // Feld der App → mögliche Parameternamen in der Adresse (Groß-/Kleinschreibung egal). In der App änderbar.
 export const FIELDS = [
   ['stichwort', 'Stichwort', 'stichwort, keyword, kw'],
-  ['schlagwort', 'Schlagwort / Meldebild', 'schlagwort, keyword_description, keyword_misc, meldebild, beschreibung'],
+  ['schlagwort', 'Schlagwort / Meldebild', 'schlagwort, abek, keyword_description, keyword_misc, meldebild, beschreibung'],
   ['strasse', 'Straße', 'strasse, straße, street, str'],
   ['hausnr', 'Hausnummer', 'hausnr, hausnummer, house, housenumber, hnr'],
   ['plz', 'Postleitzahl', 'plz, postalcode, zip'],
