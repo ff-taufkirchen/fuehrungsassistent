@@ -240,9 +240,11 @@ export function reconcile(e) {
       if (o.text && symbolById(o.sym).editableText) f0.typ = o.text;
       if (f0.status === 'anfahrt') { f0.status = 'vorort'; f0.ankunft = o.t; }
       f0._sync = { n: f0.name || '', t: f0.typ || '' };
+      secFromArea(e, f0, o.ll);
       continue;
     }
     const id = forceFromObj(e, o); const f = e.forces.find(x => x.id === id); f._sync = { n: f.name || '', t: f.typ || '' };
+    secFromArea(e, f, o.ll);   // neues Fahrzeug in einem Bereich mit Einsatzabschnitt
   }
   syncLeaders(e);
 }
@@ -372,6 +374,57 @@ export function leaveBR(e, f, sec = null) {
   if (f.status === 'bereit') f.status = 'einsatz';
   e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} aus ${br.name} in den Einsatz${sec ? ' → ' + (sec === 'el' ? 'Einsatzleitung' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : ''}` });
 }
+// ---------------------------------------------------------------- Kartenbereiche ↔ Einsatzabschnitte
+// Ein Bereich (map object kind 'area') kann einem Abschnitt zugeordnet sein (o.sec). Einheiten, deren Zeichen in so einem
+// Bereich steht und die noch keinem Abschnitt angehören, kommen automatisch in diesen Abschnitt.
+export function inArea(ll, pts) {
+  const [y, x] = ll; let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [yi, xi] = pts[i], [yj, xj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+export function areaSecAt(e, ll) {
+  if (!ll || e.afs) return null;
+  for (let k = e.map.objects.length - 1; k >= 0; k--) {   // oberster (zuletzt gezeichneter) Bereich zuerst
+    const o = e.map.objects[k];
+    if (o.kind !== 'area' || !o.sec || !(e.sections || []).some(s => s.id === o.sec && !s.br)) continue;
+    if (inArea(ll, o.pts)) return o.sec;
+  }
+  return null;
+}
+// Noch keinem Abschnitt, keiner Einsatzleitung und keinem Bereitstellungsraum zugeordnet
+export const unassigned = (e, f) => !!f && !f.at && f.status !== 'ab' && (!f.sec || !(f.sec === 'el' || (e.sections || []).some(s => s.id === f.sec)));
+const secNameOf = (e, id) => id === 'el' ? 'Einsatzleitung' : ((e.sections || []).find(s => s.id === id)?.name || 'Abschnitt');
+// Einheit per Kartenposition einem Abschnitt zuordnen (innerhalb von commit). true, wenn sich etwas geändert hat.
+export function secFromArea(e, f, ll, log = true) {
+  const sec = areaSecAt(e, ll);
+  if (!sec || sec === f.sec || !(unassigned(e, f) || isLeader(f))) return false;
+  f.sec = sec;
+  if (log) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
+  return true;
+}
+// Bereich einem Abschnitt zuordnen oder Zuordnung lösen (innerhalb von commit). Liefert die Zahl der mitgenommenen Einheiten.
+export function setAreaSection(e, oid, sec) {
+  const o = e.map.objects.find(x => x.id === oid); if (!o || o.kind !== 'area') return 0;
+  sec ||= null;
+  if ((o.sec || null) === sec) return 0;
+  const was = o.sec;
+  if (sec) o.sec = sec; else delete o.sec;
+  const nm = o.label ? `Bereich „${o.label}“` : 'Bereich';
+  e.log.push({ id: uid(), t: Date.now(), text: sec ? `${nm} der Lagekarte → ${secNameOf(e, sec)}` : `${nm} der Lagekarte nicht mehr ${secNameOf(e, was)} zugeordnet` });
+  if (!sec) return 0;
+  let n = 0;
+  for (const f of e.forces || []) {
+    if (!unassigned(e, f) || isLeader(f)) continue;   // Führungskräfte nur, wenn sie selbst in den Bereich gezogen werden
+    const so = f.obj && e.map.objects.find(x => x.id === f.obj);
+    if (!so?.ll || !inArea(so.ll, o.pts)) continue;
+    f.sec = sec; n++;
+    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (steht im Bereich)` });
+  }
+  return n;
+}
 // BR-Zeichen gelöscht: BR auflösen, Einheiten zurück zu „Alarmierte Mittel“
 export function dropBRForObj(e, oid) {
   const br = brForObj(e, oid); if (!br) return;
@@ -465,7 +518,7 @@ export function renderRadio() {
       </aside>
       <div class="radio-wrap">${svg}</div>
     </div>
-    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
+    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen: nach dem Zeichnen eines Bereichs den Abschnitt wählen (oder später Bereich antippen). Fahrzeuge, die im Bereich stehen, kommen automatisch in den Abschnitt; ein Kartensymbol am Abschnitt zeigt, dass er einen Bereich hat.</p>
   </div>`;
 }
 
@@ -557,7 +610,8 @@ function wrapText(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, 
 export function radioSVG(forExport = false) {
   const e = E(), el = e.el || {};
   const forces = forcesOf(e).filter(f => f.status !== 'ab');
-  const secs = sectionsOf(e).map(s => ({ ...s, units: forces.filter(f => f.sec === s.id) }));
+  const objs = (S.view?.objects || e.map?.objects || []);
+  const secs = sectionsOf(e).map(s => ({ ...s, units: forces.filter(f => f.sec === s.id), area: !s.br && objs.some(o => o.kind === 'area' && o.sec === s.id) }));
   const direct = forces.filter(f => f.sec === 'el');
   if (direct.length) secs.push({ id: 'el', name: 'Direkt unterstellt', color: '#8a8f98', units: direct, virtual: true });
   if (forExport) {
@@ -593,7 +647,8 @@ export function radioSVG(forExport = false) {
       g += `<g data-drop="${s.pool ? 'pool:' : s.virtual ? 'el:' : 'sec:' + s.id}" class="col"><rect x="${x - 4}" y="${colY - 4}" width="${CW + 8}" height="${H - colY - 10}" rx="12" fill="rgba(0,0,0,0)" class="drop-bg"/>
         <g data-k="${s.virtual ? 'el:' : 'sec:' + s.id}" class="tap"><rect x="${x}" y="${colY}" width="${CW}" height="${HH}" rx="10" fill="#fff" stroke="${s.color}" stroke-width="3" ${s.pool ? 'stroke-dasharray="6 5"' : ''}/>
         <rect x="${x}" y="${colY}" width="${CW}" height="10" rx="4" fill="${s.color}"/>
-        <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, 24))}</text>
+        <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, s.area ? 20 : 24))}</text>
+        ${s.area ? `<g transform="translate(${x + CW - 34} ${colY + 16})"><title>Bereich auf der Lagekarte eingezeichnet</title><path d="M2 5 l7 -3 l7 3 l7 -3 v16 l-7 3 l-7 -3 l-7 3 z" fill="${s.color}" fill-opacity=".22" stroke="${s.color}" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="3 2"/></g>` : ''}
         <text x="${x + 12}" y="${colY + 53}" font-size="13">${esc(wrapText(s.virtual ? '' : (s.br ? 'BR-Leiter: ' : 'EAL: ') + (s.leiter || '–'), 30))}</text>
         <text x="${x + 12}" y="${colY + 73}" font-size="12" fill="#555">${esc(wrapText([s.pool ? '' : stText([0, 1, 2].map(k => s.units.filter(f => f.status !== 'anfahrt').reduce((a, f) => a + (+(f.staerke || [])[k] || 0), 0))), s.auftrag].filter(Boolean).join(' · '), 34))}</text>
         ${s.pool ? '' : `<path d="M${x + 1.5} ${colY + 86} h${CW - 3} v${HH - 96} a8.5 8.5 0 0 1 -8.5 8.5 h${-(CW - 20)} a8.5 8.5 0 0 1 -8.5 -8.5 z" fill="${s.virtual ? '#f1f2f4' : '#e8f0fb'}"/>
@@ -664,6 +719,8 @@ export function editSection(id, after) {
     });
     after?.(nid);
   } }];
+  const areas = id && !s.br ? (e.map.objects || []).filter(o => o.kind === 'area' && o.sec === id).length : 0;
+  if (areas) buttons.unshift({ label: areas > 1 ? `${areas} Bereiche auf der Karte` : 'Bereich auf der Karte', onClick: () => window.dispatchEvent(new CustomEvent('lk:showSec', { detail: id })) });
   if (id) buttons.unshift({ label: 'Löschen', cls: 'danger', onClick: async () => {
     if (!await confirmDlg(s.br ? `„${s.name}“ auflösen? Das Zeichen verschwindet von der Lagekarte, die Einheiten kommen zurück zu „Alarmierte Mittel“.` : `Abschnitt „${s.name}“ löschen? Zugeordnete Einheiten werden direkt der Einsatzleitung unterstellt.`, 'Löschen', true)) return;
     commit(ev => {

@@ -4,7 +4,7 @@ import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
-  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj } from './kraefte.js';
+  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned } from './kraefte.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
 import { ICON } from './icons.js';
@@ -58,6 +58,8 @@ let stroke = null;
 const find = id => S.e.map.objects.find(o => o.id === id);
 // Bei angezeigter Aufzeichnung (S.view) deren Stand, sonst die aktuelle Lage
 const OBJ = () => S.view?.objects || S.e.map.objects;
+// Beschriftung eines Bereichs: oben am Rand, damit Fahrzeuge in der Mitte sie nicht verdecken
+function areaLabelAt(o) { const b = L.polygon(o.pts).getBounds(); return L.latLng(b.getNorth(), b.getCenter().lng); }
 // Bereich, der einem Einsatzabschnitt zugeordnet ist: Farbe und Name des Abschnitts
 function eff(o) {
   if (o.kind !== 'area' || !o.sec) return o;
@@ -453,7 +455,7 @@ function placeForceAt(fid, latlng, sym, sd) {
     linkForce(fid, oid);
     if (f.at) detachLeader(e, f);   // Führungskraft steigt aus: behält den Abschnitt, außer sie steht in einem anderen Bereich
     if (brOf(e, f.sec)) leaveBR(e, f, areaSecAt(e, ll));
-    else if (isLeader(f) && areaSecAt(e, ll)) f.sec = areaSecAt(e, ll);
+    else secFromArea(e, f, ll);   // Führungskraft oder noch nicht zugeordnete Einheit im Bereich eines Abschnitts
   });
 }
 // Einheit auf ein Ziel gezogen: Bereitstellungsraum (sid) oder Fahrzeug (vid, nur Führungskräfte)
@@ -465,19 +467,6 @@ function dropForceOn(fid, t) {
     commit(e => attachLeader(e, fid, t.vid));
     toast(`${forceLabel(f)} ist jetzt auf ${forceLabel(v)}${v.sec ? ' – ' + (v.sec === 'el' ? 'Einsatzleitung' : (S.e.sections.find(s => s.id === v.sec)?.name || 'Abschnitt')) : ''}`, 3500);
   }
-}
-function areaSecAt(e, ll) {
-  const [y, x] = ll;
-  for (const o of e.map.objects) {
-    if (o.kind !== 'area' || !o.sec || !(e.sections || []).some(s => s.id === o.sec && !s.br)) continue;
-    let inside = false;
-    for (let i = 0, j = o.pts.length - 1; i < o.pts.length; j = i++) {
-      const [yi, xi] = o.pts[i], [yj, xj] = o.pts[j];
-      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    if (inside) return o.sec;
-  }
-  return null;
 }
 
 // Lasso -> Dach im Luftbild erkennen -> Umriss
@@ -560,7 +549,42 @@ const llArr = ll => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
 function addObj(o) {
   o.id = uid(); o.t = Date.now();
   commit(e => e.map.objects.push(o));
+  if (o.kind === 'area' && secsOn()) areaSecDlg(o.id);
 }
+
+// ---------------------------------------------------------------- Bereiche ↔ Einsatzabschnitte
+// Abschnitte gibt es nur bei „Große Lage“ und nicht in AFS-Lagen
+const secsOn = () => !!S.e && !S.e.afs && document.body.dataset.level === 'gross';
+function assignArea(oid, sec) {
+  const o = find(oid); if (!o || (o.sec || null) === (sec || null)) return;
+  let n = 0;
+  commit(e => { n = setAreaSection(e, oid, sec); });
+  const s = sec && S.e.sections.find(x => x.id === sec);
+  if (s) toast(`Bereich → ${s.name}${n ? ` · ${n} ${n === 1 ? 'Einheit' : 'Einheiten'} im Bereich zugeordnet` : ''}`, 3500);
+}
+// Direkt nach dem Zeichnen: Bereich einem Abschnitt zuordnen (ein Tipp) – oder einfach so lassen
+function areaSecDlg(oid) {
+  const secs = (S.e.sections || []).filter(s => !s.br);
+  const body = document.createElement('div');
+  body.className = 'area-sec';
+  body.innerHTML = `<p class="hint">Ordne den Bereich einem Einsatzabschnitt zu. Er bekommt dessen Farbe und Namen; Fahrzeuge, die darin stehen oder hineingesetzt werden, kommen in den Abschnitt.</p>
+    <div class="area-sec-list">${secs.map(s => `<button type="button" class="btn area-sec-btn" data-sec="${s.id}" style="--c:${s.color}"><i></i>${esc(s.name)}</button>`).join('')}
+    <button type="button" class="btn area-sec-btn new" data-sec="__new">+ Neuer Abschnitt</button></div>`;
+  const sh = sheet({ title: 'Einsatzabschnitt für den Bereich?', body, buttons: [{ label: 'Ohne Abschnitt' }] });
+  body.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-sec]'); if (!b) return;
+    sh.close();
+    if (b.dataset.sec === '__new') editSection(null, nid => assignArea(oid, nid));
+    else assignArea(oid, b.dataset.sec);
+  });
+}
+// Aus der Funkskizze: Bereiche eines Abschnitts auf der Lagekarte zeigen
+window.addEventListener('lk:showSec', ev => {
+  const areas = (S.e?.map.objects || []).filter(o => o.kind === 'area' && o.sec === ev.detail);
+  window.dispatchEvent(new CustomEvent('lk:mode', { detail: 'map' }));
+  if (!areas.length) return;
+  setTimeout(() => { resizeMap(); map.fitBounds(L.latLngBounds(areas.flatMap(o => o.pts)), { padding: [60, 60], maxZoom: 19 }); }, 80);
+});
 
 // ---------------------------------------------------------------- Rendern
 export function render() {
@@ -789,12 +813,13 @@ function drawObj(o) {
       hot?.el?.classList.remove('br-hot');
       if (fid && hot) { S.undo.pop(); dropForceOn(fid, hot); hot = null; return; }   // legt selbst einen Undo-Stand an
       const ll = ev.target.getLatLng(), lf = fid && S.e.forces.find(x => x.id === fid);
-      // Führungskraft in einen Bereich mit Einsatzabschnitt gezogen: dem Abschnitt zuordnen
-      const sec = isLeader(lf) ? areaSecAt(S.e, llArr(ll)) : null;
+      // Führungskraft (oder noch nicht zugeordnete Einheit) in einen Bereich mit Einsatzabschnitt gezogen: dem Abschnitt zuordnen
+      const sec = lf && (isLeader(lf) || unassigned(S.e, lf)) ? areaSecAt(S.e, llArr(ll)) : null;
       if (sec && sec !== lf.sec) {
         S.undo.pop();
-        return commit(e => { const obj = find(o.id), f = e.forces.find(x => x.id === fid); if (obj) obj.ll = llArr(ll);
-          if (f) { f.sec = sec; e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${e.sections.find(s => s.id === sec)?.name || 'Abschnitt'}` }); } });
+        commit(e => { const obj = find(o.id), f = e.forces.find(x => x.id === fid); if (obj) obj.ll = llArr(ll);
+          if (f) secFromArea(e, f, llArr(ll)); });
+        return toast(`${forceLabel(lf)} → ${S.e.sections.find(s => s.id === sec)?.name || 'Abschnitt'}`);
       }
       const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); }
     });
@@ -818,7 +843,7 @@ function drawObj(o) {
   hit.on('click', () => { if (sel) editObj(o.id); });
   hit.addTo(objLayer);
   if (o.label && prefs.showLabels) {
-    const at = o.kind === 'area' ? L.polygon(o.pts).getBounds().getCenter() : o.pts[Math.floor(o.pts.length / 2)];
+    const at = o.kind === 'area' ? areaLabelAt(o) : o.pts[Math.floor(o.pts.length / 2)];
     L.marker(at, { icon: L.divIcon({ className: 'txt-icon', iconSize: [0, 0], html: `<div class="map-text small" style="color:#111">${esc(o.label)}</div>` }), interactive: false }).addTo(objLayer);
   }
 }
@@ -863,7 +888,7 @@ function editObj(id) {
     ${isSym && sdef.editableText ? `<label>Text im Zeichen<input class="input" name="text" value="${esc(o.text || '')}" placeholder="z. B. HLF 20"></label>` : ''}
     <label>${o.kind === 'text' ? 'Text' : 'Beschriftung'}<input class="input" name="label" value="${esc(o.label || '')}" placeholder="${isSym ? 'z. B. Florian Musterstadt 1/46-1' : ''}"></label>
     ${isSym || o.kind === 'text' ? `<label>Größe${sizeRow(o.size)}</label>` : ''}
-    ${o.kind === 'area' ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).map(s => `<option value="${s.id}" ${s.id === o.sec ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ''}
+    ${o.kind === 'area' && (secsOn() || o.sec) ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).filter(s => !s.br).map(s => `<option value="${s.id}" ${s.id === o.sec ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ''}
     ${!isSym ? `<label>Farbe${colorRow(o.color)}</label>` : ''}
     ${leadBlock(o)}
     <label>Zeitpunkt<input class="input" type="datetime-local" name="t" value="${toLocalInput(o.t)}"></label>
@@ -899,9 +924,9 @@ function editObj(id) {
           if (f.get('t') !== toLocalInput(x.t)) { const t = new Date(f.get('t')).getTime(); if (!isNaN(t)) x.t = t; }
           x.note = (f.get('note') || '').trim();
           if (newSym) x.sym = newSym;
-          if (f.has('sec') && f.get('sec') !== '__new') { if (f.get('sec')) x.sec = f.get('sec'); else delete x.sec; }
         });
-        if (f.get('sec') === '__new') editSection(null, nid => commit(() => { const x = find(id); if (x) x.sec = nid; }));
+        if (f.has('sec') && f.get('sec') !== '__new') assignArea(id, f.get('sec'));
+        if (f.get('sec') === '__new') editSection(null, nid => assignArea(id, nid));
       } },
     ],
   });
@@ -1384,7 +1409,7 @@ async function drawObjectsCanvas(ctx) {
         ctx.fillStyle = o.color; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
       }
       if (o.label && prefs.showLabels) {
-        const at = o.kind === 'area' ? P(L.polygon(o.pts).getBounds().getCenter()) : pts[Math.floor(pts.length / 2)];
+        const at = o.kind === 'area' ? P(areaLabelAt(o)) : pts[Math.floor(pts.length / 2)];
         pill(ctx, o.label, at[0], at[1], 13, '#111', 'rgba(255,255,255,.9)');
       }
     } else if (o.kind === 'text') {

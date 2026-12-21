@@ -931,3 +931,10 @@ body[data-mode=present] .br-panel { display: none; }
 .boot-fix small { color: #888; font-size: 12px; word-break: break-word; }
 /* Ältere Browser ohne Flex-„gap“ (js/boot.js setzt .no-flexgap): wenigstens Knöpfe nicht aneinanderkleben */
 .no-flexgap .btn + .btn, .no-flexgap .btn + button, .no-flexgap .home-actions > * + * { margin-left: 8px; }
+
+/* Bereich einem Einsatzabschnitt zuordnen */
+.area-sec .hint { margin: 0 0 12px; }
+.area-sec-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.area-sec-btn { display: flex; align-items: center; gap: 10px; justify-content: flex-start; min-height: 48px; font-weight: 700; text-align: left; border-left: 6px solid var(--c, #8a8f98); }
+.area-sec-btn i { width: 18px; height: 18px; border-radius: 4px; background: var(--c); opacity: .35; border: 2px dashed var(--c); flex: none; }
+.area-sec-btn.new { border-left-color: transparent; color: var(--blue, #0057b8); }
