@@ -8917,7 +8917,12 @@ async function tx2(mode, fn) {
 }
 async function loadPlans() {
   try {
-    cache3 = (await tx2("readonly", (s) => s.getAll()) || []).sort((a, b) => a.name.localeCompare(b.name, "de"));
+    cache3 = await tx2("readonly", (s) => s.getAll()) || [];
+    for (const p of cache3) {
+      p.name = cleanText(p.name) || p.name;
+      if (p.adresse) p.adresse = cleanText(p.adresse);
+    }
+    cache3.sort((a, b) => a.name.localeCompare(b.name, "de"));
   } catch (e) {
     cache3 = [];
   }
@@ -9259,12 +9264,26 @@ var PAGE_KINDS = [
   [/sonderplan|detailplan/i, "Sonderplan"]
 ];
 var FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+var UML = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
+var cleanText = (s) => String(s || "").normalize("NFC").replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v]).replace(/\u00DF\s+(?=e\b|en\b)/g, "ß").replace(/[\u00A0\s]+/g, " ").replace(/^[\s:;,.\-–]+/, "").replace(/\s*,\s*:\s*/g, ", ").trim();
+function mergeItems(raw) {
+  const its = raw.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], w: i2.width || 0, h: Math.abs(i2.transform[3]) || i2.height || 10, s: i2.str })).sort((a, b) => b.y - a.y || a.x - b.x);
+  const out = [];
+  for (const i2 of its) {
+    const prev2 = out[out.length - 1];
+    if (prev2 && Math.abs(prev2.y - i2.y) <= 1.5 && i2.x >= prev2.x && i2.x - (prev2.x + prev2.w) < Math.max(0.8, prev2.h * 0.12)) {
+      prev2.s += i2.s;
+      prev2.w = i2.x + i2.w - prev2.x;
+    } else out.push({ ...i2 });
+  }
+  return out.map((i2) => ({ x: i2.x, y: i2.y, s: cleanText(i2.s.replace(/\s+/g, " ")) || i2.s.trim() })).filter((i2) => i2.s);
+}
 async function extractMeta(p) {
   const out = { titles: [], fields: {} };
   if (p.kind !== "pdf") return out;
   const doc = await openDoc(p);
   for (let n = 1; n <= doc.numPages; n++) {
-    const items2 = (await (await doc.getPage(n)).getTextContent()).items.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], s: i2.str.trim() }));
+    const items2 = mergeItems((await (await doc.getPage(n)).getTextContent()).items);
     const text = items2.map((i2) => i2.s).join(" ");
     let title = (PAGE_KINDS.find(([rx]) => rx.test(text)) || [null, "Seite " + n])[1];
     if (title === "Geschossplan") {
@@ -9276,7 +9295,8 @@ async function extractMeta(p) {
       const l = items2.find((i2) => rx.test(i2.s));
       if (!l) return "";
       const row = items2.filter((i2) => i2 !== l && Math.abs(i2.y - l.y) <= 3 && i2.x > l.x + 30).sort((a, b) => a.x - b.x);
-      return row.map((i2) => i2.s).join(" ").replace(/\s+/g, " ").trim();
+      const inl = l.s.includes(":") ? l.s.slice(l.s.indexOf(":") + 1) : "";
+      return cleanText([inl, ...row.map((i2) => i2.s)].join(" "));
     };
     const f = out.fields;
     f.nr || (f.nr = val(/^Gebäude-?Nr/i));
@@ -9486,8 +9506,8 @@ function editPlan(id, after) {
     { label: hold ? "Speichern und hochladen" : "Speichern", cls: "primary", onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, {
-        name: d.get("name").trim() || p.name,
-        adresse: d.get("adresse").trim(),
+        name: cleanText(d.get("name")) || p.name,
+        adresse: cleanText(d.get("adresse")),
         ll,
         info: { bma: d.get("bma").trim(), fsd: d.get("fsd").trim(), zufahrt: d.get("zufahrt").trim(), kontakt: d.get("kontakt").trim(), notiz: d.get("notiz").trim() }
       });
@@ -9653,7 +9673,7 @@ async function openViewer(id, pageNo = 1) {
 function objPlan(e = S.e) {
   return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || addrPlan(e) || nearPlans(e)[0] || null;
 }
-var normStr = (s) => String(s || "").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+var normStr = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
 var streetKey = (a) => {
   const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
   return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
@@ -18231,7 +18251,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "102";
+var APP_VERSION = "103";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
