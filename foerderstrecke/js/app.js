@@ -7,8 +7,10 @@ import { heights } from './dem.js';
 import * as W from './ways.js';
 import { profileSVG, indexAt, de } from './profile.js';
 import * as cloud from './cloud.js';
+import * as T from './team.js';
+import * as crew from './crew.js';
 
-export const APP_VERSION = '2';
+export const APP_VERSION = '3';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -44,7 +46,9 @@ function renderHome() {
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
   const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
   const guest = cloud.unit()?.role === 'guest';
+  const my = crew.mine();
   $('#homeBody').innerHTML = `
+    ${my ? `<button class="item my" data-my><small>Meine Pumpe</small><b>${T.slotName(my.r, my.k)}</b><span>${esc(my.r.name)}</span></button>` : ''}
     ${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
     ${a ? `<div class="live"><div class="lh"><span>Laufender Einsatz</span><b>${esc(a.title)}</b>${a.ort ? `<small>${esc(a.ort)}</small>` : ''}</div>
       ${inA.map(item).join('')}${guest ? (inA.length ? '' : '<p class="empty">Für diesen Einsatz ist noch keine Strecke geplant.</p>') : '<button class="btn primary" data-new="einsatz">+ Strecke für diesen Einsatz</button>'}
@@ -52,12 +56,15 @@ function renderHome() {
     <h2>${a ? 'Weitere Strecken' : 'Gespeicherte Strecken'}</h2>
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
+    ${guest ? '' : '<button class="btn" data-fleet>Fahrzeuge und Beladung</button>'}
     ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
     <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   if (id) return openRoute(cloud.get(id));
+  if (e.target.closest('[data-fleet]')) return crew.fleetDlg();
+  if (e.target.closest('[data-my]')) { const m = crew.mine(); return m && crew.openPump(m.r, m.k); }
   if (!n) return;
   const a = n === 'einsatz' ? cloud.net.active : null, count = cloud.list().filter(r => (r.room || null) === (a?.room || null)).length + 1;
   openRoute(cloud.create({ name: 'Förderstrecke ' + count, pts: [], way: [], opt: { ...C.DEFAULTS }, fixed: null, dz: null, room: a?.room || null, einsatz: a?.title || null }));
@@ -138,10 +145,15 @@ async function recalc(persist) {
   // Ergebnis mitspeichern: der FA zeigt es an, ohne selbst zu rechnen
   const sum = res.loss == null ? null : { ok: res.ok, len: Math.round(st.len), hoses: K.mat.hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
     pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) };
-  if (persist || (editable() && !r.calc)) { r.calc = sum; cloud.save(r); }
+  if (persist || (editable() && !r.calc)) {
+    r.calc = sum; const off = T.prune(r); cloud.save(r);
+    if (off.length) toast(`Weniger Pumpen nötig. Jetzt bei „${T.slotName(r, 'x')}“: ${off.map(T.vehLabel).join(', ')}`, 5000);
+  }
   renderAll();
 }
 cloud.onCloud(what => {
+  crew.flushForces();
+  if (document.body.dataset.screen === 'pump') { crew.renderPump(); if (!R) return; }
   if (document.body.dataset.screen === 'home') return renderHome();
   renderSync();
   if (what !== 'routes' || !R) return;
@@ -184,6 +196,8 @@ function drawRoute() {
     L.polyline(pts, { color: '#fff', weight: two ? 11 : 8, opacity: 0.9, interactive: false }).addTo(lineL);
     L.polyline(pts, { color: '#0b63ce', weight: two ? 8 : 5, interactive: false }).addTo(lineL);
     if (two) L.polyline(pts, { color: '#fff', weight: 2, interactive: false }).addTo(lineL);
+    // Fertige Abschnitte grün
+    for (const s of T.slots(R)) if (s.next && cloud.mark(R.id, s.k).l) L.polyline(C.slice(pts, s.m, s.next.m), { color: '#1f9d55', weight: two ? 8 : 5, interactive: false }).addTo(lineL);
     if (K?.res) for (const i of K.res.low || []) L.polyline([K.st.ll[i - 1], K.st.ll[i]], { color: '#d11', weight: 7, interactive: false }).addTo(lineL);
     if (ed) L.polyline(pts, { weight: 30, opacity: 0 }).on('click', e => { L.DomEvent.stop(e); if (drawing) addPoint([e.latlng.lat, e.latlng.lng]); else lineDlg(e.latlng); }).addTo(lineL);
   }
@@ -191,17 +205,21 @@ function drawRoute() {
   R.way.forEach(({ p }, i) => {
     const first = !i, last = i === R.way.length - 1 && i > 0;
     if (!first && !last && !drawing) return;
-    const m = L.marker(p, { icon: first ? divI('p0', '<i>1</i>', 44) : last ? divI('pe', '<i></i>', 44) : divI('pk', '<i></i>', 40), draggable: ed && (drawing || first || last), keyboard: false, zIndexOffset: first || last ? 500 : 0 });
+    const m = L.marker(p, { icon: first ? divI('p0' + stCls('0'), '<i>1</i>', 44) : last ? divI('pe' + stCls('e'), '<i></i>', 44) : divI('pk', '<i></i>', 40), draggable: ed && (drawing || first || last), keyboard: false, zIndexOffset: first || last ? 500 : 0 });
     m.on('dragstart', () => { m._drag = true; }).on('dragend', () => { const q = m.getLatLng(); R.way[i].p = rnd([q.lat, q.lng]); reroute(); })
       .on('click', () => (ed && drawing ? pointDlg(i) : first ? pumpDlg(0) : last && endDlg())).addTo(ptL);
   });
   (K?.res?.pumps || []).forEach((p, k) => {
     if (!k) return;
-    const m = L.marker(K.st.ll[p.i], { icon: divI('pu' + (p.bad ? ' bad' : ''), `<i>${k + 1}</i>`, 44), draggable: ed, keyboard: false, zIndexOffset: 1000 });
+    const m = L.marker(K.st.ll[p.i], { icon: divI('pu' + (p.bad ? ' bad' : '') + stCls(String(k)), `<i>${k + 1}</i>`, 44), draggable: ed, keyboard: false, zIndexOffset: 1000 });
     m.on('dragend', () => { const q = m.getLatLng(); movePump(k, nearest([q.lat, q.lng])); }).on('click', () => pumpDlg(k)).addTo(pumpL);
   });
   if (cur != null && K?.st) L.circleMarker(K.st.ll[cur], { radius: 9, color: '#fff', weight: 3, fillColor: '#c8102e', fillOpacity: 1, interactive: false }).addTo(curL);
 }
+// Stand des Aufbaus am Zeichen: Haken = Pumpe steht, Tropfen = Wasser marsch
+function stCls(k) { const m = cloud.mark(R.id, k), s = T.slots(R).find(x => x.k === k); return !s ? '' : m.w ? ' wm' : m.p && !T.moved(s, m) ? ' ok' : ''; }
+const crewBtn = k => (T.slots(R).some(s => s.k === k) ? [{ label: 'Fahrzeug und Aufbau', cls: 'primary', onClick: () => crew.openPump(R, k) }] : []);
+const crewKv = k => ((R.veh || {})[k] || []).map(v => `<div class="kv"><span>Fahrzeug</span><b>${esc(T.vehLabel(v))}</b></div>`).join('');
 const nearest = ll => { let b = 0, bd = Infinity; K.st.ll.forEach((p, i) => { const d = C.meters(p, ll); if (d < bd) { bd = d; b = i; } }); return b; };
 const pumpIdx = () => K.res.pumps.slice(1).map(p => p.i);
 function setPumps(a) { R.fixed = [...new Set(a)].filter(i => i > 0 && i < K.st.m.length - 1).sort((x, y) => x - y); changed({ keepPumps: true }); }
@@ -219,12 +237,12 @@ function pumpDlg(k) {
     <div class="kv"><span>Standort</span><b>${num(K.st.m[p.i])} m ab Wasserentnahme</b></div>${hAt(p.i)}
     ${n > 1 ? `<div class="kv"><span>Pumpen am Standort</span><b>${n} parallel</b></div>` : ''}
     ${p.pin == null ? '' : `<div class="kv"><span>Eingangsdruck</span><b class="${p.bad ? 'red' : ''}">${de(p.pin)} bar</b></div>`}
-    <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>`,
-  buttons: k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : [] });
+    <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>${crewKv(String(k))}`,
+  buttons: [...(k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : []), ...crewBtn(String(k))] });
 }
 function endDlg() {
   if (!K?.res) return;
-  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>` });
+  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
 }
 function pointDlg(i) {
   const first = !i, last = i === R.way.length - 1;
@@ -319,7 +337,7 @@ function sumHTML() {
 }
 function renderSide() {
   if (!R) return;
-  const pp = $('#profPane'), mp = $('#matPane');
+  const pp = $('#profPane'), mp = $('#matPane'); $('#teamPane').innerHTML = crew.teamHTML() || (document.body.dataset.tab === 'team' ? '<p class="empty">Zeichne zuerst auf der Karte die Strecke ein.</p>' : '');
   if (!K?.res || !K.mat) { const t = `<p class="empty">${R.pts.length < 2 ? 'Zeichne zuerst auf der Karte die Strecke ein.' : !K ? 'Wird berechnet…' : esc(problem() || 'Keine Höhendaten verfügbar. Trage den Höhenunterschied unter „Ändern“ ein.')}</p>`; pp.innerHTML = t; mp.innerHTML = t; return; }
   const W = Math.max(300, pp.clientWidth - 20); if (cur != null && cur >= K.m.length) cur = null;
   pp.innerHTML = `<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
@@ -335,6 +353,7 @@ function renderSide() {
     ${row('Druckbegrenzungsventile', num(m.valves), 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
     <div class="kv"><span>Straßenquerungen<small>je Leitung ein Satz Schlauchbrücken${m.bridges ? `: ${pl(m.bridges, 'Satz', 'Sätze')}` : ''}</small></span>${editable() ? `<span class="step"><button data-b="-1" aria-label="Weniger">−</button><b>${R.opt.bridges}</b><button data-b="1" aria-label="Mehr">+</button></span>` : `<b>${R.opt.bridges}</b>`}</div>
     ${row('Wasser in der Leitung', num(m.water) + ' l', 'zum Füllen der ganzen Strecke')}
+    ${crew.loadHTML(m)}
     <h3>Pumpenstandorte</h3><table><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>
     ${K.res.pumps.map((p, k) => `<tr class="${p.bad ? 'red' : ''}"><td>${k + 1}</td><td>${num(K.m[p.i])}</td><td>${p.pin == null ? 'Entnahme' : de(p.pin) + ' bar'}</td><td>${de(p.pout)} bar</td></tr>`).join('')}
     <tr><td>Einsatzstelle</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
@@ -348,7 +367,9 @@ function compare() {
     <tr><td>Druck am Ende</td>${v.map(x => `<td>${x.m ? de(x.r.end) + ' bar' : ''}</td>`).join('')}</tr>
     ${editable() ? `<tr><td></td>${v.map(x => `<td>${x.lines === R.opt.lines ? 'gewählt' : x.m ? `<button class="btn small" data-l="${x.lines}">Wählen</button>` : ''}</td>`).join('')}</tr>` : ''}</table>`;
 }
+$('#teamPane').addEventListener('click', crew.teamClick); $('#teamPane').addEventListener('change', crew.teamChange);
 $('#matPane').addEventListener('click', e => {
+  if (e.target.closest('[data-load]')) return crew.teamClick(e);
   const b = e.target.closest('[data-b]')?.dataset.b, l = e.target.closest('[data-l]')?.dataset.l;
   if (b) { R.opt.bridges = clamp(R.opt.bridges + +b, 0, 50); changed({ keepPumps: true }); }
   if (l) { R.opt.lines = +l; changed(); }
@@ -402,11 +423,14 @@ $('#menuBtn').addEventListener('click', () => {
     if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
-    if (m === 'copy') { const { name, pts, way, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, way, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
+    if (m === 'copy') { const { name, pts, way, veh, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, way, veh, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
     if (m === 'del' && await confirmDlg(`„${R.name}“ löschen?`, 'Löschen', true)) { cloud.remove(R); home(); }
   };
 });
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (R) { map.invalidateSize(); renderSide(); } }, 150); });
 
+function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
+$('#pumpBack').addEventListener('click', back);
+crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
