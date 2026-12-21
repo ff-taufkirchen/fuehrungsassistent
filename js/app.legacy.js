@@ -608,7 +608,7 @@ async function totalPdf(e = S.e) {
   var _a3, _b2;
   const D = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
   const js = jobsOf(e), done = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
-  const crew = units.reduce((a, u) => a + (+u.staerke || 0), 0);
+  const crew2 = units.reduce((a, u) => a + (+u.staerke || 0), 0);
   D.h("Lage");
   D.kv([
     ["Bezeichnung", e.title],
@@ -617,7 +617,7 @@ async function totalPdf(e = S.e) {
     ["Beginn", dt(e.created)],
     ["Ende", dt(e.closed || ((_a3 = e.afsSign) == null ? void 0 : _a3.t) || Date.now())],
     ["Einsatzstellen", `${js.length} gesamt · ${done.length} abgeschlossen · ${js.length - done.length} offen`],
-    ["Fahrzeuge", `${units.length}${crew ? ` · ${crew} Einsatzkräfte` : ""}`]
+    ["Fahrzeuge", `${units.length}${crew2 ? ` · ${crew2} Einsatzkräfte` : ""}`]
   ], 150);
   D.h("Wetter im Verlauf");
   const wl = (e.wxlog || []).slice();
@@ -5081,215 +5081,6 @@ var init_afs = __esm({
   }
 });
 
-// foerderstrecke/js/calc.js
-function meters2(a, b) {
-  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
-}
-function cumLen(pts) {
-  const c = [0];
-  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
-  return c;
-}
-function pointAt(pts, cum, m) {
-  if (m <= 0) return pts[0];
-  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
-    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
-    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
-  }
-  return pts[pts.length - 1];
-}
-function slice(pts, a, b) {
-  const c = cumLen(pts);
-  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
-}
-var HOSE, R, rad, stepLen;
-var init_calc = __esm({
-  "foerderstrecke/js/calc.js"() {
-    HOSE = 20;
-    R = 63710088e-1;
-    rad = (d) => d * Math.PI / 180;
-    stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
-  }
-});
-
-// foerderstrecke/js/norm.js
-var L2, NORM, MODULE;
-var init_norm = __esm({
-  "foerderstrecke/js/norm.js"() {
-    L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
-    NORM = {
-      "LF 10": L2(14, 0, 1),
-      "HLF 10": L2(14, 0, 1),
-      "LF 20": L2(14, 0, 1),
-      "HLF 20": L2(14, 0, 1),
-      "LF 20 KatS": L2(30, 1, 1, 3),
-      MLF: L2(10, 0, 1),
-      TSF: L2(10, 1, 1),
-      "TSF-W": L2(10, 1, 1),
-      "TSF-L": L2(10, 1, 1),
-      "GW-TS": L2(6, 1),
-      TSA: L2(8, 1),
-      "TLF 2000": L2(4),
-      "TLF 2000 St": L2(8),
-      "TLF 3000": L2(6),
-      "TLF 3000 St": L2(10),
-      "TLF 4000": L2(6)
-      // St = mit Staffelkabine
-    };
-    MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
-  }
-});
-
-// foerderstrecke/js/team.js
-function slots(r) {
-  const c = r.calc;
-  if (!c) return [];
-  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
-  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false });
-  return a.map((s, i2) => {
-    var _a3, _b2;
-    return {
-      ...s,
-      prev: a[i2 - 1] || null,
-      next: a[i2 + 1] || null,
-      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
-      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a3 = r.opt) == null ? void 0 : _a3.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
-    };
-  });
-}
-function progress(r, mark) {
-  const a = slots(r), on = (f) => a.filter((s) => mark(s.k)[f] && !(f === "p" && moved(s, mark(s.k)))).length;
-  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark(s.k).l).length };
-}
-var vehLabel, allVeh, moved;
-var init_team = __esm({
-  "foerderstrecke/js/team.js"() {
-    init_calc();
-    init_norm();
-    vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
-    allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
-    moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
-  }
-});
-
-// js/foerder.js
-function initFoerder(fn) {
-  redraw2 = fn;
-  onChange(track);
-  setInterval(() => {
-    if (document.visibilityState === "visible") load();
-  }, 3e4);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") load();
-  });
-  window.addEventListener("online", load);
-  track();
-}
-function track() {
-  var _a3, _b2;
-  const e = S.e, room2 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
-  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room2) return;
-  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
-  F = e ? { eid: e.id, room: room2, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
-  load();
-}
-async function load() {
-  var _a3;
-  const f = F;
-  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
-  f.busy = true;
-  try {
-    const sb4 = await api();
-    if (F !== f) return;
-    if (!f.ch) {
-      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
-      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
-    }
-    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
-    if (error || F !== f) return;
-    let ch = false;
-    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
-    const want = heads.filter((h) => {
-      var _a4;
-      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
-    }).map((h) => h.id);
-    if (want.length) {
-      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
-      if (r.error || F !== f) return;
-      for (const x of (await openRows(r.data)).rows) if (x.data) {
-        f.list.set(x.id, { u: x.u, data: x.data });
-        ch = true;
-      }
-    }
-    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
-    S.e.fs = Object.fromEntries(f.list);
-    saveEinsatz(S.e);
-    redraw2();
-  } catch (e) {
-  } finally {
-    f.busy = false;
-  }
-}
-function drawFoerder(L3, layer) {
-  var _a3, _b2;
-  layer.clearLayers();
-  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
-  if (F.list.size) S.e.fs = Object.fromEntries(F.list);
-  for (const r of routes()) {
-    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
-    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
-    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
-    ln("#0b63ce", two ? 8 : 5);
-    if (two) ln("#fff", 2);
-    const sl = slots(r), mark = markOf(r), st2 = (i2) => {
-      const m = sl[i2] && mark(sl[i2].k);
-      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
-    };
-    for (const s of sl) if (s.next && mark(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
-    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
-    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
-    mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
-    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
-    else mk(r.pts[0], "w", "");
-  }
-}
-function infoDlg(r) {
-  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
-  sheet({ title: r.name || "Förderstrecke", body: c ? `
-    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
-    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
-      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${kv("Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen stehen, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
-    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Fahrzeug</th><th>Stand</th></tr>${slots(r).map((s) => {
-    const m = mark(s.k), mv = moved(s, m);
-    return `<tr><td>${s.k === "e" ? "Einsatzstelle" : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? "Entnahme" : bar(s.pin)}${s.pout ? " / " + bar(s.pout) : ""}</td><td>${((r.veh || {})[s.k] || []).map((v) => esc(vehLabel(v))).join("<br>") || "–"}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
-  }).join("")}</table>
-    ${allVeh(r).some((v) => v.k === "x") ? `<p>Material und Leitungsbau: ${r.veh.x.map((v) => esc(vehLabel(v))).join(", ")}</p>` : ""}
-    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>" });
-}
-var F, redraw2, num, bar, routes, markOf, foerderCount;
-var init_foerder = __esm({
-  "js/foerder.js"() {
-    init_state();
-    init_util();
-    init_sync();
-    init_e2e();
-    init_team();
-    init_calc();
-    F = null;
-    redraw2 = () => {
-    };
-    num = (v) => Math.round(v).toLocaleString("de-DE");
-    bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
-    routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
-    markOf = (r) => (k) => {
-      var _a3;
-      return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
-    };
-    foerderCount = () => routes().length;
-  }
-});
-
 // vendor/taktische-zeichen/einheiten.js
 var einheiten;
 var init_einheiten = __esm({
@@ -7681,217 +7472,6 @@ var init_symbols = __esm({
   }
 });
 
-// js/record.js
-function db2() {
-  return dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" }).createIndex("eid", "eid");
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
-}
-async function tx(mode, fn) {
-  const d = await db2();
-  return new Promise((res, rej) => {
-    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
-    t.oncomplete = () => res(req == null ? void 0 : req.result);
-    t.onerror = t.onabort = () => rej(t.error);
-  });
-}
-async function listSnaps(eid2) {
-  if (cache2.eid === eid2) return cache2.list;
-  const list = (await tx("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
-  cache2 = { eid: eid2, list };
-  return list;
-}
-async function deleteSnaps(eid2) {
-  const list = await listSnaps(eid2).catch(() => []);
-  await tx("readwrite", (s) => {
-    for (const x of list) s.delete(x.id);
-  }).catch(() => {
-  });
-  if (cache2.eid === eid2) cache2 = { eid: null, list: [] };
-}
-async function exportSnaps(eid2) {
-  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
-}
-async function importSnaps(eid2, snaps) {
-  if (!Array.isArray(snaps) || !snaps.length) return;
-  await tx("readwrite", (s) => {
-    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
-  });
-  cache2 = { eid: null, list: [] };
-}
-function hash(str) {
-  let h = 5381;
-  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
-  return h.toString(36) + str.length;
-}
-function stats(objects, floors, forces = []) {
-  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
-  return {
-    zeichen: objects.length,
-    geschosse: floors.length,
-    waende: floors.reduce((s, f) => s + f.walls.length, 0),
-    raeume: rooms.length,
-    durchsucht: rooms.filter((r) => {
-      var _a3;
-      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
-    }).length,
-    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
-  };
-}
-async function capture(manual = false) {
-  const e = S.e;
-  if (!e || busy3) return null;
-  busy3 = true;
-  try {
-    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
-    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
-    if (!manual && last2 && last2.h === h) {
-      lastCheck[e.id] = t;
-      return null;
-    }
-    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
-    snap.stats = stats(snap.objects, snap.floors, snap.forces);
-    await tx("readwrite", (s) => s.put(snap));
-    list.push(snap);
-    lastCheck[e.id] = t;
-    return snap;
-  } catch (err) {
-    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
-    return null;
-  } finally {
-    busy3 = false;
-  }
-}
-async function tick() {
-  const e = S.e;
-  if (!e || !prefs.recMin || S.view) return;
-  try {
-    const list = await listSnaps(e.id);
-    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
-    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
-  } catch (e2) {
-  }
-}
-function startRecording() {
-  setTimeout(tick, 1500);
-}
-function statText(s) {
-  if (!s) return "";
-  return [
-    `${s.zeichen} Zeichen`,
-    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
-    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
-    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
-    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
-  ].filter(Boolean).join(" · ");
-}
-async function recordDlg() {
-  if (!S.e) return;
-  const eid2 = S.e.id;
-  const body = document.createElement("div");
-  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
-  sh.body.append(body);
-  const draw = async () => {
-    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
-    let lastDay = "";
-    body.innerHTML = `<div class="rec-head">
-        <label>Automatisch aufzeichnen
-          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
-        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
-      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
-      <div class="list rec-list">${list.map((s) => {
-      const day = new Date(s.t).toDateString();
-      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
-      lastDay = day;
-      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
-    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
-  };
-  body.addEventListener("change", (e) => {
-    if (e.target.name !== "rec") return;
-    prefs.recMin = +e.target.value;
-    savePrefs();
-    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
-    tick();
-  });
-  body.addEventListener("click", async (e) => {
-    if (e.target.closest("[data-a=now]")) {
-      const s2 = await capture(true);
-      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
-      draw();
-      return;
-    }
-    const r = e.target.closest("[data-t]");
-    if (!r) return;
-    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
-    if (s) {
-      sh.close();
-      showSnap(s);
-    }
-  });
-  draw();
-}
-function showSnap(snap) {
-  var _a3;
-  S.view = snap;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
-}
-function leaveSnap() {
-  var _a3;
-  if (!S.view) return;
-  S.view = null;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
-}
-async function stepSnap(dir) {
-  if (!S.view || !S.e) return;
-  const list = await listSnaps(S.e.id);
-  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
-  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
-  else if (dir > 0) leaveSnap();
-}
-function viewBar() {
-  const s = S.view;
-  if (!s) return "";
-  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
-    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
-    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
-}
-function bindViewBar(el2) {
-  el2.addEventListener("click", (e) => {
-    var _a3;
-    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
-    if (!a) return;
-    if (a === "prev") stepSnap(-1);
-    if (a === "next") stepSnap(1);
-    if (a === "list") recordDlg();
-    if (a === "live") leaveSnap();
-  });
-}
-var DB, ST, INTERVALS, dbp, cache2, busy3, recState, lastCheck, slot, hm2;
-var init_record = __esm({
-  "js/record.js"() {
-    init_state();
-    init_util();
-    DB = "lagekarte";
-    ST = "snaps";
-    INTERVALS = [0, 5, 10, 15, 30, 60];
-    if (prefs.recMin == null) prefs.recMin = 15;
-    dbp = null;
-    cache2 = { eid: null, list: [] };
-    busy3 = false;
-    recState = { onView: null };
-    lastCheck = {};
-    slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
-    setInterval(tick, 2e4);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) tick();
-    });
-    hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  }
-});
-
 // js/kraefte.js
 function totals(e = E()) {
   const act = forcesOf(e).filter((f) => f.status !== "ab" && f.status !== "anfahrt");
@@ -7980,20 +7560,20 @@ function brBlock(e) {
 function renderAfsForces(v, e) {
   const vs = vehicles(), fBy = new Map((e.forces || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
   const sum2 = (a) => a.reduce((x, y) => x + y, 0);
-  const crew = (x) => {
+  const crew2 = (x) => {
     var _a3;
     return +x.staerke || sum2((((_a3 = fBy.get(x.uid)) == null ? void 0 : _a3.staerke) || []).map((z) => +z || 0));
   };
   const other = (e.forces || []).filter((f) => !f.afsUid || !vs.some((x) => x.uid === f.afsUid)).filter((f) => f.status !== "ab");
   const otherCrew = sum2(other.map((f) => sum2((f.staerke || []).map((z) => +z || 0))));
-  const total = sum2(vs.map(crew)) + otherCrew, avail = vs.filter((x) => dispFms(x) <= 2);
+  const total = sum2(vs.map(crew2)) + otherCrew, avail = vs.filter((x) => dispFms(x) <= 2);
   const job = (x) => (e.jobs || []).find((j) => j.veh === x.uid && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
   const tool3 = (k) => vs.filter((x) => (x.tools || []).includes(k));
   const card = (x) => {
     var _a3;
     const f = fBy.get(x.uid), j = job(x);
     return `<div class="fc-card" ${f ? `data-force="${f.id}"` : ""}>${symbolSVG(f ? forceSym(f) : "sonst-fzg", { text: f ? symText(f) : void 0 }, 'width="30" height="30"')}
-      <div><b>${esc(x.label)}</b><small>${esc([x.typ, crew(x) ? crew(x) + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>
+      <div><b>${esc(x.label)}</b><small>${esc([x.typ, crew2(x) ? crew2(x) + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>
       ${((_a3 = x.tools) == null ? void 0 : _a3.length) ? `<span class="fc-tools">${x.tools.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("")}</span>` : ""}
       ${swOn(x) ? `<button class="btn small sw-btn" data-sw="${esc(x.uid)}">Quittieren</button>` : ""}
       ${j ? `<small class="fc-job">ESt ${String(j.nr).padStart(3, "0")} ${esc(j.title || "")}</small>` : ""}</div></div>`;
@@ -8484,25 +8064,29 @@ function assign2(key2, target) {
     k = "force";
   }
   commit((e) => {
-    var _a3;
     const f = (e.forces || []).find((x) => x.id === id);
-    if (!f || (f.sec || null) === sec) return;
-    const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
-    if (f.at) detachLeader(e, f);
-    const prev2 = f.sec;
-    f.sec = sec;
-    if (isLeader(f)) setSectionLead(e, f, prev2, sec);
-    if (toBR) {
-      f.status = "bereit";
-      if (!f.ankunft) f.ankunft = Date.now();
-      if (f.obj) {
-        e.map.objects = e.map.objects.filter((o) => o.id !== f.obj);
-        delete f.obj;
-        delete f._sync;
-      }
-    } else if (fromBR && f.status === "bereit") f.status = "einsatz";
-    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? sec === "el" ? "Einsatzleitung (direkt)" : ((_a3 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a3.name) || "Abschnitt" : "Alarmierte Mittel (nicht zugeordnet)"}` });
+    if (f) setSec(e, f, sec);
   });
+}
+function setSec(e, f, sec) {
+  var _a3, _b2;
+  if ((f.sec || null) === sec) return;
+  const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
+  if (f.at) detachLeader(e, f);
+  const prev2 = f.sec;
+  if (prev2 && prev2 === ((_a3 = waterSec(e)) == null ? void 0 : _a3.id)) dropFromRoutes(f);
+  f.sec = sec;
+  if (isLeader(f)) setSectionLead(e, f, prev2, sec);
+  if (toBR) {
+    f.status = "bereit";
+    if (!f.ankunft) f.ankunft = Date.now();
+    if (f.obj) {
+      e.map.objects = e.map.objects.filter((o) => o.id !== f.obj);
+      delete f.obj;
+      delete f._sync;
+    }
+  } else if (fromBR && f.status === "bereit") f.status = "einsatz";
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? sec === "el" ? "Einsatzleitung (direkt)" : ((_b2 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _b2.name) || "Abschnitt" : "Alarmierte Mittel (nicht zugeordnet)"}` });
 }
 function setSectionLead(e, f, from, to) {
   const box = (id) => id === "el" ? e.el || (e.el = {}) : (e.sections || []).find((s) => s.id === id);
@@ -8611,21 +8195,31 @@ function editEL() {
     });
   } }] });
 }
-function editSection(id, after) {
+function editSection(id, after, name = "") {
+  var _a3;
   const e = E(), eas = (e.sections || []).filter((x) => !x.br);
   let nr = eas.length + 1;
   while (eas.some((x) => x.name === `EA ${nr}`)) nr++;
-  const s = id ? (e.sections || []).find((x) => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: `EA ${nr}` };
+  const s = id ? (e.sections || []).find((x) => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: name || `EA ${nr}` };
   if (!s) return;
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
   body.innerHTML = `
     <label>${s.br ? "Name des Bereitstellungsraums" : "Name des Abschnitts"}<input class="input" name="name" value="${esc(s.name || "")}" placeholder="${s.br ? "z. B. BR Feuerwehrhaus" : "z. B. EA 1 Brandbekämpfung Nord"}"></label>
+    ${s.br || waterSec(e) || name ? "" : `<button type="button" class="btn small" data-name>${WATER}</button>`}
     <label>${s.br ? "Leiter Bereitstellungsraum" : "Abschnittsleiter"}<input class="input" name="leiter" value="${esc(s.leiter || "")}" placeholder="Name / Funkrufname"></label>
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || "")}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || "")}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map((c) => `<label class="sw ${c === s.color ? "on" : ""}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? "checked" : ""}></label>`).join("")}</div></label>`;
+  const units = s.br ? [] : (e.forces || []).filter((f) => f.status !== "ab" && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), "de", { numeric: true }));
+  (_a3 = body.querySelector("[data-name]")) == null ? void 0 : _a3.addEventListener("click", (ev) => {
+    body.elements.name.value = WATER;
+    ev.target.hidden = true;
+  });
+  const water = isWater(s);
+  if (!s.br) body.insertAdjacentHTML(water ? "afterbegin" : "beforeend", `<div class="sec-units"><b>Fahrzeuge in diesem Abschnitt</b>${units.map((f) => `<label class="check"><input type="checkbox" name="unit" value="${esc(f.id)}" ${id && f.sec === id ? "checked" : ""}> <span>${esc(forceLabel(f))}${f.sec && f.sec !== id && secName(f.sec) ? ` <small>zurzeit ${esc(secName(f.sec))}</small>` : ""}</span></label>`).join("") || '<div class="hint">Noch keine Fahrzeuge im Einsatz erfasst.</div>'}</div>`);
+  if (water) body.firstElementChild.after(waterBox());
   body.addEventListener("change", (ev) => {
     if (ev.target.name === "color") body.querySelectorAll(".sw").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
   });
@@ -8644,6 +8238,13 @@ function editSection(id, after) {
       if (x.leiter !== was) delete x.leiterF;
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
       logLead(ev, x, false, was, x.leiter);
+      const on = new Set(d.getAll("unit"));
+      for (const u of units) {
+        const f = (ev.forces || []).find((y) => y.id === u.id), was2 = !!id && u.sec === id;
+        if (!f || on.has(u.id) === was2) continue;
+        if (!was2) setSec(ev, f, nid);
+        else if (f.sec === id) setSec(ev, f, null);
+      }
     });
     after == null ? void 0 : after(nid);
   } }];
@@ -8679,6 +8280,7 @@ var init_kraefte = __esm({
     init_afs();
     init_symbols();
     init_util();
+    init_foerder();
     STATUS2 = {
       anfahrt: { name: "Anfahrt", color: "#8a8f98" },
       vorort: { name: "Am Einsatzort", color: "#0a84ff" },
@@ -8752,6 +8354,574 @@ var init_kraefte = __esm({
       return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || "Führungskraft";
     };
     radioReportBlob = () => exportRadio(true);
+  }
+});
+
+// foerderstrecke/js/calc.js
+function meters2(a, b) {
+  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function cumLen(pts) {
+  const c = [0];
+  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
+  return c;
+}
+function pointAt(pts, cum, m) {
+  if (m <= 0) return pts[0];
+  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
+    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
+    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
+  }
+  return pts[pts.length - 1];
+}
+function slice(pts, a, b) {
+  const c = cumLen(pts);
+  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
+}
+var HOSE, R, rad, stepLen;
+var init_calc = __esm({
+  "foerderstrecke/js/calc.js"() {
+    HOSE = 20;
+    R = 63710088e-1;
+    rad = (d) => d * Math.PI / 180;
+    stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
+  }
+});
+
+// foerderstrecke/js/norm.js
+var L2, NORM, MODULE;
+var init_norm = __esm({
+  "foerderstrecke/js/norm.js"() {
+    L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
+    NORM = {
+      "LF 10": L2(14, 0, 1),
+      "HLF 10": L2(14, 0, 1),
+      "LF 20": L2(14, 0, 1),
+      "HLF 20": L2(14, 0, 1),
+      "LF 20 KatS": L2(30, 1, 1, 3),
+      "LF KatS": L2(30, 1, 1, 3),
+      MLF: L2(10, 0, 1),
+      TSF: L2(10, 1, 1),
+      "TSF-W": L2(10, 1, 1),
+      "TSF-L": L2(10, 1, 1),
+      "GW-TS": L2(6, 1),
+      TSA: L2(8, 1),
+      "TLF 2000": L2(4),
+      "TLF 2000 St": L2(8),
+      "TLF 3000": L2(6),
+      "TLF 3000 St": L2(10),
+      "TLF 4000": L2(6)
+      // St = mit Staffelkabine
+    };
+    MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
+  }
+});
+
+// foerderstrecke/js/team.js
+function vkey(s) {
+  s = String(s || "").toLowerCase().trim();
+  const m = s.replace(/\([^)]*\)/g, " ").match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  if (!m) return s.replace(/\s+/g, " ");
+  const place2 = (m[1] || "").replace(/[.-]+$/, "");
+  return `${["fl", "florian", "flo"].includes(place2) ? "" : place2} ${+m[2]}/${+m[3]}`;
+}
+function slots(r) {
+  const c = r.calc;
+  if (!c) return [];
+  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
+  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false });
+  return a.map((s, i2) => {
+    var _a3, _b2;
+    return {
+      ...s,
+      prev: a[i2 - 1] || null,
+      next: a[i2 + 1] || null,
+      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
+      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a3 = r.opt) == null ? void 0 : _a3.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
+    };
+  });
+}
+function assign3(r, k, v) {
+  var _a3;
+  if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
+  r.veh || (r.veh = {});
+  if (k !== "x") drop(r, "x", v);
+  ((_a3 = r.veh)[k] || (_a3[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
+}
+function drop(r, k, v) {
+  var _a3;
+  if (!((_a3 = r.veh) == null ? void 0 : _a3[k])) return;
+  r.veh[k] = r.veh[k].filter((x) => !sameVeh(x, v));
+  if (!r.veh[k].length) delete r.veh[k];
+}
+function unassign(r, v, k = null) {
+  for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
+  if (k != null) assign3(r, "x", v);
+}
+function crewOf(r, forces = [], sections = [], routes2 = [r]) {
+  const sec = secOf(sections), list = [], free = [];
+  for (const v of allVeh(r)) {
+    if (gone(v, forces, sec)) continue;
+    const o = list.find((x) => sameVeh(x, v)) || (list.push({ id: v.id, name: v.name, typ: v.typ, ks: [] }), list[list.length - 1]);
+    if (v.k !== "x") o.ks.push(v.k);
+  }
+  if (sec) for (const f of forces) {
+    if (f.sec !== sec.id || f.person || f.status === "ab" || routes2.some((q) => allVeh(q).some((v) => findForce(forces, v) === f))) continue;
+    (routes2.length > 1 ? free : list).push({ id: f.id, name: f.name || "", typ: f.typ || "", ks: [] });
+  }
+  return { list, free };
+}
+function progress(r, mark) {
+  const a = slots(r), on = (f) => a.filter((s) => mark(s.k)[f] && !(f === "p" && moved(s, mark(s.k)))).length;
+  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark(s.k).l).length };
+}
+var sameVeh, vehLabel, slotName, allVeh, has, secOf, findForce, gone, moved, SEC;
+var init_team = __esm({
+  "foerderstrecke/js/team.js"() {
+    init_calc();
+    init_norm();
+    sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
+    vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
+    slotName = (r, k) => {
+      var _a3;
+      return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
+    };
+    allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
+    has = (r, v, k) => {
+      var _a3;
+      return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
+    };
+    secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
+    findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
+    gone = (v, forces, sec) => {
+      const f = sec && findForce(forces, v);
+      return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
+    };
+    moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
+    SEC = "Wasserförderung";
+  }
+});
+
+// js/foerder.js
+function initFoerder(fn) {
+  redraw2 = fn;
+  fn();
+}
+function track() {
+  var _a3, _b2;
+  const e = S.e, room2 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room2) return;
+  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
+  F = e ? { eid: e.id, room: room2, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
+  load();
+}
+async function load() {
+  var _a3;
+  const f = F;
+  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
+  f.busy = true;
+  try {
+    const sb4 = await api();
+    if (F !== f) return;
+    if (!f.ch) {
+      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
+      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
+    }
+    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
+    if (error || F !== f) return;
+    let ch = false;
+    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
+    const want = heads.filter((h) => {
+      var _a4;
+      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
+    }).map((h) => h.id);
+    if (want.length) {
+      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
+      if (r.error || F !== f) return;
+      for (const x of (await openRows(r.data)).rows) if (x.data) {
+        f.list.set(x.id, { u: x.u, data: x.data });
+        ch = true;
+      }
+    }
+    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+    renderRadio();
+  } catch (e) {
+  } finally {
+    f.busy = false;
+  }
+}
+function drawFoerder(L3, layer) {
+  var _a3, _b2;
+  layer.clearLayers();
+  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
+  if (F.list.size) S.e.fs = Object.fromEntries(F.list);
+  for (const r of routes()) {
+    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
+    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
+    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
+    ln("#0b63ce", two ? 8 : 5);
+    if (two) ln("#fff", 2);
+    const sl = slots(r), mark = markOf(r), st2 = (i2) => {
+      const m = sl[i2] && mark(sl[i2].k);
+      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
+    };
+    for (const s of sl) if (s.next && mark(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
+    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
+    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
+    mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
+    else mk(r.pts[0], "w", "");
+  }
+}
+function waterBox() {
+  const b = document.createElement("div"), l = routes();
+  if (!l.length) return b;
+  b.className = "sec-units";
+  b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i2) => `<button type="button" class="btn" data-r="${i2}">${esc(r.name || "Förderstrecke")}: Pumpen und Stand</button>`).join("")}`;
+  b.addEventListener("click", (e) => {
+    var _a3;
+    const i2 = (_a3 = e.target.closest("[data-r]")) == null ? void 0 : _a3.dataset.r;
+    if (i2) infoDlg(l[i2]);
+  });
+  return b;
+}
+async function writeRoute(id, fn) {
+  var _a3, _b2, _c, _d;
+  const f = F, key2 = "fs:" + id;
+  try {
+    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
+    if (q.error) throw q.error;
+    if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
+    const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
+    fn(data);
+    if (JSON.stringify(data.veh || {}) === was) return true;
+    const u = Math.max(Date.now(), x.u + 1);
+    data.updated = u;
+    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
+    if (error) throw error;
+    f.list.set(key2, { u, data });
+    (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+    });
+    if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
+      S.e.fs = Object.fromEntries(f.list);
+      saveEinsatz(S.e);
+      redraw2();
+    }
+    return true;
+  } catch (err) {
+    console.warn("Förderstrecke", err);
+    return false;
+  }
+}
+function dropFromRoutes(f) {
+  const v = { id: f.id, name: f.name };
+  if (!canWrite()) return;
+  for (const r of routes()) if (allVeh(r).some((x) => sameVeh(x, v))) patchRoute(r.id, (d) => unassign(d, v));
+}
+function pumpDlg(r, k) {
+  const l = crew(r).list, b = document.createElement("div");
+  b.innerHTML = l.map((v, i2) => `<label class="check"><input type="checkbox" value="${i2}" ${v.ks.includes(k) ? "checked" : ""}> <span>${esc(vehLabel(v))}${v.ks.filter((x) => x !== k).length ? ` <small>auch ${v.ks.filter((x) => x !== k).map((x) => slotName(r, x)).join(", ")}</small>` : ""}</span></label>`).join("") || `<p>Im Abschnitt „${SEC}“ ist noch kein Fahrzeug.</p>`;
+  b.insertAdjacentHTML("beforeend", '<div class="hint">Ein Fahrzeug darf mehrere Pumpen betreiben. Die Angabe ist freiwillig.</div>');
+  sheet({ title: `${slotName(r, k)}: betrieben von`, body: b, buttons: [{ label: "Abbrechen", onClick: () => {
+    infoDlg(r);
+  } }, { label: "Speichern", cls: "primary", onClick: async () => {
+    const on = [...b.querySelectorAll("input:checked")].map((i2) => +i2.value);
+    if (!await patchRoute(r.id, (d) => l.forEach((v, i2) => {
+      if (on.includes(i2)) assign3(d, k, v);
+      else if (v.ks.includes(k)) unassign(d, v, k);
+    }))) {
+      toast("Nicht gespeichert: keine Verbindung zum Server", 4e3);
+      return false;
+    }
+    const n = routes().find((x) => x.id === r.id);
+    if (n) infoDlg(n);
+  } }] });
+}
+function infoDlg(r) {
+  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const l = c ? crew(r).list : [], ed = canWrite() && c;
+  const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
+    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
+    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
+      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${kv("Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen stehen, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
+    const m = mark(s2.k), mv = moved(s2, m);
+    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
+  }).join("")}</table>
+    <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
+    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view ? [] : [{ label: "Fahrzeuge zuordnen", cls: "primary", onClick: () => {
+    openWater();
+  } }] });
+  s.body.addEventListener("click", (e) => {
+    var _a3;
+    const k = (_a3 = e.target.closest("[data-p]")) == null ? void 0 : _a3.dataset.p;
+    if (k != null) {
+      s.close();
+      pumpDlg(r, k);
+    }
+  });
+}
+var F, redraw2, num, bar, routes, markOf, foerderCount, waterSec, isWater, WATER, openWater, crew, canWrite, chain, patchRoute;
+var init_foerder = __esm({
+  "js/foerder.js"() {
+    init_state();
+    init_util();
+    init_sync();
+    init_e2e();
+    init_kraefte();
+    init_team();
+    init_calc();
+    F = null;
+    redraw2 = () => {
+    };
+    setTimeout(() => {
+      onChange(track);
+      setInterval(() => {
+        if (document.visibilityState === "visible") load();
+      }, 3e4);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") load();
+      });
+      window.addEventListener("online", load);
+      track();
+    });
+    num = (v) => Math.round(v).toLocaleString("de-DE");
+    bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
+    routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+    markOf = (r) => (k) => {
+      var _a3;
+      return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
+    };
+    foerderCount = () => routes().length;
+    waterSec = (e) => secOf(e == null ? void 0 : e.sections);
+    isWater = (s) => !!secOf([s]);
+    WATER = SEC;
+    openWater = () => {
+      var _a3;
+      return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
+    };
+    crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
+    canWrite = () => {
+      var _a3;
+      return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
+    };
+    chain = Promise.resolve();
+    patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
+  }
+});
+
+// js/record.js
+function db2() {
+  return dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" }).createIndex("eid", "eid");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+}
+async function tx(mode, fn) {
+  const d = await db2();
+  return new Promise((res, rej) => {
+    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
+    t.oncomplete = () => res(req == null ? void 0 : req.result);
+    t.onerror = t.onabort = () => rej(t.error);
+  });
+}
+async function listSnaps(eid2) {
+  if (cache2.eid === eid2) return cache2.list;
+  const list = (await tx("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
+  cache2 = { eid: eid2, list };
+  return list;
+}
+async function deleteSnaps(eid2) {
+  const list = await listSnaps(eid2).catch(() => []);
+  await tx("readwrite", (s) => {
+    for (const x of list) s.delete(x.id);
+  }).catch(() => {
+  });
+  if (cache2.eid === eid2) cache2 = { eid: null, list: [] };
+}
+async function exportSnaps(eid2) {
+  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
+}
+async function importSnaps(eid2, snaps) {
+  if (!Array.isArray(snaps) || !snaps.length) return;
+  await tx("readwrite", (s) => {
+    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
+  });
+  cache2 = { eid: null, list: [] };
+}
+function hash(str) {
+  let h = 5381;
+  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
+  return h.toString(36) + str.length;
+}
+function stats(objects, floors, forces = []) {
+  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
+  return {
+    zeichen: objects.length,
+    geschosse: floors.length,
+    waende: floors.reduce((s, f) => s + f.walls.length, 0),
+    raeume: rooms.length,
+    durchsucht: rooms.filter((r) => {
+      var _a3;
+      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
+    }).length,
+    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
+  };
+}
+async function capture(manual = false) {
+  const e = S.e;
+  if (!e || busy3) return null;
+  busy3 = true;
+  try {
+    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
+    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
+    if (!manual && last2 && last2.h === h) {
+      lastCheck[e.id] = t;
+      return null;
+    }
+    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
+    snap.stats = stats(snap.objects, snap.floors, snap.forces);
+    await tx("readwrite", (s) => s.put(snap));
+    list.push(snap);
+    lastCheck[e.id] = t;
+    return snap;
+  } catch (err) {
+    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
+    return null;
+  } finally {
+    busy3 = false;
+  }
+}
+async function tick() {
+  const e = S.e;
+  if (!e || !prefs.recMin || S.view) return;
+  try {
+    const list = await listSnaps(e.id);
+    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
+    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
+  } catch (e2) {
+  }
+}
+function startRecording() {
+  setTimeout(tick, 1500);
+}
+function statText(s) {
+  if (!s) return "";
+  return [
+    `${s.zeichen} Zeichen`,
+    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
+    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
+    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
+    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
+  ].filter(Boolean).join(" · ");
+}
+async function recordDlg() {
+  if (!S.e) return;
+  const eid2 = S.e.id;
+  const body = document.createElement("div");
+  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
+  sh.body.append(body);
+  const draw = async () => {
+    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
+    let lastDay = "";
+    body.innerHTML = `<div class="rec-head">
+        <label>Automatisch aufzeichnen
+          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
+        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
+      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
+      <div class="list rec-list">${list.map((s) => {
+      const day = new Date(s.t).toDateString();
+      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
+      lastDay = day;
+      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
+    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
+  };
+  body.addEventListener("change", (e) => {
+    if (e.target.name !== "rec") return;
+    prefs.recMin = +e.target.value;
+    savePrefs();
+    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
+    tick();
+  });
+  body.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-a=now]")) {
+      const s2 = await capture(true);
+      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
+      draw();
+      return;
+    }
+    const r = e.target.closest("[data-t]");
+    if (!r) return;
+    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
+    if (s) {
+      sh.close();
+      showSnap(s);
+    }
+  });
+  draw();
+}
+function showSnap(snap) {
+  var _a3;
+  S.view = snap;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
+}
+function leaveSnap() {
+  var _a3;
+  if (!S.view) return;
+  S.view = null;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
+}
+async function stepSnap(dir) {
+  if (!S.view || !S.e) return;
+  const list = await listSnaps(S.e.id);
+  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
+  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
+  else if (dir > 0) leaveSnap();
+}
+function viewBar() {
+  const s = S.view;
+  if (!s) return "";
+  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
+    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
+    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
+}
+function bindViewBar(el2) {
+  el2.addEventListener("click", (e) => {
+    var _a3;
+    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
+    if (!a) return;
+    if (a === "prev") stepSnap(-1);
+    if (a === "next") stepSnap(1);
+    if (a === "list") recordDlg();
+    if (a === "live") leaveSnap();
+  });
+}
+var DB, ST, INTERVALS, dbp, cache2, busy3, recState, lastCheck, slot, hm2;
+var init_record = __esm({
+  "js/record.js"() {
+    init_state();
+    init_util();
+    DB = "lagekarte";
+    ST = "snaps";
+    INTERVALS = [0, 5, 10, 15, 30, 60];
+    if (prefs.recMin == null) prefs.recMin = 15;
+    dbp = null;
+    cache2 = { eid: null, list: [] };
+    busy3 = false;
+    recState = { onView: null };
+    lastCheck = {};
+    slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
+    setInterval(tick, 2e4);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) tick();
+    });
+    hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   }
 });
 
@@ -9119,10 +9289,10 @@ async function loadPlans() {
   } catch (e) {
     cache3 = [];
   }
-  const gone = cache3.filter((p) => p.cloud && p.unit !== unitId());
-  if (gone.length) {
-    for (const p of gone) await dropLocal(p.id);
-    cache3 = cache3.filter((p) => !gone.includes(p));
+  const gone2 = cache3.filter((p) => p.cloud && p.unit !== unitId());
+  if (gone2.length) {
+    for (const p of gone2) await dropLocal(p.id);
+    cache3 = cache3.filter((p) => !gone2.includes(p));
   }
   changed();
   return cache3;
@@ -15503,7 +15673,7 @@ function parseAlarmFax(text) {
       schlagwort: !phone(t)
     }[k]) != null ? _a3 : true;
   };
-  function assign3(k, v) {
+  function assign4(k, v) {
     if (k === "koord") {
       koord.push(v);
       kNext = true;
@@ -15588,7 +15758,7 @@ function parseAlarmFax(text) {
       if (pending.length && t && !junk(line) && !/^[:;]/.test(t) && !onlyLabel(t)) {
         const i2 = pending.findIndex((k2) => fits(k2, t));
         if (i2 >= 0) {
-          assign3(pending.splice(i2, 1)[0], t);
+          assign4(pending.splice(i2, 1)[0], t);
           continue;
         }
       }
@@ -15602,7 +15772,7 @@ function parseAlarmFax(text) {
       if (!["alarmiert", "abschnitt", "station"].includes(k)) pending.push(k);
       continue;
     }
-    assign3(k, v);
+    assign4(k, v);
   }
   if (!out.stichwort) {
     const m = out.schlagwort.match(/^([A-Z]{1,4}\s?\d{1,2})\b/);
@@ -16156,7 +16326,7 @@ var FMS_NAME = {
   9: "Sonstiges"
 };
 var FUNK_TYP = [[/^10$/, "KdoW"], [/^11$/, "ELW 1"], [/^12$/, "ELW 2"], [/^14$/, "MTW"], [/^2\d$/, "TLF 3000"], [/^3\d$/, "DLK 23-12"], [/^4\d$/, "LF 20"], [/^61$/, "RW"]];
-function findForce(e, name) {
+function findForce2(e, name) {
   const n = norm2(name), list = (e.forces || []).filter((f) => !f.person);
   const ex = (e.forces || []).find((f) => norm2(f.fe2) === n || norm2(f.name) === n);
   if (ex) return ex;
@@ -16184,7 +16354,7 @@ function applyUpdate(e, { kind, u, at: at2 }) {
   const t = Math.min(at2 || Date.now(), Date.now());
   if (kind === "book") {
     for (const name of u.fz) {
-      const f = findForce(e, name);
+      const f = findForce2(e, name);
       if (f && f.status !== "ab") {
         f.fe2 || (f.fe2 = name);
         continue;
@@ -16202,7 +16372,7 @@ function applyUpdate(e, { kind, u, at: at2 }) {
   const s = +u.status;
   if (!(s in FMS_NAME)) return;
   for (const name of u.fz) {
-    let f = findForce(e, name);
+    let f = findForce2(e, name);
     if (!f) {
       if (![3, 4].includes(s)) continue;
       f = newForce(e, name, s === 4 ? "vorort" : "anfahrt", t);
@@ -18705,14 +18875,14 @@ function presLayout(e, v, forces, secs) {
 }
 function renderPresAfs(rows) {
   var _a3, _b2;
-  const e = S.e, c = jobCounts(e), vs = vehicles(), crew = crewTotal(e);
+  const e = S.e, c = jobCounts(e), vs = vehicles(), crew2 = crewTotal(e);
   const open2 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
   $("#presRadio").innerHTML = `<h3>Einsatzstellen</h3>
     <div class="pp-nums"><div><b style="color:#c8102e">${c.open}</b><span>nicht bearbeitet</span></div><div><b style="color:#f08c00">${c.run}</b><span>laufend</span></div><div><b style="color:#2e9e4f">${c.done}</b><span>abgeschlossen</span></div></div>
     <div class="pp-scroll">${open2.map((j) => `<div class="pp-job"><i style="background:${PRIO2[prioOf2(j)].c}"></i><b>${String(j.nr).padStart(3, "0")}</b><span>${esc(j.title || "")}<small>${esc(j.adr || "")}</small></span><em>${j.status === "offen" ? "offen" : esc(j.vehName || "")}</em></div>`).join("") || '<p class="muted">Keine offenen Einsatzstellen.</p>'}</div>`;
   const byF = (n) => vs.filter((v) => dispFms(v) === n).length;
   $("#presForces").innerHTML = `<h3>Kräfte</h3>
-    <div class="pp-big"><b>${crew}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
+    <div class="pp-big"><b>${crew2}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
     <div class="pp-fms">${Object.keys(FMS).map((n) => `<div style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b><span>${FMS[n].name}</span><em>${byF(+n)}</em></div>`).join("")}</div>`;
   const wx = e.weather, cu = wx == null ? void 0 : wx.cur, hrs = ((wx == null ? void 0 : wx.hours) || []).filter((h) => h.t >= Date.now() - 30 * 6e4).slice(0, 8);
   $("#presSide").innerHTML = `<h3>Wetter</h3>${cu ? `<div class="pp-wx">${windArrow(86, cu.wdir)}<div><b>${dirName2(cu.wdir)} ${(_a3 = cu.wspd) != null ? _a3 : "–"} km/h</b><span>Böen ${(_b2 = cu.gust) != null ? _b2 : "–"} km/h${cu.temp != null ? " · " + String(cu.temp).replace(".", ",") + " °C" : ""}${cu.cond ? " · " + esc(cu.cond) : ""}</span><small>Stand ${hhmm4(wx.obs || wx.t)}</small></div></div>
@@ -19017,7 +19187,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "110";
+var APP_VERSION = "111";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
