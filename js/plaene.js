@@ -2,7 +2,7 @@
 // Betrachter mit Zoom, FwP-Zeichen auf der Lagekarte, Hinweis bei Einsätzen in der Nähe, Übersichtsplan als Kartenbild.
 // Zentral (v100): Ist das Gerät mit einer Einheit verbunden, liegen die Pläne Ende-zu-Ende-verschlüsselt in Supabase
 // (Objektdaten in lk_plans, PDF im Storage-Bucket lk-plans) und jedes Gerät hält eine Offline-Kopie. Hochladen, ändern und
-// löschen dürfen Admins und Führungskräfte mit Personenkonto. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur
+// löschen dürfen alle Konten der Einheit (Personen und Geräte), keine Gäste. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur
 // den Plan des laufenden Einsatzes (vom Einsatz freigegeben, nach Einsatzende gelöscht).
 import { S, commit, prefs, savePrefs, onChange } from './state.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, fmtDate, fmtDateTime } from './util.js';
@@ -337,7 +337,7 @@ export function planLibDlg() {
     const at = einsatzPos(), list = plans().slice(), ed = canEdit(), cl = cloudOn();
     if (at) list.sort((a, b) => (a.ll ? distM(at, a.ll) : 1e9) - (b.ll ? distM(at, b.ll) : 1e9));
     const empty = cl && !ed
-      ? `<p class="hint">${rights().all ? 'Sobald ein Admin oder eine Führungskraft Pläne hochlädt, erscheinen sie hier automatisch.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
+      ? `<p class="hint">${rights().all ? 'Sobald ein Gerät der Einheit Pläne hochlädt, erscheinen sie hier automatisch.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
       : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? 'Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline.' : 'Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets.'}</p>`;
     body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
@@ -373,7 +373,7 @@ export function planLibDlg() {
 
 function editPlan(id, after) {
   const p = plans().find(x => x.id === id); if (!p) return;
-  if (p.cloud && !canEdit()) return toast('Pläne der Einheit ändern nur Admins und Führungskräfte mit Personenkonto', 4000);
+  if (p.cloud && !canEdit()) return toast('Pläne der Einheit ändern nur Geräte und Personen mit Benutzerkonto, keine Gäste', 4000);
   const i = p.info || {};
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `

@@ -519,7 +519,7 @@ grant execute on function public.lk_acc_create(text, text, text, text, jsonb, te
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
 
--- Feuerwehrpläne zentral (v100): Admins und Führungskräfte mit Personenkonto laden Pläne hoch, ändern und löschen sie.
+-- Feuerwehrpläne zentral (v100, v101): Admins und Führungskräfte (Personen- und Gerätekonten) laden Pläne hoch, ändern und löschen sie.
 -- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
 -- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
 -- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
@@ -538,12 +538,10 @@ revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
 grant select, insert, update, delete on public.lk_plans to authenticated;
 grant select on public.lk_plan_share to authenticated;
 
--- Pläne bearbeiten: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+-- Pläne bearbeiten: alle Mitglieder der Einheit mit Konto (Personen- und Gerätekonten, Admin/Führungskraft) und alte Stammgeräte, keine Gäste
 create or replace function public.lk_plan_edit(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
-    or (public.lk_role(p_unit) = 'lead' and exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
-      where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'person')) $$;
+  select public.lk_fixed(p_unit) $$;
 -- Alle Pläne offline: Mitglieder der Einheit, außer Gerätekonten mit „Pläne offline“ aus
 create or replace function public.lk_plan_all(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
