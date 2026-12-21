@@ -8912,7 +8912,7 @@ async function tx2(mode, fn) {
   return new Promise((res, rej) => {
     const t = d.transaction(ST2, mode), req = fn(t.objectStore(ST2));
     t.oncomplete = () => res(req == null ? void 0 : req.result);
-    t.onerror = t.onabort = () => rej(t.error);
+    t.onerror = t.onabort = () => rej(t.error || new Error("Speichern auf dem Gerät fehlgeschlagen (Speicher voll?)"));
   });
 }
 async function loadPlans() {
@@ -8930,8 +8930,12 @@ async function loadPlans() {
   return cache3;
 }
 var plans = () => cache3 || [];
+async function putPlan(rec) {
+  if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || "application/pdf" }) };
+  await tx2("readwrite", (s) => s.put(rec));
+}
 async function savePlan(p) {
-  await tx2("readwrite", (s) => s.put(p));
+  await putPlan(p);
   docs.delete(p.id);
   await loadPlans();
 }
@@ -8976,13 +8980,15 @@ var metaOf = (p) => {
 var syncing = null;
 var syncErr = "";
 var again = false;
+var planErr = {};
+var errText = (err) => !err ? "Unbekannter Fehler (keine Meldung vom Gerät)" : typeof err === "string" ? err : String(err.message || "").trim() ? (err.name && err.name !== "Error" && !String(err.message).includes(err.name) ? err.name + ": " : "") + err.message : err.name ? err.name : "Unbekannter Fehler";
 function syncPlans() {
   if (syncing) {
     again = true;
     return syncing;
   }
   syncing = doSync().catch((err) => {
-    syncErr = (err == null ? void 0 : err.message) || String(err);
+    syncErr = errText(err);
   }).finally(() => {
     syncing = null;
     changed();
@@ -9009,7 +9015,7 @@ async function doSync() {
   if (r.edit || r.add) await pushPending(sb4);
   const { data: rows, error } = await sb4.from("lk_plans").select("id,u,deleted").eq("unit", unit3);
   if (error) {
-    syncErr = error.message;
+    syncErr = errText(error);
     return;
   }
   const local = new Map(plans().map((p) => [p.id, p])), seen = /* @__PURE__ */ new Set();
@@ -9053,7 +9059,7 @@ async function fetchPlan(sb4, id, old) {
     if (e2 || !blob) throw new Error(`Plan „${meta.name}“ konnte nicht geladen werden`);
     file = new Blob([await openBytes(new Uint8Array(await blob.arrayBuffer()))], { type: meta.type || "application/pdf" });
   }
-  await tx2("readwrite", (s) => s.put({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u }));
+  await putPlan({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u });
   docs.delete(id);
 }
 async function pushPending(sb4) {
@@ -9067,8 +9073,18 @@ async function pushPending(sb4) {
     savePrefs();
   }
   const up = plans().filter((x) => x.pending && x.pending !== "hold");
-  for (const p of up) await upload(sb4, p);
+  const bad = [];
+  for (const p of up) {
+    try {
+      await upload(sb4, p);
+      delete planErr[p.id];
+    } catch (err) {
+      planErr[p.id] = errText(err);
+      bad.push(`„${p.name}“: ${planErr[p.id]}`);
+    }
+  }
   if (up.length) await loadPlans();
+  if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join("; ")}`);
 }
 var who = () => {
   var _a3;
@@ -9089,7 +9105,7 @@ async function upload(sb4, p) {
   if (error && !(!ed && error.code === "23505")) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
-  await tx2("readwrite", (s) => s.put(rec));
+  await putPlan(rec);
 }
 async function savePlanShared(p, what) {
   if (cloudOn() && p.pending === "hold") {
@@ -9119,7 +9135,7 @@ async function uploadLocal() {
   for (const p of list) {
     p.pending = "all";
     p.unit = unitId();
-    await tx2("readwrite", (s) => s.put(p));
+    await putPlan(p);
   }
   await loadPlans();
   toast(`${list.length} Plan${list.length === 1 ? " wird" : "e werden"} hochgeladen…`, 3e3);
@@ -9369,7 +9385,7 @@ function planLibDlg() {
         ${ed ? "" : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
-      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? " · <em>wartet auf Upload</em>" : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
+      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ""}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
@@ -18215,7 +18231,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "101";
+var APP_VERSION = "102";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
