@@ -931,3 +931,10 @@ body[data-mode=present] .br-panel { display: none; }
 .boot-fix small { color: #888; font-size: 12px; word-break: break-word; }
 /* Ältere Browser ohne Flex-„gap“ (js/boot.js setzt .no-flexgap): wenigstens Knöpfe nicht aneinanderkleben */
 .no-flexgap .btn + .btn, .no-flexgap .btn + button, .no-flexgap .home-actions > * + * { margin-left: 8px; }
+/* Gasschieberplan */
+.fwp.gas { color: #b45309; border-color: #b45309; width: auto; padding: 0 5px; }
+.gas-card { margin-top: 8px; }
+.gas-card .oc-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px 10px; }
+.gas-card input[type=range] { flex: 1; min-width: 90px; }
+.pv-calib { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #fff; color: #111; border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100vw - 32px); font-size: 14px; display: flex; gap: 10px; align-items: center; z-index: 5; }
+.pick-map { height: min(60vh, 520px); border-radius: 10px; margin-top: 8px; }

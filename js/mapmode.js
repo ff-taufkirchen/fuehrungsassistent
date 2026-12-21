@@ -6,7 +6,7 @@ import { recordDlg } from './record.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj } from './kraefte.js';
 import { windBadge } from './wetter.js';
-import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
+import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOverlay, gasLayerState } from './plaene.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
@@ -88,6 +88,7 @@ export function openMap() {
   else { map.setView([51.16, 10.45], 6, { animate: false }); defaultView = true; }
   setBase(m.base || 'hybrid');
   if (imgLayer) { map.removeLayer(imgLayer); imgLayer = null; }
+  drawGas();
   setTool('select');
   setTimeout(() => map.invalidateSize(), 50);
   render();
@@ -125,6 +126,7 @@ function init() {
   window.addEventListener('lk:afs', () => { if (inited) drawAfs(L, afsLayer); });
   map.on('moveend', hydSoon);
   window.addEventListener('lk:plans', () => { if (S.e) render(); });
+  window.addEventListener('lk:gaslayer', () => drawGas());
   bindObjCard($('#planHint'));
   bindBRPanel();
   $('#placeBox').addEventListener('click', () => { if (unplacedForces().length) openMapPalette('kr'); });
@@ -572,7 +574,7 @@ export function render() {
   for (const o of objs) drawObj(eff(o));
   drawAfs(L, afsLayer);
   planLayer.clearLayers();
-  for (const p of plans()) if (p.ll) {
+  for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 })
       .on('click', () => openViewer(p.id)).addTo(planLayer);
   }
@@ -584,6 +586,22 @@ export function render() {
   renderBRPanel();
   renderLog();
   ensurePlace();
+}
+
+// ---------------------------------------------------------------- Gasschieberplan als Kartenebene (unter den Zeichen)
+let gasLayer = null, gasKey = '';
+async function drawGas() {
+  if (!inited) return;
+  const st = gasLayerState(), p = st.on && S.e ? gasPlanFor(S.e) : null;
+  if (!p?.geo) { if (gasLayer) { map.removeLayer(gasLayer); gasLayer = null; gasKey = ''; } return; }
+  const key = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
+  if (gasLayer && gasKey === key) { gasLayer.setOpacity(st.op); return; }
+  toast('Gasschieberplan wird auf die Karte gelegt…');
+  try {
+    const ov = await gasOverlay(p); if (!ov) return;
+    if (gasLayer) map.removeLayer(gasLayer);
+    gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: 'bgimg', opacity: st.op, interactive: false }).addTo(map); gasKey = key;
+  } catch (err) { toast('Plan konnte nicht auf die Karte gelegt werden: ' + (err?.message || err), 5000); }
 }
 
 // ---------------------------------------------------------------- Seitenleiste Bereitstellungsraum

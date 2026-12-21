@@ -4,7 +4,7 @@ import { $, esc, sheet, toast, promptDlg } from './util.js';
 import { BASES, hydIcon } from './mapmode.js';
 import * as HYD from './hydranten.js';
 import { ICON } from './icons.js';
-import { plans, openViewer } from './plaene.js';
+import { plans, openViewer, isGas } from './plaene.js';
 
 const HYD_MINZ = 15, START = { c: [48.3445, 12.13], z: 14 };   // Taufkirchen (Vils)
 let map, baseLayers = [], hydLayer, locLayer, planLayer, prevPlans, hydTimer = 0;
@@ -132,7 +132,7 @@ async function drawHyd(fetchMissing = true) {
 function drawPlans(layer, click) {
   if (!layer) return;
   layer.clearLayers();
-  for (const p of plans()) if (p.ll) {
+  for (const p of plans()) if (p.ll && !isGas(p)) {
     const m = L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, interactive: click });
     if (click) m.bindTooltip(esc(p.name), { direction: 'top', offset: [0, -10] }).on('click', () => openViewer(p.id));
     m.addTo(layer);
