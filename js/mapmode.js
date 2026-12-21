@@ -2,7 +2,6 @@
 import { drawAfs } from './afs.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
-import { recordDlg } from './record.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj } from './kraefte.js';
 import { windBadge } from './wetter.js';
@@ -15,6 +14,7 @@ import { strokeToWalls, importOutline, outlineTarget } from './floormode.js';
 import {
   $, $$, uid, esc, fmtTime, fmtDateTime, toLocalInput, rdp, sheet, promptDlg, confirmDlg, toast,
   shareOrDownload, loadImage, svgDataUrl, safeName, clamp,
+  openNav,
 } from './util.js';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
@@ -916,7 +916,6 @@ function buildControls() {
     <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
     <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
     <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="rec" title="Aufzeichnungen (alle 15 min)">${ICON.rec}</button>
     <button class="fab" data-act="log" title="Einsatzverlauf">${ICON.list}</button>`;
   c.addEventListener('click', e => {
     const a = e.target.closest('[data-act]')?.dataset.act;
@@ -925,7 +924,6 @@ function buildControls() {
     if (a === 'locate') locate();
     if (a === 'nav') navDlg();
     if (a === 'park') parkVehicle();
-    if (a === 'rec') recordDlg();
     if (a === 'log') { document.body.classList.toggle('log-open'); setTimeout(() => map.invalidateSize(), 260); }
   });
 }
@@ -1005,19 +1003,12 @@ async function drawHyd(fetchMissing = true) {
   }
   if (fetchMissing && await HYD.ensure(b)) drawHyd(false);
 }
-// Navigation zum Einsatzort: öffnet Apple Karten bzw. Google Maps (kostenlos, keine eigene Routenberechnung)
+// Navigation zum Einsatzort: öffnet direkt Google Maps (kostenlos, keine eigene Routenberechnung)
 export function navDlg(e = S.e) {
   if (!e) return;
   const ll = e.ziel, addr = e.ort || [e.alarm?.strasse || '', e.alarm?.ort || ''].filter(Boolean).join(', ');
   if (!ll && !addr) return toast('Kein Einsatzort bekannt – bitte unter „Einsatzdaten“ eintragen oder auf der Karte suchen.', 4500);
-  const dest = ll ? `${ll[0]},${ll[1]}` : addr;
-  const apple = `https://maps.apple.com/?daddr=${encodeURIComponent(dest)}&dirflg=d`;
-  const google = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
-  sheet({ title: 'Navigation zum Einsatzort', body: `<div class="hint">${esc(addr || 'Einsatzort')}${ll ? ` · ${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}` : ''}</div>
-    <div class="list nav-list">
-      <a class="list-btn" href="${apple}" target="_blank" rel="noopener">Apple Karten</a>
-      <a class="list-btn" href="${google}" target="_blank" rel="noopener">Google Maps</a></div>
-    <div class="hint">${ll ? 'Ziel sind die Koordinaten aus dem Alarmfax bzw. der gefundene Einsatzort.' : 'Ziel ist die Adresse (keine Koordinaten bekannt).'} Die Route berechnet die Karten-App.</div>` });
+  openNav(ll ? `${ll[0]},${ll[1]}` : addr);
 }
 
 // Einsatzort automatisch anfahren (beim ersten Öffnen eines neuen Einsatzes mit Adresse)

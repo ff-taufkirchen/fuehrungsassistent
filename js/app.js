@@ -716,7 +716,7 @@ function privacy() {
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
     <li><b>Adresssuche</b> (Nominatim/OpenStreetMap): die eingegebene Adresse bzw. die Objektadresse eines Feuerwehrplans.</li>
     <li><b>Hydranten</b> (Overpass-API/OpenStreetMap, ersatzweise overpass.private.coffee): IP-Adresse und Kartenausschnitt (ca. 2 × 2 km) bzw. Einsatzort auf ca. 200 m gerundet.</li>
-    <li><b>Navigation</b>: Erst beim Antippen von Apple Karten bzw. Google Maps erhält der jeweilige Anbieter das Ziel.</li>
+    <li><b>Navigation</b>: Erst beim Antippen von Navigation erhält Google Maps das Ziel.</li>
     <li><b>Wetter</b> (Bright Sky/DWD, Open-Meteo): Position auf ca. 1 km gerundet.</li>
     <li><b>AFS-Lage</b>: Fahrzeuggeräte senden ihren Standort (Ende-zu-Ende-verschlüsselt, nur an die AFS, bei Bewegung über 50 m bzw. spätestens jede Minute), solange sie angemeldet sind – erkennbar am 📍-Symbol. Die Ortung endet beim Ausbuchen oder Lageende. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert; Kurzberichte und Fotos liegen danach nur bei der AFS.</li>
     <li><b>Rückmeldungen</b> (Fehler melden / Verbesserung vorschlagen): Text, freiwilliger Name, optional ein Bildschirmfoto und – abwählbar – App-Version und Gerätetyp. Ende-zu-Ende-verschlüsselt über Supabase, lesbar nur auf den festgelegten Empfänger-Geräten.</li>
@@ -757,7 +757,7 @@ function help() {
     <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatzverlauf vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
-    <li>Über den Uhr-Knopf auf der Karte oder ⋯ › <b>Aufzeichnungen</b>: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
+    <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
