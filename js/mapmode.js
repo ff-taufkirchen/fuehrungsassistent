@@ -4,7 +4,7 @@ import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
-  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned } from './kraefte.js';
+  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
 import { ICON } from './icons.js';
@@ -561,6 +561,18 @@ function assignArea(oid, sec) {
   commit(e => { n = setAreaSection(e, oid, sec); });
   const s = sec && S.e.sections.find(x => x.id === sec);
   if (s) toast(`Bereich → ${s.name}${n ? ` · ${n} ${n === 1 ? 'Einheit' : 'Einheiten'} im Bereich zugeordnet` : ''}`, 3500);
+  if (s) { const others = othersInArea(S.e, oid); if (others.length) askMove(others.map(f => f.id), sec); }
+}
+// Rückfrage: Fahrzeuge, die schon in einem anderen Abschnitt sind, in den Abschnitt des Bereichs übernehmen?
+async function askMove(fids, sec) {
+  const secName = id => id === 'el' ? 'Einsatzleitung' : (S.e.sections.find(x => x.id === id)?.name || 'Abschnitt');
+  const fs = fids.map(id => S.e.forces.find(f => f.id === id)).filter(Boolean); if (!fs.length) return;
+  const msg = fs.length === 1
+    ? `${forceLabel(fs[0])} gehört zu ${secName(fs[0].sec)}. In ${secName(sec)} wechseln?`
+    : `${fs.length} Fahrzeuge im Bereich gehören zu anderen Abschnitten (${fs.map(f => `${f.name || f.typ} – ${secName(f.sec)}`).join(', ')}). In ${secName(sec)} übernehmen?`;
+  if (!await confirmDlg(msg, fs.length === 1 ? 'Wechseln' : 'Übernehmen')) return;
+  commit(e => { for (const id of fids) moveToSection(e, e.forces.find(f => f.id === id), sec); });
+  toast(`${fs.length === 1 ? forceLabel(fs[0]) : fs.length + ' Fahrzeuge'} → ${secName(sec)}`);
 }
 // Direkt nach dem Zeichnen: Bereich einem Abschnitt zuordnen (ein Tipp) – oder einfach so lassen
 function areaSecDlg(oid) {
@@ -822,6 +834,9 @@ function drawObj(o) {
         return toast(`${forceLabel(lf)} → ${S.e.sections.find(s => s.id === sec)?.name || 'Abschnitt'}`);
       }
       const obj = find(o.id); if (obj) { obj.ll = llArr(ll); persist(); emit(); }
+      // Fahrzeug, das schon zu einem anderen Abschnitt gehört, in einen Bereich gezogen: nachfragen
+      const other = lf && !lf.at && !isLeader(lf) && !brOf(S.e, lf.sec) ? areaSecAt(S.e, llArr(ll)) : null;
+      if (other && lf.sec && other !== lf.sec) askMove([lf.id], other);
     });
     mk.addTo(objLayer);
     return;

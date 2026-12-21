@@ -405,6 +405,21 @@ export function secFromArea(e, f, ll, log = true) {
   if (log) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
   return true;
 }
+// Fahrzeuge im Bereich, die schon einem ANDEREN Abschnitt (oder direkt der Einsatzleitung) angehören – werden nur nach Rückfrage verschoben
+export function othersInArea(e, oid) {
+  const o = e.map.objects.find(x => x.id === oid); if (!o?.sec) return [];
+  return (e.forces || []).filter(f => {
+    if (unassigned(e, f) || isLeader(f) || f.sec === o.sec || brOf(e, f.sec)) return false;
+    const so = f.obj && e.map.objects.find(x => x.id === f.obj);
+    return !!so?.ll && inArea(so.ll, o.pts);
+  });
+}
+// Einheit nach Rückfrage in einen anderen Abschnitt verschieben (innerhalb von commit)
+export function moveToSection(e, f, sec) {
+  if (!f || f.sec === sec) return;
+  const from = f.sec; f.sec = sec;
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)}: ${secNameOf(e, from)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
+}
 // Bereich einem Abschnitt zuordnen oder Zuordnung lösen (innerhalb von commit). Liefert die Zahl der mitgenommenen Einheiten.
 export function setAreaSection(e, oid, sec) {
   const o = e.map.objects.find(x => x.id === oid); if (!o || o.kind !== 'area') return 0;
