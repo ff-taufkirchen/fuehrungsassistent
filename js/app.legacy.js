@@ -4380,20 +4380,20 @@ async function printReports(e = S.e) {
     setTimeout(done, 1500);
   }, 300);
 }
-function drawAfs(L2, layer) {
+function drawAfs(L3, layer) {
   layer.clearLayers();
   const e = S.e;
   if (!(e == null ? void 0 : e.afs)) return;
   for (const j of e.jobs || []) {
     if (!j.ll) continue;
-    const ic = L2.divIcon({ className: "afs-pin", html: `<span class="p${prioOf2(j)}" style="--c:${STATUS[j.status].c};--pc:${PRIO2[prioOf2(j)].c}">${nr32(j.nr)}</span>`, iconSize: [40, 24], iconAnchor: [20, 12] });
-    L2.marker(j.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>ESt ${nr32(j.nr)}</b> ${esc(j.title)}<br>${esc(j.adr)}<br>${STATUS[j.status].name}${j.vehName ? " · " + esc(j.vehName) : ""}`).addTo(layer);
+    const ic = L3.divIcon({ className: "afs-pin", html: `<span class="p${prioOf2(j)}" style="--c:${STATUS[j.status].c};--pc:${PRIO2[prioOf2(j)].c}">${nr32(j.nr)}</span>`, iconSize: [40, 24], iconAnchor: [20, 12] });
+    L3.marker(j.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>ESt ${nr32(j.nr)}</b> ${esc(j.title)}<br>${esc(j.adr)}<br>${STATUS[j.status].name}${j.vehName ? " · " + esc(j.vehName) : ""}`).addTo(layer);
   }
   for (const v of vehicles()) {
     if (!v.pos) continue;
     const old = Date.now() - v.pos.t > 5 * 6e4;
-    const ic = L2.divIcon({ className: "afs-car" + (old ? " old" : ""), html: `<span>${((n) => `<i class="fms-n" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}">${n}</i>`)(dispFms(v))} ${esc(v.label.replace(/^(Florian|FL)\s+/i, ""))}</span>`, iconSize: [150, 22], iconAnchor: [10, 11] });
-    L2.marker(v.pos.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>${esc(v.label)}</b><br>${esc(v.typ || "")}<br>Status ${dispFms(v)} – ${FMS[dispFms(v)].name}${v.gf ? "<br>GF " + esc(v.gf) : ""}<br>Standort ${fmtTime(v.pos.t)} (± ${Math.round(v.pos.acc)} m)`).addTo(layer);
+    const ic = L3.divIcon({ className: "afs-car" + (old ? " old" : ""), html: `<span>${((n) => `<i class="fms-n" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}">${n}</i>`)(dispFms(v))} ${esc(v.label.replace(/^(Florian|FL)\s+/i, ""))}</span>`, iconSize: [150, 22], iconAnchor: [10, 11] });
+    L3.marker(v.pos.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>${esc(v.label)}</b><br>${esc(v.typ || "")}<br>Status ${dispFms(v)} – ${FMS[dispFms(v)].name}${v.gf ? "<br>GF " + esc(v.gf) : ""}<br>Standort ${fmtTime(v.pos.t)} (± ${Math.round(v.pos.acc)} m)`).addTo(layer);
   }
 }
 async function openVehicle({ room: room2, title, as, myUid: myUid2, onEnd, onWork }) {
@@ -5113,6 +5113,34 @@ var init_calc = __esm({
   }
 });
 
+// foerderstrecke/js/norm.js
+var L2, NORM, MODULE;
+var init_norm = __esm({
+  "foerderstrecke/js/norm.js"() {
+    L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
+    NORM = {
+      "LF 10": L2(14, 0, 1),
+      "HLF 10": L2(14, 0, 1),
+      "LF 20": L2(14, 0, 1),
+      "HLF 20": L2(14, 0, 1),
+      "LF 20 KatS": L2(30, 1, 1, 3),
+      MLF: L2(10, 0, 1),
+      TSF: L2(10, 1, 1),
+      "TSF-W": L2(10, 1, 1),
+      "TSF-L": L2(10, 1, 1),
+      "GW-TS": L2(6, 1),
+      TSA: L2(8, 1),
+      "TLF 2000": L2(4),
+      "TLF 2000 St": L2(8),
+      "TLF 3000": L2(6),
+      "TLF 3000 St": L2(10),
+      "TLF 4000": L2(6)
+      // St = mit Staffelkabine
+    };
+    MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
+  }
+});
+
 // foerderstrecke/js/team.js
 function slots(r) {
   const c = r.calc;
@@ -5138,6 +5166,7 @@ var vehLabel, allVeh, moved;
 var init_team = __esm({
   "foerderstrecke/js/team.js"() {
     init_calc();
+    init_norm();
     vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
     allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
     moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
@@ -5202,14 +5231,14 @@ async function load() {
     f.busy = false;
   }
 }
-function drawFoerder(L2, layer) {
+function drawFoerder(L3, layer) {
   var _a3, _b2;
   layer.clearLayers();
   if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
   if (F.list.size) S.e.fs = Object.fromEntries(F.list);
   for (const r of routes()) {
     if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
-    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L2.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
+    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
     ln("#fff", two ? 11 : 8, { opacity: 0.9 });
     ln("#0b63ce", two ? 8 : 5);
     if (two) ln("#fff", 2);
@@ -5217,9 +5246,9 @@ function drawFoerder(L2, layer) {
       const m = sl[i2] && mark(sl[i2].k);
       return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
     };
-    for (const s of sl) if (s.next && mark(s.k).l) L2.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
+    for (const s of sl) if (s.next && mark(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
     ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
-    const mk = (ll, cls, t) => L2.marker(ll, { pane: "hyd", keyboard: false, icon: L2.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
+    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
     mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
     if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
     else mk(r.pts[0], "w", "");
@@ -10965,7 +10994,7 @@ function grid(fl, wallW = 0.24) {
   const G = new Uint8Array(W * H2);
   const r = Math.round((wallW / 2 + EXTRA) / RES);
   for (const w of fl.walls) {
-    const L2 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), n = Math.max(1, Math.ceil(L2 / (RES / 2)));
+    const L3 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), n = Math.max(1, Math.ceil(L3 / (RES / 2)));
     for (let k = 0; k <= n; k++) {
       const cx = Math.round((w.a[0] + (w.b[0] - w.a[0]) * k / n - x0) / RES), cy = Math.round((w.a[1] + (w.b[1] - w.a[1]) * k / n - y0) / RES);
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
@@ -11007,12 +11036,12 @@ function outerWallIds(fl) {
   if (!g) return /* @__PURE__ */ new Set();
   const ids = /* @__PURE__ */ new Set();
   for (const w of fl.walls) {
-    const L2 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
-    if (L2 < 0.05) continue;
-    const u = [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2], n = [-u[1], u[0]];
+    const L3 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+    if (L3 < 0.05) continue;
+    const u = [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3], n = [-u[1], u[0]];
     let hits = 0, tot = 0;
     for (let t = 0.1; t <= 0.9; t += 0.1) {
-      const p = [w.a[0] + u[0] * L2 * t, w.a[1] + u[1] * L2 * t];
+      const p = [w.a[0] + u[0] * L3 * t, w.a[1] + u[1] * L3 * t];
       for (const s of [1, -1]) {
         const i2 = cell(g, p[0] + n[0] * s * 0.5, p[1] + n[1] * s * 0.5);
         tot++;
@@ -11366,9 +11395,9 @@ function renderTabs() {
   $("#floorTabs").innerHTML = `<button class="ftab add" data-act="addfloor">${ICON.plus}<span>Geschoss</span></button>${tabs}`;
 }
 function wallInfo(w) {
-  const L2 = dist(w.a, w.b) || 1e-9;
-  const u = [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2];
-  return { L: L2, u, n: [-u[1], u[0]], deg: Math.atan2(u[1], u[0]) * 180 / Math.PI };
+  const L3 = dist(w.a, w.b) || 1e-9;
+  const u = [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
+  return { L: L3, u, n: [-u[1], u[0]], deg: Math.atan2(u[1], u[0]) * 180 / Math.PI };
 }
 function wallsSVG(fl, { ghost = false, sel } = {}) {
   let out = "";
@@ -11807,12 +11836,12 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   if (closed) simp[simp.length - 1] = simp[0];
   let segs = [];
   for (let i2 = 1; i2 < simp.length; i2++) {
-    const a = simp[i2 - 1], b = simp[i2], L2 = dist(a, b);
-    if (L2 < 1e-6) continue;
+    const a = simp[i2 - 1], b = simp[i2], L3 = dist(a, b);
+    if (L3 < 1e-6) continue;
     const raw = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const k90 = Math.round(raw / (Math.PI / 2)) * (Math.PI / 2);
     const ang = opt.ortho ? opt.strict || Math.abs(raw - k90) < 22 * Math.PI / 180 ? k90 : raw : snapAngle(raw);
-    segs.push({ a, b, L: L2, ang, mx: (a[0] + b[0]) / 2 * L2, my: (a[1] + b[1]) / 2 * L2 });
+    segs.push({ a, b, L: L3, ang, mx: (a[0] + b[0]) / 2 * L3, my: (a[1] + b[1]) / 2 * L3 });
   }
   const minL = (_b2 = opt.minL) != null ? _b2 : Math.max(0.2, Math.min(total * 0.04, 0.7));
   if (segs.length > 1) segs = segs.filter((s) => s.L >= minL);
@@ -12011,8 +12040,8 @@ function integrate(existing, walls, scale) {
   }
   const out = [];
   for (const w of walls) {
-    const u = unit2(w), L2 = dist(w.a, w.b);
-    let parts = [[0, L2]];
+    const u = unit2(w), L3 = dist(w.a, w.b);
+    let parts = [[0, L3]];
     for (const x of existing) {
       if (Math.abs(cross(u, unit2(x))) > 0.03) continue;
       if (segDist(x.a, w.a, w.b) > 0.2 && segDist(x.b, w.a, w.b) > 0.2 && segDist(w.a, x.a, x.b) > 0.2) continue;
@@ -12024,7 +12053,7 @@ function integrate(existing, walls, scale) {
     }
     for (const [p0, p1] of parts) {
       const a = p0 < 0.01 ? w.a : [f3(w.a[0] + u[0] * p0), f3(w.a[1] + u[1] * p0)];
-      const b = p1 > L2 - 0.01 ? w.b : [f3(w.a[0] + u[0] * p1), f3(w.a[1] + u[1] * p1)];
+      const b = p1 > L3 - 0.01 ? w.b : [f3(w.a[0] + u[0] * p1), f3(w.a[1] + u[1] * p1)];
       out.push({ id: parts.length === 1 ? w.id : uid(), a, b });
     }
   }
@@ -12083,8 +12112,8 @@ function editHit(hit) {
   if (hit.type === "wall") {
     const wall = fl.walls.find((w) => w.id === hit.id);
     if (!wall) return;
-    const L2 = wallInfo(wall).L;
-    const body = `<form class="form"><label>Länge (m)<input class="input" name="len" type="number" step="0.05" min="0.2" value="${L2.toFixed(2)}"></label>
+    const L3 = wallInfo(wall).L;
+    const body = `<form class="form"><label>Länge (m)<input class="input" name="len" type="number" step="0.05" min="0.2" value="${L3.toFixed(2)}"></label>
       <label class="check"><input type="checkbox" name="scaleAll"> Ganzen Grundriss maßstäblich anpassen <small>(z. B. nach Übernahme aus dem Luftbild)</small></label>
       <div class="hint">Ohne Haken wird nur diese Wand vom Startpunkt aus verlängert/verkürzt.</div></form>`;
     return sheet({
@@ -12096,12 +12125,12 @@ function editHit(hit) {
           f.walls = f.walls.filter((w) => w.id !== hit.id);
           f.openings = f.openings.filter((o) => o.wall !== hit.id);
         }) },
-        { label: "Tür einfügen", onClick: () => addOpening(at(wall, wallInfo(wall), L2 / 2), "door") },
+        { label: "Tür einfügen", onClick: () => addOpening(at(wall, wallInfo(wall), L3 / 2), "door") },
         { label: "Fertig", cls: "primary", onClick: (api2) => {
           const nl = parseFloat(api2.body.querySelector("[name=len]").value.replace(",", "."));
-          if (!(nl > 0.1) || Math.abs(nl - L2) < 5e-3) return;
+          if (!(nl > 0.1) || Math.abs(nl - L3) < 5e-3) return;
           if (api2.body.querySelector("[name=scaleAll]").checked) {
-            const k = nl / L2;
+            const k = nl / L3;
             return commit(() => {
               const f = F2(), sc = (p) => [f3(p[0] * k), f3(p[1] * k)];
               f.walls.forEach((x) => {
@@ -12164,10 +12193,10 @@ function editHit(hit) {
           commit(() => {
             const x = F2().openings.find((y) => y.id === o.id);
             if (!x) return;
-            const wall = F2().walls.find((w) => w.id === x.wall), L2 = wallInfo(wall).L;
+            const wall = F2().walls.find((w) => w.id === x.wall), L3 = wallInfo(wall).L;
             x.type = f.get("type");
-            x.w = clamp(parseFloat(String(f.get("w")).replace(",", ".")) || x.w, 0.3, L2);
-            x.pos = clamp(x.pos, x.w / 2, L2 - x.w / 2);
+            x.w = clamp(parseFloat(String(f.get("w")).replace(",", ".")) || x.w, 0.3, L3);
+            x.pos = clamp(x.pos, x.w / 2, L3 - x.w / 2);
           });
         } }
       ]
@@ -12505,12 +12534,12 @@ function bgDlg() {
   });
 }
 async function calibrate(a, b) {
-  const L2 = dist(a, b);
-  const v = await promptDlg(`Gezogene Strecke: ${L2.toFixed(2).replace(".", ",")} m im aktuellen Maßstab. Wie lang ist sie wirklich (m)?`, "", "z. B. 42,5");
+  const L3 = dist(a, b);
+  const v = await promptDlg(`Gezogene Strecke: ${L3.toFixed(2).replace(".", ",")} m im aktuellen Maßstab. Wie lang ist sie wirklich (m)?`, "", "z. B. 42,5");
   const real = parseFloat(String(v || "").replace(",", "."));
   setTool("hand");
   if (!(real > 0)) return;
-  const k = real / L2;
+  const k = real / L3;
   commit((e) => {
     const bg = e.floorBg[F2().id];
     Object.assign(bg, { x: f3(a[0] + (bg.x - a[0]) * k), y: f3(a[1] + (bg.y - a[1]) * k), w: f3(bg.w * k), h: f3(bg.h * k), scale: +(bg.scale * k).toFixed(1) });
@@ -12690,8 +12719,8 @@ var init_floormode = __esm({
     at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
     f3 = (v) => +v.toFixed(3);
     unit2 = (w) => {
-      const L2 = dist(w.a, w.b) || 1e-9;
-      return [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2];
+      const L3 = dist(w.a, w.b) || 1e-9;
+      return [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
     };
     cross = (u, v) => u[0] * v[1] - u[1] * v[0];
     ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
@@ -15677,15 +15706,15 @@ function findPaper(full) {
   const x = c.getContext("2d", { willReadFrequently: true });
   x.imageSmoothingQuality = "high";
   x.drawImage(full, 0, 0, gw, gh);
-  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L2 = new Float32Array(n), Sa = new Float32Array(n);
+  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L3 = new Float32Array(n), Sa = new Float32Array(n);
   for (let i2 = 0; i2 < n; i2++) {
     const r = d[i2 * 4], g = d[i2 * 4 + 1], b = d[i2 * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    L2[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
+    L3[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
     Sa[i2] = mx ? (mx - mn) / mx : 0;
   }
-  const sorted = Float32Array.from(L2).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
+  const sorted = Float32Array.from(L3).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
   const ok = new Uint8Array(n);
-  for (let i2 = 0; i2 < n; i2++) ok[i2] = L2[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
+  for (let i2 = 0; i2 < n; i2++) ok[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
   const lab = new Int32Array(n).fill(-1);
   let best = -1, bestN = 0, id = 0;
   for (let s0 = 0; s0 < n; s0++) {
@@ -15772,12 +15801,12 @@ async function prepare(file, soft = false, rot = 0) {
   const sx = sm.getContext("2d", { willReadFrequently: true });
   sx.imageSmoothingQuality = "high";
   sx.drawImage(cv, 0, 0, bw, bh);
-  const sd = sx.getImageData(0, 0, bw, bh).data, L2 = new Float32Array(bw * bh);
-  for (let i2 = 0; i2 < L2.length; i2++) L2[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
-  const P = new Float32Array(L2.length);
+  const sd = sx.getImageData(0, 0, bw, bh).data, L3 = new Float32Array(bw * bh);
+  for (let i2 = 0; i2 < L3.length; i2++) L3[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
+  const P = new Float32Array(L3.length);
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     let mx = 0;
-    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L2[j * bw + i2]);
+    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L3[j * bw + i2]);
     P[y * bw + x] = Math.max(40, mx);
   }
   const id = cx.getImageData(0, 0, cv.width, cv.height), d = id.data, W = cv.width, H2 = cv.height;
@@ -18988,7 +19017,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "109";
+var APP_VERSION = "110";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
