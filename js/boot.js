@@ -19,7 +19,7 @@
     try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
     var tasks = [];
     try { if (navigator.serviceWorker) tasks.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
-    try { if (window.caches) tasks.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('lk-tiles') !== 0; }).map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+    try { if (window.caches) tasks.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('lk-tiles') !== 0 && k.indexOf('fs-') !== 0; }).map(function (k) { return caches.delete(k); })); })); } catch (e) {}
     Promise.all(tasks).catch(function () {}).then(function () { location.reload(); });
   }
   // Automatisch höchstens alle 2 Minuten (keine Neuladeschleife), sonst Knopf anbieten

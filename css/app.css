@@ -939,3 +939,7 @@ body[data-mode=present] .br-panel { display: none; }
 .gas-card input[type=range] { flex: 1; min-width: 90px; }
 .pv-calib { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #fff; color: #111; border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100vw - 32px); font-size: 14px; display: flex; gap: 10px; align-items: center; z-index: 5; }
 .pick-map { height: min(60vh, 520px); border-radius: 10px; margin-top: 8px; }
+/* Förderstrecken auf der Lagekarte */
+.fs-pin span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #c8102e; border: 3px solid #fff; color: #fff; font: 800 13px/1 sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.fs-pin span.w { background: #0b63ce; } .fs-pin span.bad { background: #ffd500; color: #111; border-color: #c8102e; } .fs-pin span.e { background: #fff; border: 7px solid #c8102e; }
+.fs-tab { width: 100%; border-collapse: collapse; margin: 6px 0 14px; } .fs-tab td, .fs-tab th { text-align: left; padding: 7px 6px 7px 0; border-bottom: 1px solid var(--line, #d8dce2); }

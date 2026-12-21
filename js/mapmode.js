@@ -1,5 +1,6 @@
 /* global L */
 import { drawAfs } from './afs.js';
+import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
@@ -51,7 +52,7 @@ const KIND_NAME = { arrow: 'Pfeil', line: 'Linie', barrier: 'Absperrung', area: 
 const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
-let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, imgLayer = null;
+let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer = null;
 let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
 let stroke = null;
 
@@ -122,6 +123,8 @@ function init() {
   planLayer = L.layerGroup().addTo(map);
   map.createPane('hyd').style.zIndex = 380;   // unter den eigenen Zeichen (markerPane 600)
   hydLayer = L.layerGroup().addTo(map);
+  foerderLayer = L.layerGroup().addTo(map);
+  initFoerder(() => { if (inited && !S.view) drawFoerder(L, foerderLayer); });
   afsLayer = L.layerGroup().addTo(map);
   window.addEventListener('lk:afs', () => { if (inited) drawAfs(L, afsLayer); });
   map.on('moveend', hydSoon);
@@ -572,6 +575,7 @@ export function render() {
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
   for (const o of objs) drawObj(eff(o));
+  if (S.view) foerderLayer.clearLayers(); else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
   planLayer.clearLayers();
   for (const p of plans()) if (p.ll && !isGas(p)) {
@@ -958,7 +962,8 @@ function layerDlg() {
     + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? 'checked' : ''}> Beschriftungen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? 'checked' : ''}> Uhrzeiten an Zeichen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>`
-    + `<div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
+    + `<div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`
+    + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? 'checked' : ''}> Förderstrecken anzeigen</label>` : '');
   const sh = sheet({ title: 'Kartenansicht', body });
   sh.body.addEventListener('click', e => {
     const k = e.target.closest('[data-k]')?.dataset.k;
@@ -972,6 +977,7 @@ function layerDlg() {
   sh.body.addEventListener('change', e => {
     if (e.target.name === 'labels') prefs.showLabels = e.target.checked;
     if (e.target.name === 'times') prefs.showTimes = e.target.checked;
+    if (e.target.name === 'foerder') prefs.foerder = e.target.checked;
     if (e.target.name === 'hydrants') { prefs.hydrants = e.target.checked; savePrefs(); drawHyd(); return; }
     if (e.target.name === 'opacity') { commit(ev => { ev.map.image.opacity = +e.target.value; }); return; }
     savePrefs(); render();
