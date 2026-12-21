@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://tile.openstreetmap.org https://sgx.geodatenzentrum.de; connect-src 'self' https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.private.coffee https://server.arcgisonline.com https://tile.openstreetmap.org https://sgx.geodatenzentrum.de https://s3.amazonaws.com https://*.supabase.co wss://*.supabase.co; worker-src 'self'; font-src 'self' data:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Förderstrecke</title>
+<meta name="theme-color" content="#1b3360">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Förderstrecke">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-screen="home" data-tab="map">
+
+<section id="home">
+  <header class="head">
+    <img src="../doku/icons/logo.png" alt="Taufkirchener Feuerwehr">
+    <div class="ht"><h1>Förderstrecke</h1><p>Wasserförderung über lange Schlauchstrecken</p></div>
+    <button class="acc" id="accBtn"></button>
+  </header>
+  <div class="scroll" id="homeBody"></div>
+</section>
+
+<section id="route">
+  <header class="bar">
+    <button class="ib" id="backBtn" aria-label="Zurück"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button class="rt" id="rTitle"></button>
+    <span class="dot" id="rSync"></span>
+    <button class="ib" id="menuBtn" aria-label="Menü"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+  </header>
+  <main>
+    <div id="mapPane">
+      <div id="map"></div>
+      <div id="hint"></div>
+      <div class="fabs" id="fabs"></div>
+      <div class="draw" id="drawBar"></div>
+    </div>
+    <button id="sum" aria-label="Wassermenge und Leitung ändern"></button>
+    <div id="side"><div id="profPane"></div><div id="matPane"></div></div>
+  </main>
+  <nav class="tabs" id="tabs"><button data-t="map">Karte</button><button data-t="prof">Profil</button><button data-t="mat">Material</button></nav>
+</section>
+
+<div id="sheets"></div>
+<div id="toast"></div>
+<script src="../vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

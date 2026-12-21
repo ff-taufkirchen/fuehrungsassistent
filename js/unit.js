@@ -391,7 +391,7 @@ export async function endForAll() {
   if (await writeActive(null)) {
     if (isFixed()) await sb.rpc('lk_end_guests', { p_unit: U().id });
     // Serverkopie des Einsatzes löschen: alle Tablets haben ihre eigene Kopie, auf dem Server bleibt nichts liegen
-    await sb.from('lk_items').delete().eq('unit', U().id).eq('room', room);
+    await sb.from('lk_items').delete().eq('unit', U().id).in('room', [room, room + ':fs']);   // :fs = Förderstrecken
     notifyMembers();
     toast(`Einsatz „${t}“ beendet`); app.home();
   }

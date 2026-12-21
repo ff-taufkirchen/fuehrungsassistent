@@ -1,8 +1,8 @@
 // Lagekarte Service Worker: App offline + Kartenkacheln zwischenspeichern
-const VERSION = 'lk-v103';
+const VERSION = 'lk-v106';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/state.js', 'js/util.js', 'js/symbols.js', 'js/icons.js', 'js/gestures.js', 'js/mapmode.js', 'js/floormode.js', 'js/detect.js', 'js/sync.js', 'js/unit.js', 'js/rooms.js', 'js/planrooms.js', 'js/faxocr.js', 'js/record.js', 'js/kraefte.js', 'js/wetter.js', 'js/plaene.js', 'js/hydranten.js', 'js/e2e.js', 'js/fe2.js', 'js/afs.js', 'js/afspdf.js', 'js/qr.js', 'js/feedback.js', 'js/freemap.js', 'js/homeinfo.js', 'js/saver.js', 'js/sound.js', 'js/boot.js', 'js/app.legacy.js', 'js/config.js', 'vendor/qr/qrcode.mjs', 'vendor/qr/jsQR.js', 'vendor/supabase/supabase.js', 'vendor/supabase/supabase.legacy.js', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
+  'js/app.js', 'js/state.js', 'js/util.js', 'js/symbols.js', 'js/icons.js', 'js/gestures.js', 'js/mapmode.js', 'js/floormode.js', 'js/detect.js', 'js/sync.js', 'js/unit.js', 'js/rooms.js', 'js/planrooms.js', 'js/faxocr.js', 'js/record.js', 'js/kraefte.js', 'js/wetter.js', 'js/plaene.js', 'js/hydranten.js', 'js/e2e.js', 'js/fe2.js', 'js/afs.js', 'js/afspdf.js', 'js/foerder.js', 'js/qr.js', 'js/feedback.js', 'js/freemap.js', 'js/homeinfo.js', 'js/saver.js', 'js/sound.js', 'js/boot.js', 'js/app.legacy.js', 'js/config.js', 'vendor/qr/qrcode.mjs', 'vendor/qr/jsQR.js', 'vendor/supabase/supabase.js', 'vendor/supabase/supabase.legacy.js', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/taktische-zeichen/RobotoSlab-Bold.woff', 'vendor/taktische-zeichen/einheiten.js', 'vendor/taktische-zeichen/fachaufgaben.js', 'vendor/taktische-zeichen/font-widths.js', 'vendor/taktische-zeichen/font.js', 'vendor/taktische-zeichen/funktionen.js', 'vendor/taktische-zeichen/grundzeichen.js', 'vendor/taktische-zeichen/index.js', 'vendor/taktische-zeichen/organisationen.js', 'vendor/taktische-zeichen/svg.js', 'vendor/taktische-zeichen/symbole.js', 'vendor/taktische-zeichen/taktisches-zeichen.js', 'vendor/taktische-zeichen/text.js', 'vendor/taktische-zeichen/types.js', 'vendor/taktische-zeichen/utils.js', 'vendor/taktische-zeichen/verwaltungsstufen.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -25,7 +25,8 @@ self.addEventListener('install', e => {
 self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== VERSION && k !== TILES) await caches.delete(k);
+    // fs-… gehört der Förderstrecken-App (gleiche Adresse, eigener Service Worker)
+    for (const k of await caches.keys()) if (k !== VERSION && k !== TILES && !k.startsWith('fs-')) await caches.delete(k);
     await self.clients.claim();
   })());
 });
