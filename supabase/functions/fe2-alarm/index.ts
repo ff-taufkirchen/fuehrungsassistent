@@ -53,6 +53,33 @@ function kindOf(p: Record<string, string>) {
   return fz && !alarmy ? 'fe2u' : 'fe2';
 }
 
+// Prüfmodus für den FE2-Admin (&pruefen=1): zeigt, wie die Werte hier ankommen, speichert NICHTS und
+// löst keinen Alarm aus. Nur mit gültigem Zugangsschlüssel. Gezeigt wird nur, was der Aufrufer selbst geschickt hat.
+const KNOWN = new Set(['art', 'stichwort', 'schlagwort', 'strasse', 'hausnr', 'plz', 'ort', 'ortsteil', 'objekt', 'lat', 'lng', 'x', 'y',
+  'einsatzmittel', 'nr', 'prio', 'mitteiler', 'bemerkung', 'text', 'fahrzeug', 'fz', 'status', 'test']);
+function check(p: Record<string, string>) {
+  const show = (v: string) => JSON.stringify(v).slice(1, -1).replace(/\\n/g, '⏎').replace(/\\r/g, '');
+  const lines = ['PRÜFMODUS – nichts gespeichert, kein Alarm ausgelöst', '', 'Angekommene Werte:'];
+  for (const [k, v] of Object.entries(p)) lines.push(`  ${k} = "${show(v)}"`);
+  const warn: string[] = [];
+  const unknown = Object.keys(p).filter(k => !KNOWN.has(k.toLowerCase()));
+  if (unknown.length) warn.push(`Unbekannte Namen: ${unknown.join(', ')} – oft ein Zeichen, das nicht kodiert wurde (& = ; +) und einen Wert zerschnitten hat. Oder ein Tippfehler im Namen.`);
+  for (const [k, v] of Object.entries(p)) {
+    if (/^(\{\{.*\}\}|\{.*\}|%[^%]+%|\$\{?[A-Za-z_.]+\}?|\[[^\]]+\])$/.test(v.trim())) warn.push(`${k}: Platzhalter wurde nicht ersetzt ("${v}")`);
+    if (/Ã.|Â|�/.test(v)) warn.push(`${k}: Umlaute kaputt – bitte als UTF-8 kodieren (ä = %C3%A4, nicht %E4)`);
+    if (/ {2,}/.test(v) && !v.includes('\n')) warn.push(`${k}: mehrere Leerzeichen hintereinander – evtl. sind Zeilenumbrüche verloren gegangen (Umbruch = %0A)`);
+  }
+  const art = (p.art || '').toLowerCase();
+  if (/status/.test(art)) { if (!p.fahrzeug && !p.fz) warn.push('Statusmeldung ohne fahrzeug'); if (!/\d/.test(p.status || '')) warn.push('Statusmeldung ohne Status-Ziffer'); }
+  else if (!p.test) {
+    if (!p.stichwort) warn.push('stichwort fehlt');
+    if (!p.strasse && !p.lat) warn.push('weder strasse noch lat/lng – wurde ein # nicht kodiert? Alles hinter einem rohen # kommt nie an (# = %23)');
+    if (p.text && p.einsatzmittel && !p.nr) warn.push('nr (Einsatznummer) fehlt – Updates werden dann nicht dem laufenden Einsatz zugeordnet');
+  }
+  lines.push('', warn.length ? 'Hinweise:' : 'Keine Auffälligkeiten.', ...warn.map(w => '  - ' + w));
+  return lines.join('\n');
+}
+
 Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
@@ -72,6 +99,8 @@ Deno.serve(async (req) => {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
     const cfg = await rpc('lk_fe2_pub', { p_hash: hash });
     if (!cfg?.pub) return reply(403, 'Zugriff verweigert');
+    const probe = p.pruefen != null; delete p.pruefen;
+    if (probe) return reply(200, check(p));
     if (!Object.keys(p).length) return reply(400, 'Keine Alarmdaten übergeben');
     await rpc('lk_fe2_push', { p_hash: hash, p_data: await seal(cfg.pub, { at: Date.now(), p }), p_kind: kindOf(p) });
     return reply(200, 'OK');

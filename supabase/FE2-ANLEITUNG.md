@@ -63,6 +63,8 @@ Jede Statusmeldung steht mit Uhrzeit im Einsatzverlauf. Die letzte FMS-Ziffer er
 
 **Antworten der Funktion:** `OK` heißt angekommen. `403` heißt Zugangsschlüssel falsch. `400` heißt, es wurden keine Daten übergeben. Zum Probieren kann der Admin die Adresse mit `&test=1` statt der Alarmfelder aufrufen. Auf den Tablets erscheint dann „FE2-Testalarm empfangen“, und es wird kein Einsatz angelegt.
 
+**Prüfmodus zum Testen der Kodierung:** Hängt der Admin `&pruefen=1` an eine beliebige Adresse (Alarm oder Status), speichert die Funktion nichts und löst keinen Alarm aus. Stattdessen antwortet sie mit einer Liste, wie jeder Wert angekommen ist, und mit Hinweisen auf typische Fehler: nicht ersetzte Platzhalter, kaputte Umlaute (nicht UTF-8), verlorene Zeilenumbrüche, unbekannte Namen (meist ein nicht kodiertes `&`) oder fehlende Felder (meist ein nicht kodiertes `#`, alles dahinter kommt nie an). So kann er seine Kodierung im Browser oder direkt aus FE2 prüfen, ohne Zugang zu Supabase. Zeilenumbrüche werden in der Antwort als ⏎ angezeigt.
+
 Heißen die Parameter in der Adresse anders (z. B. `keyword` statt `stichwort`), ist das kein Problem: In der App unter **Einheit → FE2-Alarmierung → Zuordnung der FE2-Parameter anpassen** lassen sich die Namen ändern, ohne dass an Supabase etwas angefasst werden muss. Die englischen FE2-Namen wie `keyword`, `street`, `house`, `city`, `lat`, `lng` und `units` werden schon jetzt erkannt.
 
 ---
