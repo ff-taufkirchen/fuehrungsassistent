@@ -1,8 +1,8 @@
 // Service Worker der Förderstrecken-App: App und Höhendaten offline, Kartenkacheln gemeinsam mit dem Führungsassistenten.
 // Bei jeder Änderung VERSION hochzählen (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'fs-v1';
-const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/calc.js', 'js/dem.js', 'js/cloud.js', 'js/profile.js',
-  'data/dgm10.bin', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+const VERSION = 'fs-v2';
+const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/calc.js', 'js/dem.js', 'js/cloud.js', 'js/profile.js', 'js/ways.js',
+  'data/dgm10.bin', 'data/wege.bin', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   '../js/state.js', '../js/util.js', '../js/config.js', '../js/e2e.js', '../js/hydranten.js', '../doku/icons/logo.png',
   '../vendor/leaflet/leaflet.js', '../vendor/leaflet/leaflet.css', '../vendor/supabase/supabase.js', '../vendor/taktische-zeichen/RobotoSlab-Bold.woff'];
 const TILES = 'lk-tiles-v1', TILE_HOSTS = ['server.arcgisonline.com', 'tile.openstreetmap.org', 'sgx.geodatenzentrum.de'], MAX_TILES = 4000;
@@ -30,8 +30,8 @@ self.addEventListener('fetch', e => {
     return res;
   })());
   if (url.origin !== self.location.origin) return;
-  // Höhendaten ändern sich nur mit einer neuen Version: immer zuerst aus dem Speicher
-  if (url.pathname.endsWith('/data/dgm10.bin')) return e.respondWith(caches.open(VERSION).then(async c => (await c.match(req)) || fetch(req)));
+  // Höhen und Wege ändern sich nur mit einer neuen Version: immer zuerst aus dem Speicher
+  if (/\/data\/\w+\.bin$/.test(url.pathname)) return e.respondWith(caches.open(VERSION).then(async c => (await c.match(req)) || fetch(req)));
   // Übrige Dateien: zuerst Netz, nach 3,5 s oder offline aus dem Speicher
   e.respondWith((async () => {
     const c = await caches.open(VERSION);

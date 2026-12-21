@@ -4,10 +4,11 @@ import { $, $$, esc, toast, sheet, confirmDlg, promptDlg, fmtDateTime, clamp } f
 import * as HYD from '../../js/hydranten.js';
 import * as C from './calc.js';
 import { heights } from './dem.js';
+import * as W from './ways.js';
 import { profileSVG, indexAt, de } from './profile.js';
 import * as cloud from './cloud.js';
 
-export const APP_VERSION = '1';
+export const APP_VERSION = '2';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -25,7 +26,7 @@ const LINES = n => (n === 2 ? 'Doppelleitung' : 'einfache Leitung');
 
 let R = null;        // geöffnete Strecke
 let K = null;        // Rechenergebnis: { st, h, src, res, mat, opt }
-let calcNo = 0, drawing = false, cur = null;
+let calcNo = 0, drawing = false, straight = false, cur = null;
 
 // ================================================================= Start
 function home() {
@@ -52,14 +53,14 @@ function renderHome() {
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
     ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
-    <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, auf 10 m gemittelt</p>`;
+    <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   if (id) return openRoute(cloud.get(id));
   if (!n) return;
   const a = n === 'einsatz' ? cloud.net.active : null, count = cloud.list().filter(r => (r.room || null) === (a?.room || null)).length + 1;
-  openRoute(cloud.create({ name: 'Förderstrecke ' + count, pts: [], opt: { ...C.DEFAULTS }, fixed: null, dz: null, room: a?.room || null, einsatz: a?.title || null }));
+  openRoute(cloud.create({ name: 'Förderstrecke ' + count, pts: [], way: [], opt: { ...C.DEFAULTS }, fixed: null, dz: null, room: a?.room || null, einsatz: a?.title || null }));
 });
 $('#accBtn').addEventListener('click', accDlg);
 function accDlg() {
@@ -92,7 +93,7 @@ function accDlg() {
 const editable = () => !!R && cloud.canEdit(R);
 function openRoute(r) {
   if (!r) return;
-  R = r; K = null; cur = null; R.pts ||= []; R.opt = { ...C.DEFAULTS, ...R.opt };
+  R = r; K = null; cur = null; straight = false; R.pts ||= []; fixWay(); W.loadNet().catch(() => {}); R.opt = { ...C.DEFAULTS, ...R.opt };
   document.body.dataset.screen = 'route'; setTab('map');
   initMap(); map.invalidateSize();
   drawing = editable() && R.pts.length < 2;
@@ -100,6 +101,21 @@ function openRoute(r) {
   if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD, maxZoom: 18, animate: false });
   else map.setView(R.pts[0] || (R.room && a?.room === R.room && a.ziel) || ui.c || START.c, R.pts[0] || R.room ? 16 : ui.z || START.z, { animate: false });
   renderAll(); recalc(false);
+}
+// R.way = gesetzte Punkte [{ p, s: 1 = gerade dorthin, n: Index in R.pts }], R.pts = fertiger Verlauf (nur diesen kennt der FA).
+// Strecken aus Version 1 haben nur R.pts: dort ist jeder Punkt ein gesetzter Punkt mit gerader Verbindung.
+function fixWay() { if (!R.way || (R.way.at(-1)?.n ?? -1) !== R.pts.length - 1) R.way = R.pts.map((p, n) => ({ p, s: 1, n })); }
+// Punkte geändert: Verlauf entlang der Straßen und Wege neu bestimmen
+async function reroute() {
+  const r = R; if (!W.net) await W.loadNet().catch(() => {});
+  if (R !== r) return;
+  const w = r.way;
+  // Zwischenpunkte auf den Weg ziehen, sonst entsteht dort ein Abstecher hin und zurück
+  if (W.net) for (let i = 1; i < w.length - 1; i++) if (!w[i].s && !w[i + 1].s) { const q = W.snap(W.net, w[i].p); if (q) w[i].p = rnd(q.ll); }
+  const t = W.trace(W.net, w);
+  r.pts = t.pts; w.forEach((x, i) => { x.n = t.n[i]; });
+  if (t.miss.length) { for (const i of t.miss) w[i].s = 1; toast('Kein Weg in der Nähe gefunden, der Abschnitt ist gerade', 3500); }
+  changed();
 }
 // Änderung durch den Nutzer: zeichnen, rechnen, speichern
 function changed({ keepPumps = false } = {}) {
@@ -130,7 +146,7 @@ cloud.onCloud(what => {
   renderSync();
   if (what !== 'routes' || !R) return;
   if (!cloud.get(R.id)) { toast('Diese Strecke wurde auf einem anderen Gerät gelöscht', 4000); return home(); }
-  R.opt = { ...C.DEFAULTS, ...R.opt }; R.pts ||= []; renderAll(); recalc(false);
+  R.opt = { ...C.DEFAULTS, ...R.opt }; R.pts ||= []; fixWay(); renderAll(); recalc(false);
 });
 
 // ================================================================= Karte
@@ -155,7 +171,7 @@ function setBase(k) {
   ui.base = k; saveUi();
 }
 const rnd = p => [+p[0].toFixed(6), +p[1].toFixed(6)];
-function addPoint(p) { R.pts.push(rnd(p)); changed(); }
+function addPoint(p) { R.way.push({ p: rnd(p), ...(straight && R.way.length ? { s: 1 } : {}) }); reroute(); }
 const divI = (cls, html, s) => L.divIcon({ className: cls, html, iconSize: [s, s], iconAnchor: [s / 2, s / 2] });
 function drawRoute() {
   [lineL, ptL, pumpL, curL].forEach(l => l.clearLayers());
@@ -172,11 +188,11 @@ function drawRoute() {
     if (ed) L.polyline(pts, { weight: 30, opacity: 0 }).on('click', e => { L.DomEvent.stop(e); if (drawing) addPoint([e.latlng.lat, e.latlng.lng]); else lineDlg(e.latlng); }).addTo(lineL);
   }
   // Knickpunkte (nur beim Zeichnen), Anfang und Ende immer
-  pts.forEach((p, i) => {
-    const first = !i, last = i === pts.length - 1 && i > 0;
+  R.way.forEach(({ p }, i) => {
+    const first = !i, last = i === R.way.length - 1 && i > 0;
     if (!first && !last && !drawing) return;
     const m = L.marker(p, { icon: first ? divI('p0', '<i>1</i>', 44) : last ? divI('pe', '<i></i>', 44) : divI('pk', '<i></i>', 40), draggable: ed && (drawing || first || last), keyboard: false, zIndexOffset: first || last ? 500 : 0 });
-    m.on('dragstart', () => { m._drag = true; }).on('dragend', () => { const q = m.getLatLng(); R.pts[i] = rnd([q.lat, q.lng]); changed(); })
+    m.on('dragstart', () => { m._drag = true; }).on('dragend', () => { const q = m.getLatLng(); R.way[i].p = rnd([q.lat, q.lng]); reroute(); })
       .on('click', () => (ed && drawing ? pointDlg(i) : first ? pumpDlg(0) : last && endDlg())).addTo(ptL);
   });
   (K?.res?.pumps || []).forEach((p, k) => {
@@ -211,18 +227,19 @@ function endDlg() {
   sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>` });
 }
 function pointDlg(i) {
-  const first = !i, last = i === R.pts.length - 1;
+  const first = !i, last = i === R.way.length - 1;
   sheet({ title: first ? 'Wasserentnahme' : last ? 'Letzter Punkt' : 'Punkt der Strecke', body: '<p>Zum Verschieben den Punkt auf der Karte ziehen.</p>', buttons: [
-    { label: 'Punkt löschen', cls: 'danger', onClick: () => { R.pts.splice(i, 1); changed(); } }, { label: 'Schließen', cls: 'primary' }] });
+    { label: 'Punkt löschen', cls: 'danger', onClick: () => { R.way.splice(i, 1); if (!i && R.way[0]) delete R.way[0].s; reroute(); } }, { label: 'Schließen', cls: 'primary' }] });
 }
 function lineDlg(ll) {
   if (!K?.st) return;
-  const i = nearest([ll.lat, ll.lng]);
+  const i = nearest([ll.lat, ll.lng]), leg = legAt(i), s = R.way[leg].s;
   sheet({ title: `Bei ${num(K.st.m[i])} m`, body: K.res?.p.length ? `${hAt(i)}<div class="kv"><span>Druck in der Leitung</span><b>${de(K.res.p[i])} bar</b></div>` : '', buttons: [
-    { label: 'Punkt zum Verschieben einfügen', onClick: () => { R.pts.splice(segAt(i), 0, rnd([ll.lat, ll.lng])); drawing = true; changed(); } },
+    { label: 'Punkt zum Verschieben einfügen', onClick: () => { R.way.splice(leg, 0, { p: rnd([ll.lat, ll.lng]), ...(s ? { s: 1 } : {}) }); drawing = true; reroute(); } },
+    { label: s ? 'Abschnitt entlang der Straße' : 'Abschnitt gerade ziehen', onClick: () => { if (s) delete R.way[leg].s; else R.way[leg].s = 1; reroute(); } },
     ...(K.res?.pumps.length ? [{ label: 'Pumpe hier setzen', cls: 'primary', onClick: () => { if (i <= 0 || i >= K.st.m.length - 1) { toast('Hier lässt sich keine eigene Pumpe setzen'); return; } setPumps([...pumpIdx(), i]); } }] : [])] });
 }
-function segAt(i) { const c = C.cumLen(R.pts), m = K.st.m[i]; const j = c.findIndex(v => v > m); return j < 1 ? R.pts.length - 1 : j; }
+function legAt(i) { const c = C.cumLen(R.pts), m = K.st.m[i], j = c.findIndex(v => v > m), k = R.way.findIndex((w, q) => q && w.n >= (j < 1 ? R.pts.length - 1 : j)); return k < 1 ? R.way.length - 1 : k; }
 
 function hydIcon(kind) { return `<svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#fff" stroke="#0b63ce" stroke-width="2.5"/>${kind === 'saug' || kind === 'teich' || kind === 'tank' ? '<path d="M5 12q2-3 3.5 0t3.5 0 3.5 0 3.5 0" fill="none" stroke="#0b63ce" stroke-width="2.4"/>' : '<text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="800" fill="#0b63ce">H</text>'}</svg>`; }
 async function drawHyd(load = true) {
@@ -232,7 +249,7 @@ async function drawHyd(load = true) {
   for (const [, lat, lon, kind, dn, ref, info] of HYD.within(b)) {
     if (!WATER.has(kind)) continue;
     L.marker([lat, lon], { pane: 'hyd', keyboard: false, icon: divI('hy', hydIcon(kind), 26) }).on('click', () => {
-      const can = editable() && !R.pts.length;
+      const can = editable() && !R.way.length;
       sheet({ title: HYD.KIND_NAME[kind] || 'Wasserentnahme', body: `${dn ? `<div class="kv"><span>Nennweite</span><b>DN ${esc(String(dn).replace(/^dn\s*/i, ''))}</b></div>` : ''}${ref ? `<div class="kv"><span>Nummer</span><b>${esc(ref)}</b></div>` : ''}${info ? `<p>${esc(info)}</p>` : ''}<p class="fine">Daten © OpenStreetMap-Mitwirkende, ohne Gewähr. Ergiebigkeit vor Ort prüfen.</p>`,
         buttons: can ? [{ label: 'Als Wasserentnahme verwenden', cls: 'primary', onClick: () => { drawing = true; addPoint([lat, lon]); } }] : [] });
     }).addTo(hydL);
@@ -261,7 +278,8 @@ $('#drawBar').addEventListener('click', e => {
   const a = e.target.closest('[data-d]')?.dataset.d;
   if (a === 'on') { drawing = true; renderAll(); }
   if (a === 'off') { drawing = false; renderAll(); if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD }); }
-  if (a === 'undo' && R.pts.length) { R.pts.pop(); changed(); }
+  if (a === 'undo' && R.way.length) { R.way.pop(); reroute(); }
+  if (a === 'road' || a === 'line') { straight = a === 'line'; renderAll(); }
   if (a === 'ziel') { const p = cloud.net.active.ziel; drawing = false; addPoint(p); }
 });
 
@@ -276,10 +294,10 @@ function renderAll() {
   if (!R) return;
   $('#rTitle').innerHTML = `<b>${esc(R.name)}</b><small>${R.room && R.room === cloud.net.active?.room ? 'Einsatz: ' + esc(cloud.net.active.title) : R.einsatz ? 'Früherer Einsatz: ' + esc(R.einsatz) : 'Ohne Einsatz'}</small>`;
   renderSync(); drawRoute();
-  const n = R.pts.length, a = cloud.net.active, ed = editable();
+  const n = R.way.length, a = cloud.net.active, ed = editable();
   $('#hint').textContent = !drawing ? '' : !n ? 'Tippe auf die Wasserentnahme' : n === 1 ? 'Tippe weiter in Richtung Einsatzstelle' : 'Weiter tippen, Punkte ziehen oder „Fertig“';
   $('#drawBar').innerHTML = !ed || (drawing && !n) ? '' : drawing
-    ? `<button data-d="undo">Punkt zurück</button>${a?.ziel && a.room === R.room ? '<button data-d="ziel">Bis Einsatzort</button>' : ''}<button class="p" data-d="off" ${n > 1 ? '' : 'disabled'}>Fertig</button>`
+    ? `${W.net ? `<div class="way"><button data-d="road" class="${straight ? '' : 'on'}">Entlang Straßen</button><button data-d="line" class="${straight ? 'on' : ''}">Querfeldein</button></div>` : ''}<button data-d="undo">Punkt zurück</button>${a?.ziel && a.room === R.room ? '<button data-d="ziel">Bis Einsatzort</button>' : ''}<button class="p" data-d="off" ${n > 1 ? '' : 'disabled'}>Fertig</button>`
     : '<button data-d="on">Strecke bearbeiten</button>';
   $('#sum').innerHTML = sumHTML(); $('#sum').classList.toggle('bad', !!K?.res && !K.res.ok);
   renderSide();
@@ -369,21 +387,22 @@ function optDlg() {
 }
 
 // ================================================================= Menü
-$('#backBtn').addEventListener('click', () => { if (R && !R.pts.length && editable()) cloud.remove(R); home(); });
+$('#backBtn').addEventListener('click', () => { if (R && !R.way.length && editable()) cloud.remove(R); home(); });
 async function rename() { if (!editable()) return; const v = await promptDlg('Name der Strecke', R.name); if (v) { R.name = v.slice(0, 80); cloud.save(R); renderAll(); } }
 $('#rTitle').addEventListener('click', rename);
 $('#menuBtn').addEventListener('click', () => {
   const a = cloud.net.active, ed = editable(), member = cloud.unit()?.role !== 'guest';
   const s = sheet({ title: R.name, body: [
-    ed && ['name', 'Umbenennen'], ed && R.pts.length > 1 && ['rev', 'Richtung umkehren'], ed && R.fixed && ['auto', 'Pumpen automatisch setzen'],
+    ed && ['name', 'Umbenennen'], ed && R.pts.length > 1 && ['rev', 'Richtung umkehren'], ed && R.way.some((w, i) => i && w.s) && ['road', 'Ganze Strecke an Straßen ausrichten'], ed && R.fixed && ['auto', 'Pumpen automatisch setzen'],
     a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], ed && ['del', 'Strecke löschen', 'danger'],
   ].filter(Boolean).map(([k, t, c]) => `<button class="list ${c || ''}" data-m="${k}">${esc(t)}</button>`).join('') || '<p>Gäste können die Strecke nur ansehen.</p>' });
   s.body.onclick = async e => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
     if (m === 'name') rename();
-    if (m === 'rev') { R.pts.reverse(); if (R.dz != null) R.dz = -R.dz; changed(); }
+    if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; reroute(); }
+    if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
-    if (m === 'copy') { const { name, pts, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
+    if (m === 'copy') { const { name, pts, way, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); openRoute(cloud.create({ name, pts, way, opt, fixed, dz, calc, room: a.room, einsatz: a.title })); toast('In den Einsatz übernommen'); }
     if (m === 'del' && await confirmDlg(`„${R.name}“ löschen?`, 'Löschen', true)) { cloud.remove(R); home(); }
   };
 });
