@@ -11,7 +11,7 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 
-export const APP_VERSION = '7';
+export const APP_VERSION = '8';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
