@@ -277,9 +277,10 @@ function pumpDlg(k) {
     <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>${crewKv(String(k))}`,
   buttons: [...(k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : []), ...crewBtn(String(k))] });
 }
+const tankKv = () => { const o = R.opt, t = C.bufferMin(o); return `<div class="kv"><span>Behälter${t ? `<small>überbrückt bei ${num(o.q)} l/min etwa ${de(t)} Minuten</small>` : ''}</span><b>${o.vol ? num(o.vol) + ' l' : 'Größe nicht eingetragen'}</b></div>`; };
 function endDlg() {
   if (!K?.res) return;
-  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
+  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>${R.opt.open ? 'Druck am Behälter' : 'Ankommender Druck'}</span><b class="${K.res.end < C.minAt(K.res, K.res.p.length - 1) ? 'red' : ''}">${de(K.res.end)} bar</b></div>${R.opt.open ? tankKv() : ''}<p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
 }
 function pointDlg(i) {
   const first = !i, last = i === R.way.length - 1;
@@ -362,11 +363,12 @@ function problem() {
   const r = K?.res; if (!r) return '';
   if (r.issues.includes('flow')) return `${num(R.opt.q)} l/min sind für eine einfache B-Leitung zu viel. Bitte Doppelleitung wählen.`;
   if (r.issues.includes('steep')) return 'Das Gelände ist an einer Stelle zu steil für diesen Ausgangsdruck.';
+  if (r.free != null && r.low.every(i => i > r.free)) return r.low.length ? 'Der Druck reicht nicht bis zum Behälter. Pumpen verschieben oder automatisch setzen.' : '';
   if (r.issues.includes('low')) return 'Der Druck fällt an der rot markierten Stelle unter 1,5 bar. Pumpen verschieben oder automatisch setzen.';
   return '';
 }
 function sumHTML() {
-  const o = R.opt, foot = `<span class="sf">${num(o.q)} l/min · ${LINES(o.lines)} · ${de(o.pout, 0)} bar <u>Ändern</u></span>`;
+  const o = R.opt, foot = `<span class="sf">${num(o.q)} l/min · ${LINES(o.lines)} · ${de(o.pout, 0)} bar${o.open ? ' · mit Behälter' : ''} <u>Ändern</u></span>`;
   if (R.pts.length < 2) return `<b>Noch keine Strecke</b>${foot}`;
   if (!K) return `<b>Wird berechnet…</b>${foot}`;
   if (!K.h) return `<b>Keine Höhendaten verfügbar</b><span class="sw">Tippe hier und trage den Höhenunterschied ein.</span>${foot}`;
@@ -388,15 +390,16 @@ function renderSide() {
     ${row('B-Schläuche', num(m.hoses), `je 20 m${R.opt.lines === 2 ? ', zwei Leitungen' : ''}${R.opt.extra ? `, ${R.opt.extra} % Zuschlag für Bögen` : ''}`)}
     ${row('Reserve B-Schläuche', num(m.spareHoses), '2 je Pumpe')}${row('Reservepumpen', num(m.sparePumps), '1 je 3 Pumpen')}
     ${row('Löschfahrzeug als Reserve', '1', 'mindestens eines für die ganze Strecke')}
-    ${row('Druckbegrenzungsventile', num(m.valves), 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
+    ${row('Druckbegrenzungsventile', num(m.valves), R.opt.open ? 'vor jeder Verstärkerpumpe, etwa 0,5 bar über dem Eingangsdruck, und vor dem Behälter' : 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
+    ${m.tanks ? `${tankKv()}${row('Verteiler', '1', 'vor dem Behälter, regelt mit dem Druckbegrenzungsventil den Wasserstand')}` : ''}
     <div class="kv"><span>Straßenquerungen<small>je Leitung ein Satz Schlauchbrücken${m.bridges ? `: ${pl(m.bridges, 'Satz', 'Sätze')}` : ''}</small></span>${editable() ? `<span class="step"><button data-b="-1" aria-label="Weniger">−</button><b>${R.opt.bridges}</b><button data-b="1" aria-label="Mehr">+</button></span>` : `<b>${R.opt.bridges}</b>`}</div>
     ${row('Wasser in der Leitung', num(m.water) + ' l', 'zum Füllen der ganzen Strecke')}
     ${crew.loadHTML(m)}
     <h3>Pumpenstandorte</h3><table><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>
     ${K.res.pumps.map((p, k) => `<tr class="${p.bad ? 'red' : ''}"><td>${k + 1}</td><td>${num(K.m[p.i])}</td><td>${p.pin == null ? 'Entnahme' : de(p.pin) + ' bar'}</td><td>${de(p.pout)} bar</td></tr>`).join('')}
-    <tr><td>Einsatzstelle</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
+    <tr><td>${R.opt.open ? 'Behälter' : 'Einsatzstelle'}</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
     <h3>Leitungen im Vergleich</h3>${compare()}
-    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, geschlossene Schaltreihe. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
+    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, ${R.opt.open ? 'offene Schaltreihe mit Behälter vor der Einsatzstelle. Ein Eingangsdruck ist dort nicht nötig, eine eigene Druckreserve oder Behältergröße nennt das Merkblatt nicht. Wasser gleichmäßig fördern und freien Auslauf vermeiden' : 'geschlossene Schaltreihe'}. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
 }
 function compare() {
   const v = [1, 2].map(lines => { const o = { ...R.opt, lines }, r = C.plan(K.h, o); return { lines, r, m: r.loss == null ? null : C.material(r, K.hoses, o) }; });
@@ -429,12 +432,15 @@ function optDlg() {
       <label>Leitung</label>${seg('lines', [[1, 'Einfach'], [2, 'Doppelt']], o.lines)}
       ${o.lines === 1 && o.q > C.LINE_MAX ? '<div class="note bad">Für eine einfache B-Leitung zu viel Wasser.</div>' : o.lines === 1 && o.q > C.ONE_LINE_MAX ? '<div class="note">Über 1.000 l/min empfiehlt das Merkblatt zwei Leitungen.</div>' : ''}
       <label>Ausgangsdruck der Pumpen</label>${seg('pout', [[10, '10 bar'], [8, '8 bar (ältere Pumpen)']], o.pout)}
+      <label>Behälter vor der Einsatzstelle</label>${seg('open', [[0, 'Ohne'], [1, 'Mit Behälter']], o.open)}
+      ${o.open ? `<div class="kv"><span>Inhalt des Behälters<small>${o.vol ? `überbrückt etwa ${de(C.bufferMin(o))} Minuten` : 'noch nicht eingetragen'}</small></span><span class="step vol"><button type="button" data-vol="-1000" aria-label="Weniger">−</button><b>${o.vol ? num(o.vol) + ' l' : '–'}</b><button type="button" data-vol="1000" aria-label="Mehr">+</button></span></div>` : ''}
       <label>Zuschlag für Bögen und Umwege</label>${seg('extra', [[0, 'Keiner'], [5, '5 %'], [10, '10 %']], o.extra)}
       <label>Höhen</label>${seg('hm', [['auto', 'Aus Höhendaten'], ['hand', 'Von Hand']], st.dz == null ? 'auto' : 'hand')}
       ${st.dz == null ? '' : `<label class="in">Höhenunterschied in m (Gefälle mit Minus)<input class="input" name="dz" type="text" inputmode="text" value="${String(st.dz).replace('.', ',')}"></label><p class="fine">Wird gleichmäßig verteilt. Kuppen und Senken dazwischen fehlen dann in der Rechnung.</p>`}`;
   };
   const readDz = () => { const i = body.elements.dz; if (i) { const v = parseFloat(i.value.replace(',', '.').replace('−', '-')); st.dz = isFinite(v) ? clamp(v, -500, 500) : st.dz; } };
   body.addEventListener('click', e => {
+    const s = e.target.closest('[data-vol]'); if (s) { readDz(); o.vol = clamp(o.vol + +s.dataset.vol, 0, 50000); return draw(); }
     const b = e.target.closest('[data-v]'); if (!b) return; readDz();
     const n = b.parentElement.dataset.n, v = b.dataset.v;
     if (n === 'hm') st.dz = v === 'hand' ? st.dz ?? 0 : null; else o[n] = +v;
@@ -442,7 +448,7 @@ function optDlg() {
     draw();
   });
   draw();
-  sheet({ title: 'Werte der Strecke', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => { readDz(); R.opt = o; R.dz = st.dz; changed(); } }] });
+  sheet({ title: 'Werte der Strecke', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => { readDz(); const same = st.dz === R.dz && ['q', 'lines', 'pout', 'extra'].every(k => o[k] === R.opt[k]); R.opt = o; R.dz = st.dz; changed({ keepPumps: same }); } }] });
 }
 
 // ================================================================= Menü

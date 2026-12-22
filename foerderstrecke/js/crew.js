@@ -101,7 +101,7 @@ export function teamHTML(mat = null) {
     ${isLive(r) ? `<p class="fine">Entspricht dem Abschnitt „${T.SEC}“ im Führungsassistenten. Du kannst die Fahrzeuge hier oder dort zuteilen.</p>` : ''}
     <h3>Aufbau</h3><p class="prog"><b>${g.p} von ${g.n}</b> Pumpen gesetzt · <b>${g.l} von ${g.sections}</b> Leitungen liegen · <b>${g.w} von ${g.n}</b> Wasser marsch</p>
     <button class="btn lay" data-lay>Schlauch verlegen mit GPS</button>
-    ${sl.map(s => `<div class="slot"><button class="sh" data-pump="${s.k}"><span class="no ${s.k === 'e' ? 'e' : ''}">${s.k === 'e' ? '' : +s.k + 1}</span><span><b>${s.name}</b><small>${num(s.m)} m${s.pout ? ` · Ausgang ${de(s.pout)} bar` : ''}${s.next ? ` · ${s.hoses} B bis ${s.next.name}` : ''}</small></span><i>›</i></button>
+    ${sl.map(s => `<div class="slot"><button class="sh" data-pump="${s.k}"><span class="no ${s.k === 'e' ? 'e' : ''}">${s.k === 'e' ? '' : +s.k + 1}</span><span><b>${s.name}</b><small>${num(s.m)} m${s.tank ? ' · mit Behälter' : ''}${s.pout ? ` · Ausgang ${de(s.pout)} bar` : ''}${s.next ? ` · ${s.hoses} B bis ${s.next.name}` : ''}</small></span><i>›</i></button>
       <div class="chips">${chips(s.k)}${ed ? `<button class="chip add" data-add="${s.k}">Betrieben von …</button>` : ''}</div>${steps(r, s)}</div>`).join('')}
     ${ed && (g.p || g.l || g.w) ? '<button class="btn small" data-reset>Aufbaustand zurücksetzen</button>' : ''}`;
 }
@@ -266,13 +266,13 @@ export function renderPump() {
   const st = m => [m.p && 'Pumpe gesetzt', m.l && 'Leitung liegt', m.w && 'Wasser marsch'].filter(Boolean).join(', ') || 'noch nichts gemeldet';
   $('#pumpTitle').innerHTML = `<b>${s.name}</b><small>${esc(r.name)}</small>`;
   $('#pumpBody').innerHTML = `
-    ${s.bad || (s.k === 'e' && s.pin < 1.5) ? '<div class="note bad">Nach der Rechnung ist der Eingangsdruck hier zu niedrig.</div>' : ''}
-    <div class="vals">${s.pout ? `<div><small>Ausgangsdruck</small><b>${de(s.pout)}</b><span>bar</span></div>` : ''}<div><small>Eingangsdruck${s.pin == null ? '' : ' etwa'}</small>${s.pin == null ? '<em>Entnahme</em>' : `<b>${de(s.pin)}</b><span>bar</span>`}</div></div>
+    ${s.bad || (s.k === 'e' && s.pin < (s.tank ? 0 : 1.5)) ? '<div class="note bad">Nach der Rechnung ist der Eingangsdruck hier zu niedrig.</div>' : ''}
+    <div class="vals">${s.pout ? `<div><small>Ausgangsdruck</small><b>${de(s.pout)}</b><span>bar</span></div>` : ''}<div><small>${s.tank ? 'Druck am Behälter' : 'Eingangsdruck'}${s.pin == null ? '' : ' etwa'}</small>${s.pin == null ? '<em>Entnahme</em>' : `<b>${de(s.pin)}</b><span>bar</span>`}</div></div>
     ${steps(r, s, true)}
     <div class="navs"><a class="btn" href="https://maps.apple.com/?daddr=${dest}&dirflg=d" target="_blank" rel="noopener">Apple Karten</a><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving" target="_blank" rel="noopener">Google Maps</a></div>
     <div class="card"><div class="kv"><span>Standort</span><b>${num(s.m)} m ab Wasserentnahme</b></div>
       ${n > 1 ? `<div class="kv"><span>Pumpen am Standort</span><b>${n} parallel</b></div>` : ''}
-      ${s.pin == null ? '' : `<div class="kv"><span>Druckbegrenzungsventil</span><b>etwa ${de(s.pin + 0.5)} bar</b></div>`}
+      ${s.tank ? `<div class="kv"><span>Behälter</span><b>${r.opt.vol ? num(r.opt.vol) + ' l' : 'vor der Pumpe'}</b></div><p class="fine">Druckbegrenzungsventil und Verteiler vor den Behälter setzen und damit den Wasserstand regeln. Die Pumpe saugt aus dem Behälter.</p>` : s.pin == null ? '' : `<div class="kv"><span>Druckbegrenzungsventil</span><b>etwa ${de(s.pin + 0.5)} bar</b></div>`}
       ${s.next ? `<div class="kv"><span>Leitung bis ${s.next.name}</span><b>${num(s.toNext)} m, ${s.hoses} B</b></div>` : ''}
       <div class="kv"><span>Fahrzeug</span><b>${vehAt(r, s.k).map(v => esc(T.vehLabel(v))).join('<br>') || 'nicht festgelegt'}</b></div></div>
     <h3>Nachbarn</h3><div class="card">${s.prev ? `<div class="kv"><span>${s.prev.name} (davor)</span><b>${st(pre)}</b></div>` : ''}${s.next ? `<div class="kv"><span>${s.next.name} (danach)</span><b>${st(nxt)}</b></div>` : ''}</div>

@@ -18,7 +18,7 @@ export const vehLabel = v => [v.typ, v.name].filter(Boolean).join(' · ') || 'Fa
 export function slots(r) {
   const c = r.calc; if (!c) return [];
   const a = c.pumps.map((p, i) => ({ k: String(i), name: `Pumpe ${i + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
-  a.push({ k: 'e', name: 'Einsatzstelle', ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false });
+  a.push({ k: 'e', name: 'Einsatzstelle', ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!r.opt?.open });
   return a.map((s, i) => ({ ...s, prev: a[i - 1] || null, next: a[i + 1] || null, toNext: a[i + 1] ? a[i + 1].m - s.m : 0,
     hoses: a[i + 1] ? Math.ceil((a[i + 1].m - s.m) / stepLen(r.opt?.extra || 0) - 0.05) * (r.opt?.lines || 1) : 0 }));
 }

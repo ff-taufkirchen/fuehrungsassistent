@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
-import { loss100, plan, stations, material, meters, linesFor, HOSE } from '../foerderstrecke/js/calc.js';
+import { loss100, plan, stations, material, meters, linesFor, bufferMin, HOSE } from '../foerderstrecke/js/calc.js';
 import { utm32, decodeGrid, sampleGrid } from '../foerderstrecke/js/dem.js';
 
 const flat = m => Array(m / HOSE + 1).fill(500);
@@ -62,4 +62,23 @@ test('UTM-Umrechnung und amtliche Höhen (Vergleich mit der Originalkachel)', ()
   let lo = 1e9, hi = -1e9; for (const v of g) { if (v < lo) lo = v; if (v > hi) hi = v; }
   assert.deepEqual([lo, hi], [4255, 5316]);
   assert.equal(sampleGrid(g, 48.1, 11.6), null);   // München liegt außerhalb
+});
+
+test('Offene Schaltreihe: Vor dem Behälter ist kein Eingangsdruck nötig, davor gelten weiter 1,5 bar', () => {
+  const o = { q: 800, lines: 1, pout: 10 }, zu = m => plan(flat(m), o), auf = m => plan(flat(m), { ...o, open: 1 });
+  assert.equal(zu(820).pumps.length, 2); assert.equal(auf(820).pumps.length, 1); assert.equal(auf(840).pumps.length, 2);
+  assert.ok(auf(820).ok && auf(820).end >= 0 && auf(820).low.length === 0);
+  const r = auf(1520); assert.deepEqual([r.pumps.length, r.pumps[1].i, r.ok], [2, 35, true]); assert.ok(r.pumps[1].pin >= 1.5 - 1e-9);
+  for (let m = 100; m <= 5000; m += 20) assert.ok(auf(m).pumps.length <= zu(m).pumps.length && auf(m).ok);
+  const bad = plan(flat(1700), { ...o, open: 1, fixed: [40] }), weit = plan(flat(1700), { ...o, open: 1, fixed: [35] });
+  assert.ok(bad.pumps[1].bad && !bad.ok); assert.ok(!weit.ok && weit.low.every(i => i > 35));
+});
+test('Offene Schaltreihe: Eine Kuppe vor dem Behälter muss überwunden werden', () => {
+  const h = [...Array(31)].map((_, i) => 500 + (i <= 15 ? i * 5 : (30 - i) * 5)), r = plan(h, { q: 800, lines: 1, pout: 10, open: 1 });
+  assert.ok(r.ok && Math.min(...r.p) >= -1e-9 && r.pumps.length > 1);
+});
+test('Behälter: Material und überbrückte Zeit', () => {
+  const o = { q: 800, lines: 1, pout: 10, open: 1, vol: 4000 };
+  assert.equal(material(plan(flat(1400), o), 70, o).tanks, 1); assert.equal(material(plan(flat(1400), o), 70, o).valves, 2);
+  assert.equal(bufferMin(o), 5); assert.equal(bufferMin({ ...o, vol: 0 }), 0); assert.equal(bufferMin({ ...o, open: 0 }), 0);
 });

@@ -1,6 +1,6 @@
 // Aufgezeichnete Strecke auf Plausibilität prüfen: GPS-Lücken, Verlauf und Länge gegen das Wegenetz, Druck an jeder Pumpe.
 // Reine Rechnung (tools/test-free.mjs). Ergebnis: [{ ok, text }]
-import { plan, cumLen, pointAt, PIN } from './calc.js';
+import { plan, minAt, cumLen, pointAt, PIN } from './calc.js';
 import { snap, path } from './ways.js';
 const num = v => Math.round(v).toLocaleString('de-DE'), bar = v => v.toFixed(1).replace('.', ',') + ' bar';
 const NEAR = 15;                            // so nah am Weg gilt ein Punkt als auf dem Weg (m)
@@ -27,8 +27,9 @@ export function checkRide(r, K, net) {
   const bad = p.map((x, i) => ({ ...x, n: i + 1 })).filter(x => x.pin != null && x.bad);
   for (const x of bad) add(false, `Pumpe ${x.n} steht zu weit weg: rechnerisch nur ${bar(Math.max(0, x.pin))} am Eingang, nötig sind ${bar(PIN)}`);
   if (!bad.length && p.length > 1) add(true, `An jeder Pumpe kommen mindestens ${bar(PIN)} an`);
-  if (K.res.end < PIN - 1e-9) add(false, `An der Einsatzstelle kommen rechnerisch nur ${bar(Math.max(0, K.res.end))} an, nötig sind ${bar(PIN)}`);
-  else add(true, `An der Einsatzstelle kommen ${bar(K.res.end)} an`);
+  const tank = K.res.free != null;
+  if (K.res.end < minAt(K.res, K.res.p.length - 1) - 1e-9) add(false, tank ? 'Der Druck reicht rechnerisch nicht bis zum Behälter' : `An der Einsatzstelle kommen rechnerisch nur ${bar(Math.max(0, K.res.end))} an, nötig sind ${bar(PIN)}`);
+  else add(true, `${tank ? 'Am Behälter' : 'An der Einsatzstelle'} kommen ${bar(K.res.end)} an`);
   const auto = plan(K.h, { ...r.opt, fixed: null }).pumps.length;
   if (auto !== p.length) add(p.length > auto, p.length > auto ? `${p.length} Pumpen gesetzt, rechnerisch reichen ${auto}` : `${p.length === 1 ? 'Nur 1 Pumpe' : `Nur ${p.length} Pumpen`} gesetzt, rechnerisch sind ${auto} nötig`);
   else add(true, `Zahl der Pumpen passt (${auto})`);
