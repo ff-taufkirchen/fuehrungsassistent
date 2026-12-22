@@ -277,7 +277,7 @@ function pumpDlg(k) {
     <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>${crewKv(String(k))}`,
   buttons: [...(k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : []), ...crewBtn(String(k))] });
 }
-const tankKv = () => { const o = R.opt, t = C.bufferMin(o); return `<div class="kv"><span>Behälter${t ? `<small>überbrückt bei ${num(o.q)} l/min etwa ${de(t)} Minuten</small>` : ''}</span><b>${o.vol ? num(o.vol) + ' l' : 'Größe nicht eingetragen'}</b></div>`; };
+const tankKv = () => { const o = R.opt, t = C.bufferMin(o); return `<div class="kv"><span>Behälter${t ? `<small>überbrückt bei ${num(o.q)} l/min etwa ${de(t)} Minuten</small>` : ''}</span><b>${num(o.vol)} l</b></div>`; };
 function endDlg() {
   if (!K?.res) return;
   sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>${R.opt.open ? 'Druck am Behälter' : 'Ankommender Druck'}</span><b class="${K.res.end < C.minAt(K.res, K.res.p.length - 1) ? 'red' : ''}">${de(K.res.end)} bar</b></div>${R.opt.open ? tankKv() : ''}<p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
@@ -363,7 +363,7 @@ function problem() {
   const r = K?.res; if (!r) return '';
   if (r.issues.includes('flow')) return `${num(R.opt.q)} l/min sind für eine einfache B-Leitung zu viel. Bitte Doppelleitung wählen.`;
   if (r.issues.includes('steep')) return 'Das Gelände ist an einer Stelle zu steil für diesen Ausgangsdruck.';
-  if (r.free != null && r.low.every(i => i > r.free)) return r.low.length ? 'Der Druck reicht nicht bis zum Behälter. Pumpen verschieben oder automatisch setzen.' : '';
+  if (r.free != null && r.low.every(i => i > r.free)) return r.low.length ? `Vor dem Behälter bleibt weniger als ${de(C.TANK_MIN, 0)} bar Restdruck. Pumpen verschieben oder automatisch setzen.` : '';
   if (r.issues.includes('low')) return 'Der Druck fällt an der rot markierten Stelle unter 1,5 bar. Pumpen verschieben oder automatisch setzen.';
   return '';
 }
@@ -399,7 +399,7 @@ function renderSide() {
     ${K.res.pumps.map((p, k) => `<tr class="${p.bad ? 'red' : ''}"><td>${k + 1}</td><td>${num(K.m[p.i])}</td><td>${p.pin == null ? 'Entnahme' : de(p.pin) + ' bar'}</td><td>${de(p.pout)} bar</td></tr>`).join('')}
     <tr><td>${R.opt.open ? 'Behälter' : 'Einsatzstelle'}</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
     <h3>Leitungen im Vergleich</h3>${compare()}
-    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, ${R.opt.open ? 'offene Schaltreihe mit Behälter vor der Einsatzstelle. Ein Eingangsdruck ist dort nicht nötig, eine eigene Druckreserve oder Behältergröße nennt das Merkblatt nicht. Wasser gleichmäßig fördern und freien Auslauf vermeiden' : 'geschlossene Schaltreihe'}. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
+    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, ${R.opt.open ? 'offene Schaltreihe mit Behälter vor der Einsatzstelle. Ein Eingangsdruck ist dort nicht nötig. Eingeplant sind ${de(C.TANK_MIN, 0)} bar Restdruck als Sicherheitspuffer, das ist ein eigener Wert und steht nicht im Merkblatt. Wasser gleichmäßig fördern und freien Auslauf vermeiden' : 'geschlossene Schaltreihe'}. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
 }
 function compare() {
   const v = [1, 2].map(lines => { const o = { ...R.opt, lines }, r = C.plan(K.h, o); return { lines, r, m: r.loss == null ? null : C.material(r, K.hoses, o) }; });
@@ -433,14 +433,14 @@ function optDlg() {
       ${o.lines === 1 && o.q > C.LINE_MAX ? '<div class="note bad">Für eine einfache B-Leitung zu viel Wasser.</div>' : o.lines === 1 && o.q > C.ONE_LINE_MAX ? '<div class="note">Über 1.000 l/min empfiehlt das Merkblatt zwei Leitungen.</div>' : ''}
       <label>Ausgangsdruck der Pumpen</label>${seg('pout', [[10, '10 bar'], [8, '8 bar (ältere Pumpen)']], o.pout)}
       <label>Behälter vor der Einsatzstelle</label>${seg('open', [[0, 'Ohne'], [1, 'Mit Behälter']], o.open)}
-      ${o.open ? `<div class="kv"><span>Inhalt des Behälters<small>${o.vol ? `überbrückt etwa ${de(C.bufferMin(o))} Minuten` : 'noch nicht eingetragen'}</small></span><span class="step vol"><button type="button" data-vol="-1000" aria-label="Weniger">−</button><b>${o.vol ? num(o.vol) + ' l' : '–'}</b><button type="button" data-vol="1000" aria-label="Mehr">+</button></span></div>` : ''}
+      ${o.open ? `<div class="kv"><span>Inhalt des Behälters<small>überbrückt etwa ${de(C.bufferMin(o))} Minuten</small></span><span class="step vol"><button type="button" data-vol="-1000" aria-label="Weniger">−</button><b>${num(o.vol)} l</b><button type="button" data-vol="1000" aria-label="Mehr">+</button></span></div>` : ''}
       <label>Zuschlag für Bögen und Umwege</label>${seg('extra', [[0, 'Keiner'], [5, '5 %'], [10, '10 %']], o.extra)}
       <label>Höhen</label>${seg('hm', [['auto', 'Aus Höhendaten'], ['hand', 'Von Hand']], st.dz == null ? 'auto' : 'hand')}
       ${st.dz == null ? '' : `<label class="in">Höhenunterschied in m (Gefälle mit Minus)<input class="input" name="dz" type="text" inputmode="text" value="${String(st.dz).replace('.', ',')}"></label><p class="fine">Wird gleichmäßig verteilt. Kuppen und Senken dazwischen fehlen dann in der Rechnung.</p>`}`;
   };
   const readDz = () => { const i = body.elements.dz; if (i) { const v = parseFloat(i.value.replace(',', '.').replace('−', '-')); st.dz = isFinite(v) ? clamp(v, -500, 500) : st.dz; } };
   body.addEventListener('click', e => {
-    const s = e.target.closest('[data-vol]'); if (s) { readDz(); o.vol = clamp(o.vol + +s.dataset.vol, 0, 50000); return draw(); }
+    const s = e.target.closest('[data-vol]'); if (s) { readDz(); o.vol = clamp(o.vol + +s.dataset.vol, 1000, 50000); return draw(); }
     const b = e.target.closest('[data-v]'); if (!b) return; readDz();
     const n = b.parentElement.dataset.n, v = b.dataset.v;
     if (n === 'hm') st.dz = v === 'hand' ? st.dz ?? 0 : null; else o[n] = +v;

@@ -5,6 +5,7 @@ import { normOf, moduleOf } from './norm.js';
 import * as cloud from './cloud.js';
 import { startLay } from './layview.js';
 import { de } from './profile.js';
+import { PIN, TANK_MIN } from './calc.js';
 
 const num = v => Math.round(v).toLocaleString('de-DE');
 export const STEPS = { p: 'Pumpe gesetzt', l: 'Leitung liegt', w: 'Wasser marsch' };
@@ -266,7 +267,7 @@ export function renderPump() {
   const st = m => [m.p && 'Pumpe gesetzt', m.l && 'Leitung liegt', m.w && 'Wasser marsch'].filter(Boolean).join(', ') || 'noch nichts gemeldet';
   $('#pumpTitle').innerHTML = `<b>${s.name}</b><small>${esc(r.name)}</small>`;
   $('#pumpBody').innerHTML = `
-    ${s.bad || (s.k === 'e' && s.pin < (s.tank ? 0 : 1.5)) ? '<div class="note bad">Nach der Rechnung ist der Eingangsdruck hier zu niedrig.</div>' : ''}
+    ${s.bad || (s.k === 'e' && s.pin < (s.tank ? TANK_MIN : PIN)) ? '<div class="note bad">Nach der Rechnung ist der Druck hier zu niedrig.</div>' : ''}
     <div class="vals">${s.pout ? `<div><small>Ausgangsdruck</small><b>${de(s.pout)}</b><span>bar</span></div>` : ''}<div><small>${s.tank ? 'Druck am Behälter' : 'Eingangsdruck'}${s.pin == null ? '' : ' etwa'}</small>${s.pin == null ? '<em>Entnahme</em>' : `<b>${de(s.pin)}</b><span>bar</span>`}</div></div>
     ${steps(r, s, true)}
     <div class="navs"><a class="btn" href="https://maps.apple.com/?daddr=${dest}&dirflg=d" target="_blank" rel="noopener">Apple Karten</a><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving" target="_blank" rel="noopener">Google Maps</a></div>

@@ -3,6 +3,7 @@
 // Keine Zugriffe auf Seite oder Netz, damit alles einzeln prüfbar bleibt (tools/test-foerderstrecke.mjs).
 export const HOSE = 20;                 // Länge eines B-Schlauchs in m
 export const PIN = 1.5;                 // Mindestdruck am Pumpeneingang in bar
+export const TANK_MIN = 1;              // Restdruck am Behälter in bar: eigener Sicherheitspuffer, das Merkblatt nennt keinen Wert
 export const PUMP_Q = 1000;             // PFPN 10-1000: Nennförderstrom in l/min
 export const ONE_LINE_MAX = 1000;       // darüber empfiehlt das Merkblatt zwei Leitungen
 export const LINE_MAX = 1200;           // höchster Tabellenwert je Leitung
@@ -20,7 +21,7 @@ export function loss100(q) {
   }
   return null;                          // über 1.200 l/min je Leitung: keine Angabe
 }
-export const DEFAULTS = { q: 800, lines: 1, pout: 10, extra: 0, bridges: 0, open: 0, vol: 0 };   // open: Behälter vor der Einsatzstelle, vol: sein Inhalt in l (0 = nicht eingetragen)
+export const DEFAULTS = { q: 800, lines: 1, pout: 10, extra: 0, bridges: 0, open: 0, vol: 5000 };   // open: Behälter vor der Einsatzstelle, vol: sein Inhalt in l
 // Sinnvolle Zahl der Leitungen für eine Wassermenge
 export const linesFor = q => (q > ONE_LINE_MAX ? 2 : 1);
 
@@ -54,7 +55,7 @@ export function stations(pts, extra = 0) {
 export function slice(pts, a, b) { const c = cumLen(pts); return [pointAt(pts, c, a), ...pts.filter((_, i) => c[i] > a && c[i] < b), pointAt(pts, c, b)]; }
 
 // h: Höhe je Kupplungspunkt (m). fixed: von Hand gesetzte Verstärkerpumpen als Nummern der Kupplungspunkte, sonst null.
-// Offene Schaltreihe: Das Wasser läuft in einen Behälter, die Leitung ab der letzten Pumpe braucht am Ende keinen Eingangsdruck.
+// Offene Schaltreihe: Das Wasser läuft in einen Behälter, die Leitung ab der letzten Pumpe braucht am Ende keinen Eingangsdruck, nur den Puffer TANK_MIN.
 // Ergebnis: pumps [{ i, pin, pout, bad }] (erste = an der Wasserentnahme, pin null), p = Druck je Punkt
 // (an Pumpen der Eingangsdruck), end = Druck am Ende, issues = Hinweise.
 export function plan(h, opt) {
@@ -65,8 +66,8 @@ export function plan(h, opt) {
   if (l100 == null) { res.ok = false; res.issues.push('flow'); return res; }
   const fric = l100 * HOSE / 100, d = i => fric + (h[i] - h[i - 1]) / 10;   // Verlust des Schlauchs vor Punkt i
   const fixed = opt.fixed ? new Set(opt.fixed.filter(i => i > 0 && i < n)) : null;
-  // Kommt das Wasser ab Punkt i ohne weitere Pumpe bis in den Behälter?
-  const fills = i => { if (!o.open) return false; let c = o.pout; for (let j = i + 1; j <= n; j++) if ((c -= d(j)) < -EPS) return false; return true; };
+  // Kommt das Wasser ab Punkt i ohne weitere Pumpe mit Puffer bis zum Behälter?
+  const fills = i => { if (!o.open) return false; let c = o.pout; for (let j = i + 1; j <= n; j++) if ((c -= d(j)) < TANK_MIN - EPS) return false; return true; };
   let cur = o.pout, last = !fixed && fills(0);
   res.pumps.push({ i: 0, pin: null, pout: o.pout, bad: false }); res.p.push(cur);
   for (let i = 1; i <= n; i++) {
@@ -86,8 +87,8 @@ export function plan(h, opt) {
   return res;
 }
 
-// Mindestdruck an einem Kupplungspunkt: hinter der letzten Pumpe vor einem Behälter genügt, dass Wasser ankommt
-export const minAt = (res, i) => (res.free != null && i > res.free ? 0 : PIN);
+// Mindestdruck an einem Kupplungspunkt: hinter der letzten Pumpe vor einem Behälter genügt der Puffer
+export const minAt = (res, i) => (res.free != null && i > res.free ? TANK_MIN : PIN);
 // Zeit in Minuten, die der Behälter bei einer Unterbrechung überbrückt
 export const bufferMin = o => (o.open && o.vol ? o.vol / o.q : 0);
 
