@@ -4,7 +4,8 @@
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
 export const BUILD = 122;
 export const NEUES = [
-  { v: '2.1.1', d: '22.12.2026', t: [
+  { v: '2.2.0', d: '22.12.2026', t: [
+    'Der Grundriss sieht jetzt aus wie eine Blaupause: helle Linien auf blauem Grund, auch in der Präsentation und beim Teilen als Bild. Über einem Feuerwehrplan und in der Doku bleibt er weiß.',
     'Kleine Anpassung für die neue Geräteliste in der Verwaltung.',
   ] },
   { v: '2.1.0', d: '22.12.2026', t: [
