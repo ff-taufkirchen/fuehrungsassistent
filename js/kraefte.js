@@ -58,14 +58,12 @@ export function renderForces() {
     v.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'add') return editForce(null);
-      if (a === 'import') return importFromMap();
-      if (a === 'csv') return exportForcesCSV();
       const sw = e.target.closest('[data-sw]'); if (sw) { const x = vehOf(sw.dataset.sw); if (x) quitSw(x); return; }
       const st = e.target.closest('[data-status]'); if (st) return statusDlg(st.dataset.status);
       const row = e.target.closest('[data-force]'); if (row) editForce(row.dataset.force);
     });
   }
-  const e = E(), t = totals(e), open = unlinkedVehicles().length;
+  const e = E(), t = totals(e);
   if (e.afs) return renderAfsForces(v, e);
   // AFS-Lage: angemeldete Fahrzeuge zuerst, nach Funkstatus 1–4 sortiert
   const fv = f => e.afs && f.afsUid ? vehOf(f.afsUid) : null;
@@ -74,11 +72,10 @@ export function renderForces() {
   const fmsCnt = {}; for (const f of list) { const v = fv(f); if (v) fmsCnt[fmsOf(v)] = (fmsCnt[fmsOf(v)] || 0) + 1; }
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Kräfteübersicht</h2>
-      <div class="row"><button class="btn" data-a="csv">Liste exportieren</button><button class="btn" data-a="import">Von der Karte übernehmen${open ? ` <span class="badge">${open}</span>` : ''}</button><button class="btn primary" data-a="add">+ Einheit</button></div></div>
+      <div class="row"><button class="btn primary" data-a="add">+ Einheit</button></div></div>
     <div class="kpis">
       <div class="kpi big"><span>Stärke vor Ort</span><b>${stText(t.s)}</b><small>Führer / Unterführer / Mannschaft / Gesamt</small></div>
       <div class="kpi"><span>Atemschutz</span><b>${t.pa}</b><small>Geräteträger</small></div>
-      <div class="kpi"><span>Einheiten</span><b>${t.n}</b><small>vor Ort</small></div>
       <div class="kpi stat">${ORDER.map(k => `<span class="st-dot" style="--c:${STATUS[k].color}">${STATUS[k].name} <b>${t.by[k] || 0}</b></span>`).join('')}</div>
     </div>
     ${brBlock(e)}
@@ -90,7 +87,7 @@ export function renderForces() {
         <td class="num">${stText((f.staerke || [0, 0, 0]).map(x => +x || 0))}</td><td class="num">${+f.pa || ''}</td>
         <td>${secName(f.sec) ? `<span class="sec-tag" style="--c:${(e.sections || []).find(s => s.id === f.sec)?.color || '#ffd500'}">${esc(secName(f.sec))}</span>` : '<span class="muted">nicht zugeordnet</span>'}</td>
         <td class="num">${f.ankunft ? fmtTime(f.ankunft) : ''}</td><td>${esc(f.auftrag || '')}</td></tr>`).join('')}
-    </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen oder Fahrzeuge, die schon auf der Lagekarte stehen, mit „Von der Karte übernehmen“ eintragen.</p></div>`}
+    </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen. Fahrzeuge, die auf der Lagekarte stehen, erscheinen hier automatisch.</p></div>`}
     <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatzverlauf vermerkt.</p>
   </div>`;
 }
@@ -121,7 +118,7 @@ function renderAfsForces(v, e) {
       ${j ? `<small class="fc-job">ESt ${String(j.nr).padStart(3, '0')} ${esc(j.title || '')}</small>` : ''}</div></div>`; };
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Kräfteübersicht</h2>
-      <div class="row"><button class="btn" data-a="csv">Liste exportieren</button><button class="btn primary" data-a="add">+ Einheit</button></div></div>
+      <div class="row"><button class="btn primary" data-a="add">+ Einheit</button></div></div>
     <div class="kpis">
       <div class="kpi big"><span>Einsatzkräfte gesamt</span><b>${total}</b><small>alle angemeldeten Fahrzeuge${otherCrew ? ' + weitere Einheiten' : ''}, z. B. für die Verpflegung</small></div>
       <div class="kpi"><span>Fahrzeuge</span><b>${vs.length}</b><small>davon ${avail.length} verfügbar (Status 1/2)</small></div>
@@ -448,16 +445,6 @@ export function dropBRForObj(e, oid) {
 }
 export function linkForce(fid, oid) { const f = S.e.forces.find(x => x.id === fid); if (f) { f.obj = oid; f._sync = { n: f.name || '', t: f.typ || '' }; } }
 
-function unlinkedVehicles() {
-  const e = E(), linked = new Set((e.forces || []).map(f => f.obj).filter(Boolean));
-  return e.map.objects.filter(o => o.kind === 'symbol' && !linked.has(o.id) && (symbolById(o.sym).cat === 'fzg' || (symbolById(o.sym).cat === 'einh' && !['el', 'ea'].includes(o.sym))));
-}
-function importOne(objId) {
-  const o = E().map.objects.find(x => x.id === objId); if (!o) return null;
-  let nid = null;
-  commit(e => { nid = forceFromObj(e, o); });
-  return nid;
-}
 // Neue Einheit aus einem Zeichen des Zeichen-Menüs ohne Kartenzeichen (z. B. direkt in den Bereitstellungsraum gezogen)
 export function forceFromSym(e, sym, extra = {}) {
   const id = forceFromObj(e, { id: null, sym, text: '', label: '', t: Date.now() });
@@ -475,15 +462,7 @@ function forceFromObj(e, o) {
     staerke: d.slice(0, 3), pa: d[3], status: 'vorort', ankunft: o.t, sec: null, funk: '', auftrag: '' });
   return id;
 }
-function importFromMap() {
-  const list = unlinkedVehicles();
-  if (!list.length) return toast('Alle Fahrzeuge der Lagekarte sind schon in der Übersicht.');
-  commit(e => {
-    for (const o of list) forceFromObj(e, o);
-  });
-  toast(`${list.length} Einheit${list.length === 1 ? '' : 'en'} übernommen – Stärke bitte prüfen`, 3500);
-}
-function exportForcesCSV() {
+export function exportForcesCSV() {
   const e = E(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Status', 'Fahrzeug', 'Funkrufname', 'Organisation', 'Führer', 'Unterführer', 'Mannschaft', 'Gesamt', 'PA', 'Einsatzabschnitt', 'Ankunft', 'Funk', 'Auftrag']];
   for (const f of e.forces || []) {
@@ -507,13 +486,11 @@ export function renderRadio() {
       if (drag?.moved) return;
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'addsec') return editSection(null);
-      if (a === 'png') return exportRadio();
       if (a === 'el') return editEL();
       if (a === 'addunit') return editForce(null, { status: 'anfahrt' });
       const g = e.target.closest('[data-k]'); if (!g) return;
       const [k, id] = g.dataset.k.split(':');
       if (k === 'el') editEL(); else if (k === 'sec') editSection(id); else if (k === 'force') editForce(id);
-      else if (k === 'map') { const nid = importOne(id); if (nid) editForce(nid); }
     });
     bindDrag(v);
   }
@@ -521,7 +498,7 @@ export function renderRadio() {
   const pool = poolItems();
   v.innerHTML = `<div class="page wide radio-page">
     <div class="page-head"><h2>Funkskizze &amp; Einsatzabschnitte</h2>
-      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
+      <div class="row"><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
     <div class="radio-grid">
       <aside class="pool" data-drop="pool:">
         <div class="pool-head"><b>Alarmierte Mittel</b><span class="badge">${pool.length}</span><button class="btn small" data-a="addunit">+ Fahrzeug</button></div>
@@ -538,15 +515,11 @@ export function renderRadio() {
 }
 
 export const poolCount = () => (S.e ? poolItems().length : 0);
-// Nicht zugeordnete Einheiten + Fahrzeuge der Lagekarte, die noch nicht erfasst sind
+// Nicht zugeordnete Einheiten (Fahrzeuge der Lagekarte sind über reconcile automatisch Einheiten)
 function poolItems() {
   const e = E(), ids = new Set(['el', ...(e.sections || []).map(s => s.id)]);
   const list = (e.forces || []).filter(f => f.status !== 'ab' && !ids.has(f.sec))
     .map(f => ({ k: 'force:' + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || 'Einheit', sub: [f.name ? f.typ : '', stText((f.staerke || [0, 0, 0]).map(z => +z || 0)), STATUS[f.status]?.name].filter(Boolean).join(' · '), status: f.status, t: f.ankunft || f.t }));
-  for (const o of unlinkedVehicles()) {
-    const sd = symbolById(o.sym);
-    list.push({ k: 'map:' + o.id, sym: o.sym, symText: o.text, title: o.label || o.text || sd.name, sub: [o.label ? (o.text || sd.name) : '', 'auf der Lagekarte'].filter(Boolean).join(' · '), status: 'vorort', t: o.t });
-  }
   return list.sort((a, b) => (a.t || 0) - (b.t || 0));
 }
 
@@ -584,10 +557,9 @@ function bindDrag(root) {
   root.addEventListener('pointercancel', end);
 }
 function assign(key, target) {
-  let [k, id] = key.split(':');
+  const [k, id] = key.split(':');
   const [t, tid] = target.split(':');
   const sec = t === 'pool' ? null : t === 'el' ? 'el' : tid;
-  if (k === 'map') { if (!sec) return; id = importOne(id); k = 'force'; }
   commit(e => {
     const f = (e.forces || []).find(x => x.id === id); if (f) setSec(e, f, sec);
   });
@@ -766,7 +738,7 @@ export function editSection(id, after, name = '') {
 }
 
 export const radioReportBlob = () => exportRadio(true);
-async function exportRadio(asBlob = false) {
+export async function exportRadio(asBlob = false) {
   if (!asBlob) toast('Export wird erstellt…');
   const { svg, W, H } = radioSVG(true);
   const img = await loadImage(svgDataUrl(svg));

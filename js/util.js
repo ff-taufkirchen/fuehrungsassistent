@@ -157,3 +157,11 @@ export const svgDataUrl = svg => {
 };
 
 export function safeName(s) { return String(s || 'Lagekarte').replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Lagekarte'; }
+
+// Navigation: öffnet direkt Google Maps (kostenlos, keine eigene Routenberechnung)
+export const googleNavUrl = dest => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+export function openNav(dest) {
+  // Echter Link-Klick: öffnet auf iPad/iPhone die Google-Maps-App bzw. die Webseite, auch aus der Home-Bildschirm-App
+  const a = document.createElement('a'); a.href = googleNavUrl(dest); a.target = '_blank'; a.rel = 'noopener';
+  document.body.append(a); a.click(); a.remove();
+}

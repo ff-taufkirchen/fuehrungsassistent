@@ -12,7 +12,7 @@
 //   p:<id>   Foto {id,job,data}
 // Live-Hinweise: lk:<room>:x (AFS → Fahrzeuge), lk:<room>:in (Fahrzeuge → AFS), lk:<room>:gps (nur an die AFS).
 import { S, prefs, savePrefs, commit } from './state.js';
-import { uid, toast, sheet, esc, $, $$, confirmDlg, fmtTime, fmtDateTime, shareOrDownload, safeName } from './util.js';
+import { uid, toast, sheet, esc, $, $$, confirmDlg, fmtTime, fmtDateTime, shareOrDownload, safeName, openNav } from './util.js';
 import { api } from './sync.js';
 import * as E2E from './e2e.js';
 import * as PDF from './afspdf.js';
@@ -679,9 +679,7 @@ function popJob(j) {
 function navTo(j) {
   const dest = j.ll ? `${j.ll[0]},${j.ll[1]}` : j.adr;
   if (!dest) return toast('Keine Adresse');
-  sheet({ title: 'Navigation', body: `<div class="hint">${esc(j.adr || '')}</div><div class="list nav-list">
-    <a class="list-btn" href="https://maps.apple.com/?daddr=${encodeURIComponent(dest)}&dirflg=d" target="_blank" rel="noopener">Apple Karten</a>
-    <a class="list-btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving" target="_blank" rel="noopener">Google Maps</a></div>` });
+  openNav(dest);
 }
 // Offener Auftrag mit höchster Priorität (wie in der Liste oben)
 const curJob = () => [...V.jobs.values()].filter(j => !j.done).sort((a, b) => prioOf(a) - prioOf(b) || b.t - a.t)[0];

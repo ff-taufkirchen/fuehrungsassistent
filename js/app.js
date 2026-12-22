@@ -2,7 +2,7 @@ import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsat
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
-import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields } from './kraefte.js';
+import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
 import { renderWeather, refreshWeather, windText, windArrow, dirName, weatherLine } from './wetter.js';
 import { planLibDlg, nearPlans, plans as allPlans } from './plaene.js';
 import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, leaveSnap, deleteSnaps, exportSnaps, importSnaps } from './record.js';
@@ -619,8 +619,8 @@ $('#exportBtn').addEventListener('click', () => {
   const md = document.body.dataset.mode;
   if (md === 'floor') return exportFloorDlg();
   if (md === 'map') return exportMap();
-  if (md === 'forces') return $('#forceView [data-a=csv]')?.click();
-  if (md === 'radio') return $('#radioView [data-a=png]')?.click();
+  if (md === 'forces') return exportForcesCSV();
+  if (md === 'radio') return exportRadio();
   if (md === 'weather') return $('#weatherView [data-a=log]')?.click();
   if (md === 'menu') return exportJSON(S.e);
   const sh = sheet({ title: S.view ? 'Aufzeichnung ' + fmtDateTime(S.view.t) + ' exportieren' : 'Exportieren', body: `<div class="list">
@@ -636,17 +636,14 @@ $('#homeMenuBtn')?.addEventListener('click', () => settingsDlg(false));
 window.addEventListener('lk:unit', () => renderMenu());
 // Einstellungen: im Einsatz mit allen Punkten, auf der Startseite nur die allgemeinen
 function settingsDlg(inE) {
-  const E1 = inE && S.e, endOk = E1 && !notHost();
+  const E1 = inE && S.e;
   const sh = sheet({ title: 'Einstellungen', body: `
     <h4 class="list-head">${E1 ? 'Dieser Einsatz' : 'Einsätze'}</h4>
     <div class="list">
-      ${E1 ? `<button class="list-btn" data-a="meta">Einsatzdaten bearbeiten</button>
-      <button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
+      ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
       <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
-      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>
-      ${endOk && !S.e.closed ? '<button class="list-btn" data-a="close">Einsatz abschließen und exportieren…</button>' : ''}
-      ${S.e.closed ? '<button class="list-btn" data-a="closed">Abgeschlossenen Einsatz exportieren…</button>' : ''}` : ''}
+      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
@@ -678,7 +675,6 @@ function settingsDlg(inE) {
     sh.close();
     if (a === 'sb') setupDlg();
     if (a === 'level') levelDlg();
-    if (a === 'meta') editMeta();
     if (a === 'rec') recordDlg();
     if (a === 'unit') unitDlg();
     if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
@@ -686,8 +682,6 @@ function settingsDlg(inE) {
     if (a === 'help') help();
     if (a === 'dsgvo') privacy();
     if (a === 'doku') withDoku(ed => ed.settings());
-    if (a === 'close') closeEinsatz();
-    if (a === 'closed') closedDlg();
     if (a === 'upd') hardUpdate();
     if (a === 'import') $('#importFile').click();
     if (a === 'fb') feedbackDlg();
@@ -722,7 +716,7 @@ function privacy() {
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
     <li><b>Adresssuche</b> (Nominatim/OpenStreetMap): die eingegebene Adresse bzw. die Objektadresse eines Feuerwehrplans.</li>
     <li><b>Hydranten und Rettungstreffpunkte</b> (Overpass-API/OpenStreetMap, ersatzweise overpass.private.coffee): IP-Adresse und Kartenausschnitt (ca. 2 × 2 km) bzw. Einsatzort auf ca. 200 m gerundet.</li>
-    <li><b>Navigation</b>: Erst beim Antippen von Apple Karten bzw. Google Maps erhält der jeweilige Anbieter das Ziel.</li>
+    <li><b>Navigation</b>: Erst beim Antippen von Navigation erhält Google Maps das Ziel.</li>
     <li><b>Wetter</b> (Bright Sky/DWD, Open-Meteo): Position auf ca. 1 km gerundet.</li>
     <li><b>AFS-Lage</b>: Fahrzeuggeräte senden ihren Standort (Ende-zu-Ende-verschlüsselt, nur an die AFS, bei Bewegung über 50 m bzw. spätestens jede Minute), solange sie angemeldet sind – erkennbar am 📍-Symbol. Die Ortung endet beim Ausbuchen oder Lageende. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert; Kurzberichte und Fotos liegen danach nur bei der AFS.</li>
     <li><b>Rückmeldungen</b> (Fehler melden / Verbesserung vorschlagen): Text, freiwilliger Name, optional ein Bildschirmfoto und – abwählbar – App-Version und Gerätetyp. Ende-zu-Ende-verschlüsselt über Supabase, lesbar nur auf den festgelegten Empfänger-Geräten.</li>
@@ -753,17 +747,17 @@ function help() {
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
-    <li><b>Von der Karte übernehmen</b> trägt alle Fahrzeuge und Einheiten ein, die schon auf der Lagekarte stehen.</li>
+    <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
     <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatzverlauf. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
-    <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild.</li>
+    <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
     <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatzverlauf vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
-    <li>Über den Uhr-Knopf auf der Karte oder ⋯ › <b>Aufzeichnungen</b>: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
+    <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
