@@ -7,6 +7,13 @@ import { ROLES, WORK, AS_KIND, asText } from '../../js/anmeldung.js';
 import { loadFleet, symForType } from '../../js/fahrzeuge.js';
 import * as E2E from '../../js/e2e.js';
 
+// Alle hier hinterlegten Zuordnungen: { uid: { kind, typ, label, u } }
+export async function loadAssigned() {
+  const { data, error } = await (await api()).from('lk_items').select('id,data,u,deleted').eq('room', prefs.unit.id + ':unit').like('id', 'as:%');
+  if (error) throw error;
+  const { rows } = await E2E.openRows(data.filter(r => !r.deleted));
+  return Object.fromEntries(rows.filter(r => r.data).map(r => [r.id.slice(3), { ...r.data, u: r.u }]));
+}
 export async function assignDlg(m, tell) {
   const room = prefs.unit.id + ':unit', id = 'as:' + m.uid; let cur = null, fleet = [];
   try {

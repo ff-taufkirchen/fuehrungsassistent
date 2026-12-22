@@ -27,6 +27,19 @@ do $$ declare n int; begin
   begin insert into public.lk_plans (unit, id, meta, size, u) select j->>'id', 'p2', '{}', 1, 1 from t; raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
   update public.lk_plans set u = 2; get diagnostics n = row_count; assert n = 0, 'Tablet ändert Pläne';
 end $$;
+-- Admin entfernt eigene alte Anmeldungen, aber keine Geräte eines anderen Admins
+reset role;
+do $$ declare u text := (select j->>'id' from t); begin
+  insert into public.lk_accounts (login, unit, name, proof, blob, role, kind) values ('a1', u, 'A1', 'x', '{}', 'admin', 'person'), ('a2', u, 'A2', 'x', '{}', 'admin', 'person');
+  insert into public.lk_members (unit, uid, name, role, status, acc) values (u, '00000000-0000-0000-0000-000000000005', 'neu', 'admin', 'ok', 'a1'), (u, '00000000-0000-0000-0000-000000000006', 'alt', 'admin', 'ok', 'a1'), (u, '00000000-0000-0000-0000-000000000007', 'fremd', 'admin', 'ok', 'a2');
+end $$;
+set role authenticated;
+select set_config('test.uid', '00000000-0000-0000-0000-000000000005', false);
+do $$ declare u text := (select j->>'id' from t); begin
+  perform public.lk_remove_member(u, '00000000-0000-0000-0000-000000000006');
+  assert not exists (select 1 from public.lk_members where uid = '00000000-0000-0000-0000-000000000006'), 'eigene alte Anmeldung bleibt';
+  begin perform public.lk_remove_member(u, '00000000-0000-0000-0000-000000000007'); raise exception 'ERLAUBT'; exception when others then assert sqlerrm <> 'ERLAUBT', 'Admin entfernt anderen Admin'; end;
+end $$;
 -- Fremdes Gerät: sieht und ändert nichts
 select set_config('test.uid', '00000000-0000-0000-0000-000000000002', false);
 do $$ declare n int; begin
