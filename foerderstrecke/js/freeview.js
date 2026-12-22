@@ -1,0 +1,89 @@
+// Ansicht „Freie Fahrt“: ohne Einsatz, Strecke, Ziel und Beladung losfahren. Die App zählt ab dem Start und meldet, wo die nächste Pumpe stehen muss.
+// Der gefahrene Weg bleibt auf dem Gerät und wird beim Beenden gelöscht.
+import { $, esc, sheet, toast, confirmDlg } from '../../js/util.js';
+import * as F from './free.js';
+import * as Y from './lay.js';
+import * as K from './kit.js';
+import { heights } from './dem.js';
+
+const num = v => Math.round(v).toLocaleString('de-DE'), KEEP = 12 * 3600e3;
+let V = null, X = null;    // V: { t: gefahrener Weg oder null, opt, h: Höhen, src, stop, soon, fix, acc, err, t0, tick, lock, sig }
+export const initFree = ctx => { X = ctx; };
+const saved = () => { const s = X.ui.free; return s && Date.now() - s.at < KEEP && s.t?.pts?.length ? s : null; };
+export const freeHTML = () => `<button class="btn free" data-free>${saved() ? 'Freie Fahrt fortsetzen' : 'Freie Fahrt starten'}<small>Ohne Strecke und Eingaben: meldet unterwegs, wo die nächste Pumpe stehen muss</small></button>`;
+
+export function startFree() {
+  if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
+  K.sound(); K.resetMap(); const s = saved();
+  V = { t: s ? { ...s.t, odd: null } : null, opt: { ...F.DEFAULT, ...s?.opt }, h: null, src: '', stop: false, soon: false, fix: 0, acc: null, err: '', t0: Date.now(), lock: 0 };
+  document.body.dataset.screen = 'lay'; K.startGps(onFix, e => { if (V && e) { V.err = e; render(); } }); V.tick = setInterval(render, 1000); render();
+}
+function end() { if (!V) return; clearInterval(V.tick); K.hush(); K.stopGps(); V = null; delete X.ui.free; X.saveUi(); X.home(); }
+const save = () => { const { odd, ...t } = V.t; X.ui.free = { t, opt: V.opt, at: Date.now() }; X.saveUi(); };
+const lock = () => { V.lock = Date.now() + 600; };
+
+function onFix(p) {
+  if (!V) return; const ll = [p.coords.latitude, p.coords.longitude], now = Date.now(); V.err = ''; V.acc = p.coords.accuracy;
+  if (V.acc > Y.BAD) return render();
+  V.fix = now;
+  // Start erst mit gutem GPS, nach 10 Sekunden auch mit mäßigem
+  if (!V.t) { if (V.acc > 20 && now - V.t0 < 10000) return render(); V.t = F.begin(ll, now); save(); K.tone([[880, 0, 0.15], [1175, 0.2, 0.2]]); }
+  else if (F.move(V.t, ll, V.acc, now)) save();
+  look(); check(); render();
+}
+// Höhen der Kupplungspunkte nachladen. Im Einsatzgebiet liegen sie auf dem Gerät, außerhalb kommen sie aus dem Netz
+async function look() {
+  const v = V, t = V.t, n = t.pumps.length; if (v.busy) { v.again = true; return; } v.busy = true;
+  try { const r = await heights(F.couplings(t)); if (V === v && v.t === t && t.pumps.length === n) { v.h = r.h; v.src = r.src; check(); render(); } }
+  finally { v.busy = false; if (v.again && V === v) { v.again = false; look(); } }
+}
+const goal = () => (V.t && V.src !== '' ? F.target(V.t, V.h, V.opt) : null);
+function check() {
+  const g = goal(); if (!g || V.stop) return;
+  if (g.rest <= Y.STOP) { V.stop = true; lock(); K.alarm(); }
+  else if (g.rest <= Y.SOON && !V.soon) { V.soon = true; K.tone([[880, 0, 0.15]]); }
+  else if (g.rest > Y.SOON + 30) V.soon = false;
+}
+function pump() { F.setPump(V.t); K.hush(); lock(); V.stop = V.soon = false; V.h = null; V.src = ''; save(); look(); render(); }
+function fresh() { K.hush(); lock(); Object.assign(V, { t: null, h: null, src: '', stop: false, soon: false, t0: Date.now() - 10000 }); delete X.ui.free; X.saveUi(); render(); }
+
+const nextName = () => (V.opt.dir > 0 ? `Pumpe ${V.t.pumps.length + 1}` : 'nächste Pumpe');
+const optText = o => `${num(o.q)} l/min, ${o.pout} bar, ${o.dir > 0 ? 'von der Wasserentnahme aus' : 'von der Einsatzstelle aus'}`;
+export function render() {
+  if (!V) return; const t = V.t, g = goal(), old = Date.now() - (V.fix || V.t0), m = g ? g.rest : null;
+  $('#layTitle').innerHTML = '<b>Freie Fahrt</b><small>ohne geplante Strecke</small>';
+  $('#lay').className = 'free ' + (V.stop ? 'stop' : m != null && m <= Y.SOON ? 'soon' : '');
+  const warn = V.err || (old > 10000 ? `Kein brauchbares GPS-Signal seit ${Math.round(old / 1000)} Sekunden${V.acc > Y.BAD ? ` (nur auf ${num(V.acc)} m genau)` : ''}. Restmeter nicht verlässlich.`
+    : g?.steep ? 'Hier ist es so steil, dass schon ein Schlauch zu viel Druck kostet. Bitte anderen Weg wählen.' : t?.gap ? 'GPS war kurz weg. Die Entfernung ist ab dort nur geschätzt.' : g && V.src !== 'dgm' && V.src !== 'grob' ? 'Keine Höhendaten: gerechnet wird ohne Steigung und Gefälle.' : '');
+  $('#layTop').innerHTML = (V.stop ? `<div class="big" role="alert">${K.SIGN}<span>${V.opt.dir > 0 ? nextName() : 'Nächste Pumpe'} hier setzen</span><small>${m == null ? '' : m < -Y.STOP ? `${num(-m)} m zu weit` : m > 0 ? `noch ${num(m)} m` : 'erreicht'}</small></div>`
+    : `<div class="big ${warn ? 'old' : ''}"><b>${m == null ? '…' : num(Y.shown(m))}<i>${m == null ? '' : ' m'}</i></b><div><span>${t ? `bis ${V.opt.dir > 0 ? nextName() : 'zur nächsten Pumpe'}` : 'Standort wird gesucht'}</span>${m == null ? '' : `<small>noch etwa ${Math.max(1, Math.ceil(m / 20))} B</small>`}</div></div>`)
+    + (warn ? `<div class="note bad">${esc(warn)}</div>` : '');
+  $('#layCnt').className = ''; $('#layCnt').innerHTML = `<span><small>Verlegt</small><b>${t ? F.hoses(t) : 0} B</b></span><span><small>Pumpen</small><b>${t ? t.pumps.length - (V.opt.dir > 0 ? 0 : 1) : 0}</b></span><em>${optText(V.opt)}. Antippen zum Ändern</em>`;
+  const sig = JSON.stringify(['free', V.stop, !!t, K.ringing()]);
+  if (sig !== V.sig || !$('#layBot [data-f]')) {              // nur bei Änderung neu, sonst geht ein Tipp beim Neuzeichnen verloren
+    V.sig = sig; $('#layBot').innerHTML = V.stop ? `<button class="btn go" data-f="pump">Pumpe steht hier, weiter</button>${K.ringing() ? '<button class="btn quiet" data-f="hush">Ton aus</button>' : ''}`
+      : `<div class="row2"><button class="btn" data-f="early" ${t ? '' : 'disabled'}>Pumpe hier setzen</button><button class="btn" data-f="new" ${t ? '' : 'disabled'}>Neu beginnen</button></div><p class="fine">Gezählt wird ab dem Start. App offen und Bildschirm an lassen, sonst kommt keine Meldung. <span id="layAttr"></span></p>`;
+  }
+  if (V.stop || !t) return;
+  K.drawMap({ here: t.ll, dir: F.bearing(t), me: true, addBase: X.addBase, sig: 'free' + t.pts.length + '/' + t.pumps.length + '/' + V.opt.dir + '/' + t.ll, draw: l => {
+    const p = [...t.pts, ...(t.m > 0 ? [t.ll] : [])]; if (p.length > 1) for (const [c, w] of [['#fff', 13], ['#0b63ce', 8]]) L.polyline(p, { color: c, weight: w, interactive: false }).addTo(l);
+    t.pumps.forEach((q, i) => { const e = V.opt.dir < 0 && !i; L.marker(q.ll, { interactive: false, keyboard: false, icon: K.icon(e ? 'pe' : i ? 'pu' : 'p0', `<i>${e ? '' : V.opt.dir > 0 ? i + 1 : 'P'}</i>`) }).addTo(l); });
+  } });
+}
+$('#layBot').addEventListener('click', async e => {
+  const f = e.target.closest('[data-f]')?.dataset.f, v = V; if (!f || !V || Date.now() < V.lock) return;
+  if (f === 'hush') { K.hush(); return render(); }
+  if (f === 'pump') return pump();
+  if (f === 'early' && await confirmDlg('Pumpe an dieser Stelle setzen? Die Entfernung zur nächsten Pumpe zählt dann ab hier.', 'Pumpe hier setzen') && V === v && V.t) return pump();
+  if (f === 'new' && await confirmDlg('Hier neu beginnen? Der bisher gefahrene Weg wird gelöscht.', 'Neu beginnen') && V === v) return fresh();
+});
+$('#layCnt').addEventListener('click', () => {
+  if (!V || Date.now() < V.lock) return; const v = V, b = (k, x, n, s) => `<button class="list ${V.opt[k] === x ? 'on' : ''}" data-k="${k}" data-x="${x}">${n}${s ? `<small>${s}</small>` : ''}</button>`;
+  const s = sheet({ title: 'Freie Fahrt einstellen', body: `<h4>Du fährst</h4>${b('dir', 1, 'Von der Wasserentnahme zur Einsatzstelle')}${b('dir', -1, 'Von der Einsatzstelle zur Wasserentnahme')}<h4>Wassermenge</h4>${[600, 800, 1000].map(q => b('q', q, `${num(q)} l/min`)).join('')}<p class="fine">Gerechnet wird mit einer B-Leitung und 10 bar Ausgangsdruck nach Merkblatt 5.008. Das Gelände voraus kennt die App nur geradeaus, die Restmeter ändern sich deshalb in Steigungen.</p>` });
+  s.body.addEventListener('click', e => { const d = e.target.closest('[data-k]')?.dataset; if (!d) return; s.close(); if (V !== v) return; V.opt[d.k] = +d.x; if (V.stop && goal()?.rest > Y.STOP) { V.stop = false; K.hush(); } if (V.t) { save(); check(); } render(); });
+});
+$('#layBack').addEventListener('click', async e => {
+  if (!V) return; e.stopImmediatePropagation(); const v = V;
+  if (!V.t || await confirmDlg('Freie Fahrt beenden? Der gefahrene Weg wird gelöscht.', 'Beenden')) if (V === v) end();
+});
+window.addEventListener('resize', () => V && render());

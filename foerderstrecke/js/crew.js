@@ -298,7 +298,7 @@ function choices(rs = pool()) {
   return l;
 }
 const jobWarn = (r, v) => { const c = fits(r, v), t = c && missText(c); return t ? `<div class="note bad">${t}.</div>` : ''; };
-export function vehicleHTML() {
+export function vehicleHTML(extra = '') {
   const a = cloud.net.active, name = cloud.own(), l = jobs(), guest = cloud.unit()?.role === 'guest';
   const job = ({ r, v }, i) => { const o = orderOf(r, v), h = reported(r, v), f = o?.part && T.follower(r, v); return `<div class="job"><small>${esc(r.name)}</small>
       <b>${o ? `${o.a.name} bis ${o.b.name}` : 'Schlauch verlegen'}</b><span>${o ? `${num(o.m)} m, ${o.hoses} B-Schläuche` : 'Kein fester Abschnitt, Richtung beim Start wählen'}</span>${f ? `<span>Danach übernimmt ${esc(nameOf(r, f))}</span>` : ''}${h ? `<div class="note">Übergabe bei ${num(h.m)} m gemeldet, ${fmtTime(h.h)} Uhr.</div><button class="btn" data-unh="${i}">Meldung zurücknehmen</button>` : `${jobWarn(r, v)}<button class="btn primary" data-start="${i}">Verlegen starten</button>`}
@@ -308,6 +308,7 @@ export function vehicleHTML() {
     ${name ? `<div class="vh"><span><small>Dieses Fahrzeug</small><b>${esc(name)}</b></span><button class="btn" data-own>Ändern</button></div>
       ${l.map(job).join('') || '<div class="note">Noch kein Auftrag. Sobald die Leitung dieses Fahrzeug einer Strecke zuteilt, erscheint er hier von selbst.</div>'}`
     : '<h2>Welches Fahrzeug ist das?</h2><button class="btn primary" data-own>Fahrzeug wählen</button>'}
+    ${extra}
     ${guest ? '' : '<button class="btn lead" data-lead="1">Leitung übernehmen</button><p class="fine">Nur für Abschnittsleiter oder Zugführer: Strecken planen, Fahrzeuge und Pumpen zuteilen.</p>'}`;
 }
 function pickOwn() {
