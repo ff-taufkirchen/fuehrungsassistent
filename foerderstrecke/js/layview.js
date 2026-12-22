@@ -60,15 +60,14 @@ function check(r) {
   if (!V.done && !sl.some(s => s.k === V.k)) { V.k = Y.nextStop(sl, V.m, V.dir)?.k ?? null; if (V.k == null) V.done = true; }
   const s = sl.find(x => x.k === V.k); if (!s || V.stop) return;
   const m = Y.rest(s, V.m, V.dir);
-  if (m <= Y.STOP) { V.stop = true; alarm(); }
+  if (m <= Y.STOP) { V.stop = true; V.at = Date.now(); alarm(); }
   else if (m <= Y.SOON && !V.soon) { V.soon = true; tone([[880, 0, 0.15]]); }
 }
-function next(r, laid) {
-  if (V.stop && !Y.after(T.slots(r), V.k, V.dir) && !laid) { end(); return X.back(); }
-  const sl = T.slots(r), k = Y.lineOf(sl, V.k, V.dir), n = Y.after(sl, V.k, V.dir), s = sl.find(x => x.k === V.k);
+function next(r) {
+  if (!Y.after(T.slots(r), V.k, V.dir)) { end(); return X.back(); }
+  const sl = T.slots(r), n = Y.after(sl, V.k, V.dir), s = sl.find(x => x.k === V.k);
   if (s) Y.reached(V.cnt, s, Y.after(sl, V.k, -V.dir), V.dir, stepOf(r), V.par);
-  if (laid && k != null && !cloud.mark(r.id, k).l) cloud.setMark(r, k, { l: Date.now() });
-  hush(); V.stop = V.soon = false; V.k = n?.k ?? null; V.done = !n; if (n) check(r); render();
+  hush(); V.stop = V.soon = false; V.k = n.k; check(r); render();
 }
 
 export function render() {
@@ -85,11 +84,13 @@ export function render() {
       ${tn && tn.m < m - Y.STOP ? `<div class="turn"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${tn.deg < 0 ? 'style="transform:scaleX(-1)"' : ''}><path d="M6 21v-8a4 4 0 0 1 4-4h9M14 4l5 5-5 5"/></svg><b>${tn.m <= 10 ? 'Jetzt' : `In ${Math.round(tn.m / 10) * 10} m`} ${Y.turnText(tn.deg)}</b></div>` : ''}`;
   if (warn) $('#layTop').insertAdjacentHTML('beforeend', `<div class="note bad">${esc(warn)}</div>`);
   drawCount(r, sl);
-  const mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk);
-  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, set && mk.p, sl.map(x => x.m)]);
+  // Am Halt einzeln zu melden: Pumpe an diesem Standort, Leitung des Abschnitts, der hier endet
+  const lk = s ? Y.lineOf(sl, s.k, V.dir) : null, mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk) ? mk.p : null, laid = lk != null && cloud.mark(r.id, lk).l || null;
+  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, set, laid, lk, sl.map(x => x.m)]);
   if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst schließt sich die Auswahl jede Sekunde
     V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : `zu ${x.name}`);
-    bot.innerHTML = V.stop ? `${can ? `<button class="btn ${set ? 'set' : ''}" data-set>${set ? `✓ Pumpe gesetzt<small>${fmtTime(mk.p)} Uhr</small>` : 'Pumpe gesetzt'}</button>` : ''}${V.snd ? '<button class="btn" data-q>Ton aus</button>' : ''}${can ? `<button class="btn primary wide" data-n="1">Leitung liegt${n ? `, weiter ${name(n)}` : ', fertig'}</button>` : ''}<button class="btn wide" data-n="0">${n ? `Weiter ${name(n)}` : 'Beenden'}${can ? ' ohne Meldung' : ''}</button>`
+    const tick = (f, k, t, on) => `<button class="btn tick ${on ? 'on' : ''}" data-m="${f}" data-mk="${k}" aria-pressed="${!!on}">${t}${on ? `<small>${fmtTime(on)} Uhr</small>` : ''}</button>`;
+    bot.innerHTML = V.stop ? `${can ? `${tick('p', s.k, 'Pumpe gesetzt', set)}${lk == null ? '' : tick('l', lk, 'Leitung liegt', laid)}` : ''}<button class="btn go" data-n>${n ? `Weiter ${name(n)}` : 'Fertig'}</button>${V.snd ? '<button class="btn quiet" data-q>Ton aus</button>' : ''}`
       : `<div class="row2">${s ? `<select class="input" data-k aria-label="Nächster Halt">${sl.map(x => `<option value="${x.k}" ${x.k === V.k ? 'selected' : ''}>Halt: ${x.name}</option>`).join('')}</select>` : ''}<button class="btn" data-turn>Richtung wechseln</button></div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
   }
   drawMap(r, sl, cum);
@@ -142,9 +143,9 @@ function drawMap(r, sl, cum) {
   for (const s of sl) L.marker(s.ll, { interactive: false, keyboard: false, zIndexOffset: s.k === V.k ? 900 : 0, icon: icon((s.k === 'e' ? 'pe' : s.k === '0' ? 'p0' : 'pu') + (s.k === V.k ? ' tg' : ''), `<i>${s.k === 'e' ? '' : +s.k + 1}</i>`) }).addTo(lines);
 }
 $('#layBot').addEventListener('click', e => {
-  const r = route(), n = e.target.closest('[data-n]')?.dataset.n; if (!r) return;
-  if (n) return next(r, n === '1');
-  if (e.target.closest('[data-set]')) { hush(); render(); return X.toggle(r, V.k, 'p').then(() => V && render()); }
+  const r = route(), t = e.target.closest('[data-m]')?.dataset; if (!r) return;
+  if (e.target.closest('[data-n]')) return next(r);
+  if (t) { hush(); render(); return X.toggle(r, t.mk, t.m, V.at).then(() => V && render()); }
   if (e.target.closest('[data-q]')) { hush(); render(); }
   if (e.target.closest('[data-turn]')) { V.cnt = Y.counter(used(r)); V.dir = -V.dir; V.k = null; V.done = V.soon = false; check(r); render(); }
 });

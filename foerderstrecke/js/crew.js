@@ -51,10 +51,11 @@ export const loads = r => crew(r).list.map(v => ({ name: v.name || v.typ, b: T.l
 export const vehAt = (r, k) => crew(r).list.filter(v => v.ks.includes(k));
 
 // ---------------------------------------------------------------- Stand abhaken
-export async function toggle(r, k, f) {
+// since: Meldungen von danach lassen sich ohne Rückfrage zurücknehmen
+export async function toggle(r, k, f, since = Infinity) {
   const m = cloud.mark(r.id, k), s = T.slots(r).find(x => x.k === k); if (!s || !canMark(r)) return;
   if (m[f] && !(f === 'p' && T.moved(s, m))) {
-    if (!await confirmDlg(`„${STEPS[f]}“ bei ${s.name} (${fmtTime(m[f])} Uhr) zurücknehmen?`, 'Zurücknehmen')) return;
+    if (m[f] < since && !await confirmDlg(`„${STEPS[f]}“ bei ${s.name} (${fmtTime(m[f])} Uhr) zurücknehmen?`, 'Zurücknehmen')) return;
     cloud.setMark(r, k, { [f]: null });
   } else { cloud.setMark(r, k, { [f]: Date.now(), ...(f === 'p' ? { m: s.m } : {}) }); if (f === 'p') queueForces(r, { stand: k }); }
   X.render();
