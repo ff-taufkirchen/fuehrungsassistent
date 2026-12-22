@@ -15,9 +15,9 @@ export function startLay(r) {
   const sl = T.slots(r); if (sl.length < 2) return;
   // Vorrat: zuletzt gezählter Stand dieser Strecke (12 Stunden), sonst Beladung des eigenen oder einzigen Fahrzeugs
   const old = X.ui.lay?.id === r.id && Date.now() - X.ui.lay.t < 12 * 3600e3 ? X.ui.lay : null, vs = X.loads(r), v = vs.find(x => x.own) || (vs.length === 1 ? vs[0] : null);
-  const s = sheet({ title: 'Schlauch verlegen', body: `<div class="form"><label>B-Schläuche an Bord beim Start${field('load', old ? old.load : v?.b)}</label>
+  const s = sheet({ title: 'Schlauch verlegen', body: `<div class="form"><label>B-Schläuche an Bord beim Start${field('load', old ? old.load : v?.b)}
     ${vs.length ? `<div class="chips">${vs.map(x => `<button type="button" class="chip add" data-b="${x.b}">${esc(x.name)}: ${x.b} B</button>`).join('')}</div>` : ''}
-    ${old?.used ? `<label>Davon schon abgeworfen${field('used', old.used)}</label>` : ''}
+    ${old?.used ? `<label>Davon schon abgeworfen${field('used', old.used)}` : ''}
     ${r.opt?.lines === 2 ? `<label class="check"><input type="checkbox" name="par" ${old?.par === 1 ? '' : 'checked'}><span>Beide Leitungen gleichzeitig verlegen</span></label>` : ''}</div>
     <h4>Richtung wählen und starten</h4><button class="list" data-dir="1">Von der Wasserentnahme zur Einsatzstelle</button><button class="list" data-dir="-1">Von der Einsatzstelle zur Wasserentnahme</button>
     <p class="fine">Die App nutzt dafür den Standort dieses Geräts. Er wird nicht gespeichert und nicht übertragen. Gemerkt wird nur die Zahl der Schläuche.</p>` });
@@ -27,7 +27,9 @@ export function startLay(r) {
     const o = { load: int(q('load')), used: int(q('used')) || 0, par: q('par')?.checked ? 2 : 1 }; sound(); s.close(); begin(r, +d, o);
   });
 }
-const field = (n, v) => `<input class="input" name="${n}" type="number" inputmode="numeric" min="0" max="999" value="${v ?? ''}">`;
+// Zahlenfeld mit großen Tasten, damit es ohne Bildschirmtastatur geht (Handschuhe)
+const field = (n, v) => `</label><div class="numf"><button type="button" data-d="-10" data-f="${n}">−10</button><button type="button" data-d="-1" data-f="${n}">−1</button><input class="input" name="${n}" aria-label="Anzahl" type="number" inputmode="numeric" min="0" max="999" value="${v ?? ''}"><button type="button" data-d="1" data-f="${n}">+1</button><button type="button" data-d="10" data-f="${n}">+10</button></div>`;
+document.addEventListener('click', e => { const b = e.target.closest('.numf [data-d]'); if (!b) return; const i = b.parentNode.querySelector('input'); i.value = Math.max(0, Math.min(999, (int(i) || 0) + +b.dataset.d)); });
 const int = i => { const n = parseInt(i?.value, 10); return isFinite(n) ? Math.max(0, Math.min(999, n)) : null; };
 function begin(r, dir, { load, used, par }) {
   end(); V = { id: r.id, dir, k: null, m: null, fix: 0, t0: Date.now(), d: null, acc: null, err: '', stop: false, soon: false, cnt: Y.counter(used), load, par };
@@ -60,14 +62,16 @@ function check(r) {
   if (!V.done && !sl.some(s => s.k === V.k)) { V.k = Y.nextStop(sl, V.m, V.dir)?.k ?? null; if (V.k == null) V.done = true; }
   const s = sl.find(x => x.k === V.k); if (!s || V.stop) return;
   const m = Y.rest(s, V.m, V.dir);
-  if (m <= Y.STOP) { V.stop = true; V.at = Date.now(); alarm(); }
+  if (m <= Y.STOP) { V.stop = true; V.at = lock(); alarm(); }
   else if (m <= Y.SOON && !V.soon) { V.soon = true; tone([[880, 0, 0.15]]); }
 }
+// Die Knöpfe wechseln gerade: Ein Tipp in diesem Moment galt noch den alten
+const lock = () => { V.lock = Date.now() + 600; return Date.now(); };
 function next(r) {
   if (!Y.after(T.slots(r), V.k, V.dir)) { end(); return X.back(); }
   const sl = T.slots(r), n = Y.after(sl, V.k, V.dir), s = sl.find(x => x.k === V.k);
   if (s) Y.reached(V.cnt, s, Y.after(sl, V.k, -V.dir), V.dir, stepOf(r), V.par);
-  hush(); V.stop = V.soon = false; V.k = n.k; check(r); render();
+  hush(); lock(); V.stop = V.soon = false; V.k = n.k; check(r); render();
 }
 
 export function render() {
@@ -86,12 +90,12 @@ export function render() {
   drawCount(r, sl);
   // Am Halt einzeln zu melden: Pumpe an diesem Standort, Leitung des Abschnitts, der hier endet
   const lk = s ? Y.lineOf(sl, s.k, V.dir) : null, mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk) ? mk.p : null, laid = lk != null && cloud.mark(r.id, lk).l || null;
-  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, set, laid, lk, sl.map(x => x.m)]);
-  if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst schließt sich die Auswahl jede Sekunde
+  const bot = $('#layBot'), sig = JSON.stringify([V.id, s?.name, V.stop, V.done, V.k, V.dir, can, !!V.snd, set, laid, lk, sl.map(x => x.m)]);
+  if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst geht ein Tipp beim Neuzeichnen verloren
     V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : `zu ${x.name}`);
     const tick = (f, k, t, on) => `<button class="btn tick ${on ? 'on' : ''}" data-m="${f}" data-mk="${k}" aria-pressed="${!!on}">${t}${on ? `<small>${fmtTime(on)} Uhr</small>` : ''}</button>`;
     bot.innerHTML = V.stop ? `${can ? `${tick('p', s.k, 'Pumpe gesetzt', set)}${lk == null ? '' : tick('l', lk, 'Leitung liegt', laid)}` : ''}<button class="btn go" data-n>${n ? `Weiter ${name(n)}` : 'Fertig'}</button>${V.snd ? '<button class="btn quiet" data-q>Ton aus</button>' : ''}`
-      : `<div class="row2">${s ? `<select class="input" data-k aria-label="Nächster Halt">${sl.map(x => `<option value="${x.k}" ${x.k === V.k ? 'selected' : ''}>Halt: ${x.name}</option>`).join('')}</select>` : ''}<button class="btn" data-turn>Richtung wechseln</button></div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
+      : `<div class="row2">${s ? `<button class="btn" data-stops>Halt: ${s.name}</button>` : ''}<button class="btn" data-turn>Richtung wechseln</button></div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
   }
   drawMap(r, sl, cum);
 }
@@ -112,8 +116,8 @@ function drawCount(r, sl) {
   box.innerHTML = `<span><small>Abgeworfen</small><b>${n} B</b></span><span><small>Noch an Bord</small><b>${left == null ? '?' : Math.max(0, left) + ' B'}</b></span><em>${msg}</em>`;
 }
 $('#layCnt').addEventListener('click', () => {
-  const r = route(); if (!r) return; const n = used(r);
-  const s = sheet({ title: 'Schläuche berichtigen', body: `<div class="form"><label>Abgeworfen${field('used', n)}</label><label>Noch an Bord${field('left', V.load == null ? null : Math.max(0, V.load - n))}</label></div><p class="fine">Die App zählt nach der gefahrenen Strecke, 20 m je B-Schlauch. Nach dem Nachladen hier die neue Zahl an Bord eintragen.</p>`,
+  const r = route(); if (!r || Date.now() < V.lock) return; const n = used(r);
+  const s = sheet({ title: 'Schläuche berichtigen', body: `<div class="form"><label>Abgeworfen${field('used', n)}<label>Noch an Bord${field('left', V.load == null ? null : Math.max(0, V.load - n))}</div><p class="fine">Die App zählt nach der gefahrenen Strecke, 20 m je B-Schlauch. Nach dem Nachladen hier die neue Zahl an Bord eintragen.</p>`,
     buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => {
       if (!V || V.id !== r.id) return; const q = k => int(s.body.querySelector(`[name=${k}]`)), a = q('used') ?? 0, b = q('left');
       if (a !== n) { V.cnt = Y.counter(a); V.cnt.on = true; if (V.m != null) V.cnt.from = V.m; }       // ab hier weiterzählen
@@ -143,13 +147,17 @@ function drawMap(r, sl, cum) {
   for (const s of sl) L.marker(s.ll, { interactive: false, keyboard: false, zIndexOffset: s.k === V.k ? 900 : 0, icon: icon((s.k === 'e' ? 'pe' : s.k === '0' ? 'p0' : 'pu') + (s.k === V.k ? ' tg' : ''), `<i>${s.k === 'e' ? '' : +s.k + 1}</i>`) }).addTo(lines);
 }
 $('#layBot').addEventListener('click', e => {
-  const r = route(), t = e.target.closest('[data-m]')?.dataset; if (!r) return;
+  const r = route(), t = e.target.closest('[data-m]')?.dataset; if (!r || Date.now() < V.lock) return;
   if (e.target.closest('[data-n]')) return next(r);
   if (t) { hush(); render(); return X.toggle(r, t.mk, t.m, V.at).then(() => V && render()); }
   if (e.target.closest('[data-q]')) { hush(); render(); }
+  if (e.target.closest('[data-stops]')) return pickStop(r);
   if (e.target.closest('[data-turn]')) { V.cnt = Y.counter(used(r)); V.dir = -V.dir; V.k = null; V.done = V.soon = false; check(r); render(); }
 });
-$('#layBot').addEventListener('change', e => { if (e.target.matches('[data-k]')) { V.k = e.target.value; V.soon = false; check(route()); render(); } });
+function pickStop(r) {
+  const s = sheet({ title: 'Nächster Halt', body: T.slots(r).map(x => `<button class="list ${x.k === V.k ? 'on' : ''}" data-k="${x.k}">${x.name}<small>bei ${num(x.m)} m</small></button>`).join('') });
+  s.body.addEventListener('click', e => { const k = e.target.closest('[data-k]')?.dataset.k; if (k == null || !V) return; s.close(); if (V.stop) return; V.k = k; V.soon = false; check(route()); render(); });
+}
 $('#layBack').addEventListener('click', () => { end(); X.back(); });
 window.addEventListener('resize', () => V && render());
 
