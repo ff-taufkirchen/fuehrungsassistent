@@ -278,6 +278,8 @@ const PAGE_KINDS = [[/objektinformation|allgemeine gebäudedaten/i, 'Objektinfor
   [/übersichtsplan/i, 'Übersichtsplan'], [/geschossplan/i, 'Geschossplan'], [/wasserplan/i, 'Wasserplan'],
   [/umgebungsplan/i, 'Umgebungsplan'], [/sonderplan|detailplan/i, 'Sonderplan']];
 const FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+// Geschoss aus dem Reiter, auch wenn er umbenannt ist: „Geschossplan 1. OG“ → 1. OG, „EG Halle“ → EG
+const floorOf = t => String(t || '').match(/Geschossplan (.+)/)?.[1] || String(t || '').match(FLOOR_RX)?.[0] || '';
 // Text aus PDFs säubern: Umlaute als getrenntes Trema („u¨“ oder „¨u“) zusammensetzen, Unicode vereinheitlichen,
 // führende Doppelpunkte (Spalte „:“ im Formular) entfernen
 const UML = { a: 'ä', o: 'ö', u: 'ü', A: 'Ä', O: 'Ö', U: 'Ü' };
@@ -420,6 +422,26 @@ export function planLib(body, open, filter = () => '') {
   return draw;
 }
 
+// Reiter im Plan: je Seite ein Name (leer = kein Reiter) und die Seite, mit der der Plan aufgeht
+const TAB_NAMES = ['Objektinformation', 'Übersichtsplan', 'Umgebungsplan', 'Wasserplan', 'Geschossplan KG', 'Geschossplan EG', 'Geschossplan 1. OG', 'Geschossplan 2. OG', 'Geschossplan DG', 'Sonderplan'];
+const tabName = (p, n) => (p.titles?.length ? p.titles[n - 1] || '' : 'Seite ' + n);
+function tabsForm(p) {
+  const nums = Array.from({ length: p.pages }, (_, k) => k + 1);
+  return `<fieldset class="pt-tabs"><legend>Reiter im Plan</legend>
+    <p class="hint">Name je Seite. Leer lassen, wenn die Seite keinen Reiter braucht. Zum Vergrößern das Bild antippen.</p>
+    ${nums.map(n => `<div class="pt-row"><button type="button" class="pt-img" data-prev="${n}" aria-label="Seite ${n} vergrößern"></button>
+      <label>Seite ${n}<input class="input" name="tab" list="ptNames" value="${esc(tabName(p, n))}" autocomplete="off"></label></div>`).join('')}
+    <datalist id="ptNames">${TAB_NAMES.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    <label>Startseite im Einsatz (auch Vorschaubild)<select class="input" name="start">${nums.map(n => `<option value="${n}" ${n === (p.overview || 1) ? 'selected' : ''}>Seite ${n}</option>`).join('')}</select></label></fieldset>`;
+}
+// Vorschaubilder nacheinander, damit das Formular sofort da ist
+async function tabPreviews(p, body) {
+  for (const b of body.querySelectorAll('[data-prev]')) {
+    if (!body.isConnected) return;
+    try { const c = await renderPage(p, +b.dataset.prev, 900); b.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.7)}" alt="">`; } catch { b.textContent = '–'; }
+  }
+}
+
 function editPlan(id, after) {
   const p = plans().find(x => x.id === id); if (!p) return;
   if (!canEdit()) return;
@@ -438,8 +460,9 @@ function editPlan(id, after) {
     </div>
     <label>Zufahrt / Aufstellflächen<input class="input" name="zufahrt" value="${esc(i.zufahrt || '')}"></label>
     <label>Ansprechpartner<input class="input" name="kontakt" value="${esc(i.kontakt || '')}"></label>
-    <label>Hinweise (Gefahren, Besonderheiten)<textarea class="input" name="notiz" rows="2">${esc(i.notiz || '')}</textarea></label>`;
+    <label>Hinweise (Gefahren, Besonderheiten)<textarea class="input" name="notiz" rows="2">${esc(i.notiz || '')}</textarea></label>${p.pages > 1 ? tabsForm(p) : ''}`;
   let ll = p.ll || null;
+  body.addEventListener('click', ev => { ev.target.closest('.pt-img')?.closest('.pt-row').classList.toggle('big'); });
   const pos = body.querySelector('[data-pos]');
   body.querySelector('[name=typ]').addEventListener('change', ev => { body.querySelector('[data-gas]').hidden = ev.target.value !== 'gas'; });
   body.addEventListener('click', async ev => {
@@ -463,10 +486,16 @@ function editPlan(id, after) {
       Object.assign(p, { typ: d.get('typ') === 'gas' ? 'gas' : 'fwp', trig: String(d.get('trig') || '').trim() || 'Gas',
         name: cleanText(d.get('name')) || p.name, nr: cleanText(d.get('nr')), adresse: cleanText(d.get('adresse')), ll,
         info: { bma: d.get('bma').trim(), fsd: d.get('fsd').trim(), zufahrt: d.get('zufahrt').trim(), kontakt: d.get('kontakt').trim(), notiz: d.get('notiz').trim() } });
+      if (p.pages > 1) {
+        const start = +d.get('start') || 1;
+        p.titles = d.getAll('tab').map(cleanText);
+        if (start !== (p.overview || 1)) { p.overview = start; p.thumb = (await renderPage(p, start, 360)).toDataURL('image/jpeg', 0.75); }
+      }
       if (p.cloud || p.pending) await savePlanShared(p, 'meta'); else await savePlan(p);
       after?.();
     } },
   ] });
+  if (p.pages > 1) tabPreviews(p, body);
 }
 
 // Sicherung (Verwaltung › Technik): eine Datei mit allen Plänen (Kopf als JSON + PDF-Daten, nicht verschlüsselt)
@@ -513,7 +542,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
         : S.e ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? 'Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan.' : 'Noch nicht eingemessen. Das geht in der Verwaltung.'}</span></div>` : ''}
-    ${p.titles?.length > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join('')}</div>` : ''}
+    ${p.titles?.length > 1 && p.titles.some(Boolean) ? `<div class="pv-tabs">${p.titles.map((t, k) => (t ? `<button data-pg="${k + 1}">${esc(t)}</button>` : '')).join('')}</div>` : ''}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join('')}</div>` : ''}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
   document.body.append(v);
@@ -616,15 +645,15 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
     if (a === 'prev' && page > 1) { page--; show(); }
     if (a === 'next' && page < p.pages) { page++; show(); }
     if (a === 'floor') {
-      // aktuelle Seite, wenn sie ein Plan ist – sonst der Übersichtsplan
-      const t = p.titles?.[page - 1] || '', pg = /Geschoss|Übersicht|Sonder|Seite/.test(t) ? page : (p.overview || page);
+      // aktuelle Seite, außer sie ist kein Gebäudeplan (Textseite, Wasser-/Umgebungsplan) – dann die Startseite
+      const t = p.titles?.[page - 1] || '', pg = /objektinfo|wasserplan|umgebungsplan/i.test(t) ? (p.overview || page) : page;
       toast('Plan wird vorbereitet…');
       try {
         const doc = await openDoc(p), pdfPage = await doc.getPage(pg), vp = pdfPage.getViewport({ scale: 1 });
         const txt = (await pdfPage.getTextContent()).items.map(i => i.str).join(' ');
         const m = txt.match(/(?:M|Maßstab|Massstab)\.?\s*1\s*:\s*(\d{2,4})/i) || txt.match(/\b1\s*:\s*(50|100|200|250|500|1000)\b/);
         const c = await renderPage(p, pg, 2000);
-        const floorName = (p.titles?.[pg - 1] || '').match(/Geschossplan (.+)/)?.[1] || '';
+        const floorName = floorOf(p.titles?.[pg - 1]);
         window.dispatchEvent(new CustomEvent('lk:floorbg', { detail: { src: c.toDataURL('image/jpeg', 0.72), wPt: vp.width, hPt: vp.height,
           name: `${p.name} – ${p.titles?.[pg - 1] || 'Seite ' + pg}`, plan: p.id, page: pg, scale: m ? +m[1] : null, floorName } }));
         v.remove();
