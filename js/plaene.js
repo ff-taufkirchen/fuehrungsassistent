@@ -392,11 +392,9 @@ export function planLib(body, open, filter = () => '') {
     if (at) list.sort((a, b) => (a.ll ? distM(at, a.ll) : 1e9) - (b.ll ? distM(at, b.ll) : 1e9));
     const empty = !ed
       ? `<p class="hint">${!cl || rights().all ? 'Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
-      : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? 'Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline.' : 'Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets.'}</p>`;
+      : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? 'Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline.' : 'Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Auf andere Tablets kommen sie über eine Sicherung (Bereich Technik).'}</p>`;
     body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
-        <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        <button class="btn" data-a="export" ${plans().length ? '' : 'disabled'}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ''}
+        <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button></div>` : ''}
       <div class="plan-list">${list.map(p => {
         const d = at && p.ll ? distM(at, p.ll) : null;
         const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>nur auf diesem Gerät</em>' : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ''}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
@@ -411,13 +409,11 @@ export function planLib(body, open, filter = () => '') {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'sync') { syncPlans().then(() => syncErr && toast(syncErr, 5000)); return; }
     if (a === 'up') return uploadLocal();
-    if (a === 'add' || a === 'import') {
-      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = a === 'add';
-      inp.accept = a === 'add' ? 'application/pdf,.pdf,image/*' : '.lkplaene,application/octet-stream';
-      inp.onchange = async () => { if (!inp.files.length) return; toast('Wird geladen…'); if (a === 'add') await addFiles([...inp.files]); else await importBundle(inp.files[0]); draw(); };
+    if (a === 'add') {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'application/pdf,.pdf,image/*';
+      inp.onchange = async () => { if (!inp.files.length) return; toast('Wird geladen…'); await addFiles([...inp.files]); draw(); };
       inp.click(); return;
     }
-    if (a === 'export') return exportBundle();
     const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) return editPlan(ed, draw);
     const id = e.target.closest('[data-id]')?.dataset.id; if (id) open(id);
   });
@@ -474,8 +470,8 @@ function editPlan(id, after) {
   ] });
 }
 
-// Weitergabe an andere Tablets: eine Datei mit allen Plänen (Kopf als JSON + PDF-Daten)
-async function exportBundle() {
+// Sicherung (Verwaltung › Technik): eine Datei mit allen Plänen (Kopf als JSON + PDF-Daten, nicht verschlüsselt)
+export async function exportBundle() {
   const list = plans(); if (!list.length) return;
   toast('Datei wird erstellt…');
   const head = list.map(p => ({ ...metaOf(p), bytes: p.file.size, type: p.file.type }));
@@ -484,10 +480,10 @@ async function exportBundle() {
   const blob = new Blob([new TextEncoder().encode('LKPL'), len, hb, ...list.map(p => p.file)], { type: 'application/octet-stream' });
   await shareOrDownload(blob, `Feuerwehrplaene_${new Date().toISOString().slice(0, 10)}.lkplaene`);
 }
-async function importBundle(f) {
+export async function importBundle(f) {
   try {
     const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf);
-    if (new TextDecoder().decode(u8.slice(0, 4)) !== 'LKPL') throw new Error('Keine Pläne-Datei');
+    if (new TextDecoder().decode(u8.slice(0, 4)) !== 'LKPL') throw new Error('keine Sicherung der Pläne');
     const hl = new DataView(buf).getUint32(4), head = JSON.parse(new TextDecoder().decode(u8.slice(8, 8 + hl)));
     let off = 8 + hl, n = 0;
     for (const m of head.plans) {
@@ -502,7 +498,7 @@ async function importBundle(f) {
     await loadPlans();
     if (n && cloudOn()) syncPlans();
     toast(n ? `${n} ${n === 1 ? 'Plan' : 'Pläne'} übernommen` : 'Alle Pläne waren schon vorhanden', 3500);
-  } catch (err) { toast('Pläne-Datei konnte nicht gelesen werden: ' + err.message, 4500); }
+  } catch (err) { toast('Sicherung konnte nicht gelesen werden: ' + err.message, 4500); }
 }
 
 // ---------------------------------------------------------------- Betrachter
