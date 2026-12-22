@@ -1,0 +1,37 @@
+# Prüft jeden Pull Request: Tests, Codefehler (ESLint) und das SQL gegen eine leere Datenbank.
+# Greift nicht auf Supabase zu und braucht keine Secrets.
+name: Prüfung
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'pruefung-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  pruefung:
+    name: Tests, ESLint, SQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: test }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB: postgresql://postgres:test@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tests
+        run: node --test tools/test-*.mjs
+      - name: ESLint
+        run: npx --yes eslint@10.1.0 .
+      - name: SQL zweimal einspielen, Rechte prüfen
+        run: |
+          node tools/extract-sql.mjs > /tmp/app.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f tools/pruefung/supabase-ersatz.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f /tmp/app.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f /tmp/app.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f tools/pruefung/rechte.sql

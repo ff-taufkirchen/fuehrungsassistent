@@ -286,7 +286,8 @@ async function alarmEinsatz(r0, at, auto, claim) {
   const t0 = new Date(at || Date.now());
   const e = createEinsatz({ title: alarmTitle(r) || 'FE2-Alarm ' + t0.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), ort: [r.strasse, r.ort].filter(Boolean).join(', '), stichwort: r.stichwort || '', level: newLevel() });
   e.created = Math.min(e.created, t0.getTime());
-  applyFax(e, r, 'FE2-Alarm');
+  try { applyFax(e, r, 'FE2-Alarm'); }
+  catch (err) { deleteEinsatz(e.id); throw err; }   // Speicher voll: nichts Halbes stehen lassen, der Alarm geht an die anderen Tablets zurück
   if (S.e) showHome();
   openEinsatz(e.id, true);
   if (mode === 'new') await startForUnit(S.e);
@@ -792,7 +793,7 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '117';
+export const APP_VERSION = '119';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
