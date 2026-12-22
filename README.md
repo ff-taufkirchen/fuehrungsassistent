@@ -16,7 +16,10 @@ PWA fürs iPad zum Erstellen von Lagekarten im Einsatz.
 - **Förderstrecke (eigene App):** `foerderstrecke/` plant lange Schlauchstrecken: Strecke auf der Karte zeichnen, Höhenprofil, Pumpenstandorte und Material nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, offline nutzbar. Fahrzeuge zuteilen (gleichbedeutend mit dem Abschnitt „Wasserförderung“ im FA), Aufbau abhaken, Ansicht „Meine Pumpe“ für den Maschinisten, Navi fürs Schlauchverlegen mit Restmetern und Stopp-Meldung per GPS, Abgleich mit der Beladung. Gleiche Konten und Verschlüsselung; Strecken eines laufenden Einsatzes zeigt die Lagekarte an (`js/foerder.js`). Höhendaten: DGM1 der Bayerischen Vermessungsverwaltung (www.geodaten.bayern.de, CC BY 4.0), mit `tools/build-dem.py` auf 10 m gemittelt. Die Strecke folgt Straßen und Wegen aus dem ATKIS Basis-DLM (gleiche Quelle und Lizenz, `tools/build-wege.py`). Bei Änderungen dort `VERSION` in `foerderstrecke/sw.js` erhöhen, auch wenn sich eine mitbenutzte Datei aus `js/` ändert. Tests: `node --test tools/test-foerderstrecke.mjs tools/test-wege.mjs tools/test-team.mjs tools/test-lay.mjs`.
 - **Ältere Browser:** `js/boot.js` lädt auf Geräten mit Chrome/WebView < 85 (z. B. Android-Großbildschirme) statt `js/app.js` das übersetzte Paket `js/app.legacy.js`. Es wird mit `sh tools/build-legacy.sh` gebaut und nach jedem Push auf main automatisch per GitHub Action aktualisiert – nicht von Hand ändern. Texterkennung (Alarmfax-Foto) läuft dort nicht.
 
-**Tests:** `node --test tools/test-*.mjs` (Förderstrecke, Abgleich zwischen den Tablets, FE2-Alarme, Offline-Dateiliste).
+**Tests:** `node --test tools/test-*.mjs` (Förderstrecke, Abgleich zwischen den Tablets, FE2-Alarme, Offline-Dateiliste, Versionsnummern).
 
 Kein Build-Schritt nötig: Der Ordner wird direkt über GitHub Pages ausgeliefert.
-Bei Änderungen an der App `VERSION` in `sw.js` erhöhen, damit installierte Geräte aktualisieren.
+
+**Versionsnummern:** Angezeigt wird zum Beispiel „2.1.0 (121)“. Beides steht in `js/neues.js` (Förderstrecke: `foerderstrecke/js/neues.js`).
+- Die Nummer in Klammern (`BUILD`) bei jeder Änderung um 1 erhöhen, ebenso `VERSION` in `sw.js`. Nur daran erkennen installierte Geräte ein Update.
+- Für die Mannschaft einen Eintrag oben in `NEUES` ergänzen: 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben. Ändert sich für die Mannschaft nichts, bleibt es beim bisherigen Eintrag und nur `BUILD` steigt.

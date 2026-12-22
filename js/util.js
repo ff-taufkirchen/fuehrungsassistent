@@ -83,6 +83,14 @@ export function sheet({ title, body = '', buttons = [], onOpen, wide = false }) 
   return api;
 }
 
+// „Was ist neu“: gelesen gilt je Gerät. Eine reine Fehlerbehebung (3. Stelle) wird nicht als neu markiert.
+const mainVer = v => v.split('.').slice(0, 2).join('.');
+export function newsUnread(key, list) { try { return localStorage.getItem(key) !== mainVer(list[0].v); } catch { return false; } }
+export function newsDlg(key, list) {
+  try { localStorage.setItem(key, mainVer(list[0].v)); } catch { /* bleibt als neu markiert */ }
+  return sheet({ title: 'Was ist neu', body: list.map(n => `<h4>Version ${esc(n.v)} <small>vom ${esc(n.d)}</small></h4><ul class="news">${n.t.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`).join('') });
+}
+
 export function confirmDlg(msg, okLabel = 'OK', danger = false) {
   return new Promise(res => {
     const s = sheet({

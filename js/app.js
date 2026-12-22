@@ -18,7 +18,10 @@ import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRe
 import { connect as syncConnect, disconnect as syncDisconnect, setupDlg, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
-import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid } from './util.js';
+import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
+import { APP_VERSION, NEUES } from './neues.js';
+const NEWS_KEY = 'lk:neues';
+const showNews = () => { newsDlg(NEWS_KEY, NEUES); $('#newsLink .badge')?.remove(); };
 // Formulare werden nie abgeschickt (Enter in Feldern darf die Seite nicht neu laden)
 document.addEventListener('submit', e => e.preventDefault(), true);
 
@@ -659,6 +662,7 @@ function settingsDlg(inE) {
     <h4 class="list-head">Hilfe und App</h4>
     <div class="list">
       <button class="list-btn" data-a="help">Kurzanleitung</button>
+      <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
       <div data-fbslot></div>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
@@ -681,6 +685,7 @@ function settingsDlg(inE) {
     if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
     if (a === 'json') exportJSON(S.e);
     if (a === 'help') help();
+    if (a === 'news') showNews();
     if (a === 'dsgvo') privacy();
     if (a === 'doku') withDoku(ed => ed.settings());
     if (a === 'upd') hardUpdate();
@@ -793,7 +798,6 @@ window.addEventListener('beforeunload', () => { if (S.e) persist(); });
 // Service Worker: bei jedem Öffnen und Zurückkehren in die App nach Updates suchen;
 // auf der Startseite übernimmt die neue Version sofort, im Einsatz erst nach Freigabe
 
-export const APP_VERSION = '119';
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -837,7 +841,8 @@ async function hardUpdate() {
   } catch {}
   location.reload();
 }
-$('.home-foot').insertAdjacentHTML('beforeend', ` · Version ${APP_VERSION} · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$('.home-foot').insertAdjacentHTML('beforeend', ` · Version ${APP_VERSION} · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$('#newsLink').addEventListener('click', e => { e.preventDefault(); showNews(); });
 $('#hardUpdate').addEventListener('click', e => { e.preventDefault(); hardUpdate(); });
 $('.home-foot').insertAdjacentHTML('beforeend', ' · <a href="#" id="fbLink">Fehler melden / Idee</a>');
 $('#fbLink').addEventListener('click', e => { e.preventDefault(); feedbackDlg(); });

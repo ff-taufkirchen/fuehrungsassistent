@@ -1,0 +1,19 @@
+// Version und „Was ist neu“ des Führungsassistenten.
+// BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
+// NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
+// Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
+export const BUILD = 120;
+export const NEUES = [
+  { v: '2.0.0', d: '22.12.2026', t: [
+    'Neue Versionsnummern: Die erste Stelle steht für einen großen Umbau, die zweite für eine neue Funktion, die dritte für behobene Fehler.',
+    'Diese Liste „Was ist neu“ zeigt ab jetzt, was sich geändert hat.',
+    'Lagekarte: Ein gezeichneter Bereich lässt sich direkt einem Einsatzabschnitt zuordnen (Stufe „Große Lage“). Fahrzeuge ohne Abschnitt, die darin stehen, kommen automatisch dazu.',
+    'Förderstrecken aus der eigenen App erscheinen im Einsatz auf der Lagekarte.',
+    'Feuerwehrpläne liegen zentral bei der Einheit. Der Gasschieberplan öffnet sich bei Gaseinsätzen von selbst.',
+    'Rettungstreffpunkte im Wald stehen als grüne Schilder auf der Karte.',
+    'Anmeldung mit eigenem Benutzerkonto.',
+    'Navigation öffnet direkt Google Maps, doppelte Knöpfe sind entfernt.',
+    'Behoben: Beim Abgleich zwischen Tablets und bei der Übernahme von Alarmen konnten Daten verloren gehen.',
+  ] },
+];
+export const APP_VERSION = `${NEUES[0].v} (${BUILD})`;

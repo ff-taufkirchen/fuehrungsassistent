@@ -72,7 +72,7 @@ Heißen die Parameter in der Adresse anders (z. B. `keyword` statt `stichwort`),
 ## 2. Was Simon einmalig einrichtet
 
 ### 2.1 App aktualisieren
-Auf dem iPad die App öffnen. Sie sollte unten **Version 63** zeigen, sonst auf „App aktualisieren“ tippen.
+Auf dem iPad die App öffnen. Unten steht die Version, zum Beispiel „2.0.0 (120)“. Die Zahl in Klammern muss mindestens **63** sein, sonst auf „App aktualisieren“ tippen.
 
 ### 2.2 SQL ausführen
 1. In der App **⋯ → Supabase-Verbindung einrichten → SQL kopieren**.
