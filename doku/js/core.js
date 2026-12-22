@@ -1,4 +1,4 @@
-// Grundlagen: Hilfsfunktionen, IndexedDB, Verschlüsselung (AES-GCM, Schlüssel per PIN geschützt)
+// Grundlagen: Hilfsfunktionen, IndexedDB, Verschlüsselung (AES-GCM, Schlüssel an das Gerät gebunden)
 (function () {
   const C = window.ED = {};
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -44,15 +44,12 @@
   };
 
   /* ---------- Schlüssel ----------
-     Jeder Einsatz hat einen eigenen Datenschlüssel (AES-256). Er ist zweifach abgelegt:
-     - kd: mit dem Geräteschlüssel (nicht exportierbar, an dieses iPad gebunden). Solange ein Einsatz
-           läuft oder auf den Upload wartet – so geht alles ohne PIN.
-     - kp: mit dem öffentlichen Schlüssel der Feuerwehr-PIN (RSA). Nach dem Upload wird kd gelöscht;
-           danach lässt sich der Einsatz nur noch mit PIN öffnen. */
-  const ITER = 600000, RSA = { name: 'RSA-OAEP', hash: 'SHA-256' }, AES = { name: 'AES-GCM', length: 256 };
-  let PRIV = null; const cache = new Map();
-  C.unlocked = () => !!PRIV;
-  C.lock = () => { PRIV = null; for (const [id, v] of cache) if (v.viaPin) cache.delete(id); };
+     Jeder Einsatz hat einen eigenen Datenschlüssel (AES-256), abgelegt als kd: verschlüsselt mit dem
+     Geräteschlüssel (nicht exportierbar, an dieses iPad gebunden).
+     Altbestand: Früher gab es eine PIN. Hochgeladene Einsätze hatten danach kein kd mehr, sondern nur noch
+     kp (Schlüssel im „vault“, mit der PIN verschlüsselt). unlockOld() stellt sie einmalig auf kd um. */
+  const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' }, AES = { name: 'AES-GCM', length: 256 };
+  const cache = new Map();
   async function devKey() {
     let k = await DB.get('kv', 'devkey');
     if (!k) { k = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']); await DB.put('kv', k, 'devkey'); }
@@ -62,61 +59,37 @@
     const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, AES, false, ['wrapKey', 'unwrapKey']);
   }
-  C.hasVault = async () => !!(await DB.get('kv', 'vault'));
-  async function storeVault(pin, priv, pub) {
-    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const wrapped = await crypto.subtle.wrapKey('pkcs8', priv, await kek(pin, salt, ITER), { name: 'AES-GCM', iv });
-    await DB.put('kv', { salt, iv, wrapped, pub, iter: ITER, fails: 0 }, 'vault');
-  }
-  C.createVault = async pin => {
-    const kp = await crypto.subtle.generateKey({ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['wrapKey', 'unwrapKey']);
-    await storeVault(pin, kp.privateKey, kp.publicKey);
-    PRIV = kp.privateKey; return true;
-  };
-  async function unwrapPriv(pin, extractable) {
+  const wrapDek = async dek => { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, ct: await crypto.subtle.wrapKey('raw', dek, await devKey(), { name: 'AES-GCM', iv }) }; };
+  // Alte PIN einmal eingeben: alle damit versiegelten Einsätze auf den Geräteschlüssel umstellen
+  C.unlockOld = async pin => {
     const v = await DB.get('kv', 'vault');
-    return crypto.subtle.unwrapKey('pkcs8', v.wrapped, await kek(pin, v.salt, v.iter), { name: 'AES-GCM', iv: v.iv }, RSA, extractable, ['unwrapKey']);
-  }
-  C.unlock = async pin => {
-    const v = await DB.get('kv', 'vault');
+    if (!v) throw new Error('Der Schlüssel zu diesem Einsatz fehlt auf diesem iPad.');
     if (v.until && Date.now() < v.until) throw Object.assign(new Error('wait'), { wait: v.until - Date.now() });
-    try {
-      PRIV = await unwrapPriv(pin, false);
-      if (v.fails) { v.fails = 0; delete v.until; await DB.put('kv', v, 'vault'); }
-      return true;
-    } catch (e) {
+    let priv;
+    try { priv = await crypto.subtle.unwrapKey('pkcs8', v.wrapped, await kek(pin, v.salt, v.iter), { name: 'AES-GCM', iv: v.iv }, RSA, false, ['unwrapKey']); }
+    catch (e) {
       v.fails = (v.fails || 0) + 1;
       if (v.fails >= 5) v.until = Date.now() + Math.min(30 * 60e3, 30e3 * 2 ** (v.fails - 5));
       await DB.put('kv', v, 'vault');
       throw Object.assign(new Error('pin'), { fails: v.fails, wait: v.until ? v.until - Date.now() : 0 });
     }
-  };
-  C.changePin = async (oldPin, newPin) => { const v = await DB.get('kv', 'vault'); await storeVault(newPin, await unwrapPriv(oldPin, true), v.pub); };
-  // PIN vergessen: neue PIN, laufende/wartende Einsätze bleiben, bereits hochgeladene werden entfernt
-  C.resetPin = async newPin => {
-    const kp = await crypto.subtle.generateKey({ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['wrapKey', 'unwrapKey']);
-    const dk = await devKey();
-    for (const r of await DB.all('einsaetze')) {
-      if (!r.kd) { await C.Repo.deleteEinsatz(r.id); continue; }
-      const dek = await crypto.subtle.unwrapKey('raw', r.kd.ct, dk, { name: 'AES-GCM', iv: r.kd.iv }, AES, true, ['encrypt', 'decrypt']);
-      r.kp = await crypto.subtle.wrapKey('raw', dek, kp.publicKey, RSA); await DB.put('einsaetze', r);
+    for (const r of await DB.all('einsaetze')) if (!r.kd) {
+      r.kd = await wrapDek(await crypto.subtle.unwrapKey('raw', r.kp, priv, RSA, AES, true, ['encrypt', 'decrypt']));
+      await DB.put('einsaetze', r);
     }
-    await storeVault(newPin, kp.privateKey, kp.publicKey); PRIV = kp.privateKey;
+    await C.dropVault();
   };
+  // Der alte PIN-Schlüssel wird nur aufgehoben, solange ihn noch ein versiegelter Einsatz braucht
+  C.dropVault = async () => { if ((await DB.all('einsaetze')).every(r => r.kd)) await DB.del('kv', 'vault'); };
   async function keyOf(r) {
-    const c = cache.get(r.id); if (c) return c.key;
-    let key, viaPin = false;
-    if (r.kd) key = await crypto.subtle.unwrapKey('raw', r.kd.ct, await devKey(), { name: 'AES-GCM', iv: r.kd.iv }, AES, false, ['encrypt', 'decrypt']);
-    else if (PRIV) { key = await crypto.subtle.unwrapKey('raw', r.kp, PRIV, RSA, AES, false, ['encrypt', 'decrypt']); viaPin = true; }
-    else throw Object.assign(new Error('locked'), { locked: true });
-    cache.set(r.id, { key, viaPin }); return key;
+    const c = cache.get(r.id); if (c) return c;
+    if (!r.kd) throw Object.assign(new Error('locked'), { locked: true });
+    const key = await crypto.subtle.unwrapKey('raw', r.kd.ct, await devKey(), { name: 'AES-GCM', iv: r.kd.iv }, AES, false, ['encrypt', 'decrypt']);
+    cache.set(r.id, key); return key;
   }
-  const open1 = r => !!(r.kd || PRIV || cache.has(r.id));
   async function newEinsatzKeys(id) {
-    const dek = await crypto.subtle.generateKey(AES, true, ['encrypt', 'decrypt']), iv = crypto.getRandomValues(new Uint8Array(12));
-    const kd = { iv, ct: await crypto.subtle.wrapKey('raw', dek, await devKey(), { name: 'AES-GCM', iv }) };
-    const kp = await crypto.subtle.wrapKey('raw', dek, (await DB.get('kv', 'vault')).pub, RSA);
-    cache.set(id, { key: dek, viaPin: false }); return { kd, kp };
+    const dek = await crypto.subtle.generateKey(AES, true, ['encrypt', 'decrypt']), kd = await wrapDek(dek);
+    cache.set(id, dek); return { kd };
   }
   async function sealWith(key, buf) { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, ct: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf) }; }
   const openWith = (key, s) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: s.iv }, key, s.ct);
@@ -125,18 +98,18 @@
   const sealBlob = async (k, b) => ({ ...(await sealWith(k, await b.arrayBuffer())), type: b.type });
   const openBlob = async (k, s) => new Blob([await openWith(k, s)], { type: s.type || 'image/jpeg' });
   const keyFor = async eid => { const r = await DB.get('einsaetze', eid); if (!r) throw new Error('Einsatz fehlt'); return keyOf(r); };
-  // Anmeldedaten (OneDrive) mit dem Geräteschlüssel – Upload klappt ohne PIN
+  // Anmeldedaten (OneDrive) mit dem Geräteschlüssel
   C.seal = async o => sealWith(await devKey(), enc.encode(JSON.stringify(o)));
   C.unseal = async s => JSON.parse(dec.decode(await openWith(await devKey(), s)));
 
   /* ---------- Verschlüsselte Datensätze ----------
-     Einsatz: {id, start, status, uebung, kd, kp, s}   (Beginn/Status unverschlüsselt für die Übersicht)
+     Einsatz: {id, start, status, uebung, kd, s}   (Beginn/Status unverschlüsselt für die Übersicht)
      Foto:    {id, einsatzId, nr, m, t, b}   Notiz: {id, einsatzId, s} */
   const PLAIN = ['start', 'status', 'uebung'];
   C.Repo = {
     async einsaetze() {
       return Promise.all((await DB.all('einsaetze')).map(async r => {
-        const base = { id: r.id, start: r.start, status: r.status, uebung: !!r.uebung, locked: !open1(r) };
+        const base = { id: r.id, start: r.start, status: r.status, uebung: !!r.uebung, locked: !r.kd };
         if (base.locked) return base;
         try { return { ...(await openObj(await keyOf(r), r.s)), ...base }; } catch (e) { return { ...base, locked: true }; }
       }));
@@ -149,8 +122,6 @@
       delete rest.locked;
       r.s = await sealObj(await keyOf(r), rest); await DB.put('einsaetze', r);
     },
-    // Nach dem Upload: Gerätezugang entfernen – danach nur noch mit PIN lesbar
-    async sealAway(id) { const r = await DB.get('einsaetze', id); if (r && r.kd) { delete r.kd; await DB.put('einsaetze', r); const c = cache.get(id); if (c && !PRIV) cache.delete(id); } },
     async fotos(eid) { const k = await keyFor(eid); return (await Promise.all((await DB.byE('fotos', eid)).map(async r => ({ id: r.id, einsatzId: eid, nr: r.nr, ...(await openObj(k, r.m)) })))).sort((a, b) => a.nr - b.nr); },
     async addFoto(eid, nr, ts, full, thumb, tag = '', kommentar = '') { const k = await keyFor(eid), id = C.uid(); await DB.put('fotos', { id, einsatzId: eid, nr, m: await sealObj(k, { ts, kommentar, tag }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) }); return id; },
     async saveFotoMeta(f) { const r = await DB.get('fotos', f.id); r.m = await sealObj(await keyFor(r.einsatzId), { ts: f.ts, kommentar: f.kommentar, tag: f.tag || '' }); await DB.put('fotos', r); },

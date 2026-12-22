@@ -339,7 +339,7 @@ function openDoku() {
 }
 
 // Doku-Funktionen aus der Lagekarte heraus aufrufen (Einstellungen, Abschließen, ZIP).
-// Die Doku meldet sich über Lagekarte.dokuReady(), sobald sie entsperrt ist.
+// Die Doku meldet sich über Lagekarte.dokuReady(), sobald sie geladen ist.
 let dokuWait = [];
 async function withDoku(fn) {
   if (!S.e) return;
@@ -347,7 +347,7 @@ async function withDoku(fn) {
   const get = () => $('#dokuView iframe')?.contentWindow?.EDEmbed;
   if (!get()) await new Promise(r => { dokuWait.push(r); setTimeout(r, 12000); });
   const ed = get();
-  if (!ed) { toast('Bitte zuerst die Dokumentation mit der PIN entsperren (bzw. beim ersten Mal eine PIN festlegen) – danach noch einmal versuchen.', 6000); return; }
+  if (!ed) { toast('Die Dokumentation ist noch nicht bereit. Bitte gleich noch einmal versuchen.', 6000); return; }
   return fn(ed);
 }
 // „Einsatz abschließen“ läuft über die Doku: dort Abschlussdaten, Tagebuch-PDF (mit Lagekarte & Co.) und OneDrive-Upload
@@ -645,7 +645,7 @@ function settingsDlg(inE) {
     <h4 class="list-head">${E1 ? 'Dieser Einsatz' : 'Einsätze'}</h4>
     <div class="list">
       ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
-      <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
+      <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>

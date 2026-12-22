@@ -18,8 +18,8 @@
   // H2S und Ex bitte mit den Einstellungen des eigenen Geräts füllen.
   const GASE = [{ k: 'o2', n: 'O2', u: 'Vol-%' }, { k: 'co', n: 'CO', u: 'ppm' }, { k: 'h2s', n: 'H2S', u: 'ppm' }, { k: 'ex', n: 'Ex', u: '%UEG' }];
   const DEF_LIM = { o2min: 19, o2max: 23, coA1: 20, coA2: 200, h2sA1: null, h2sA2: null, exA1: null, exA2: null };
-  let st = { fahrzeug: '', tenant: '', clientId: '', folder: '', lockMin: 5, keepDays: 0, lim: { ...DEF_LIM }, messGeraet: '', messNr: '' };
-  let logoImg = null, view = { name: 'home' }, cur = null, urls = [], pending = null, hiddenAt = 0, busy = {};
+  let st = { fahrzeug: '', tenant: '', clientId: '', folder: '', keepDays: 0, lim: { ...DEF_LIM }, messGeraet: '', messNr: '' };
+  let logoImg = null, view = { name: 'home' }, cur = null, urls = [], pending = null, busy = {};
 
   const cfg = () => ({ tenant: st.tenant || CFG.tenant, clientId: st.clientId || CFG.clientId, folder: st.folder || CFG.folder || 'Einsatzdoku' });
   const toast = (t, ms = 3800) => { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); };
@@ -49,97 +49,47 @@
   const statusPill0 = e => e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
 
   /* ---------- Einstellungen laden (nicht vertraulich, unverschlüsselt) ---------- */
-  async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
+  async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; delete s.lockMin; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
   async function saveSettings() { if (LK && LK.setVehicle && st.fahrzeug) LK.setVehicle(st.fahrzeug); await DB.put('kv', st, 'settings'); Cloud.configure(cfg()); }
   async function loadLogo() {
     if (logoImg) return;
     const i = new Image(); i.src = LOGO; try { await i.decode(); logoImg = i; } catch (e) {}
   }
 
-  /* ---------- Sperre ---------- */
-  async function showLock() {
-    stopViews();
-    $('#appwrap').hidden = true; $('#lock').hidden = false;
-    $('#ltitle').textContent = 'Willkommen';
-    $('#ltext').textContent = 'Lege eine 4-stellige PIN fest. Im Einsatz brauchst du sie nicht – nur für die Einstellungen und für Einsätze, die schon in OneDrive liegen.';
-    $('#pin2').hidden = false; $('#lreset').hidden = true; $('#lok').textContent = 'PIN festlegen';
-    $('#pin').value = ''; $('#pin2').value = ''; $('#lerr').textContent = ''; $('#pin').focus();
-  }
-  let unlocking = false;
-  async function doUnlock() {
-    if (unlocking) return; unlocking = true;
-    try { await doUnlock2(); } finally { unlocking = false; }
-  }
-  async function doUnlock2() {
-    const pin = $('#pin').value.trim(), err = $('#lerr'), btn = $('#lok');
-    if (!/^\d{4}$/.test(pin)) { err.textContent = 'Bitte eine 4-stellige PIN eingeben.'; return; }
-    btn.disabled = true; err.textContent = 'Einen Moment …';
-    try {
-      if (pin !== $('#pin2').value.trim()) { err.textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
-      await C.createVault(pin); C.lock();
-      try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
-      err.textContent = ''; $('#lock').hidden = true; $('#appwrap').hidden = false;
-      await startApp();
-    } catch (e) {
-      $('#pin').value = '';
-      err.textContent = e.wait ? `Zu viele Fehlversuche. Bitte ${Math.ceil(e.wait / 60000)} Min. warten.` : e.message === 'pin' ? `Falsche PIN (${e.fails}. Versuch).` : 'Fehler: ' + e.message;
-    } finally { btn.disabled = false; }
-  }
-  $('#lok').onclick = doUnlock;
-  $('#pin').addEventListener('keydown', ev => { if (ev.key === 'Enter') { if (!$('#pin2').hidden) $('#pin2').focus(); else doUnlock(); } });
-  $('#pin').addEventListener('input', () => { if (!$('#pin2').hidden && $('#pin').value.length === 4) $('#pin2').focus(); });
-  $('#pin2').addEventListener('input', () => { if ($('#pin2').value.length === 4) doUnlock(); });
-  $('#pin2').addEventListener('keydown', ev => { if (ev.key === 'Enter') doUnlock(); });
-  $('#lreset').onclick = async () => {
-    if (!(await ask('Alle Daten auf diesem iPad löschen?', 'Alles löschen', 'Nicht hochgeladene Einsätze gehen verloren. Danach legst du eine neue PIN fest.'))) return;
-    await DB.wipe(); localStorage.clear(); location.reload();
-  };
-  // PIN nur bei Bedarf: Einstellungen, bereits hochgeladene Einsätze, Löschen
-  function requirePin(why) {
-    if (C.unlocked()) return Promise.resolve(true);
+  /* ---------- Altbestand mit PIN ----------
+     Bis Version 2.3 wurden hochgeladene Einsätze mit einer PIN versiegelt. Wer noch so einen Einsatz auf dem
+     iPad hat, gibt die alte PIN einmal ein – danach braucht er sie nie wieder. */
+  function openOld(id) {
     return new Promise(res => {
-      let done = false; const fin = v => { if (!done) { done = true; res(v); } };
-      const m = modal(`<h2>PIN eingeben</h2><p class="m0 mut">${esc(why)}</p>
-        <input type="password" id="rp" inputmode="numeric" maxlength="4" autocomplete="off" class="pinin" aria-label="PIN">
+      let ok = false;
+      const m = modal(`<h2>Einmal die alte PIN eingeben</h2><p class="m0 mut">Dieser Einsatz wurde noch mit der früheren PIN gesperrt. Nach der Eingabe sind alle Einsätze auf diesem iPad ohne PIN offen.</p>
+        <input type="password" id="rp" inputmode="numeric" maxlength="4" autocomplete="off" class="pinin" aria-label="Alte PIN">
         <div class="status err" id="rpe"></div>
-        <div class="row between"><button class="btn g sm" id="rpf">PIN vergessen?</button><span class="row"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="rpok">Entsperren</button></span></div>`);
-      const inp = m.querySelector('#rp'), er = m.querySelector('#rpe');
+        <div class="row between"><button class="btn g sm" id="rpd">PIN vergessen: vom iPad löschen</button><span class="row"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="rpok">Öffnen</button></span></div>`);
+      const inp = m.querySelector('#rp'), er = m.querySelector('#rpe'); let run = false;
       const go = async () => {
-        if (!/^\d{4,12}$/.test(inp.value)) return er.textContent = 'Bitte die PIN eingeben.';
-        er.textContent = 'Einen Moment …';
-        try { await C.unlock(inp.value); m.remove(); updLock(); fin(true); }
+        if (run) return;
+        if (!/^\d{4}$/.test(inp.value)) return er.textContent = 'Bitte die 4-stellige PIN eingeben.';
+        run = true; er.textContent = 'Einen Moment …';
+        try { await C.unlockOld(inp.value); ok = true; m.remove(); }
         catch (e) { inp.value = ''; er.textContent = e.wait ? `Zu viele Fehlversuche. Bitte ${Math.ceil(e.wait / 60000)} Min. warten.` : e.message === 'pin' ? `Falsche PIN (${e.fails}. Versuch).` : 'Fehler: ' + e.message; }
+        run = false;
       };
       m.querySelector('#rpok').onclick = go;
       inp.addEventListener('input', () => { if (inp.value.length === 4) go(); });
-      m.querySelector('#rpf').onclick = async () => { m.remove(); fin(await resetPinDialog()); };
-      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); fin(false); } }).observe(document.body, { childList: true });
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); });
+      m.querySelector('#rpd').onclick = async () => {
+        if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', 'Der Einsatz liegt bereits in OneDrive und bleibt dort erhalten.'))) return;
+        await Repo.deleteEinsatz(id); await C.dropVault(); m.remove(); render();
+      };
+      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); res(ok); } }).observe(document.body, { childList: true });
       setTimeout(() => inp.focus(), 50);
     });
   }
-  function resetPinDialog() {
-    return new Promise(res => {
-      const m = modal(`<h2>Neue PIN festlegen</h2><p class="m0">Laufende Einsätze und Einsätze, die noch auf den Upload warten, bleiben erhalten. Einsätze, die schon in OneDrive liegen, werden vom iPad entfernt – sie sind in OneDrive weiterhin vorhanden.</p>
-        <div class="fg"><label>Neue PIN<input type="password" inputmode="numeric" maxlength="4" id="n1"></label><label>Wiederholen<input type="password" inputmode="numeric" maxlength="4" id="n2"></label></div>
-        <div class="status err" id="ne"></div><div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="nok">PIN festlegen</button></div>`);
-      let ok = false;
-      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); res(ok); } }).observe(document.body, { childList: true });
-      m.querySelector('#nok').onclick = async () => {
-        const a = m.querySelector('#n1').value, b = m.querySelector('#n2').value, ne = m.querySelector('#ne');
-        if (!/^\d{4}$/.test(a)) return ne.textContent = 'Die PIN muss genau 4 Ziffern haben.'; if (a !== b) return ne.textContent = 'Die PINs stimmen nicht überein.';
-        ne.textContent = 'Einen Moment …'; await C.resetPin(a); ok = true; m.remove(); updLock(); toast('Neue PIN festgelegt.');
-      };
-    });
-  }
-  const updLock = () => { $('#lockb').hidden = !C.unlocked(); };
-  $('#lockb').onclick = () => { C.lock(); updLock(); if (view.name === 'einsatz' && cur && cur.e.status === 'hochgeladen') view = { name: 'home' }; render(); toast('PIN-Bereich gesperrt.'); };
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hiddenAt = Date.now();
-    else if (C.unlocked() && hiddenAt && Date.now() - hiddenAt > (st.lockMin || 5) * 60e3 && !Object.keys(busy).length) $('#lockb').click();
-  });
 
   async function startApp() {
-    updLock();
+    try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) navigator.storage.persist().catch(() => {}); } catch (e) {}
+    await C.dropVault();
     if (pending) {
       const p = pending; pending = null;
       if (p.error) toast('Anmeldung: ' + p.error, 6000);
@@ -152,7 +102,7 @@
     // Schnittstelle für die Lagekarte: Einstellungen, Abschließen und ZIP aus dem Menü der Gesamt-App
     if (LK) {
       window.EDEmbed = {
-        settings: async () => { if (await requirePin('Die Einstellungen der Dokumentation sind mit der PIN geschützt.')) settings(); },
+        settings: () => settings(),
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
           if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
@@ -186,7 +136,6 @@
   }
 
   /* ---------- Ansichten ---------- */
-  function stopViews() { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; document.querySelectorAll('.ov').forEach(o => o.remove()); }
   // Fahrzeug dieses iPads: gemeinsam mit der Lagekarte (dort „Mein Fahrzeug“)
   function syncVehicle() {
     try {
@@ -218,11 +167,11 @@
     ${waiting ? `<div class="note"><b>${waiting} Einsatz${waiting > 1 ? 'e warten' : ' wartet'} auf den Upload.</b> ${(await Cloud.status()).in ? 'Wird hochgeladen, sobald Internet da ist.' : 'Bitte bei OneDrive anmelden.'}</div>` : ''}
     <div class="hero"><div><h2>Neuer Einsatz</h2><p>Ein Tipp legt den Einsatzordner an. Fotos und Tagebucheinträge werden sofort verschlüsselt gespeichert, die Einsatzdaten kommen beim Abschließen aus dem Alarmfax.</p></div><div class="row"><button class="btn p xl" id="neu">+ Neuer Einsatz</button><button class="btn g" id="neuu">+ Übung</button></div></div>
     <h3>Einsätze auf diesem iPad</h3>
-    ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · nur mit PIN' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
+    ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · mit alter PIN gesperrt' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
       : '<div class="empty">Keine Einsätze auf diesem iPad. Hochgeladene Einsätze werden automatisch entfernt.</div>'}`;
     $('#neuu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen', uebung: true }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
     $('#neu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen' }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
-    app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await requirePin('Dieser Einsatz liegt bereits in OneDrive. Zum Öffnen auf dem iPad brauchst du die PIN.'))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
+    app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await openOld(b.dataset.open))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
   }
 
   async function renderEinsatz(id) {
@@ -263,7 +212,6 @@
     $('#del').onclick = async () => {
       const sub = e.status === 'hochgeladen' ? 'Der Einsatz liegt bereits in OneDrive.' : 'Achtung: Dieser Einsatz ist noch nicht in OneDrive!';
       if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', sub))) return;
-      if (!(await requirePin('Zum Löschen eines Einsatzes brauchst du die PIN.'))) return;
       await Repo.deleteEinsatz(id); view = { name: 'home' }; render();
     };
   }
@@ -611,7 +559,7 @@
       e.status = 'hochgeladen'; e.upload.at = Date.now();
       await Repo.saveEinsatz(e); prog(id, 'Fertig.', 1);
       if (!st.keepDays) { await Repo.deleteEinsatz(id); toast('Einsatz liegt vollständig in OneDrive und wurde vom iPad gelöscht.', 6000); if (cur && cur.e.id === id) view = { name: 'home' }; }
-      else { await Repo.sealAway(id); toast('Einsatz liegt vollständig in OneDrive. Auf dem iPad ist er ab jetzt nur noch mit PIN zu öffnen.', 6000); if (cur && cur.e.id === id && !C.unlocked()) view = { name: 'home' }; }
+      else toast('Einsatz liegt vollständig in OneDrive.', 6000);
     } catch (err) {
       console.error(err); e.upload = { ...(e.upload || {}), error: err.auth ? 'Anmeldung abgelaufen – bitte neu anmelden.' : err.message };
       try { await Repo.saveEinsatz(e); } catch (x) {}
@@ -635,27 +583,17 @@
         <span class="small"><b>Alarmschwellen</b> – bitte mit den Einstellungen eures Geräts abgleichen. Leere Felder = keine Markierung.</span>
         <div class="fg lims">${[['o2min', 'O2 unten (Vol-%)'], ['o2max', 'O2 oben (Vol-%)'], ['coA1', 'CO A1 (ppm)'], ['coA2', 'CO A2 (ppm)'], ['h2sA1', 'H2S A1 (ppm)'], ['h2sA2', 'H2S A2 (ppm)'], ['exA1', 'Ex A1 (%UEG)'], ['exA2', 'Ex A2 (%UEG)']].map(([k, l]) => `<label>${l}<input type="text" inputmode="decimal" id="sl_${k}" value="${lim()[k] == null ? '' : String(lim()[k]).replace('.', ',')}"></label>`).join('')}</div></div>
       <div class="step"><b>Datenschutz</b>
-        <div class="fg"><label>PIN-Bereich wieder sperren nach<select id="slk">${[2, 5, 10, 15].map(v => `<option value="${v}" ${st.lockMin == v ? 'selected' : ''}>${v} Min. im Hintergrund</option>`).join('')}</select></label>
-        <label>Nach dem Upload vom iPad löschen<select id="skd">${[[0, 'sofort'], [1, 'nach 1 Tag'], [3, 'nach 3 Tagen'], [7, 'nach 7 Tagen']].map(([v, l]) => `<option value="${v}" ${st.keepDays == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-        <div class="row"><button class="btn" id="spin">PIN ändern</button><button class="btn g" id="swipe">Alle Daten auf diesem iPad löschen</button></div></div>
+        <div class="fg"><label>Nach dem Upload vom iPad löschen<select id="skd">${[[0, 'sofort'], [1, 'nach 1 Tag'], [3, 'nach 3 Tagen'], [7, 'nach 7 Tagen']].map(([v, l]) => `<option value="${v}" ${st.keepDays == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <div class="row"><button class="btn g" id="swipe">Alle Daten auf diesem iPad löschen</button></div></div>
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ssv">Speichern</button></div>`);
     const q = s => m.querySelector(s);
-    const collect = () => { Object.assign(st, { fahrzeug: q('#sfz').value.trim(), tenant: q('#sten').value.trim(), clientId: q('#scid').value.trim(), folder: q('#sfo').value.trim().replace(/^\/+|\/+$/g, ''), lockMin: +q('#slk').value, keepDays: +q('#skd').value, messGeraet: q('#smg').value.trim(), messNr: q('#smn').value.trim(), lim: Object.fromEntries(Object.keys(DEF_LIM).map(k => [k, num(q('#sl_' + k).value)])) }); };
+    const collect = () => { Object.assign(st, { fahrzeug: q('#sfz').value.trim(), tenant: q('#sten').value.trim(), clientId: q('#scid').value.trim(), folder: q('#sfo').value.trim().replace(/^\/+|\/+$/g, ''), keepDays: +q('#skd').value, messGeraet: q('#smg').value.trim(), messNr: q('#smn').value.trim(), lim: Object.fromEntries(Object.keys(DEF_LIM).map(k => [k, num(q('#sl_' + k).value)])) }); };
     q('#ssv').onclick = async () => { collect(); await saveSettings(); m.remove(); render(); };
     q('#slogin').onclick = async () => { collect(); await saveSettings(); Cloud.login(); };
     if (q('#slogout')) q('#slogout').onclick = async () => { await Cloud.logout(); m.remove(); render(); };
-    q('#spin').onclick = () => pinDialog();
     q('#swipe').onclick = async () => { if (!(await ask('Alle Daten auf diesem iPad löschen?', 'Alles löschen', 'Auch nicht hochgeladene Einsätze und die Anmeldung werden gelöscht.'))) return; await DB.wipe(); localStorage.clear(); location.reload(); };
   }
-  function pinDialog() {
-    const m = modal(`<h2>PIN ändern</h2><div class="fg"><label class="w">Aktuelle PIN<input type="password" inputmode="numeric" id="p0"></label><label>Neue PIN (4 Ziffern)<input type="password" inputmode="numeric" maxlength="4" id="p1"></label><label>Neue PIN wiederholen<input type="password" inputmode="numeric" maxlength="4" id="p2"></label></div><div class="status err" id="pe"></div><div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="pok">Ändern</button></div>`);
-    m.querySelector('#pok').onclick = async () => {
-      const [a, b, c] = ['#p0', '#p1', '#p2'].map(s => m.querySelector(s).value.trim()), pe = m.querySelector('#pe');
-      if (!/^\d{4}$/.test(b)) return pe.textContent = 'Die neue PIN muss genau 4 Ziffern haben.'; if (b !== c) return pe.textContent = 'Die neuen PINs stimmen nicht überein.';
-      try { await C.changePin(a, b); m.remove(); toast('PIN geändert.'); } catch (e) { pe.textContent = 'Aktuelle PIN ist falsch.'; }
-    };
-  }
-  $('#setb').onclick = async () => { if (await requirePin('Die Einstellungen sind mit der PIN geschützt.')) settings(); };
+  $('#setb').onclick = () => settings();
   $('#back').onclick = () => { view = { name: 'home' }; render(); };
 
   /* ---------- Start ---------- */
@@ -665,7 +603,6 @@
   (async () => {
     pending = Cloud.takeRedirect();
     await loadSettings();
-    if (!(await C.hasVault())) await showLock();
-    else { $('#lock').hidden = true; $('#appwrap').hidden = false; await startApp(); }
+    $('#appwrap').hidden = false; await startApp();
   })();
 })();

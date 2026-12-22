@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 123;
+export const BUILD = 125;
 export const NEUES = [
+  { v: '2.3.2', d: '22.12.2026', t: [
+    'Die Doku braucht keine PIN mehr, auch nicht für Einstellungen, zum Löschen oder für hochgeladene Einsätze. Nur wer noch einen alten, gesperrten Einsatz auf dem Tablet hat, gibt die bisherige PIN dort ein letztes Mal ein.',
+  ] },
   { v: '2.3.0', d: '22.12.2026', t: [
     'Feuerwehrplan auf der Lagekarte: Die Karte mit den Objektdaten erscheint nur noch, wenn die Adresse des Einsatzes genau passt, nicht mehr beim Nachbargebäude. Andere Pläne öffnest du wie bisher über das FwP-Zeichen und kannst sie dort „Zum Einsatz nehmen“.',
     'Feuerwehrpläne zeigen ihre Plan-Nummer und lassen sich danach suchen.',
