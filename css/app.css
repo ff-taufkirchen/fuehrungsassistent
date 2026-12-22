@@ -958,3 +958,9 @@ body[data-mode=present] .br-panel { display: none; }
 .area-sec-btn.new { border-left-color: transparent; color: var(--blue, #0057b8); }
 .news { padding-left: 20px; margin: 6px 0 18px; } .news li { margin-bottom: 8px; line-height: 1.4; }
 .form [data-gas][hidden] { display: none; }
+.pt-tabs { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 12px; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pt-tabs legend { font-weight: 700; padding: 0 6px; } .pt-tabs .hint { margin: 0; }
+.pt-row { display: flex; gap: 12px; align-items: flex-end; } .pt-row label { flex: 1; min-width: 0; }
+.pt-img { flex: none; width: 96px; height: 72px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; overflow: hidden; }
+.pt-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pt-row.big { flex-direction: column; align-items: stretch; } .pt-row.big .pt-img { width: 100%; height: auto; }

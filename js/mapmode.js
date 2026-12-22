@@ -605,7 +605,7 @@ export function render() {
   planLayer.clearLayers();
   for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 })
-      .on('click', () => openViewer(p.id)).addTo(planLayer);
+      .on('click', () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
   }
   $('#planHint').innerHTML = objCardHTML();
   const up = presenting() || S.view ? [] : unplacedForces();

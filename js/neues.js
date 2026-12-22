@@ -12,6 +12,9 @@ export const NEUES = [
   { v: '2.3.2', d: '22.12.2026', t: [
     'Die Doku braucht keine PIN mehr, auch nicht für Einstellungen, zum Löschen oder für hochgeladene Einsätze. Nur wer noch einen alten, gesperrten Einsatz auf dem Tablet hat, gibt die bisherige PIN dort ein letztes Mal ein.',
   ] },
+  { v: '2.3.1', d: '22.12.2026', t: [
+    'Die Reiter in den Feuerwehrplänen zeigen die Namen, die in der Verwaltung vergeben wurden.',
+  ] },
   { v: '2.3.0', d: '22.12.2026', t: [
     'Feuerwehrplan auf der Lagekarte: Die Karte mit den Objektdaten erscheint nur noch, wenn die Adresse des Einsatzes genau passt, nicht mehr beim Nachbargebäude. Andere Pläne öffnest du wie bisher über das FwP-Zeichen und kannst sie dort „Zum Einsatz nehmen“.',
     'Feuerwehrpläne zeigen ihre Plan-Nummer und lassen sich danach suchen.',
