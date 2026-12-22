@@ -644,17 +644,17 @@ async function makeDoc(title, { landscape = false } = {}) {
   doc.setCreator("Führungsassistent");
   doc.setProducer("Führungsassistent");
   const R2 = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
-  const C = { ink: rgb(0.06, 0.11, 0.18), mut: rgb(0.38, 0.43, 0.5), line: rgb(0.82, 0.85, 0.89), navy: rgb(27 / 255, 51 / 255, 96 / 255), red: rgb(200 / 255, 16 / 255, 46 / 255), zebra: rgb(0.96, 0.97, 0.98), white: rgb(1, 1, 1) };
+  const C2 = { ink: rgb(0.06, 0.11, 0.18), mut: rgb(0.38, 0.43, 0.5), line: rgb(0.82, 0.85, 0.89), navy: rgb(27 / 255, 51 / 255, 96 / 255), red: rgb(200 / 255, 16 / 255, 46 / 255), zebra: rgb(0.96, 0.97, 0.98), white: rgb(1, 1, 1) };
   const PW = landscape ? 841.89 : 595.28, PH = landscape ? 595.28 : 841.89, ML = 36, MR = 36, CW = PW - ML - MR, TOP = PH - 70, BOT = 46;
   const e = S.e;
-  const D = { doc, R: R2, B, C, PW, PH, ML, CW, page: null, y: 0, pages: [] };
+  const D = { doc, R: R2, B, C: C2, PW, PH, ML, CW, page: null, y: 0, pages: [] };
   D.newPage = () => {
     D.page = doc.addPage([PW, PH]);
     D.pages.push(D.page);
-    D.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C.red });
-    D.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C.navy });
-    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R2, color: C.mut });
-    D.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C.line });
+    D.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C2.red });
+    D.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C2.navy });
+    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R2, color: C2.mut });
+    D.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C2.line });
     D.y = TOP;
   };
   D.need = (h) => {
@@ -686,10 +686,10 @@ async function makeDoc(title, { landscape = false } = {}) {
   D.h = (text) => {
     D.need(30);
     D.y -= 8;
-    D.page.drawText(safe(text), { x: ML, y: D.y - 12, size: 12, font: B, color: C.navy });
+    D.page.drawText(safe(text), { x: ML, y: D.y - 12, size: 12, font: B, color: C2.navy });
     D.y -= 20;
   };
-  D.p = (text, { size = 9.5, font: font2 = R2, color = C.ink, gap = 3 } = {}) => {
+  D.p = (text, { size = 9.5, font: font2 = R2, color = C2.ink, gap = 3 } = {}) => {
     for (const l of D.wrap(text, font2, size, CW)) {
       D.need(size + gap);
       D.page.drawText(l, { x: ML, y: D.y - size, size, font: font2, color });
@@ -700,8 +700,8 @@ async function makeDoc(title, { landscape = false } = {}) {
     for (const [k, v] of rows) {
       const lines = D.wrap(v || "–", R2, 9.5, CW - kw);
       D.need(lines.length * 12.5 + 2);
-      D.page.drawText(safe(k), { x: ML, y: D.y - 9.5, size: 9.5, font: B, color: C.mut });
-      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R2, color: C.ink }));
+      D.page.drawText(safe(k), { x: ML, y: D.y - 9.5, size: 9.5, font: B, color: C2.mut });
+      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R2, color: C2.ink }));
       D.y -= lines.length * 12.5 + 3;
     }
   };
@@ -710,10 +710,10 @@ async function makeDoc(title, { landscape = false } = {}) {
     const head = () => {
       const hl = cols.map((c, i2) => D.wrap(c.t, B, size, ws[i2] - 2 * pad)), hh = Math.max(...hl.map((l) => l.length)) * lh + 2 * pad;
       D.need(hh + lh + 2 * pad);
-      D.page.drawRectangle({ x: ML, y: D.y - hh, width: CW, height: hh, color: C.navy });
+      D.page.drawRectangle({ x: ML, y: D.y - hh, width: CW, height: hh, color: C2.navy });
       let x = ML;
       hl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: B, color: C.white }));
+        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: B, color: C2.white }));
         x += ws[i2];
       });
       D.y -= hh;
@@ -725,13 +725,13 @@ async function makeDoc(title, { landscape = false } = {}) {
         D.newPage();
         head();
       }
-      if (ri % 2) D.page.drawRectangle({ x: ML, y: D.y - rh, width: CW, height: rh, color: C.zebra });
+      if (ri % 2) D.page.drawRectangle({ x: ML, y: D.y - rh, width: CW, height: rh, color: C2.zebra });
       let x = ML;
       cl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R2, color: C.ink }));
+        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R2, color: C2.ink }));
         x += ws[i2];
       });
-      D.page.drawLine({ start: { x: ML, y: D.y - rh }, end: { x: ML + CW, y: D.y - rh }, thickness: 0.4, color: C.line });
+      D.page.drawLine({ start: { x: ML, y: D.y - rh }, end: { x: ML + CW, y: D.y - rh }, thickness: 0.4, color: C2.line });
       D.y -= rh;
     });
     D.y -= 6;
@@ -750,9 +750,9 @@ async function makeDoc(title, { landscape = false } = {}) {
   D.finish = async () => {
     const n = D.pages.length;
     D.pages.forEach((p, i2) => {
-      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R2, color: C.mut });
+      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R2, color: C2.mut });
       const s = `Seite ${i2 + 1} von ${n}`;
-      p.drawText(s, { x: PW - MR - R2.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R2, color: C.mut });
+      p.drawText(s, { x: PW - MR - R2.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R2, color: C2.mut });
     });
     return new Blob([await doc.save()], { type: "application/pdf" });
   };
@@ -7853,8 +7853,8 @@ async function gasOverlay(p) {
   const g = geoOf(p);
   if (!g) return null;
   const pg = await renderPage(p, p.geo.page, 4096), W = pg.width, H2 = pg.height;
-  const C = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => g.toXY(u, v));
-  const xmin = Math.min(...C.map((q) => q[0])), xmax = Math.max(...C.map((q) => q[0])), ymin = Math.min(...C.map((q) => q[1])), ymax = Math.max(...C.map((q) => q[1]));
+  const C2 = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => g.toXY(u, v));
+  const xmin = Math.min(...C2.map((q) => q[0])), xmax = Math.max(...C2.map((q) => q[0])), ymin = Math.min(...C2.map((q) => q[1])), ymax = Math.max(...C2.map((q) => q[1]));
   const sc = 4096 / Math.max(xmax - xmin, ymax - ymin), out = document.createElement("canvas");
   out.width = Math.max(1, Math.round((xmax - xmin) * sc));
   out.height = Math.max(1, Math.round((ymax - ymin) * sc));
@@ -8256,21 +8256,21 @@ function detectRoof(rgba, inside, w, h) {
   const K = 4, idx = [];
   for (let i2 = 0; i2 < N; i2 += 2) if (inside[i2]) idx.push(i2);
   if (idx.length < 50) return null;
-  const C = [];
+  const C2 = [];
   let ci = 0;
   for (let i2 = 0; i2 < N; i2++) if (dist2[i2] > dist2[ci]) ci = i2;
-  C.push([F3[ci * 3], F3[ci * 3 + 1], F3[ci * 3 + 2]]);
+  C2.push([F3[ci * 3], F3[ci * 3 + 1], F3[ci * 3 + 2]]);
   for (let k = 1; k < K; k++) {
     const j = idx[Math.floor(k / K * idx.length)];
-    C.push([F3[j * 3], F3[j * 3 + 1], F3[j * 3 + 2]]);
+    C2.push([F3[j * 3], F3[j * 3 + 1], F3[j * 3 + 2]]);
   }
   const lab = new Int8Array(N).fill(-1);
   for (let it = 0; it < 10; it++) {
-    const S2 = C.map(() => [0, 0, 0, 0]);
+    const S2 = C2.map(() => [0, 0, 0, 0]);
     for (const i2 of idx) {
       let bk = 0, bd = Infinity;
       for (let k = 0; k < K; k++) {
-        const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
+        const d = (F3[i2 * 3] - C2[k][0]) ** 2 + (F3[i2 * 3 + 1] - C2[k][1]) ** 2 + (F3[i2 * 3 + 2] - C2[k][2]) ** 2;
         if (d < bd) {
           bd = d;
           bk = k;
@@ -8283,13 +8283,13 @@ function detectRoof(rgba, inside, w, h) {
       s[2] += F3[i2 * 3 + 2];
       s[3]++;
     }
-    for (let k = 0; k < K; k++) if (S2[k][3]) C[k] = [S2[k][0] / S2[k][3], S2[k][1] / S2[k][3], S2[k][2] / S2[k][3]];
+    for (let k = 0; k < K; k++) if (S2[k][3]) C2[k] = [S2[k][0] / S2[k][3], S2[k][1] / S2[k][3], S2[k][2] / S2[k][3]];
   }
   for (let i2 = 0; i2 < N; i2++) {
     if (!inside[i2]) continue;
     let bk = 0, bd = Infinity;
     for (let k = 0; k < K; k++) {
-      const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
+      const d = (F3[i2 * 3] - C2[k][0]) ** 2 + (F3[i2 * 3 + 1] - C2[k][1]) ** 2 + (F3[i2 * 3 + 2] - C2[k][2]) ** 2;
       if (d < bd) {
         bd = d;
         bk = k;
@@ -8317,16 +8317,16 @@ function detectRoof(rgba, inside, w, h) {
   use[roof] = 1;
   for (let k = 0; k < K; k++) {
     if (k === roof) continue;
-    const d = Math.hypot(C[k][1] - C[roof][1], C[k][2] - C[roof][2]);
+    const d = Math.hypot(C2[k][1] - C2[roof][1], C2[k][2] - C2[roof][2]);
     if (d < 18 && core[k] > rim[k] * 1.5 || core[k] / coreTot > 0.12 && core[k] > rim[k] * 1.2) use[k] = 1;
   }
   const far = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2 > 32 * 32;
-  for (let k = 0; k < K; k++) if (k !== roof && C[k][0] < 70 && !(C[roof][0] < 95 && C[roof][0] - C[k][0] < 30) && !sameHue(C[k], C[roof])) use[k] = 0;
-  for (let i2 = 0; i2 < N; i2++) B[i2] = lab[i2] >= 0 && use[lab[i2]] && !far(i2, C[lab[i2]]) ? 1 : 0;
+  for (let k = 0; k < K; k++) if (k !== roof && C2[k][0] < 70 && !(C2[roof][0] < 95 && C2[roof][0] - C2[k][0] < 30) && !sameHue(C2[k], C2[roof])) use[k] = 0;
+  for (let i2 = 0; i2 < N; i2++) B[i2] = lab[i2] >= 0 && use[lab[i2]] && !far(i2, C2[lab[i2]]) ? 1 : 0;
   let pv = new Uint8Array(N);
   for (let i2 = 0; i2 < N; i2++) if (inside[i2] && (isPV(F3, i2) || F3[i2 * 3] < 70 && Math.abs(F3[i2 * 3 + 1]) < 12 && F3[i2 * 3 + 2] < 8 && F3[i2 * 3 + 2] > -14 && tex[i2] > 14)) pv[i2] = 1;
   pv = dilate(erode(pv, w, h, 2), w, h, 2);
-  if (!isPVc(C[roof])) {
+  if (!isPVc(C2[roof])) {
     for (let i2 = 0; i2 < N; i2++) if (pv[i2]) B[i2] = 1;
   }
   const r = Math.max(2, Math.round(Math.sqrt(idx.length * 2) / 60));
@@ -8404,7 +8404,7 @@ function detectRoof(rgba, inside, w, h) {
     M[i2] = 1;
     area2++;
   }
-  refineEdge(M, F1, inside, w, h, pv, C.filter((c, k) => !use[k] && !isPVc(c)));
+  refineEdge(M, F1, inside, w, h, pv, C2.filter((c, k) => !use[k] && !isPVc(c)));
   keepLargest(M, w, h);
   area2 = 0;
   for (let i2 = 0; i2 < N; i2++) area2 += M[i2];
@@ -9161,6 +9161,33 @@ function fit() {
     V2.oy = (r.height - 60) / 2 - (b[1] + b[3]) / 2 * V2.s;
   }
 }
+var BLUE = {
+  bg: "#17447f",
+  min: "#285692",
+  maj: "#4774b0",
+  ink: "#f4f8ff",
+  soft: "#c9dcf5",
+  line: "#a9d0ff",
+  sketch: "#9fbbdc",
+  sel: "#ffd23f",
+  head: "#ffffff",
+  area: [["#e5304a", 0.45], ["#ffb020", 0.42], ["#22c55e", 0.42]]
+};
+var PAPER = {
+  bg: "#ffffff",
+  min: "#dfe5ec",
+  maj: "#c3ccd6",
+  ink: "#1b1d21",
+  soft: "#4b5563",
+  line: "#3d7bd9",
+  sketch: "#7d8894",
+  sel: "#c8102e",
+  head: "#c8102e",
+  area: SEARCH.map((x) => [x.fill, x.op])
+};
+var lookOf = (fl) => BG(fl) ? PAPER : BLUE;
+var C = BLUE;
+var LINES = /^(brand|rauch|gefahr-|p-|person$|beschaedigt|zerstoert|blockiert|sammel|fw-(fk|trupp|staffel|gruppe|zug|verband)|at-trupp|rd-einheit|thw-einheit)/;
 function render() {
   if (!inited || !S.e || !["floor", "present"].includes(document.body.dataset.mode)) return;
   if (presenting()) return renderPresFloors();
@@ -9172,10 +9199,13 @@ function render() {
   const below = idx > 0 ? FL()[idx - 1] : null;
   const x0 = -V2.ox / V2.s, y0 = -V2.oy / V2.s, x1 = x0 + r.width / V2.s, y1 = y0 + r.height / V2.s;
   const minor = V2.s >= 14;
+  C = lookOf(fl);
+  svg.style.background = C.bg;
+  svg.style.setProperty("--halo", C.bg);
   svg.innerHTML = `
     <defs>
-      <pattern id="gMin" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#dfe5ec" stroke-width="${1 / V2.s}"/></pattern>
-      <pattern id="gMaj" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#c3ccd6" stroke-width="${1.4 / V2.s}"/></pattern>
+      <pattern id="gMin" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="${C.min}" stroke-width="${1 / V2.s}"/></pattern>
+      <pattern id="gMaj" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="${C.maj}" stroke-width="${1.4 / V2.s}"/></pattern>
     </defs>
     <g transform="matrix(${V2.s},0,0,${V2.s},${V2.ox},${V2.oy})">
       ${minor ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#gMin)"/>` : ""}
@@ -9233,13 +9263,13 @@ function renderPresFloors() {
       var _a3;
       return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
     }).length;
-    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet">${floorSVG(f, { dims: false })}</svg>
+    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ""}</figcaption></figure>`;
   }).join("");
   V2.s = s0;
   LABK = 1;
   const north = NORTH();
-  $("#presFloorsN").innerHTML = north ? `<svg viewBox="-34 -40 68 74" width="40" height="44">${compassSVG(0, 0, 26)}</svg>` : "";
+  $("#presFloorsN").innerHTML = north ? `<svg viewBox="-34 -40 68 74" width="40" height="44">${compassSVG(0, 0, 26, north, lookOf(fls[Math.min(best, n) - 1]))}</svg>` : "";
 }
 function renderTabs() {
   const tabs = FL().slice().reverse().map((f) => `<button class="ftab ${f.id === floorId ? "on" : ""}" data-floor="${f.id}">${esc(f.name)}${f.id === floorId ? ' <span class="more">⋯</span>' : ""}</button>`).join("");
@@ -9254,7 +9284,7 @@ var at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
 var f3 = (v) => +v.toFixed(3);
 function wallsSVG(fl, { ghost = false, sel } = {}) {
   let out = "";
-  const col = ghost ? "#3d7bd9" : "#1b1d21";
+  const col = ghost ? C.line : C.ink;
   for (const w of fl.walls) {
     const inf = wallInfo(w);
     const ops = fl.openings.filter((o) => o.wall === w.id).sort((a, b) => a.pos - b.pos);
@@ -9269,9 +9299,9 @@ function wallsSVG(fl, { ghost = false, sel } = {}) {
     const isSel = sel && sel.type === "wall" && sel.id === w.id;
     for (const [s0, s1] of segs) {
       const p = at(w, inf, s0), q = at(w, inf, s1);
-      out += `<line x1="${f3(p[0])}" y1="${f3(p[1])}" x2="${f3(q[0])}" y2="${f3(q[1])}" stroke="${isSel ? "#c8102e" : col}" stroke-width="${WALL}" stroke-linecap="butt"/>`;
+      out += `<line x1="${f3(p[0])}" y1="${f3(p[1])}" x2="${f3(q[0])}" y2="${f3(q[1])}" stroke="${isSel ? C.sel : col}" stroke-width="${WALL}" stroke-linecap="butt"/>`;
     }
-    for (const p of [w.a, w.b]) out += `<rect x="${-WALL / 2}" y="${-WALL / 2}" width="${WALL}" height="${WALL}" fill="${isSel ? "#c8102e" : col}" transform="translate(${f3(p[0])} ${f3(p[1])}) rotate(${f3(inf.deg)})"/>`;
+    for (const p of [w.a, w.b]) out += `<rect x="${-WALL / 2}" y="${-WALL / 2}" width="${WALL}" height="${WALL}" fill="${isSel ? C.sel : col}" transform="translate(${f3(p[0])} ${f3(p[1])}) rotate(${f3(inf.deg)})"/>`;
     if (ghost) continue;
     for (const o of ops) out += openingSVG(w, inf, o, sel && sel.type === "opening" && sel.id === o.id);
   }
@@ -9280,15 +9310,15 @@ function wallsSVG(fl, { ghost = false, sel } = {}) {
 function openingSVG(w, inf, o, isSel) {
   const s0 = clamp(o.pos - o.w / 2, 0, inf.L), s1 = clamp(o.pos + o.w / 2, 0, inf.L);
   const A2 = at(w, inf, s0), B = at(w, inf, s1);
-  const col = isSel ? "#c8102e" : "#1b1d21";
+  const col = isSel ? C.sel : C.ink;
   const n = inf.n.map((v) => v * (o.side || 1));
   const P = (p) => `${f3(p[0])} ${f3(p[1])}`;
   const h = WALL / 2;
   const jamb = (p) => `<line x1="${f3(p[0] - inf.n[0] * h)}" y1="${f3(p[1] - inf.n[1] * h)}" x2="${f3(p[0] + inf.n[0] * h)}" y2="${f3(p[1] + inf.n[1] * h)}" stroke="${col}" stroke-width="0.03"/>`;
   if (o.type === "window") {
     const c = [A2, B, B, A2].map((p, i2) => [p[0] + inf.n[0] * h * (i2 < 2 ? 1 : -1), p[1] + inf.n[1] * h * (i2 < 2 ? 1 : -1)]);
-    return `<polygon points="${c.map(P).join(" ")}" fill="#fff" stroke="${col}" stroke-width="0.03"/>
-      <line x1="${f3(A2[0])}" y1="${f3(A2[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${isSel ? "#c8102e" : "#3d7bd9"}" stroke-width="0.05"/>`;
+    return `<polygon points="${c.map(P).join(" ")}" fill="${C.bg}" stroke="${col}" stroke-width="0.03"/>
+      <line x1="${f3(A2[0])}" y1="${f3(A2[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${isSel ? C.sel : C.line}" stroke-width="0.05"/>`;
   }
   if (o.type === "gate" || o.type === "opening") {
     return jamb(A2) + jamb(B) + (o.type === "gate" ? `<line x1="${f3(A2[0])}" y1="${f3(A2[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${col}" stroke-width="0.05" stroke-dasharray="0.2 0.12"/>` : "");
@@ -9303,18 +9333,19 @@ function openingSVG(w, inf, o, isSel) {
 }
 function itemSVG(it, isSel, fl) {
   var _a3;
-  const selC = isSel ? 'stroke="#c8102e" stroke-width="0.06"' : "";
+  const selC = isSel ? `stroke="${C.sel}" stroke-width="0.06"` : "";
   if (it.type === "symbol") {
     const s = it.size || 1.2;
     return `<g>${isSel ? `<rect x="${it.x - s / 2 - 0.08}" y="${it.y - s / 2 - 0.08}" width="${s + 0.16}" height="${s + 0.16}" fill="none" ${selC}/>` : ""}
+      ${C === BLUE && LINES.test(it.sym) ? `<rect x="${it.x - s / 2 - 0.05}" y="${it.y - s / 2 - 0.05}" width="${s + 0.1}" height="${s + 0.1}" rx="${s * 0.1}" fill="#fff" fill-opacity=".94"/>` : ""}
       <svg x="${it.x - s / 2}" y="${it.y - s / 2}" width="${s}" height="${s}" viewBox="0 0 64 64">${symbolInner(it.sym, { text: it.text })}</svg>
-      ${it.label ? `<text x="${it.x}" y="${it.y + s / 2 + 0.32}" font-size="0.3" text-anchor="middle" class="halo" font-weight="700">${esc(it.label)}</text>` : ""}</g>`;
+      ${it.label ? `<text x="${it.x}" y="${it.y + s / 2 + 0.32}" font-size="0.3" text-anchor="middle" class="halo" font-weight="700" fill="${C.ink}">${esc(it.label)}</text>` : ""}</g>`;
   }
   if (it.type === "text") {
-    return `<text x="${it.x}" y="${it.y}" font-size="${it.size || 0.45}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${it.bold === false ? 400 : 700}" fill="${isSel ? "#c8102e" : "#1b1d21"}">${esc(it.text)}</text>`;
+    return `<text x="${it.x}" y="${it.y}" font-size="${it.size || 0.45}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${it.bold === false ? 400 : 700}" fill="${isSel ? C.sel : C.ink}">${esc(it.text)}</text>`;
   }
   if (it.type === "room") {
-    const fs = (it.size || 0.45) * LABK, a = fl && prefs.dims ? roomArea(fl, it) : null, col = isSel ? "#c8102e" : "#1b1d21";
+    const fs = (it.size || 0.45) * LABK, a = fl && prefs.dims ? roomArea(fl, it) : null, col = isSel ? C.sel : C.ink;
     const lines = [it.name ? [it.name, fs, 700] : null, [it.nr, fs * (it.name ? 0.72 : 1), it.name ? 600 : 700], a ? [a.toFixed(1).replace(".", ",") + " m²", fs * 0.62, 400] : null].filter(Boolean);
     const lh = lines.map((l) => l[1] * 1.2), tot = lh.reduce((s, v) => s + v, 0);
     let y = it.y - tot / 2;
@@ -9323,7 +9354,7 @@ function itemSVG(it, isSel, fl) {
     return `<g>${badge2}${lines.map((l, i2) => {
       const yy = y + lh[i2] / 2;
       y += lh[i2];
-      return `<text x="${it.x}" y="${f3(yy)}" font-size="${f3(l[1])}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${l[2]}" fill="${i2 === 0 || l[2] > 600 ? col : "#4b5563"}">${esc(l[0])}</text>`;
+      return `<text x="${it.x}" y="${f3(yy)}" font-size="${f3(l[1])}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${l[2]}" fill="${i2 === 0 || l[2] > 600 ? col : C.soft}">${esc(l[0])}</text>`;
     }).join("")}</g>`;
   }
   if (it.type === "stairs") {
@@ -9333,8 +9364,8 @@ function itemSVG(it, isSel, fl) {
       const y = -l / 2 + l / n * i2;
       steps += `<line x1="${-w / 2}" y1="${f3(y)}" x2="${w / 2}" y2="${f3(y)}" stroke-width="0.025"/>`;
     }
-    return `<g transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})" stroke="${isSel ? "#c8102e" : "#1b1d21"}">
-      <rect x="${-w / 2}" y="${-l / 2}" width="${w}" height="${l}" fill="#fff" stroke-width="0.05"/>${steps}
+    return `<g transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})" stroke="${isSel ? C.sel : C.ink}">
+      <rect x="${-w / 2}" y="${-l / 2}" width="${w}" height="${l}" fill="${C.bg}" stroke-width="0.05"/>${steps}
       <path d="M0 ${l / 2 - 0.15} V${-l / 2 + 0.2} M-0.18 ${-l / 2 + 0.45} L0 ${-l / 2 + 0.2} L0.18 ${-l / 2 + 0.45}" fill="none" stroke-width="0.05"/></g>`;
   }
   return "";
@@ -9361,19 +9392,20 @@ function dimsSVG(fl) {
         break;
       }
     }
-    out += `<text x="${f3(m[0])}" y="${f3(m[1])}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#3d7bd9" class="halo" transform="rotate(${f3(deg)} ${f3(m[0])} ${f3(m[1])})">${inf.L.toFixed(2).replace(".", ",")} m</text>`;
+    out += `<text x="${f3(m[0])}" y="${f3(m[1])}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${C.line}" class="halo" transform="rotate(${f3(deg)} ${f3(m[0])} ${f3(m[1])})">${inf.L.toFixed(2).replace(".", ",")} m</text>`;
   }
   return out;
 }
-function floorSVG(fl, { dims = false, sel } = {}) {
+function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
   var _a3;
-  const sk = fl.sketch.map((s) => `<polyline points="${s.pts.map((p) => p.map(f3).join(",")).join(" ")}" fill="none" stroke="#7d8894" stroke-width="${Math.max(0.05, 2.2 / V2.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
+  C = look;
+  const sk = fl.sketch.map((s) => `<polyline points="${s.pts.map((p) => p.map(f3).join(",")).join(" ")}" fill="none" stroke="${C.sketch}" stroke-width="${Math.max(0.05, 2.2 / V2.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
   const items2 = fl.items.filter((i2) => i2.type === "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id)).join("");
   const items22 = fl.items.filter((i2) => i2.type !== "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id, fl)).join("");
   const fills = fl.items.filter((i2) => i2.type === "room").map((i2) => {
     var _a4;
-    const r = roomRegion(fl, i2), st = SEARCH[((_a4 = i2.search) == null ? void 0 : _a4.n) || 0];
-    return r ? `<path d="${r.path}" fill="${st.fill}" fill-opacity="${st.op}"/>` : "";
+    const r = roomRegion(fl, i2), st = C.area[((_a4 = i2.search) == null ? void 0 : _a4.n) || 0];
+    return r ? `<path d="${r.path}" fill="${st[0]}" fill-opacity="${st[1]}"/>` : "";
   }).join("");
   const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${(_a3 = bg.op) != null ? _a3 : 0.7}" preserveAspectRatio="none"/>` : "";
   return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
@@ -9476,12 +9508,12 @@ function bindGestures() {
       }
       if (tool === "calib" || tool === "room") {
         preview = [p];
-        $("#fPreview").innerHTML = tool === "room" ? '<rect fill="rgba(227,6,19,.12)" stroke="#c8102e" stroke-width="2" stroke-dasharray="6 4"/>' : '<line stroke="#3d7bd9" stroke-width="3" stroke-linecap="round"/>';
+        $("#fPreview").innerHTML = tool === "room" ? `<rect fill="${C.sel}" fill-opacity=".12" stroke="${C.sel}" stroke-width="2" stroke-dasharray="6 4"/>` : `<line stroke="${C.line}" stroke-width="3" stroke-linecap="round"/>`;
         return;
       }
       if (tool === "sketch" || tool === "wall") {
         preview = [p];
-        $("#fPreview").innerHTML = `<polyline fill="none" stroke="${tool === "wall" ? "#1b1d21" : "#7d8894"}" stroke-width="${tool === "wall" ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        $("#fPreview").innerHTML = `<polyline fill="none" stroke="${tool === "wall" ? C.ink : C.sketch}" stroke-width="${tool === "wall" ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     },
     onStrokeMove(p) {
@@ -10261,6 +10293,7 @@ function floorsReportBlob() {
   const fls = S.e.floors.filter((f) => contentBounds(f));
   return fls.length ? exportFloors(fls.slice().reverse(), true) : null;
 }
+var exportGrid = (i2, x, y, W, top, h, px) => `<defs><pattern id="xg${i2}" x="${x}" y="${y}" width="${px}" height="${px}" patternUnits="userSpaceOnUse"><path d="M${px} 0H0V${px}" fill="none" stroke="${BLUE.min}" stroke-width="1.5"/></pattern></defs><rect y="${top}" width="${W}" height="${h}" fill="url(#xg${i2})"/>`;
 async function exportFloors(floors, asBlob = false) {
   var _a3, _b2;
   if (!asBlob) toast("Export wird erstellt…");
@@ -10270,25 +10303,27 @@ async function exportFloors(floors, asBlob = false) {
     return { fl, b, w: (b[2] - b[0] + PAD * 2) * PX, h: (b[3] - b[1] + PAD * 2) * PX + 40 };
   });
   const W = Math.max(WIDTH_MIN, ...parts.map((p) => p.w)), H2 = HEAD + parts.reduce((s, p) => s + p.h + GAP, 0);
+  const look = asBlob || floors.some(BG) ? PAPER : BLUE;
   let y = HEAD;
   let body = "";
   for (const p of parts) {
     const { b, fl } = p;
     const tx3 = (W - p.w) / 2 + (PAD - b[0]) * PX, ty = y + 40 + (PAD - b[1]) * PX;
-    body += `<text x="24" y="${y + 26}" font-size="22" font-weight="700" fill="#c8102e">${esc(fl.name)}</text>
-      <g transform="matrix(${PX},0,0,${PX},${tx3},${ty})">${floorSVG(fl, { dims: prefs.dims })}</g>`;
+    if (look === BLUE) body += exportGrid(parts.indexOf(p), tx3, ty, W, y, p.h + GAP, PX);
+    body += `<text x="24" y="${y + 26}" font-size="22" font-weight="700" fill="${look.head}">${esc(fl.name)}</text>
+      <g transform="matrix(${PX},0,0,${PX},${tx3},${ty})">${floorSVG(fl, { dims: prefs.dims, look })}</g>`;
     y += p.h + GAP;
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H2}" viewBox="0 0 ${W} ${H2}" font-family="Helvetica, Arial, sans-serif">
-    <style>.halo{paint-order:stroke;stroke:#fff;stroke-width:0.08px;stroke-linejoin:round}</style>
-    <rect width="100%" height="100%" fill="#fff"/>
+    <style>.halo{paint-order:stroke;stroke:${look.bg};stroke-width:0.08px;stroke-linejoin:round}</style>
+    <rect width="100%" height="100%" fill="${look.bg}"/>
     <rect width="8" height="${HEAD - 10}" fill="#c8102e"/>
-    <text x="22" y="32" font-size="24" font-weight="700">${esc(S.e.title)} – Grundriss</text>
-    <text x="22" y="54" font-size="14" fill="#555">${esc([S.e.stichwort, S.e.ort].filter(Boolean).join(" · "))}</text>
-    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="#555">Stand ${esc(fmtDateTime((_b2 = (_a3 = S.view) == null ? void 0 : _a3.t) != null ? _b2 : Date.now()))}</text>
-    <text x="${W - 18}" y="54" font-size="12" text-anchor="end" fill="#888">Raster 1 m · Skizze, nicht maßstabsgetreu</text>
-    ${compassSVG(W - 60, HEAD + 40, 30)}
-    ${body}</svg>`;
+    <text x="22" y="32" font-size="24" font-weight="700" fill="${look.ink}">${esc(S.e.title)} – Grundriss</text>
+    <text x="22" y="54" font-size="14" fill="${look.soft}">${esc([S.e.stichwort, S.e.ort].filter(Boolean).join(" · "))}</text>
+    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="${look.soft}">Stand ${esc(fmtDateTime((_b2 = (_a3 = S.view) == null ? void 0 : _a3.t) != null ? _b2 : Date.now()))}</text>
+    <text x="${W - 18}" y="54" font-size="12" text-anchor="end" fill="${look.soft}">Raster 1 m · Skizze, nicht maßstabsgetreu</text>
+    ${body}
+    ${compassSVG(W - 60, HEAD + 40, 30, NORTH(), look)}</svg>`;
   const img = await loadImage(svgDataUrl(svg));
   const SC = Math.min(2, 8e3 / Math.max(W, H2));
   const cv = document.createElement("canvas");
@@ -10301,17 +10336,17 @@ async function exportFloors(floors, asBlob = false) {
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(S.e.title)}_Grundriss${floors.length === 1 ? "_" + safeName(floors[0].name) : ""}.png`);
 }
-function compassSVG(cx, cy, r, deg = NORTH()) {
+function compassSVG(cx, cy, r, deg = NORTH(), look = PAPER) {
   return `<g transform="translate(${cx} ${cy}) rotate(${deg})">
     <circle r="${r}" fill="rgba(255,255,255,.92)" stroke="#1b1d21" stroke-width="${r * 0.05}"/>
     <path d="M0 ${-r * 0.82} L${r * 0.26} 0 L${-r * 0.26} 0Z" fill="#c8102e"/>
     <path d="M0 ${r * 0.82} L${r * 0.26} 0 L${-r * 0.26} 0Z" fill="#fff" stroke="#1b1d21" stroke-width="${r * 0.04}"/>
-    <text y="${-r * 0.98}" font-size="${r * 0.42}" font-weight="700" text-anchor="middle" dominant-baseline="auto" fill="#1b1d21" class="halo" transform="rotate(${-deg} 0 ${-r * 1.12})">N</text></g>`;
+    <text y="${-r * 0.98}" font-size="${r * 0.42}" font-weight="700" text-anchor="middle" dominant-baseline="auto" fill="${look.ink}" class="halo" style="stroke:${look.bg}" transform="rotate(${-deg} 0 ${-r * 1.12})">N</text></g>`;
 }
 function renderCompass() {
   const c = $("#floorCompass");
   if (!c) return;
-  c.innerHTML = `<svg viewBox="-34 -40 68 74" width="68" height="74">${compassSVG(0, 0, 26)}</svg>`;
+  c.innerHTML = `<svg viewBox="-34 -40 68 74" width="68" height="74">${compassSVG(0, 0, 26, NORTH(), lookOf(F2()))}</svg>`;
   c.title = `Norden: ${NORTH()}°`;
 }
 function compassDlg() {
@@ -17155,8 +17190,12 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 121;
+var BUILD = 122;
 var NEUES = [
+  { v: "2.2.0", d: "22.12.2026", t: [
+    "Der Grundriss sieht jetzt aus wie eine Blaupause: helle Linien auf blauem Grund, auch in der Präsentation und beim Teilen als Bild. Über einem Feuerwehrplan und in der Doku bleibt er weiß.",
+    "Kleine Anpassung für die neue Geräteliste in der Verwaltung."
+  ] },
   { v: "2.1.0", d: "22.12.2026", t: [
     "Neue Verwaltung für Admins und Führungskräfte: Feuerwehrpläne, Zugänge, Fahrzeuge, Rückmeldungen und FE2 an einer Stelle pflegen, auch am PC. Zu finden unter ⋯ › Verwaltung.",
     "Im Führungsassistenten bleibt nur, was im Einsatz gebraucht wird: Pläne ansehen, Gäste freigeben, Host übergeben. Alles Administrative ist in die Verwaltung umgezogen.",
