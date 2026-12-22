@@ -1,5 +1,5 @@
 // Feuerwehrpläne: Objektbibliothek der Einheit (PDF nach DIN 14095 oder Bilder), offline in IndexedDB.
-// Betrachter mit Zoom, FwP-Zeichen auf der Lagekarte, Hinweis bei Einsätzen in der Nähe, Übersichtsplan als Kartenbild.
+// Betrachter mit Zoom, FwP-Zeichen auf der Lagekarte, Objektkarte beim Einsatz an genau dieser Adresse, Übersichtsplan als Kartenbild.
 // Zentral (v100): Ist das Gerät mit einer Einheit verbunden, liegen die Pläne Ende-zu-Ende-verschlüsselt in Supabase
 // (Objektdaten in lk_plans, PDF im Storage-Bucket lk-plans) und jedes Gerät hält eine Offline-Kopie.
 // Anlegen, ändern, löschen und einmessen geht nur in der Verwaltung (verwaltung/), dort Admins und Führungskräfte mit
@@ -12,6 +12,7 @@ import { attachGestures } from './gestures.js';
 import { api, configured } from './sync.js';
 import * as E2E from './e2e.js';
 import { BASES } from './karten.js';
+import { distM, planForEinsatz } from './planort.js';
 
 const DB = 'lagekarte-plaene', ST = 'plans', NEAR_M = 300;
 let dbp = null, cache = null;
@@ -221,12 +222,8 @@ window.addEventListener('lk:plans', shareSoon);
 window.addEventListener('lk:unit', shareSoon);
 
 // ---------------------------------------------------------------- Geometrie
-export function distM(a, b) {
-  const R = 6371000, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
-}
 function einsatzPos(e = S.e) {
+  if (e?.ziel) return e.ziel;
   const m = e?.map; if (!m) return null;
   if (m.center) return m.center;
   if (m.image) { const b = m.image.bounds; return [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2]; }
@@ -512,13 +509,19 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
-        : S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ''}</header>
+        : S.e ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? 'Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan.' : 'Noch nicht eingemessen. Das geht in der Verwaltung.'}</span></div>` : ''}
     ${p.titles?.length > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join('')}</div>` : ''}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
   document.body.append(v);
   const stage = v.querySelector('.pv-stage'), cv = v.querySelector('canvas'), busy = v.querySelector('.pv-busy');
+  // Plan von Hand zum Einsatz nehmen, wenn die Adresse nicht passt (z. B. Alarm für das Nebengebäude)
+  const linkBtn = () => {
+    const b = v.querySelector('[data-a=link]'); if (!b) return;
+    const own = S.e.objPlan === p.id; b.hidden = !own && objPlan()?.id === p.id; b.textContent = own ? 'Vom Einsatz lösen' : 'Zum Einsatz nehmen';
+  };
+  linkBtn();
   let page = pageNo, T = { s: 1, x: 0, y: 0 }, base = null, fitS = 1;
   const apply = () => { cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`; };
   const focusAt = (x, y, k) => {   // x/y in CSS-Pixeln des Canvas
@@ -602,6 +605,10 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     const pg = e.target.closest('.pv-tabs [data-pg]')?.dataset.pg; if (pg) { page = +pg; show(); return; }
     if (a === 'close') v.remove();
+    if (a === 'link') {
+      const on = S.e.objPlan !== p.id; commit(ev => { ev.objPlan = on ? p.id : null; }); hiddenCards.delete(S.e.id + ':' + p.id); linkBtn();
+      toast(on ? 'Plan gehört jetzt zum Einsatz und steht auf der Lagekarte' : 'Plan vom Einsatz gelöst', 3000);
+    }
     if (a === 'geo') calibrate();
     if (a === 'focus') { opt.focus = focusPos(); if (p.geo && page !== p.geo.page) page = p.geo.page; show(); }
     if (a === 'prev' && page > 1) { page--; show(); }
@@ -729,16 +736,9 @@ function gasCardHTML(e = S.e) {
 }
 
 // ---------------------------------------------------------------- Hinweise für Karte und Startmenü
-// Objektinfo-Karte auf der Lagekarte: verknüpfter Plan (e.objPlan) oder nächster Plan im Umkreis
+// Objektinfo-Karte auf der Lagekarte: von Hand zugeordneter Plan (e.objPlan) oder der Plan genau dieser Adresse (planort.js)
 export function objPlan(e = S.e) {
-  return (e?.objPlan && plans().find(p => p.id === e.objPlan)) || addrPlan(e) || nearPlans(e)[0] || null;
-}
-// Zuordnung über die Adresse aus Fax/FE2: Straße + Hausnummer gleich (Schreibweisen wie „Str.“/„Straße“ egal)
-const normStr = s => String(s || '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/strasse\b|str\.?(?=\s|\d|$)/g, 'str').replace(/[^a-z0-9äöü]+/g, '');
-const streetKey = a => { const m = String(a || '').split(',')[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i); return m ? normStr(m[1]) + '|' + normStr(m[2]) : ''; };
-export function addrPlan(e = S.e) {
-  const keys = [e?.alarm?.strasse, e?.ort].map(streetKey).filter(Boolean); if (!keys.length) return null;
-  return plans().find(p => !isGas(p) && keys.includes(streetKey(p.adresse))) || null;
+  return (e?.objPlan && plans().find(p => p.id === e.objPlan)) || planForEinsatz(plans().filter(p => !isGas(p)), e);
 }
 const hiddenCards = new Set();
 export function objCardHTML(e = S.e) { return objCardInner(e) + gasCardHTML(e); }
@@ -784,10 +784,4 @@ export function bindObjCard(box) {
     const up = () => { box.removeEventListener('pointermove', mv); savePrefs(); };
     box.addEventListener('pointermove', mv); box.addEventListener('pointerup', up, { once: true }); box.addEventListener('pointercancel', up, { once: true });
   });
-}
-
-export function planHint(e = S.e) {
-  const near = nearPlans(e);
-  if (!near.length) return '';
-  return `<button class="plan-hint" data-plan="${near[0].id}"><span class="fwp">FwP</span><span>Feuerwehrplan: <b>${esc(near[0].name)}</b>${near.length > 1 ? ` (+${near.length - 1})` : ''}</span></button>`;
 }
