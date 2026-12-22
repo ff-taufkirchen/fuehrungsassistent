@@ -1,5 +1,5 @@
 // Aufbau der Strecke: Fahrzeuge zuteilen, Stand abhaken, Ansicht „Meine Pumpe“, Fahrzeuge der Einheit mit Beladung.
-import { $, esc, toast, sheet, confirmDlg, fmtTime } from '../../js/util.js';
+import { $, esc, toast, sheet, confirmDlg, fmtTime, shareOrDownload, safeName } from '../../js/util.js';
 import * as T from './team.js';
 import { normOf, moduleOf } from './norm.js';
 import * as cloud from './cloud.js';
@@ -298,6 +298,9 @@ function choices(rs = pool()) {
   return l;
 }
 const jobWarn = (r, v) => { const c = fits(r, v), t = c && missText(c); return t ? `<div class="note bad">${t}.</div>` : ''; };
+// Vom Fahrzeugtablet aufgezeichnete Strecken der letzten 24 Stunden
+const recs = () => cloud.list().filter(r => r.rec && r.rec.by === cloud.own() && Date.now() - r.created < 24 * 3600e3).sort((a, b) => b.created - a.created);
+const recHTML = () => { const l = recs(), guest = cloud.unit()?.role === 'guest'; return l.length ? `<h2>Aufgezeichnete Strecken</h2>${l.map(r => `<button class="list" data-rec="${esc(r.id)}">${esc(r.name)}<small>${r.calc ? `${num(r.calc.len)} m, ` : ''}als Datei teilen</small></button>`).join('')}<p class="fine">${guest ? 'Als Gast bleibt die Aufzeichnung auf diesem Gerät. Teile sie als Datei.' : 'Die Leitung sieht sie in ihrer Liste.'}</p>` : ''; };
 export function vehicleHTML(extra = '') {
   const a = cloud.net.active, name = cloud.own(), l = jobs(), guest = cloud.unit()?.role === 'guest';
   const job = ({ r, v }, i) => { const o = orderOf(r, v), h = reported(r, v), f = o?.part && T.follower(r, v); return `<div class="job"><small>${esc(r.name)}</small>
@@ -308,7 +311,7 @@ export function vehicleHTML(extra = '') {
     ${name ? `<div class="vh"><span><small>Dieses Fahrzeug</small><b>${esc(name)}</b></span><button class="btn" data-own>Ändern</button></div>
       ${l.map(job).join('') || '<div class="note">Noch kein Auftrag. Sobald die Leitung dieses Fahrzeug einer Strecke zuteilt, erscheint er hier von selbst.</div>'}`
     : '<h2>Welches Fahrzeug ist das?</h2><button class="btn primary" data-own>Fahrzeug wählen</button>'}
-    ${extra}
+    ${extra}${recHTML()}
     ${guest ? '' : '<button class="btn lead" data-lead="1">Leitung übernehmen</button><p class="fine">Nur für Abschnittsleiter oder Zugführer: Strecken planen, Fahrzeuge und Pumpen zuteilen.</p>'}`;
 }
 function pickOwn() {
@@ -316,6 +319,11 @@ function pickOwn() {
   const set = n => { cloud.setOwn(n); s.close(); X.home(); };
   s.body.addEventListener('click', e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i != null) set(l[+i].name); });
   s.body.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const n = e.target.elements.n.value.trim().slice(0, 60); if (n) set(n); });
+}
+// Strecke als Textdatei teilen, ohne Fahrzeuge und Namen
+export function shareRoute(r) {
+  const d = { app: 'Förderstrecke', name: r.name, opt: r.opt, pts: r.pts, fixed: r.fixed || null, dz: r.dz ?? null, calc: r.calc || null, rec: r.rec ? { t0: r.rec.t0, t1: r.rec.t1, dir: r.rec.dir, gaps: r.rec.gaps } : null };
+  return shareOrDownload(new Blob([JSON.stringify(d, null, 1)], { type: 'text/plain' }), safeName(r.name.replace(':', '-')) + '.txt');
 }
 // Klicks der Fahrzeugansicht und Wechsel der Leitung. true = erledigt
 export function homeClick(e) {
@@ -326,6 +334,7 @@ export function homeClick(e) {
   }
   if (!cloud.vehicleMode()) return false;
   if (q('own')) pickOwn();
+  else if (q('rec')) { const r = cloud.get(q('rec').rec); if (r) shareRoute(r); }
   else if (q('start')) { const j = jobs()[+q('start').start]; if (j) startLay(j.r); }
   else if (q('unh')) { const j = jobs()[+q('unh').unh]; if (j) { unreport(j.r); X.home(); } }
   else if (q('op')) { const d = q('op'), j = jobs()[+d.op]; if (j) openPump(j.r, d.k); }

@@ -11,8 +11,9 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 import * as free from './freeview.js';
+import { checkRide } from './check.js';
 
-export const APP_VERSION = '10';
+export const APP_VERSION = '11';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -74,6 +75,7 @@ function renderHome() {
 }
 $('#homeBody').addEventListener('click', e => {
   if (e.target.closest('[data-free]')) return free.startFree();
+  if (e.target.closest('[data-freesave]')) return free.saveFree();
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
@@ -146,6 +148,22 @@ function changed({ keepPumps = false } = {}) {
   if (!keepPumps && R.fixed) { R.fixed = null; toast('Pumpen neu berechnet'); }
   renderAll(); recalc(true);
 }
+// Ergebnis zum Speichern: der FA zeigt es an, ohne selbst zu rechnen
+const summary = (st, res, hoses, src) => ({ ok: res.ok, len: Math.round(st.len), hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
+  pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) });
+// Aufgezeichnete Strecke berechnen, auch wenn dieses Gerät sie nicht öffnen darf
+async function calcSaved(r) {
+  const st = C.stations(r.pts, r.opt.extra), { h, src } = await heights(st.ll), res = h && C.plan(h, { ...r.opt, fixed: r.fixed });
+  if (res?.loss != null) { r.calc = summary(st, res, C.material(res, st.m.length - 1, r.opt).hoses, src); cloud.save(r); }
+}
+// Prüfung einer Aufzeichnung, nur bei Änderung neu gerechnet
+let rideC = {};
+function rideHTML() {
+  if (!R.rec || !K?.mat) return ''; if (!W.net) { W.loadNet().then(() => { if (R) renderSide(); }).catch(() => {}); }
+  const key = [R.id, R.updated, K.st.len, !!W.net].join(); if (rideC.key !== key) rideC = { key, l: checkRide(R, K, W.net) };
+  const bad = rideC.l.filter(x => !x.ok).length;
+  return `<h3>Prüfung der Aufzeichnung</h3><div class="note ${bad ? 'bad' : 'good'}"><b>${bad ? `${pl(bad, 'Punkt', 'Punkte')} ansehen` : 'Aufzeichnung ist plausibel'}</b></div><ul class="chk">${rideC.l.map(x => `<li class="${x.ok ? '' : 'no'}">${esc(x.text)}</li>`).join('')}</ul>`;
+}
 async function recalc(persist) {
   const no = ++calcNo, r = R;
   if (persist) { r.calc = null; cloud.save(r); }     // sofort sichern, Ergebnis folgt
@@ -158,9 +176,7 @@ async function recalc(persist) {
   if (!h) { K = { st, h: null, src: null, res: null }; renderAll(); return; }
   const res = C.plan(h, { ...r.opt, fixed: r.fixed }), hoses = st.m.length - 1;
   K = { st, m: st.m, h, src, res, hoses, mat: res.loss == null ? null : C.material(res, hoses, r.opt) };
-  // Ergebnis mitspeichern: der FA zeigt es an, ohne selbst zu rechnen
-  const sum = res.loss == null ? null : { ok: res.ok, len: Math.round(st.len), hoses: K.mat.hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
-    pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) };
+  const sum = res.loss == null ? null : summary(st, res, K.mat.hoses, src);
   if (persist || (editable() && !r.calc)) {
     r.calc = sum; const off = T.prune(r); cloud.save(r);
     if (off.length) toast(`Weniger Pumpen nötig. Jetzt bei „${T.slotName(r, 'x')}“: ${off.map(T.vehLabel).join(', ')}`, 5000);
@@ -362,7 +378,7 @@ function renderSide() {
   const pp = $('#profPane'), mp = $('#matPane'); $('#teamPane').innerHTML = crew.teamHTML(K?.mat) || (document.body.dataset.tab === 'team' ? '<p class="empty">Zeichne zuerst auf der Karte die Strecke ein.</p>' : '');
   if (!K?.res || !K.mat) { const t = `<p class="empty">${R.pts.length < 2 ? 'Zeichne zuerst auf der Karte die Strecke ein.' : !K ? 'Wird berechnet…' : esc(problem() || 'Keine Höhendaten verfügbar. Trage den Höhenunterschied unter „Ändern“ ein.')}</p>`; pp.innerHTML = t; mp.innerHTML = t; return; }
   const W = Math.max(300, pp.clientWidth - 20); if (cur != null && cur >= K.m.length) cur = null;
-  pp.innerHTML = `<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
+  pp.innerHTML = `${rideHTML()}<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
     <p class="read">${cur == null ? 'Über das Bild wischen, um Werte abzulesen.' : `<b>${num(K.m[cur])} m</b>${K.src === 'hand' ? '' : ` · Gelände ${num(K.h[cur])} m`} · Druck ${de(K.res.p[cur])} bar`}</p>
     ${K.res.max > R.opt.pout + 0.05 ? `<div class="note">Durch Gefälle steigt der Druck in der Leitung auf bis zu ${de(K.res.max)} bar. Ausgangsdruck der Pumpe davor entsprechend senken.</div>` : ''}
     <p class="fine">${{ dgm: 'Höhen: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, auf 10 m gemittelt', grob: 'Höhen: Freie Höhenkacheln (Terrain Tiles, EU-DEM, Raster rund 25 m), ungenauer als die amtlichen Daten', hand: 'Höhenunterschied von Hand eingetragen, gleichmäßig über die Strecke verteilt' }[K.src]}</p>`;
@@ -437,11 +453,12 @@ $('#menuBtn').addEventListener('click', () => {
   const a = cloud.net.active, ed = editable(), member = cloud.unit()?.role !== 'guest';
   const s = sheet({ title: R.name, body: [
     ed && ['name', 'Umbenennen'], ed && R.pts.length > 1 && ['rev', 'Richtung umkehren'], ed && R.way.some((w, i) => i && w.s) && ['road', 'Ganze Strecke an Straßen ausrichten'], ed && R.fixed && ['auto', 'Pumpen automatisch setzen'],
-    a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], ed && ['del', 'Strecke löschen', 'danger'],
+    a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], R.pts.length > 1 && ['share', 'Als Datei teilen'], ed && ['del', 'Strecke löschen', 'danger'],
   ].filter(Boolean).map(([k, t, c]) => `<button class="list ${c || ''}" data-m="${k}">${esc(t)}</button>`).join('') || '<p>Gäste können die Strecke nur ansehen.</p>' });
   s.body.onclick = async e => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
     if (m === 'name') rename();
+    if (m === 'share') crew.shareRoute(R);
     if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; delete R.lay; cloud.clearHands(R); reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
@@ -455,7 +472,7 @@ function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidat
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
 const addBase = m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); };
-free.initFree({ addBase, home, ui, saveUi });
+free.initFree({ addBase, home, ui, saveUi, saved: async r => { await calcSaved(r); if (cloud.canEdit(r)) { openRoute(r); setTab('prof'); toast('Als Strecke gespeichert'); } else { renderHome(); toast(cloud.unit()?.role === 'guest' ? 'Auf diesem Gerät gespeichert' : 'Gespeichert, die Leitung sieht die Strecke', 4000); } } });
 lay.initLay({ addBase, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

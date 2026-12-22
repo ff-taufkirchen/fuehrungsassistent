@@ -44,6 +44,7 @@ export const secOf = sections => (sections || []).find(s => !s.br && String(s.na
 const findForce = (forces, v) => forces.find(f => v.id && f.id === v.id) || forces.find(f => !f.person && f.status !== 'ab' && sameVeh({ name: f.name }, { name: v.name }));
 const gone = (v, forces, sec) => { const f = sec && findForce(forces, v); return !!f?.fs && f.sec !== sec.id; };
 // Alle Fahrzeuge der Strecke, jedes einmal: { id, name, typ, ks: [Plätze] }. free = im Abschnitt, aber bei mehreren Strecken noch keiner zugeteilt
+// Aufgezeichnete Strecken (rec) beanspruchen den Abschnitt nicht: Dort zählen nur ausdrücklich zugeteilte Fahrzeuge
 export function crewOf(r, forces = [], sections = [], routes = [r]) {
   const sec = secOf(sections), list = [], free = [];
   for (const v of allVeh(r)) {
@@ -53,7 +54,7 @@ export function crewOf(r, forces = [], sections = [], routes = [r]) {
   }
   if (sec) for (const f of forces) {
     if (f.sec !== sec.id || f.person || f.status === 'ab' || routes.some(q => allVeh(q).some(v => findForce(forces, v) === f))) continue;
-    (routes.length > 1 ? free : list).push({ id: f.id, name: f.name || '', typ: f.typ || '', ks: [] });
+    (r.rec || routes.filter(q => !q.rec).length > 1 ? free : list).push({ id: f.id, name: f.name || '', typ: f.typ || '', ks: [] });
   }
   return { list, free };
 }

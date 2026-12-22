@@ -40,3 +40,28 @@ test('Ungenaues GPS: Meldung nahe am richtigen Standort', () => {
   }
   err.sort((a, b) => a - b); console.log('Abweichung in m: 5 %', err[10].toFixed(0), 'Mitte', err[100].toFixed(0), '95 %', err[190].toFixed(0)); assert.ok(err[10] > -60 && err[190] < 30, err.join());
 });
+import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
+import { buildNet, snap, path } from '../foerderstrecke/js/ways.js';
+import { checkRide } from '../foerderstrecke/js/check.js';
+import { stations, pointAt, cumLen, DEFAULTS } from '../foerderstrecke/js/calc.js';
+const net = buildNet(new Uint8Array(inflateRawSync(readFileSync(new URL('../foerderstrecke/data/wege.bin', import.meta.url)))));
+const way = path(net, snap(net, [48.3435, 12.13], 200), snap(net, [48.355, 12.15], 200)), wc = cumLen(way), wl = wc.at(-1);
+const ride = (skip = () => false, fill = null, pumps = [690, 1380, 2070]) => { const t = F.begin(way[0], 0); let k = 0; for (let m = 5; m <= wl; m += 5) { if (skip(m)) continue; F.move(t, pointAt(way, wc, m), 5, m * 400, fill); if (t.m >= pumps[k]) { F.setPump(t); k++; } } return t; };
+const calc = (w, h = () => 450) => { const st = stations(w.pts), hs = st.m.map(h); return { st, h: hs, res: plan(hs, { ...DEFAULTS, fixed: w.fixed }) }; };
+
+test('Freie Fahrt wird eine normale Strecke, Pumpen bleiben am Ort', () => {
+  const t = ride(), w = F.toRoute(t, 1), len = cumLen(w.pts).at(-1); assert.ok(wl > 1800, wl); assert.ok(Math.abs(len / wl - 1) < 0.03, `${len} ${wl}`); assert.ok(w.fixed.length === 3 && w.fixed.every((x, i) => Math.abs(x - 34.5 * (i + 1)) <= 1.5), w.fixed.join()); assert.equal(w.way.at(-1).n, w.pts.length - 1);
+  const b = F.toRoute(t, -1); assert.deepEqual(b.pts[0], w.pts.at(-1)); for (const [i, p] of [[0, 3], [1, 2], [2, 1]]) assert.ok(meters(pointAt(b.pts, cumLen(b.pts), b.fixed[i] * 20), t.pumps[p].ll) < 15);
+});
+test('GPS-Lücke wird entlang der Straßen ergänzt', () => {
+  const gap = m => m > 900 && m < 1300, fill = (a, b) => path(net, snap(net, a, 30), snap(net, b, 30)), t = ride(gap, fill, []), s = ride(gap, null, []);
+  assert.equal(t.gaps.length, 1); assert.ok(Math.abs(t.m / wl - 1) < 0.03, `${t.m} ${wl}`); assert.ok(s.m <= t.m + 1); delete s.gaps; assert.equal(F.gapsOf(s).length, 1);
+});
+test('Prüfung: gute Fahrt ohne Befund, zu große Abstände, Lücken und Abkürzungen fallen auf', () => {
+  const chk = (t, h) => { const w = F.toRoute(t, 1); return checkRide({ pts: w.pts, opt: DEFAULTS, rec: { gaps: t.gaps } }, calc(w, h), net); };
+  const good = chk(ride()); assert.deepEqual(good.filter(x => !x.ok), [], JSON.stringify(good));
+  const far = chk(ride(undefined, null, [1100])); assert.ok(far.some(x => !x.ok && /Pumpe 2 steht zu weit weg/.test(x.text)), JSON.stringify(far)); assert.ok(far.some(x => !x.ok && /Nur 2 Pumpen/.test(x.text)));
+  assert.ok(chk(ride(undefined, null, [300, 600, 900, 1200, 1500])).some(x => x.ok && /rechnerisch reichen/.test(x.text)));
+  const g = F.begin([48.3435, 12.13], 0); F.move(g, [48.3535, 12.143], 5, 60000); assert.ok(chk(g).filter(x => !x.ok).length >= 2, JSON.stringify(chk(g)));
+});
