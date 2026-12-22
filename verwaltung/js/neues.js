@@ -1,6 +1,10 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 2;
+export const BUILD = 3;
 export const NEUES = [
+  { v: '1.2.0', d: '22.12.2026', t: [
+    'Feuerwehrpläne haben ein eigenes Feld für die Plan-Nummer. Nummern, die bisher im Namen standen, werden übernommen.',
+    'Die Planliste ist aufgeräumter: Sicherung erstellen und einspielen steht jetzt unter Technik (nur Admins).',
+  ] },
   { v: '1.1.0', d: '22.12.2026', t: [
     'Zugänge: Angemeldete Geräte stehen jetzt direkt unter ihrem Benutzerkonto, mit Fahrzeug und letztem Start. Zum Ändern antippen.',
     'Hinweise zeigen fehlende Zuordnungen, doppelte und lange nicht genutzte Anmeldungen. Fahrzeuge ohne Gerät werden aufgelistet.',

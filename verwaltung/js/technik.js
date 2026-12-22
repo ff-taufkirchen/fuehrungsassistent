@@ -5,17 +5,41 @@ import { api, configured, sbError, SQL, normUrl, parseSetup } from '../../js/syn
 import { FIELDS, names, EC, readCfg } from '../../js/fe2conf.js';
 import { showQR, scanQR } from '../../js/qr.js';
 import * as E2E from '../../js/e2e.js';
+import { plans, exportBundle, importBundle, syncPlans } from '../../js/plaene.js';
 
 const UID = () => prefs.unit.id;
 const copy = (text, done) => navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('Kopieren nicht möglich – bitte markieren', 4000));
 
 export function techPage(box, here) {
-  box.innerHTML = `<h2>Technik</h2><p class="hint">Alarme aus FE2 übernehmen und Verbindung zum Server.</p>
+  box.innerHTML = `<h2>Technik</h2><p class="hint">Alarme aus FE2 übernehmen, Pläne sichern und Verbindung zum Server.</p>
     <h3>FE2-Alarmierung (Alamos)</h3><div data-fe2><p class="hint">Wird geladen…</p></div>
+    <h3>Sicherung der Feuerwehrpläne</h3><div data-bak></div>
     <h3>Server (Supabase)</h3><p class="hint">Fest eingetragen, für neue Geräte ist nichts zu tun. Nur nötig bei einem Umzug auf ein anderes Projekt oder wenn das SQL von Hand auszuführen ist.</p>
     <button class="btn" data-sb>Verbindung und SQL anzeigen</button>`;
   box.querySelector('[data-sb]').onclick = () => setupDlg();
+  backup(box.querySelector('[data-bak]'), here);
   return fe2(box.querySelector('[data-fe2]'), here);
+}
+
+// ---------------------------------------------------------------- Sicherung der Pläne
+function backup(el, here) {
+  const draw = () => {
+    if (!here()) return window.removeEventListener('lk:plans', draw);
+    const n = plans().length;
+    el.innerHTML = `<p class="hint">Alle Pläne mit Adressen und Objektdaten in einer Datei, falls einmal etwas versehentlich gelöscht wird. Die Datei ist <b>nicht verschlüsselt</b> und enthält auch Ansprechpartner: nur dienstlich ablegen. Beim Einspielen kommen fehlende und neuere Pläne dazu, vorhandene bleiben erhalten.</p>
+      <div class="vw-bar"><button class="btn" data-b="out" ${n ? '' : 'disabled'}>Sicherung erstellen${n ? ` (${n} ${n === 1 ? 'Plan' : 'Pläne'})` : ''}</button><button class="btn" data-b="in">Sicherung einspielen</button></div>`;
+  };
+  el.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-b]')?.dataset.b;
+    if (b === 'out') exportBundle();
+    if (b === 'in') {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.lkplaene,application/octet-stream';
+      inp.onchange = async () => { if (!inp.files.length) return; toast('Wird geladen…'); await importBundle(inp.files[0]); draw(); };
+      inp.click();
+    }
+  });
+  window.addEventListener('lk:plans', draw);
+  draw(); syncPlans();
 }
 
 // ---------------------------------------------------------------- FE2
