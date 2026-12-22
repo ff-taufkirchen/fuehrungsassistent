@@ -51,3 +51,14 @@ test('Normbeladung als Annahme, eigene Angaben gehen vor', () => {
   assert.equal(l({ name: 'X 42/1', typ: 'LF 20 KatS' }).d, 3);
   for (const typ of ['GW-L2', 'LF 16/12', 'LF 20/16', '']) assert.equal(l({ name: 'X 55/1', typ }), null, typ);
 });
+test('Verlegeauftrag: Abschnitt, Richtung und Schläuche', () => {
+  const r = { pts: [[48, 12], [48.02, 12]], opt: {}, calc: { len: 2000, end: 2, pumps: [0, 800, 1500].map(m => ({ ll: [48, 12], m, pin: 2, pout: 10 })) } }, v = { name: 'Florian Testort 58/1' };
+  assert.equal(T.order(r, v), null); T.setOrder(r, v, '1', 'e');
+  let o = T.order(r, { name: 'FL Testort 58/1' }); assert.deepEqual([o.dir, o.m, o.hoses, o.stops.map(s => s.k).join('')], [1, 1200, 60, '12e']);
+  T.setOrder(r, v, '2', '0'); o = T.order(r, v); assert.deepEqual([o.dir, o.m, o.a.k, o.b.k], [-1, 1500, '2', '0']);
+  r.calc.pumps.length = 2; assert.equal(T.order(r, v), null); T.setOrder(r, v, null, null); assert.deepEqual(r.lay, {});
+});
+test('Abschnittsleiter im FA: sein Fahrzeug hat die Leitung', () => {
+  const f = [{ id: 'k', person: true, name: 'KBM Muster', at: 'm' }, { id: 'm', name: 'Florian Testort 11/1' }, { id: 'w', name: 'Florian Testort 58/1' }], s = [{ id: 'x', name: 'Wasserförderung', leiterF: 'k' }];
+  assert.ok(T.leads('Testort 11/1', f, s)); assert.ok(!T.leads('Florian Testort 58/1', f, s)); assert.ok(!T.leads('', f, s)); s[0].leiterF = 'w'; assert.ok(T.leads('Florian Testort 58/1', f, s));
+});
