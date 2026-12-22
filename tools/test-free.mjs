@@ -19,9 +19,9 @@ test('Gelände: gleiche Pumpenstandorte wie die geplante Strecke, in beide Richt
   assert.equal(F.reach([0, 100], flat).steep, true);
 });
 test('Restmeter während der Fahrt, neue Pumpe beginnt neu', () => {
-  const t = drive(F.begin(at(0), 0), 0, 300); let g = F.target(t, null, flat); assert.ok(Math.abs(g.rest - 400) < 2, g.rest); assert.equal(F.hoses(t), 15);
-  drive(t, 300, 700); assert.ok(Math.abs(F.target(t, null, flat).rest) < 2); F.setPump(t); assert.equal(F.hoses(t), 35); assert.ok(Math.abs(F.target(t, null, flat).rest - 700) < 2);
-  assert.ok(F.bearing(t) < 1 || F.bearing(t) > 359); assert.ok(meters(F.couplings(t)[5], at(800)) < 3);        // 100 m voraus
+  const t = drive(F.begin(at(0), 0), 0, 300); let g = F.target(t, null, flat); assert.ok(Math.abs(g.rest - 360) < 2, g.rest); assert.equal(F.hoses(t), 15);
+  drive(t, 300, 660); assert.ok(Math.abs(F.target(t, null, flat).rest) < 2); F.setPump(t); assert.equal(F.hoses(t), 33); assert.ok(Math.abs(F.target(t, null, flat).rest - 660) < 2);      // 700 m weniger 2 B Reserve
+  assert.ok(F.bearing(t) < 1 || F.bearing(t) > 359); assert.ok(meters(F.couplings(t)[5], at(760)) < 3);        // 100 m voraus
 });
 test('Zurückfahren und Stehen zählen nicht doppelt', () => {
   const t = drive(F.begin(at(0), 0), 0, 400); drive(t, 395, 200); assert.ok(Math.abs(t.m - 200) < 3); assert.equal(F.hoses(t), 20);
@@ -36,7 +36,7 @@ test('Ungenaues GPS: Meldung nahe am richtigen Standort', () => {
   for (let k = 1; k <= 200; k++) {
     const r = rnd(k * 7919), g = () => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r()); let x = 0, y = 0, t = null, m = 0;
     for (; m < 900; m += 2.8) { x = 0.9 * x + 1.5 * g(); y = 0.9 * y + 1.5 * g(); const ll = at(m + x, y); if (!t) t = F.begin(ll, 0); else F.move(t, ll, 6, t.at + 1000); if (F.target(t, null, flat).rest <= 10) break; }   // 10 km/h, Fehler um 3,5 m je Achse
-    err.push(m - 690);
+    err.push(m - 650);
   }
   err.sort((a, b) => a - b); console.log('Abweichung in m: 5 %', err[10].toFixed(0), 'Mitte', err[100].toFixed(0), '95 %', err[190].toFixed(0)); assert.ok(err[10] > -60 && err[190] < 30, err.join());
 });
@@ -69,4 +69,13 @@ test('Am Halt Gemeldetes steht in der gespeicherten Strecke', () => {
   const t = F.begin(way[0], 0), D = [{ p: 1, l: 2 }, { l: 3 }, { p: 4 }]; let k = 0; for (let m = 5; m <= wl; m += 5) { F.move(t, pointAt(way, wc, m), 5, m * 400); if (k < 3 && t.m >= 690 * (k + 1)) F.setPump(t, D[k++]); }
   const a = F.toRoute(t, 1).marks, b = F.toRoute(t, -1).marks, f = o => Object.entries(o).map(([x, v]) => `${x}:${v.p || ''}/${v.l || ''}`).sort().join(' ');
   assert.equal(f(a), '0:/2 1:1/3 3:4/'); assert.equal(f(b), '1:4/ 2:/3 3:1/2'); assert.deepEqual(F.toRoute(ride(), 1).marks, {});
+});
+test('Reserve: Auch 15 m nach der Meldung kommen an jeder Pumpe 1,5 bar an', () => {
+  const hill = p => 470 + 12 * Math.sin((p[0] - at(0)[0]) * 111195 / 180);
+  for (const dir of [1, -1]) for (let s = 0; s < 20; s++) {
+    let t = F.begin(at(0), 0), last = 0; const o = { ...flat, dir };
+    for (let m = 5; m < 3000; m += 5) { F.move(t, at(m), 5, t.at + 1000); if (F.target(t, F.couplings(t).map(hill), o).rest <= 10 && !last) last = m; if (last && m >= last + 15 - s % 4 * 5) { F.setPump(t); last = 0; } }
+    const r = F.toRoute(t, dir), st = stations(r.pts, 0), res = plan(st.ll.map(hill), { q: 800, lines: 1, pout: 10, fixed: r.fixed });
+    assert.ok(res.pumps.length > 3 && res.pumps.every(p => !p.bad), JSON.stringify(res.pumps.map(p => p.pin)));
+  }
 });
