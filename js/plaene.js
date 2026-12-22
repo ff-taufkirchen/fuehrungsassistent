@@ -10,6 +10,7 @@ import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, fmtDate, fmtDat
 import { attachGestures } from './gestures.js';
 import { api, configured } from './sync.js';
 import * as E2E from './e2e.js';
+import { BASES } from './karten.js';
 
 const DB = 'lagekarte-plaene', ST = 'plans', NEAR_M = 300;
 let dbp = null, cache = null;
@@ -179,7 +180,7 @@ async function uploadLocal() {
   const list = plans().filter(p => !p.cloud && !p.pending);
   for (const p of list) { p.pending = 'all'; p.unit = unitId(); await putPlan(p); }
   await loadPlans();
-  toast(`${list.length} Plan${list.length === 1 ? ' wird' : 'e werden'} hochgeladen…`, 3000);
+  toast(`${list.length} ${list.length === 1 ? 'Plan wird' : 'Pläne werden'} hochgeladen…`, 3000);
   await syncPlans();
   toast(syncErr ? syncErr : 'Pläne sind jetzt auf allen Geräten der Einheit', 5000);
 }
@@ -358,11 +359,11 @@ async function addFiles(files) {
   }
   if (!n) return;
   if (cloudOn() && !rights().edit) {
-    toast(`${n} Plan${n === 1 ? '' : 'e'} hinzugefügt – bitte die Objektdaten prüfen und mit „Speichern und hochladen“ bestätigen`, 5000);
+    toast(`${n} ${n === 1 ? 'Plan' : 'Pläne'} hinzugefügt – bitte die Objektdaten prüfen und mit „Speichern und hochladen“ bestätigen`, 5000);
     editPlan(added[0]);
     return;
   }
-  toast(`${n} Plan${n === 1 ? '' : 'e'} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? '. Wird für alle Geräte der Einheit hochgeladen.' : ''}`, 4000);
+  toast(`${n} ${n === 1 ? 'Plan' : 'Pläne'} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? '. Wird für alle Geräte der Einheit hochgeladen.' : ''}`, 4000);
   if (cloudOn()) syncPlans();
 }
 
@@ -382,21 +383,25 @@ function syncLine() {
   const mode = i.all ? 'Alle Pläne der Einheit liegen offline auf diesem Gerät.' : 'Dieses Gerät bekommt nur den Plan des laufenden Einsatzes (wird nach Einsatzende gelöscht).';
   return `<div class="plan-sync ${planStale() || i.err ? 'warn' : ''}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st)}${wait ? ` · ${wait} Änderung${wait === 1 ? '' : 'en'} warte${wait === 1 ? 't' : 'n'} auf Upload` : ''}${planStale() ? ' · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>' : ''}${i.err ? ` · <b>${esc(i.err)}</b>` : ''}</small></div>
     <button class="btn small" data-a="sync" ${i.busy ? 'disabled' : ''}>Jetzt abgleichen</button></div>
-    ${(i.edit || i.add) && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? ' liegt' : 'e liegen'} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ''}`;
+    ${(i.edit || i.add) && local ? `<div class="plan-sync"><div>${local} ${local === 1 ? 'Plan liegt' : 'Pläne liegen'} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ''}`;
 }
 export function planLibDlg() {
   const body = document.createElement('div');
   libSheet = sheet({ title: 'Feuerwehrpläne', body, wide: true });
+  planLib(body, id => { libSheet.close(); openViewer(id); });
+}
+// Bibliothek in ein Element zeichnen (Fenster im Führungsassistenten, Seite in der Verwaltung). filter(): Suchtext in Kleinbuchstaben
+export function planLib(body, open, filter = () => '') {
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const at = einsatzPos(), list = plans().slice(), ed = canEdit(), add = canAdd(), cl = cloudOn();
+    const q = filter(), at = einsatzPos(), list = plans().filter(p => !q || `${p.name} ${p.adresse || ''}`.toLowerCase().includes(q)), ed = canEdit(), add = canAdd(), cl = cloudOn();
     if (at) list.sort((a, b) => (a.ll ? distM(at, a.ll) : 1e9) - (b.ll ? distM(at, b.ll) : 1e9));
     const empty = cl && !add
       ? `<p class="hint">${rights().all ? 'Sobald ein Gerät der Einheit Pläne hochlädt, erscheinen sie hier automatisch.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
       : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? 'Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline.' : 'Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets.'}</p>`;
     body.innerHTML = `${syncLine()}${add ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        ${ed ? `<button class="btn" data-a="export" ${list.length ? '' : 'disabled'}>Alle als Datei weitergeben</button>
+        ${ed ? `<button class="btn" data-a="export" ${plans().length ? '' : 'disabled'}>Alle als Datei weitergeben</button>
         <button class="btn" data-a="import">Pläne-Datei laden</button>` : ''}</div>
         ${ed ? '' : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ''}
       <div class="plan-list">${list.map(p => {
@@ -407,7 +412,7 @@ export function planLibDlg() {
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
             <small>${p.pages} Seite${p.pages === 1 ? '' : 'n'} · ${(p.size / 1048576).toFixed(1).replace('.', ',')} MB${tag}${p.ll ? '' : ' · <em>keine Position</em>'}${d != null ? ` · ${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km'} vom Einsatzort` : ''}</small></div>
           ${ed || !p.cloud ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ''}</div>`;
-      }).join('') || `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`}</div>`;
+      }).join('') || (q ? '<div class="empty-state"><p>Kein Plan gefunden.</p></div>' : `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`)}</div>`;
   };
   body.addEventListener('click', async e => {
     const a = e.target.closest('[data-a]')?.dataset.a;
@@ -421,10 +426,11 @@ export function planLibDlg() {
     }
     if (a === 'export') return exportBundle();
     const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) return editPlan(ed, draw);
-    const id = e.target.closest('[data-id]')?.dataset.id; if (id) { libSheet.close(); openViewer(id); }
+    const id = e.target.closest('[data-id]')?.dataset.id; if (id) open(id);
   });
   draw();
   window.addEventListener('lk:plans', draw);
+  return draw;
 }
 
 function editPlan(id, after) {
@@ -504,7 +510,7 @@ async function importBundle(f) {
     }
     await loadPlans();
     if (n && cloudOn()) syncPlans();
-    toast(n ? `${n} Plan${n === 1 ? '' : 'e'} übernommen` : 'Alle Pläne waren schon vorhanden', 3500);
+    toast(n ? `${n} ${n === 1 ? 'Plan' : 'Pläne'} übernommen` : 'Alle Pläne waren schon vorhanden', 3500);
   } catch (err) { toast('Pläne-Datei konnte nicht gelesen werden: ' + err.message, 4500); }
 }
 
@@ -691,8 +697,7 @@ export async function gasOverlay(p) {
   return res;
 }
 // Karte zum Antippen des Passpunkts
-async function pickMap(n, prev) {
-  const { BASES } = await import('./mapmode.js');
+function pickMap(n, prev) {
   return new Promise(res => {
     const body = document.createElement('div');
     body.innerHTML = `<div class="hint">Punkt ${n}: denselben Punkt wie im Plan auf der Karte antippen (Zoomen mit zwei Fingern), dann „Übernehmen“.</div><div class="pick-map"></div>`;

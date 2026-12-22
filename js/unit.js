@@ -12,6 +12,7 @@ import { configured, setupDlg, api, api as api_, sbError, dropChannel, newRoom, 
 import { symbolById } from './symbols.js';
 import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
+import { ACC_PREFS, roleName, sqlHint, signIn, newAccountDlg, firstPwDlg, passwdDlg } from './konten.js';
 import { showQR, scanQR } from './qr.js';
 import * as AFS from './afs.js';
 import { initFe2, checkFe2, fe2Dlg, onHint as fe2Hint } from './fe2.js';
@@ -32,8 +33,6 @@ export const notHost = () => !!active && S.e?.sync?.room === active.room && !isH
 export const isFixed = () => ustate === 'ok' && ['admin', 'lead', 'fixed'].includes(U()?.role);
 // Admin: Konten, Rollen, FE2, Links (alte Stammgeräte bis zum Abschalten der Links)
 export const isAdmin = () => ustate === 'ok' && ['admin', 'fixed'].includes(U()?.role);
-const RN = { admin: 'Admin', lead: 'Führungskraft', fixed: 'Stammgerät (alt)', guest: 'Gast' };
-export const roleName = r => RN[r] || 'Gerät';
 const devWord = () => U()?.acc ? `Konto ${U().accName || U().acc}` : 'dieses Tablet';
 function myName() {
   const v = prefs.myVeh;
@@ -133,7 +132,6 @@ async function refresh() {
   window.dispatchEvent(new Event('lk:unitok'));
 }
 // Gerätekonten: Einstellungen dieses Geräts verschlüsselt im Konto sichern (eine Neuinstallation ist nach dem Anmelden sofort eingerichtet)
-const ACC_PREFS = ['myVeh', 'guestAs', 'asU', 'devName', 'saverMin', 'recMin', 'einsatzTon', 'hydrants', 'homeWx', 'level'];
 async function pushAccPrefs() {
   if (U()?.kind !== 'device' || !sb || ustate !== 'ok') return;
   const o = {}; for (const k of ACC_PREFS) if (prefs[k] !== undefined) o[k] = prefs[k];
@@ -141,10 +139,6 @@ async function pushAccPrefs() {
   let enc; try { enc = await E2E.seal(o); } catch { return; }
   const { error } = await sb.rpc('lk_acc_prefs', { p_unit: U().id, p_blob: enc });
   if (!error) { prefs.accPrefsSent = j; savePrefs(); }
-}
-async function restoreAccPrefs(blob) {
-  if (!blob) return;
-  try { const o = await E2E.open(blob); for (const k of ACC_PREFS) if (o[k] !== undefined) prefs[k] = o[k]; prefs.accPrefsSent = JSON.stringify(o); savePrefs(); } catch {}
 }
 function guestDone() {
   const n = U()?.name || 'Einheit';
@@ -454,7 +448,7 @@ async function createUnit() {
   prefs.unit = { id: data.id, key: data.fixed_key, ek: E2E.newKey(), name, role: 'fixed' };
   delete prefs.unitActive; active = null; activeU = 0; savePrefs();
   await connectUnit();
-  if (ustate === 'ok') newAccountDlg({ bootstrap: true }); else unitDlg();
+  if (ustate === 'ok') bootDlg(); else unitDlg();
 }
 function nameDlg() {
   promptDlg('Name dieses Tablets', prefs.devName || myName(), 'z. B. ELW 1 oder Gruppenführer HLF').then(async v => {
@@ -549,7 +543,7 @@ export async function unitDlg() {
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ''}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
-      ${admin ? '<button class="list-btn" data-a="acc">👤 Benutzerkonten verwalten (anlegen, Rolle, sperren, Passwort)</button>' : ''}
+      ${admin ? '<button class="list-btn" data-a="acc">👤 Benutzerkonten verwalten (öffnet die Verwaltung)</button>' : ''}
       ${admin ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ''}
       ${admin ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ''}
       ${U().role === 'admin' && !info.links_off ? `<button class="list-btn" data-a="linksoff">Alte Stammgerät-Links abschalten${info.legacy ? ` (noch ${info.legacy} Gerät${info.legacy === 1 ? '' : 'e'} ohne Konto)` : ''}</button>` : ''}
@@ -593,8 +587,8 @@ export async function unitDlg() {
     }
     if (a === 'open') follow(true);
     if (a === 'fe2') fe2Dlg();
-    if (a === 'acc') accountsDlg();
-    if (a === 'boot') newAccountDlg({ bootstrap: true });
+    if (a === 'acc') openAdmin('zugaenge');
+    if (a === 'boot') bootDlg();
     if (a === 'relogin') loginDlg(true);
     if (a === 'pw') passwdDlg();
     if (a === 'linksoff' && await confirmDlg(`Alte Stammgerät-Links abschalten? ${info.legacy ? `${info.legacy} Gerät${info.legacy === 1 ? '' : 'e'} ohne Benutzerkonto verlier${info.legacy === 1 ? 't' : 'en'} sofort den Zugriff und muss${info.legacy === 1 ? '' : 'en'} sich mit einem Konto anmelden. ` : ''}Neue Geräte kommen danach nur noch über Benutzerkonten (und Gäste über Gast-Links) dazu.`, 'Abschalten', true)) {
@@ -615,176 +609,24 @@ export async function unitDlg() {
   });
 }
 
-// ---------------------------------------------------------------- Benutzerkonten (Name + Passwort)
-// Admins legen Konten an: Personenkonten (z. B. „Simon“) oder Gerätekonten (z. B. „HLF iPad“, „Großbildschirm“), je mit
-// Rolle Admin oder Führungskraft. Das Passwort verschlüsselt den Einheitsschlüssel auf dem Gerät (Ende-zu-Ende bleibt).
-// Passwort vergessen: Ein Admin vergibt ein neues (er hat den Einheitsschlüssel). Konto sperren/löschen wirkt sofort.
-const sqlHint = e => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
-const KIND = { person: 'Person', device: 'Gerät' };
-async function accountsDlg() {
-  const { data, error } = await sb.rpc('lk_acc_list', { p_unit: U().id });
-  if (error) return toast(sqlHint(error), 7000);
-  const when = t => t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
-  const rows = (data || []).map(a => `<div class="dev-row ${a.disabled ? 'blocked' : 'ok'}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? ' <small>(du)</small>' : ''}
-      <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND[a.kind] || ''}</span>
-      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? '' : 'e'} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ''}${a.must_change ? ' · Startpasswort (noch nicht geändert)' : ''}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ''}</small>
-      ${a.mine ? '' : `<button class="btn small" data-x="role">${a.role === 'admin' ? 'Zu Führungskraft' : 'Zu Admin'}</button>`}
-      <button class="btn small" data-x="pw">Neues Passwort</button>
-      ${a.kind === 'device' ? `<button class="btn small" data-x="plans" title="Feuerwehrpläne dauerhaft auf dem Gerät speichern">Pläne offline: ${a.plans_offline === false ? 'aus' : 'an'}</button>` : ''}
-      ${a.mine ? '' : `<button class="btn small" data-x="${a.disabled ? 'on' : 'off'}">${a.disabled ? 'Entsperren' : 'Sperren'}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join('');
-  const sh = sheet({ title: 'Benutzerkonten', wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> neu anlegen dürfen alle Konten (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
-    ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
-    <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
-  sh.body.addEventListener('click', async ev => {
-    if (ev.target.closest('[data-a="new"]')) { sh.close(); return newAccountDlg(); }
-    const b = ev.target.closest('[data-x]'), row = b?.closest('[data-login]'); if (!row) return;
-    const a = (data || []).find(x => x.login === row.dataset.login); if (!a) return;
-    const x = b.dataset.x;
-    let err;
-    if (x === 'pw') { sh.close(); return resetDlg(a); }
-    if (x === 'plans') {
-      const on = a.plans_offline === false;
-      if (!on && !await confirmDlg(`Feuerwehrpläne auf „${a.name}“ nicht mehr dauerhaft speichern? Das Gerät löscht die Pläne beim nächsten Abgleich und bekommt dann nur noch den Plan des laufenden Einsatzes (nach Einsatzende wieder gelöscht).`, 'Ausschalten', true)) return;
-      const { error: e2 } = await sb.rpc('lk_acc_plans', { p_unit: U().id, p_login: a.login, p_on: on });
-      if (e2) return toast(sqlHint(e2), 6000);
-      sh.close(); toast(on ? 'Pläne werden auf dem Gerät wieder offline gespeichert' : 'Pläne werden auf dem Gerät nicht mehr gespeichert'); return accountsDlg();
-    }
-    if (x === 'del') {
-      if (!await confirmDlg(`Benutzerkonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? 's Gerät verliert' : ' Geräte verlieren'} sofort den Zugriff.` : ''}`, 'Löschen', true)) return;
-      ({ error: err } = await sb.rpc('lk_acc_delete', { p_unit: U().id, p_login: a.login }));
-    } else {
-      const role = x === 'role' ? (a.role === 'admin' ? 'lead' : 'admin') : a.role, dis = x === 'off' ? true : x === 'on' ? false : a.disabled;
-      if (x === 'off' && !await confirmDlg(`Benutzerkonto „${a.name}“ sperren? ${a.devices ? 'Die damit angemeldeten Geräte verlieren sofort den Zugriff. ' : ''}Entsperren ist jederzeit möglich.`, 'Sperren', true)) return;
-      if (x === 'role' && !await confirmDlg(`„${a.name}“ ${role === 'admin' ? 'zum Admin machen? Admins können Konten anlegen, sperren und Passwörter vergeben.' : 'zur Führungskraft machen (keine Kontoverwaltung mehr)?'}`, 'Ändern')) return;
-      ({ error: err } = await sb.rpc('lk_acc_update', { p_unit: U().id, p_login: a.login, p_role: role, p_disabled: dis }));
-    }
-    if (err) return toast(sqlHint(err), 6000);
-    notifyMembers(); sh.close();
-    toast({ del: 'Konto gelöscht', off: 'Konto gesperrt', on: 'Konto entsperrt', role: 'Rolle geändert' }[x]);
-    accountsDlg();
-  });
-}
-// Passwortfelder prüfen; gibt das Passwort zurück oder null (mit Hinweis)
-function pwOk(f, n1 = 'pw', n2 = 'pw2') {
-  const pw = String(f.get(n1) || '');
-  if (pw.length < 10) { toast('Das Passwort braucht mindestens 10 Zeichen', 4000); return null; }
-  if (pw !== String(f.get(n2) || '')) { toast('Die Passwörter stimmen nicht überein', 4000); return null; }
-  return pw;
-}
-const blobFor = k => E2E.sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
-// opt.bootstrap: erstes Admin-Konto auf einem alten Stammgerät – danach meldet sich dieses Gerät damit an
-function newAccountDlg(opt = {}) {
-  const boot = !!opt.bootstrap;
-  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `<div class="hint">${boot ? 'Dein persönliches <b>Admin-Konto</b>. Dieses Gerät wird anschließend damit angemeldet. ' : ''}Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert. Vergisst jemand sein Passwort, vergibt ein Admin ein neues.</div>
-    ${boot ? '' : `<label>Kontoart<select class="input" name="kind"><option value="person">Person (meldet sich an und ab)</option><option value="device">Gerät (bleibt angemeldet, z. B. HLF-iPad, Großbildschirm)</option></select></label>
-    <label>Rolle<select class="input" name="role"><option value="lead">Führungskraft</option><option value="admin">Admin</option></select></label>`}
-    <label>Kontoname<input class="input" name="name" placeholder="${boot ? 'z. B. Simon' : 'z. B. Kommandant oder HLF iPad'}" autocomplete="off"></label>
-    <label>${boot ? 'Passwort' : 'Startpasswort'}<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>${boot ? 'Passwort' : 'Startpasswort'} wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${boot ? '' : `<label class="check"><input type="checkbox" name="temp" checked> Beim ersten Anmelden ein eigenes Passwort verlangen</label>
-    <label class="check"><input type="checkbox" name="std" ${prefs.accStartPw ? 'checked' : ''}> Als Standard-Startpasswort für neue Konten merken (nur auf diesem Gerät)</label>`}`;
-  if (!boot) {
-    if (prefs.accStartPw) for (const n of ['pw', 'pw2']) body.querySelector(`[name="${n}"]`).value = prefs.accStartPw;
-    // Gerätekonten (Großbildschirm, Fahrzeug-iPad) richtet meist der Admin selbst ein: dort standardmäßig kein Wechsel
-    body.querySelector('[name="kind"]').addEventListener('change', e => { body.querySelector('[name="temp"]').checked = e.target.value === 'person'; });
-  }
-  sheet({ title: boot ? 'Admin-Konto anlegen' : 'Benutzerkonto anlegen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Anlegen', cls: 'primary', onClick: async api => {
-    const f = new FormData(body), name = String(f.get('name')).trim().replace(/\s+/g, ' ');
-    const role = boot ? 'admin' : String(f.get('role')), kind = boot ? 'person' : String(f.get('kind'));
-    if (E2E.accLogin(name).length < 3) { toast('Bitte einen Kontonamen mit mindestens 3 Zeichen eingeben', 4000); return false; }
-    const pw = pwOk(f); if (!pw) return false;
-    const btn = api.el?.querySelector('.btn.primary'); if (btn) { btn.disabled = true; btn.textContent = 'Wird angelegt…'; }
-    const reset = () => { if (btn) { btn.disabled = false; btn.textContent = 'Anlegen'; } };
-    try {
-      const k = await E2E.accKeys(name, pw);
-      const { error } = await sb.rpc('lk_acc_create', { p_unit: U().id, p_login: E2E.accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind, p_temp: !boot && !!f.get('temp') });
-      if (error) { toast(sqlHint(error), 6000); reset(); return false; }
-      if (!boot) { if (f.get('std')) prefs.accStartPw = pw; else delete prefs.accStartPw; savePrefs(); }
-      api.close?.();
-      if (boot) { await accLogin(name, pw, k); toast(`Admin-Konto „${name}“ angelegt – dieses Gerät ist damit angemeldet`, 5000); unitDlg(); }
-      else { toast(`Benutzerkonto „${name}“ angelegt`, 4000); accountsDlg(); }
-    } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); reset(); }
-    return false;
-  } }] });
-}
-// Admin vergibt ein neues Passwort
-function resetDlg(a) {
-  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `<div class="hint">Neues Passwort für <b>${esc(a.name)}</b> (mindestens 10 Zeichen). Das alte Passwort gilt danach nicht mehr.</div>
-    <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${a.mine ? '' : `<label class="check"><input type="checkbox" name="temp" ${a.kind === 'person' ? 'checked' : ''}> Beim nächsten Anmelden ein eigenes Passwort verlangen</label>
-    <label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
-  sheet({ title: 'Neues Passwort', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: async api => {
-    const f = new FormData(body), pw = pwOk(f); if (!pw) return false;
-    try {
-      const k = await E2E.accKeys(a.login, pw);
-      const { error } = await sb.rpc('lk_acc_reset', { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get('out') || !!f.get('temp'), p_temp: !!f.get('temp') });
-      if (error) { toast(sqlHint(error), 6000); return false; }
-      if (f.get('out')) notifyMembers();
-      toast(`Neues Passwort für „${a.name}“ gespeichert`, 4000); api.close?.(); accountsDlg();
-    } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); }
-    return false;
-  } }] });
-}
-// Eigenes Passwort ändern
-function passwdDlg() {
-  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `<label>Bisheriges Passwort<input class="input" name="old" type="password" autocomplete="current-password"></label>
-    <label>Neues Passwort (mind. 10 Zeichen)<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
-  sheet({ title: 'Passwort ändern', body, buttons: [{ label: 'Abbrechen' }, { label: 'Ändern', cls: 'primary', onClick: async api => {
-    const f = new FormData(body), pw = pwOk(f); if (!pw) return false;
-    try {
-      const old = await E2E.accKeys(U().acc, String(f.get('old'))), k = await E2E.accKeys(U().acc, pw);
-      const { error } = await sb.rpc('lk_acc_passwd', { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
-      if (error) { toast(sqlHint(error), 6000); return false; }
-      toast('Passwort geändert', 3500); api.close?.();
-    } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); }
-    return false;
-  } }] });
-}
-// Anmelden (wirft bei Fehler). k: schon abgeleitete Schlüssel (spart die zweite PBKDF2-Runde)
+// ---------------------------------------------------------------- Benutzerkonten (gemeinsam mit der Verwaltung: js/konten.js)
 async function accLogin(name, pw, k) {
   sb = await api_();
-  k ||= await E2E.accKeys(name, pw);
-  const { data, error } = await sb.rpc('lk_acc_login', { p_login: E2E.accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
-  if (error) throw new Error(sqlHint(error));
-  if (data?.error) throw new Error(data.error);
-  const inner = await E2E.openWith(k.key, data.blob);
-  if (U()?.id && U().id !== data.unit) { disconnectUnit(); delete prefs.unitActive; delete prefs.unitFollowed; active = null; activeU = 0; }
-  prefs.unit = { id: data.unit, key: 'konto', ek: inner.ek, name: data.unit_name || inner.name || 'Einheit', role: data.role || 'lead', acc: E2E.accLogin(name), accName: data.name || name, kind: data.kind || 'device' };
-  savePrefs();
-  await restoreAccPrefs(data.prefs);
-  return { mustChange: !!data.must_change, k };
+  return signIn(name, pw, k, unit => { if (U()?.id && U().id !== unit) { disconnectUnit(); delete prefs.unitActive; delete prefs.unitFollowed; active = null; activeU = 0; } });
 }
-// Erstes Anmelden mit Startpasswort: eigenes Passwort festlegen (Pflicht – vorher gibt der Server keinen Zugriff)
-function firstPwDlg(old) {
-  return new Promise(res => {
-    let done = false;
-    const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-    body.innerHTML = `<div class="hint">Du hast dich mit einem <b>Startpasswort</b> angemeldet. Bitte lege jetzt dein eigenes Passwort fest (mindestens 10 Zeichen). Nur du kennst es danach.</div>
-      <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-      <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
-    const sh = sheet({ title: 'Eigenes Passwort festlegen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: async api => {
-      const f = new FormData(body), pw = pwOk(f); if (!pw) return false;
-      try {
-        const k = await E2E.accKeys(U().acc, pw);
-        if (k.proof === old.proof) { toast('Bitte ein anderes Passwort als das Startpasswort wählen', 4000); return false; }
-        const { error } = await sb.rpc('lk_acc_passwd', { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
-        if (error) { toast(sqlHint(error), 6000); return false; }
-        done = true; toast('Passwort gespeichert', 3000); res(true);
-      } catch (err) { toast('Fehler: ' + (err?.message || err), 6000); return false; }
-    } }] });
-    sh.onClose = () => { if (!done) res(false); };
-  });
+// Erstes Admin-Konto auf einem alten Stammgerät: dieses Gerät meldet sich gleich damit an
+const bootDlg = () => newAccountDlg({ bootstrap: true, done: async (name, pw, k) => { await accLogin(name, pw, k); toast(`Admin-Konto „${name}“ angelegt – dieses Gerät ist damit angemeldet`, 5000); unitDlg(); } });
+// Verwaltung (eigene App unter verwaltung/): Pläne, Zugänge und Fahrzeuge pflegen. Admins und Führungskräfte mit Personenkonto.
+export const canManage = () => isAdmin() || (isFixed() && U()?.kind === 'person');
+export function openAdmin(tab = '') {
+  if (window.__lkLegacy) return toast('Die Verwaltung läuft auf diesem Gerät nicht. Bitte am PC oder iPad öffnen.', 5000);
+  location.href = 'verwaltung/' + (tab ? '#' + tab : '');
 }
 // Auf diesem Gerät mit einem Benutzerkonto anmelden (Startseite „Anmelden“). force: auch wenn schon verbunden (Umstieg vom alten Link)
 export function loginDlg(force = false) {
   if (U()?.id && ustate === 'ok' && !force) return unitDlg();
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `<div class="hint">Mit dem Benutzerkonto anmelden, das ein Admin unter <b>Einheit › Benutzerkonten</b> angelegt hat.</div>
+  body.innerHTML = `<div class="hint">Mit dem Benutzerkonto anmelden, das ein Admin in der <b>Verwaltung</b> angelegt hat.</div>
     <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
     <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label>
     <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen (Gast)</button></div>`;

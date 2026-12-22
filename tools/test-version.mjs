@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root = path.join(import.meta.dirname, '..');
 
-for (const [name, dir, pre] of [['Führungsassistent', '.', 'lk-v'], ['Förderstrecke', 'foerderstrecke', 'fs-v']]) test(`Version und „Was ist neu“: ${name}`, async () => {
+for (const [name, dir, pre] of [['Führungsassistent', '.', 'lk-v'], ['Förderstrecke', 'foerderstrecke', 'fs-v'], ['Verwaltung', 'verwaltung', 'vw-v']]) test(`Version und „Was ist neu“: ${name}`, async () => {
   const { BUILD, NEUES, APP_VERSION } = await import(path.join(root, dir, 'js/neues.js'));
   const sw = fs.readFileSync(path.join(root, dir, 'sw.js'), 'utf8').match(/const VERSION = '([^']+)'/)[1];
   assert.equal(sw, pre + BUILD, 'BUILD in neues.js und VERSION in sw.js müssen gleich sein');

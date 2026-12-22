@@ -6,7 +6,7 @@ import path from 'node:path';
 const root = path.join(import.meta.dirname, '..');
 const NUR_ONLINE = ['vendor/tesseract/tesseract.esm.min.js'];   // Texterkennung für Fax-Fotos
 
-for (const app of ['.', 'foerderstrecke']) test(`Offline-Dateiliste vollständig: ${app === '.' ? 'Führungsassistent' : app}`, () => {
+for (const app of ['.', 'foerderstrecke', 'verwaltung']) test(`Offline-Dateiliste vollständig: ${app === '.' ? 'Führungsassistent' : app}`, () => {
   const dir = path.join(root, app), sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'), seen = new Set();
   (function walk(f) {
     if (seen.has(f)) return; seen.add(f);

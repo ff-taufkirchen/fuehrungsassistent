@@ -30,7 +30,7 @@ function table() {
   const f = []; let op = 'select', val = null, limit = Infinity, order = null;
   const o = {
     select: () => o, order: k => { order = k; return o; }, limit: n => { limit = n; return o; },
-    eq: (k, v) => { f.push(r => r[k] === v); return o; }, in: (k, v) => { f.push(r => v.includes(r[k])); return o; }, gt: (k, v) => { f.push(r => r[k] > v); return o; },
+    eq: (k, v) => { f.push(r => r[k] === v); return o; }, in: (k, v) => { f.push(r => v.includes(r[k])); return o; }, like: (k, v) => { f.push(r => r[k].startsWith(v.replace('%', ''))); return o; }, gt: (k, v) => { f.push(r => r[k] > v); return o; },
     update: v => { op = 'update'; val = v; return o; }, delete: () => { op = 'delete'; return o; }, upsert: v => { op = 'upsert'; val = v; return o; },
     then: (a, b) => run().then(a, b),
   };

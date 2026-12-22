@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://tile.openstreetmap.org https://sgx.geodatenzentrum.de; connect-src 'self' https://nominatim.openstreetmap.org https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob:; font-src 'self' data:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Verwaltung – Führungsassistent</title>
+<meta name="theme-color" content="#1b3360">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Verwaltung">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="../css/app.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="vw">
+<header class="vw-head">
+  <img src="../doku/icons/logo.png" alt="Taufkirchener Feuerwehr">
+  <div class="vw-title"><h1>Verwaltung</h1><p id="who"></p></div>
+  <a class="btn" href="../">Führungsassistent</a>
+</header>
+<nav id="tabs" class="vw-tabs" hidden></nav>
+<main id="page" class="vw-page"><p class="hint" id="old">Die Verwaltung wird geladen… Passiert nichts, ist der Browser zu alt. Bitte ein aktuelles iPad oder einen PC mit Chrome, Edge, Firefox oder Safari nehmen.</p></main>
+<div id="sheets"></div>
+<div id="toast"></div>
+<script src="../vendor/leaflet/leaflet.js"></script>
+<script src="../vendor/supabase/supabase.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
