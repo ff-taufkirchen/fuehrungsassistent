@@ -11,7 +11,7 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 
-export const APP_VERSION = '6';
+export const APP_VERSION = '7';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -441,6 +441,6 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
-lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, canMark: crew.canMark });
+lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, loads: crew.loads, toggle: crew.toggle });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

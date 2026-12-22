@@ -1,24 +1,36 @@
 // Ansicht „Schlauch verlegen“: Navi entlang der Strecke. Restmeter bis zur nächsten Pumpe per GPS, mitdrehende Karte,
 // Stopp-Meldung am Standort der Pumpe. Der eigene Standort bleibt auf dem Gerät.
-import { $, esc, sheet, toast } from '../../js/util.js';
+import { $, esc, sheet, toast, fmtTime } from '../../js/util.js';
 import * as C from './calc.js';
 import * as T from './team.js';
 import * as Y from './lay.js';
 import * as cloud from './cloud.js';
 
 const num = v => Math.round(v).toLocaleString('de-DE');
-let V = null, X = null;    // V: { id, dir, k, m, fix, d, acc, err, stop, soon, watch, wake, tick, snd }
+let V = null, X = null;    // V: { id, dir, k, m, fix, d, acc, err, stop, soon, watch, wake, tick, snd, cnt: Zähler, load: Schläuche beim Start, par: Leitungen gleichzeitig }
 export function initLay(ctx) { X = ctx; }
 
 export function startLay(r) {
   if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
   const sl = T.slots(r); if (sl.length < 2) return;
-  const s = sheet({ title: 'Schlauch verlegen: Richtung', body: `<button class="list" data-dir="1">Von der Wasserentnahme zur Einsatzstelle</button><button class="list" data-dir="-1">Von der Einsatzstelle zur Wasserentnahme</button>
-    <p class="fine">Die App nutzt dafür den Standort dieses Geräts. Er wird nicht gespeichert und nicht übertragen.</p>` });
-  s.body.addEventListener('click', e => { const d = e.target.closest('[data-dir]')?.dataset.dir; if (!d) return; sound(); s.close(); begin(r, +d); });
+  // Vorrat: zuletzt gezählter Stand dieser Strecke (12 Stunden), sonst Beladung des eigenen oder einzigen Fahrzeugs
+  const old = X.ui.lay?.id === r.id && Date.now() - X.ui.lay.t < 12 * 3600e3 ? X.ui.lay : null, vs = X.loads(r), v = vs.find(x => x.own) || (vs.length === 1 ? vs[0] : null);
+  const s = sheet({ title: 'Schlauch verlegen', body: `<div class="form"><label>B-Schläuche an Bord beim Start${field('load', old ? old.load : v?.b)}</label>
+    ${vs.length ? `<div class="chips">${vs.map(x => `<button type="button" class="chip add" data-b="${x.b}">${esc(x.name)}: ${x.b} B</button>`).join('')}</div>` : ''}
+    ${old?.used ? `<label>Davon schon abgeworfen${field('used', old.used)}</label>` : ''}
+    ${r.opt?.lines === 2 ? `<label class="check"><input type="checkbox" name="par" ${old?.par === 1 ? '' : 'checked'}><span>Beide Leitungen gleichzeitig verlegen</span></label>` : ''}</div>
+    <h4>Richtung wählen und starten</h4><button class="list" data-dir="1">Von der Wasserentnahme zur Einsatzstelle</button><button class="list" data-dir="-1">Von der Einsatzstelle zur Wasserentnahme</button>
+    <p class="fine">Die App nutzt dafür den Standort dieses Geräts. Er wird nicht gespeichert und nicht übertragen. Gemerkt wird nur die Zahl der Schläuche.</p>` });
+  s.body.addEventListener('click', e => {
+    const b = e.target.closest('[data-b]')?.dataset.b, d = e.target.closest('[data-dir]')?.dataset.dir, q = n => s.body.querySelector(`[name=${n}]`);
+    if (b) q('load').value = b; if (!d) return;
+    const o = { load: int(q('load')), used: int(q('used')) || 0, par: q('par')?.checked ? 2 : 1 }; sound(); s.close(); begin(r, +d, o);
+  });
 }
-function begin(r, dir) {
-  end(); V = { id: r.id, dir, k: null, m: null, fix: 0, t0: Date.now(), d: null, acc: null, err: '', stop: false, soon: false };
+const field = (n, v) => `<input class="input" name="${n}" type="number" inputmode="numeric" min="0" max="999" value="${v ?? ''}">`;
+const int = i => { const n = parseInt(i?.value, 10); return isFinite(n) ? Math.max(0, Math.min(999, n)) : null; };
+function begin(r, dir, { load, used, par }) {
+  end(); V = { id: r.id, dir, k: null, m: null, fix: 0, t0: Date.now(), d: null, acc: null, err: '', stop: false, soon: false, cnt: Y.counter(used), load, par };
   document.body.dataset.screen = 'lay'; watch(); V.tick = setInterval(render, 1000); render();
 }
 export function end() {
@@ -40,8 +52,9 @@ function onFix(p) {
   V.err = ''; V.acc = p.coords.accuracy; if (V.acc > Y.BAD) return render();
   const cum = C.cumLen(r.pts), q = Y.project(r.pts, cum, [p.coords.latitude, p.coords.longitude], V.m);
   V.ll = [p.coords.latitude, p.coords.longitude]; V.fix = Date.now(); V.d = q.d; if (q.d > Y.OFF) { V.m = null; return render(); }
-  V.m = q.m; check(r); render();
+  V.m = q.m; if (!V.done) Y.move(V.cnt, V.m, V.dir, stepOf(r)); check(r); render();
 }
+const stepOf = r => C.stepLen(r.opt?.extra || 0), used = r => Y.dropped(V.cnt, stepOf(r), V.par);
 function check(r) {
   const sl = T.slots(r); if (V.m == null) return;
   if (!V.done && !sl.some(s => s.k === V.k)) { V.k = Y.nextStop(sl, V.m, V.dir)?.k ?? null; if (V.k == null) V.done = true; }
@@ -52,7 +65,8 @@ function check(r) {
 }
 function next(r, laid) {
   if (V.stop && !Y.after(T.slots(r), V.k, V.dir) && !laid) { end(); return X.back(); }
-  const sl = T.slots(r), k = Y.lineOf(sl, V.k, V.dir), n = Y.after(sl, V.k, V.dir);
+  const sl = T.slots(r), k = Y.lineOf(sl, V.k, V.dir), n = Y.after(sl, V.k, V.dir), s = sl.find(x => x.k === V.k);
+  if (s) Y.reached(V.cnt, s, Y.after(sl, V.k, -V.dir), V.dir, stepOf(r), V.par);
   if (laid && k != null && !cloud.mark(r.id, k).l) cloud.setMark(r, k, { l: Date.now() });
   hush(); V.stop = V.soon = false; V.k = n?.k ?? null; V.done = !n; if (n) check(r); render();
 }
@@ -66,18 +80,46 @@ export function render() {
   const cum = C.cumLen(r.pts), tn = m != null && !V.stop ? Y.turn(r.pts, cum, V.m, V.dir) : null, far = V.m == null && V.d > Y.OFF;
   $('#lay').className = V.stop ? 'stop' : V.done ? 'done' : m != null && m <= Y.SOON ? 'soon' : '';
   $('#layTop').innerHTML = V.done ? '<div class="big"><b>Fertig</b><span>Kein weiterer Halt in dieser Richtung</span></div>'
-    : V.stop ? `<div class="big" role="alert"><b>STOPP</b><span>Standort ${s.k === 'e' ? 'Einsatzstelle' : s.name}</span><small>${m == null ? '' : m < -Y.STOP ? `${num(-m)} m zu weit` : m > 0 ? `noch ${num(m)} m` : 'erreicht'}</small></div>`
+    : V.stop ? `<div class="big" role="alert">${SIGN}<span>Standort ${s.k === 'e' ? 'Einsatzstelle' : s.name}</span><small>${m == null ? '' : m < -Y.STOP ? `${num(-m)} m zu weit` : m > 0 ? `noch ${num(m)} m` : 'erreicht'}</small></div>`
     : `<div class="big ${warn ? 'old' : ''}"><b>${m == null ? '…' : num(Y.shown(m))}<i>${m == null ? '' : ' m'}</i></b><div><span>${s ? `bis ${s.k === 'e' ? 'Einsatzstelle' : s.name}` : far ? 'Fahre zur Strecke' : 'Standort wird gesucht'}</span>${m == null ? '' : `<small>noch etwa ${Math.max(1, Math.ceil(m / C.stepLen(r.opt?.extra || 0)))} B${r.opt?.lines === 2 ? ' je Leitung' : ''}</small>`}</div></div>
       ${tn && tn.m < m - Y.STOP ? `<div class="turn"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${tn.deg < 0 ? 'style="transform:scaleX(-1)"' : ''}><path d="M6 21v-8a4 4 0 0 1 4-4h9M14 4l5 5-5 5"/></svg><b>${tn.m <= 10 ? 'Jetzt' : `In ${Math.round(tn.m / 10) * 10} m`} ${Y.turnText(tn.deg)}</b></div>` : ''}`;
   if (warn) $('#layTop').insertAdjacentHTML('beforeend', `<div class="note bad">${esc(warn)}</div>`);
-  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, sl.map(x => x.m)]);
+  drawCount(r, sl);
+  const mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk);
+  const bot = $('#layBot'), sig = JSON.stringify([V.id, V.stop, V.done, V.k, V.dir, can, !!V.snd, set && mk.p, sl.map(x => x.m)]);
   if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst schließt sich die Auswahl jede Sekunde
     V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : `zu ${x.name}`);
-    bot.innerHTML = V.stop ? `${can ? `<button class="btn primary" data-n="1">Leitung liegt${n ? `, weiter ${name(n)}` : ', fertig'}</button>` : ''}<button class="btn" data-n="0">${n ? `Weiter ${name(n)}` : 'Beenden'}${can ? ' ohne Meldung' : ''}</button>${V.snd ? '<button class="btn" data-q>Ton aus</button>' : ''}`
+    bot.innerHTML = V.stop ? `${can ? `<button class="btn ${set ? 'set' : ''}" data-set>${set ? `✓ Pumpe gesetzt<small>${fmtTime(mk.p)} Uhr</small>` : 'Pumpe gesetzt'}</button>` : ''}${V.snd ? '<button class="btn" data-q>Ton aus</button>' : ''}${can ? `<button class="btn primary wide" data-n="1">Leitung liegt${n ? `, weiter ${name(n)}` : ', fertig'}</button>` : ''}<button class="btn wide" data-n="0">${n ? `Weiter ${name(n)}` : 'Beenden'}${can ? ' ohne Meldung' : ''}</button>`
       : `<div class="row2">${s ? `<select class="input" data-k aria-label="Nächster Halt">${sl.map(x => `<option value="${x.k}" ${x.k === V.k ? 'selected' : ''}>Halt: ${x.name}</option>`).join('')}</select>` : ''}<button class="btn" data-turn>Richtung wechseln</button></div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
   }
   drawMap(r, sl, cum);
 }
+// Stoppschild wie Zeichen 206 der StVO
+const oct = (r, w) => `<path d="${[...Array(8)].map((_, i) => { const a = (22.5 + 45 * i) * Math.PI / 180; return `${i ? 'L' : 'M'}${(100 + r * Math.cos(a)).toFixed(1)} ${(100 + r * Math.sin(a)).toFixed(1)}`; }).join('')}Z" fill="${w}"/>`;
+const SIGN = `<svg class="sign" viewBox="0 0 200 200" aria-label="STOP">${oct(106, '#fff')}${oct(99, '#c8102e')}<text x="100" y="124" text-anchor="middle" textLength="158" lengthAdjust="spacingAndGlyphs" font-size="68" font-weight="800" fill="#fff">STOP</text></svg>`;
+
+// ---------------------------------------------------------------- Schlauchzähler
+const place = s => (s.k === 'e' ? 'zur Einsatzstelle' : s.name);
+function drawCount(r, sl) {
+  const n = used(r), left = V.load == null ? null : V.load - n, box = $('#layCnt'), u = X.ui.lay;
+  if (!u || u.id !== r.id || u.used !== n || u.load !== V.load || u.par !== V.par) { X.ui.lay = { id: r.id, load: V.load, used: n, par: V.par, t: Date.now() }; X.saveUi(); }
+  const k = V.stop ? Y.after(sl, V.k, V.dir)?.k : V.k, at = V.stop ? sl.find(x => x.k === V.k)?.m : V.m;     // am Halt zählt schon der nächste Abschnitt
+  const q = left == null || V.done ? null : Y.supply(sl, k, at, V.dir, Math.max(0, left), stepOf(r), V.par), end = sl[V.dir > 0 ? sl.length - 1 : 0];
+  const msg = left == null ? 'Antippen und Schläuche an Bord eintragen' : left < 0 ? 'Mehr abgeworfen als eingetragen. Antippen zum Berichtigen' : !q ? 'Antippen zum Berichtigen'
+    : q.miss ? `Es fehlen ${q.miss} B bis ${place(sl.find(x => x.k === k))}, reicht noch etwa ${num(q.range)} m` : q.to.k === end.k ? `Reicht bis ${place(end)}` : `Reicht bis ${place(q.to)}`;
+  box.className = left != null && (left < 0 || q?.miss) ? 'bad' : '';
+  box.innerHTML = `<span><small>Abgeworfen</small><b>${n} B</b></span><span><small>Noch an Bord</small><b>${left == null ? '?' : Math.max(0, left) + ' B'}</b></span><em>${msg}</em>`;
+}
+$('#layCnt').addEventListener('click', () => {
+  const r = route(); if (!r) return; const n = used(r);
+  const s = sheet({ title: 'Schläuche berichtigen', body: `<div class="form"><label>Abgeworfen${field('used', n)}</label><label>Noch an Bord${field('left', V.load == null ? null : Math.max(0, V.load - n))}</label></div><p class="fine">Die App zählt nach der gefahrenen Strecke, 20 m je B-Schlauch. Nach dem Nachladen hier die neue Zahl an Bord eintragen.</p>`,
+    buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => {
+      if (!V || V.id !== r.id) return; const q = k => int(s.body.querySelector(`[name=${k}]`)), a = q('used') ?? 0, b = q('left');
+      if (a !== n) { V.cnt = Y.counter(a); V.cnt.on = true; if (V.m != null) V.cnt.from = V.m; }       // ab hier weiterzählen
+      V.load = b == null ? null : used(r) + b; render();
+    } }] });
+});
+
 // ---------------------------------------------------------------- Karte: Fahrtrichtung oben, eigener Standort fest im unteren Drittel
 let map = null, lines, rot = 0;
 const icon = (cls, html) => L.divIcon({ className: cls, html, iconSize: [44, 44], iconAnchor: [22, 22] });
@@ -102,8 +144,9 @@ function drawMap(r, sl, cum) {
 $('#layBot').addEventListener('click', e => {
   const r = route(), n = e.target.closest('[data-n]')?.dataset.n; if (!r) return;
   if (n) return next(r, n === '1');
+  if (e.target.closest('[data-set]')) { hush(); render(); return X.toggle(r, V.k, 'p').then(() => V && render()); }
   if (e.target.closest('[data-q]')) { hush(); render(); }
-  if (e.target.closest('[data-turn]')) { V.dir = -V.dir; V.k = null; V.done = V.soon = false; check(r); render(); }
+  if (e.target.closest('[data-turn]')) { V.cnt = Y.counter(used(r)); V.dir = -V.dir; V.k = null; V.done = V.soon = false; check(r); render(); }
 });
 $('#layBot').addEventListener('change', e => { if (e.target.matches('[data-k]')) { V.k = e.target.value; V.soon = false; check(route()); render(); } });
 $('#layBack').addEventListener('click', () => { end(); X.back(); });
