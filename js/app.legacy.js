@@ -260,7 +260,8 @@ __export(state_exports, {
   savePrefs: () => savePrefs,
   setCurrent: () => setCurrent,
   snapshot: () => snapshot,
-  undo: () => undo
+  undo: () => undo,
+  unsaved: () => unsaved
 });
 function blankFloor(name) {
   return { id: uid(), name, walls: [], openings: [], items: [], sketch: [] };
@@ -292,14 +293,20 @@ function migrate(e) {
   e.el || (e.el = {});
   return e;
 }
-function saveEinsatz(e) {
+function warnFull() {
+  clearTimeout(warnT);
+  warnT = setTimeout(() => alert("Speichern fehlgeschlagen – Speicher voll? Bitte alte Einsätze exportieren und löschen."), 1500);
+}
+function saveEinsatz(e, quiet = false) {
   e.updated = Date.now();
   try {
     localStorage.setItem(PRE + e.id, JSON.stringify(e));
   } catch (err) {
-    alert("Speichern fehlgeschlagen – Speicher voll? Bitte alte Einsätze exportieren und löschen.");
+    unsaved.add(e.id);
+    if (!quiet) warnFull();
     throw err;
   }
+  unsaved.delete(e.id);
   const list = listEinsaetze().filter((x) => x.id !== e.id);
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || "gross" });
   writeIndex(list);
@@ -386,13 +393,15 @@ function redo() {
 function savePrefs() {
   localStorage.setItem(PREFS, JSON.stringify(prefs));
 }
-var IDX, PRE, PREFS, S, hooks, prefs;
+var IDX, PRE, PREFS, unsaved, warnT, S, hooks, prefs;
 var init_state = __esm({
   "js/state.js"() {
     init_util();
     IDX = "lk:index";
     PRE = "lk:e:";
     PREFS = "lk:prefs";
+    unsaved = /* @__PURE__ */ new Set();
+    warnT = null;
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
     hooks = { afterPersist: null, reconcile: null };
     prefs = Object.assign(
@@ -854,6 +863,79 @@ var init_config = __esm({
       url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
       key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
     };
+  }
+});
+
+// js/merge.js
+function cyrb(str) {
+  let h1 = 3735928559, h2 = 1103547991;
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const c = str.charCodeAt(i2);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+function fieldMarks(data) {
+  const out = {};
+  for (const [k, v] of Object.entries(data || {})) if (v !== void 0) out[k] = mark(v);
+  return out;
+}
+function merge(base2, local, remote) {
+  var _a3;
+  const data = { ...remote }, conflicts = [];
+  for (const k of /* @__PURE__ */ new Set([...Object.keys(base2), ...Object.keys(local)])) {
+    const l = local[k] === void 0 ? void 0 : mark(local[k]);
+    const r = remote[k] === void 0 ? void 0 : mark(remote[k]);
+    if (same(l, base2[k]) || same(l, r)) continue;
+    if (same(r, base2[k])) {
+      if (l === void 0) delete data[k];
+      else data[k] = local[k];
+      continue;
+    }
+    if ((l == null ? void 0 : l.l) && (r == null ? void 0 : r.l) && ((_a3 = base2[k]) == null ? void 0 : _a3.l)) data[k] = mergeList(base2[k].l, local[k], remote[k], () => conflicts.push(k));
+    else conflicts.push(k);
+  }
+  return { data, conflicts: [...new Set(conflicts)] };
+}
+function mergeList(base2, local, remote, conflict) {
+  const mine = new Map(local.map((x) => [x.id, x])), theirs = new Set(remote.map((x) => x.id)), out = [];
+  for (const r of remote) {
+    const l = mine.get(r.id), b = base2[r.id], rh = H(r);
+    if (!l) {
+      if (b === void 0) out.push(r);
+      else if (rh !== b) {
+        out.push(r);
+        conflict();
+      }
+      continue;
+    }
+    const lh = H(l);
+    if (lh === rh || lh === b) out.push(r);
+    else if (rh === b) out.push(l);
+    else {
+      out.push(r);
+      conflict();
+    }
+  }
+  for (const l of local) {
+    if (theirs.has(l.id)) continue;
+    if (base2[l.id] === void 0) out.push(l);
+    else if (H(l) !== base2[l.id]) conflict();
+  }
+  return out;
+}
+var H, WHOLE, mergeable, isList, mark, same;
+var init_merge = __esm({
+  "js/merge.js"() {
+    H = (d) => cyrb(JSON.stringify(d));
+    WHOLE = /* @__PURE__ */ new Set(["img", "fbg", "wx", "log"]);
+    mergeable = (kind) => !WHOLE.has(kind);
+    isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && x.id != null);
+    mark = (v) => isList(v) ? { l: Object.fromEntries(v.map((x) => [x.id, H(x)])) } : H(v);
+    same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   }
 });
 
@@ -2658,16 +2740,16 @@ var init_qr = __esm({
 });
 
 // js/sync.js
-function cyrb(str) {
-  let h1 = 3735928559, h2 = 1103547991;
-  for (let i2 = 0; i2 < str.length; i2++) {
-    const c = str.charCodeAt(i2);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
+async function allRows(query2) {
+  const out = [];
+  for (; ; ) {
+    const q = query2();
+    if (out.length) q.gt("id", out[out.length - 1].id);
+    const { data, error } = await q.order("id").limit(PAGE);
+    if (error) return { data: null, error };
+    out.push(...data);
+    if (data.length < PAGE) return { data: out, error: null };
   }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
 async function lib3() {
   var _a3;
@@ -2837,14 +2919,20 @@ async function connect(e) {
   unit = e.sync.unit;
   hashes = loadHashes(eid);
   setState("busy");
+  const g = gen;
+  let c;
   try {
-    sb = await api();
+    c = await api();
   } catch (err) {
-    return setState("err", sbError(err));
+    if (g === gen) setState("err", sbError(err));
+    return;
   }
-  if (eid !== e.id) return;
+  if (g !== gen) return;
+  sb = c;
   chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
-  chan.on("broadcast", { event: "rows" }, ({ payload }) => receiveSealed(payload.rows));
+  chan.on("broadcast", { event: "rows" }, ({ payload }) => {
+    if (g === gen) receiveSealed(payload.rows);
+  });
   chan.on("presence", { event: "sync" }, () => {
     peers = Object.keys(chan.presenceState()).length;
     badge();
@@ -2858,23 +2946,25 @@ async function connect(e) {
     if (first) first = false;
     else catchUp();
   });
-  await pull();
-  await push();
+  if (await pull()) await push();
 }
 async function catchUp() {
   if (!sb || !S.e || S.e.id !== eid || checking) return;
   checking = true;
+  const g = gen, c = sb, rm = room;
   try {
-    const { data, error } = await sb.from("lk_items").select("id,u").eq("room", room);
-    if (error || !data) return;
+    const { data, error } = await allRows(() => c.from("lk_items").select("id,u").eq("room", rm));
+    if (error || g !== gen) return;
     const ids = data.filter((r) => !hashes[r.id] || hashes[r.id][1] !== r.u).map((r) => r.id);
-    for (let i2 = 0; i2 < ids.length; i2 += 80) await pull(ids.slice(i2, i2 + 80));
+    for (let i2 = 0; i2 < ids.length; i2 += 80) if (!await pull(ids.slice(i2, i2 + 80))) return;
     await push();
   } finally {
     checking = false;
   }
 }
 function disconnect() {
+  gen++;
+  sending = /* @__PURE__ */ new Map();
   clearTimeout(timer);
   clearTimeout(retry);
   dropChannel(chan);
@@ -2883,27 +2973,33 @@ function disconnect() {
   setState("off");
 }
 async function pull(ids) {
-  if (!sb) return;
-  let q = sb.from("lk_items").select("id,kind,data,u,deleted").eq("room", room);
-  if (ids) q = q.in("id", ids);
-  const { data, error } = await q;
+  if (!sb) return false;
+  const g = gen, c = sb, rm = room;
+  const { data, error } = await allRows(() => {
+    const q = c.from("lk_items").select("id,kind,data,u,deleted").eq("room", rm);
+    return ids ? q.in("id", ids) : q;
+  });
+  if (g !== gen) return false;
   if (error) {
     setState("err", error.message);
     scheduleRetry();
-    return;
+    return false;
   }
-  await receiveSealed(data, true);
+  return receiveSealed(data, true);
 }
 async function receiveSealed(rows, fromDb = false) {
+  const g = gen;
   const { rows: plain, bad } = await openRows(rows);
+  if (g !== gen) return false;
   if (bad) setState("err", "Daten nicht lesbar – Schlüssel der Einheit passt nicht");
   receive(plain, fromDb);
+  return true;
 }
 function receive(rows, fromDb = false) {
   if (!S.e || S.e.id !== eid || !(rows == null ? void 0 : rows.length)) return;
   const refs = [];
-  let changed2 = false;
-  const applied = [];
+  let changed2 = false, merged = false;
+  const applied = [], lost = [], local = items(S.e);
   for (const r of rows) {
     if (r.ref && !fromDb) {
       if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id);
@@ -2911,9 +3007,20 @@ function receive(rows, fromDb = false) {
     }
     const k = hashes[r.id];
     if (k && (fromDb ? k[1] === r.u : k[1] >= r.u)) continue;
-    applyRow(S.e, r);
-    applied.push(r);
-    hashes[r.id] = [r.deleted ? "x" : H(r.data), r.u];
+    if (sending.get(r.id) === r.u) continue;
+    let row = r;
+    const mine = local.get(r.id);
+    if (mine && k && k[0] !== "x" && H(mine.data) !== k[0] && (r.deleted || H(mine.data) !== H(r.data))) {
+      if (!r.deleted && k[2] && mergeable(mine.kind)) {
+        const m = merge(k[2], mine.data, r.data);
+        row = { ...r, data: m.data };
+        merged = true;
+        if (m.conflicts.length) lost.push([mine, m.conflicts]);
+      } else lost.push([mine, null]);
+    }
+    applyRow(S.e, row);
+    applied.push(row);
+    hashes[r.id] = r.deleted ? ["x", r.u] : entry(r.kind, r.data, r.u);
     changed2 = true;
   }
   if (applied.length) {
@@ -2929,9 +3036,26 @@ function receive(rows, fromDb = false) {
   if (refs.length) pull(refs);
   if (!changed2) return;
   finish(S.e);
-  saveHashes();
-  saveEinsatz(S.e);
+  try {
+    saveEinsatz(S.e, true);
+    saveHashes();
+  } catch (e) {
+    setState("err", FULL);
+    toast(FULL, 8e3);
+  }
   emit();
+  if (lost.length) lostHint(lost);
+  if (merged) schedule();
+}
+function lostHint(list) {
+  const parts = list.map(([it, fields]) => {
+    var _a3, _b2, _c;
+    const f = fields == null ? void 0 : fields.map((x) => FIELD_NAMES[x]).filter(Boolean);
+    if (fields && !f.length) return "";
+    const what = ((_a3 = it.data) == null ? void 0 : _a3.name) || ((_b2 = it.data) == null ? void 0 : _b2.label) || ((_c = it.data) == null ? void 0 : _c.title) || { el: "Einsatzleitung", meta: "Einsatzdaten", job: "Auftrag" }[it.kind] || "Eintrag";
+    return what + (f ? ` (${f.join(", ")})` : "");
+  }).filter(Boolean);
+  if (parts.length) toast(`Gleichzeitig auf einem anderen Tablet geändert, dessen Stand gilt: ${parts.slice(0, 3).join(", ")}${parts.length > 3 ? " …" : ""} – bitte prüfen`, 9e3);
 }
 function schedule() {
   if (!sb) return;
@@ -2941,27 +3065,32 @@ function schedule() {
 }
 async function push() {
   if (!sb || !S.e || S.e.id !== eid) return;
-  const its = items(S.e), rows = [], now = Date.now();
+  const g = gen, c = sb, its = items(S.e), rows = [], now = Date.now();
   for (const [k, v] of its) {
     const h = H(v.data);
-    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _h: h });
+    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _e: entry(v.kind, v.data, now, h) });
+    else if (!hashes[k][2] && mergeable(v.kind)) hashes[k][2] = fieldMarks(v.data);
   }
-  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== "x") rows.push({ unit, room, id: k, kind: "del", data: null, u: now, deleted: true, _h: "x" });
+  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== "x") rows.push({ unit, room, id: k, kind: "del", data: null, u: now, deleted: true, _e: ["x", now] });
   if (!rows.length) return setState("ok");
   let sealed;
   try {
-    sealed = await Promise.all(rows.map(async ({ _h, ...r }) => ({ ...r, data: await seal(r.data) })));
+    sealed = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await seal(r.data) })));
   } catch (err) {
-    setState("err", err.message);
+    if (g === gen) setState("err", err.message);
     return;
   }
-  const { error } = await sb.from("lk_items").upsert(sealed);
+  if (g !== gen) return;
+  for (const r of rows) sending.set(r.id, now);
+  const { error } = await c.from("lk_items").upsert(sealed);
+  if (g !== gen) return;
+  for (const r of rows) if (sending.get(r.id) === now) sending.delete(r.id);
   if (error) {
     setState(navigator.onLine === false ? "offline" : "err", error.message);
     scheduleRetry();
     return;
   }
-  for (const r of rows) hashes[r.id] = [r._h, r.u];
+  for (const r of rows) hashes[r.id] = r._e;
   saveHashes();
   const live = sealed.map(({ room: _r, unit: _u, ...r }) => JSON.stringify(r.data || "").length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r);
   for (let i2 = 0; i2 < live.length; i2 += 20) chan == null ? void 0 : chan.send({ type: "broadcast", event: "rows", payload: { rows: live.slice(i2, i2 + 20) } }).catch(() => {
@@ -2971,7 +3100,7 @@ async function push() {
 function scheduleRetry() {
   clearTimeout(retry);
   retry = setTimeout(() => {
-    pull().then(push);
+    pull().then((ok) => ok && push());
   }, 15e3);
 }
 function setState(s, msg = "") {
@@ -3063,7 +3192,7 @@ async function join(code, unitId3, openFn) {
   } catch (err) {
     return toast("Anmeldung fehlgeschlagen: " + sbError(err), 7e3);
   }
-  const { data, error } = await c.from("lk_items").select("id,kind,data,u,deleted").eq("room", code);
+  const { data, error } = await allRows(() => c.from("lk_items").select("id,kind,data,u,deleted").eq("room", code));
   if (error) return toast("Fehler: " + error.message, 5e3);
   if (!data.length) return toast("Einsatz noch nicht verfügbar – bitte gleich erneut versuchen", 4e3);
   const { rows: plain, bad } = await openRows(data);
@@ -3084,19 +3213,20 @@ async function join(code, unitId3, openFn) {
   const hs = {};
   for (const r of plain) {
     applyRow(e, r);
-    hs[r.id] = [r.deleted ? "x" : H(r.data), r.u];
+    hs[r.id] = r.deleted ? ["x", r.u] : entry(r.kind, r.data, r.u);
   }
   finish(e);
   saveEinsatz(e);
   localStorage.setItem("lk:sync:" + e.id, JSON.stringify(hs));
   openFn(e.id);
 }
-var SQL, BROADCAST_MAX, sb, chan, room, unit, eid, hashes, timer, retry, peers, state, H, loadHashes, saveHashes, configured, shared, authP, setupLink, checking, stateMsg;
+var SQL, BROADCAST_MAX, sb, chan, room, unit, eid, hashes, timer, retry, peers, state, gen, sending, PAGE, loadHashes, saveHashes, FULL, entry, configured, shared, authP, setupLink, checking, FIELD_NAMES, stateMsg;
 var init_sync = __esm({
   "js/sync.js"() {
     init_afspdf();
     init_config();
     init_state();
+    init_merge();
     init_util();
     init_e2e();
     init_qr();
@@ -3719,7 +3849,9 @@ create policy "lk plans file del" on storage.objects for delete to authenticated
     retry = null;
     peers = 0;
     state = "off";
-    H = (d) => cyrb(JSON.stringify(d));
+    gen = 0;
+    sending = /* @__PURE__ */ new Map();
+    PAGE = 500;
     loadHashes = (id) => {
       try {
         return JSON.parse(localStorage.getItem("lk:sync:" + id)) || {};
@@ -3728,8 +3860,15 @@ create policy "lk plans file del" on storage.objects for delete to authenticated
       }
     };
     saveHashes = () => {
-      if (eid) localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
+      if (!eid || unsaved.has(eid)) return;
+      try {
+        localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
+      } catch (e) {
+        setState("err", FULL);
+      }
     };
+    FULL = "Speicher voll – bitte alte Einsätze exportieren und löschen";
+    entry = (kind, data, u, h = H(data)) => mergeable(kind) ? [h, u, fieldMarks(data)] : [h, u];
     configured = () => {
       if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
       return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
@@ -3744,6 +3883,23 @@ create policy "lk plans file del" on storage.objects for delete to authenticated
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") catchUp();
     });
+    FIELD_NAMES = {
+      name: "Name",
+      status: "Status",
+      auftrag: "Auftrag",
+      funk: "Funk",
+      sec: "Abschnitt",
+      staerke: "Stärke",
+      pa: "PA",
+      leiter: "Leiter",
+      walls: "Wände",
+      openings: "Türen/Fenster",
+      items: "Zeichen",
+      title: "Titel",
+      ort: "Ort",
+      label: "Beschriftung",
+      text: "Text"
+    };
     window.addEventListener("online", () => {
       if (sb) catchUp();
     });
@@ -3803,7 +3959,7 @@ async function putRows(room2, rows) {
   if (error) throw error;
 }
 async function getRows(room2, q = (x) => x) {
-  const { data, error } = await q(sb2.from("lk_items").select("id,data,u,deleted").eq("room", room2));
+  const { data, error } = await allRows(() => q(sb2.from("lk_items").select("id,data,u,deleted").eq("room", room2)));
   if (error) throw error;
   const out = [];
   for (const r of data || []) {
@@ -4466,7 +4622,7 @@ async function pullVeh() {
       signal.ok();
       toast("Sprechwunsch von der AFS quittiert", 4e3);
     }
-    const { data: reps } = await sb2.from("lk_items").select("id").eq("room", XR(V.room)).like("id", "r:%");
+    const { data: reps } = await allRows(() => sb2.from("lk_items").select("id").eq("room", XR(V.room)).like("id", "r:%"));
     for (const r of reps || []) V.done.add(r.id.slice(2));
     const mine = rows.filter((r) => r.id.startsWith("a:") && r.data.veh === V.myUid && !V.done.has(r.data.id)).map((r) => r.data);
     const fresh = mine.filter((j) => !V.jobs.has(j.id));
@@ -7754,12 +7910,12 @@ function funkKey(s) {
 function matchForce(e, name) {
   const k = funkKey(name);
   if (!(k == null ? void 0 : k.place)) return null;
-  const same = (e.forces || []).filter((f) => {
+  const same2 = (e.forces || []).filter((f) => {
     if (f.obj || f.guestKey || f.vehKey || f.person || f.status === "ab") return false;
     const fk = funkKey(f.name);
     return fk && fk.nr === k.nr && fk.place === k.place;
   });
-  return same.length === 1 ? same[0] : null;
+  return same2.length === 1 ? same2[0] : null;
 }
 function personRole(name) {
   const s = String(name || "");
@@ -8473,9 +8629,9 @@ function crewOf(r, forces = [], sections = [], routes2 = [r]) {
   }
   return { list, free };
 }
-function progress(r, mark) {
-  const a = slots(r), on = (f) => a.filter((s) => mark(s.k)[f] && !(f === "p" && moved(s, mark(s.k)))).length;
-  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark(s.k).l).length };
+function progress(r, mark2) {
+  const a = slots(r), on = (f) => a.filter((s) => mark2(s.k)[f] && !(f === "p" && moved(s, mark2(s.k)))).length;
+  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark2(s.k).l).length };
 }
 var sameVeh, vehLabel, slotName, allVeh, has, secOf, findForce, gone, moved, SEC;
 var init_team = __esm({
@@ -8566,11 +8722,11 @@ function drawFoerder(L3, layer) {
     ln("#fff", two ? 11 : 8, { opacity: 0.9 });
     ln("#0b63ce", two ? 8 : 5);
     if (two) ln("#fff", 2);
-    const sl = slots(r), mark = markOf(r), st2 = (i2) => {
-      const m = sl[i2] && mark(sl[i2].k);
+    const sl = slots(r), mark2 = markOf(r), st2 = (i2) => {
+      const m = sl[i2] && mark2(sl[i2].k);
       return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
     };
-    for (const s of sl) if (s.next && mark(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
+    for (const s of sl) if (s.next && mark2(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
     ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
     const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
     mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
@@ -8665,14 +8821,14 @@ function pumpDlg(r, k) {
   } }] });
 }
 function infoDlg(r) {
-  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const c = r.calc, mark2 = markOf(r), g = c && progress(r, mark2), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
   const l = c ? crew(r).list : [], ed = canWrite() && c;
   const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
     ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
     <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
       ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
     <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
-    const m = mark(s2.k), mv = moved(s2, m);
+    const m = mark2(s2.k), mv = moved(s2, m);
     return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
   }).join("")}</table>
     <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
@@ -9989,7 +10145,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   const pickPlan = () => new Promise((res) => {
     pickCb = res;
   });
-  const mark = (u, vv, n) => {
+  const mark2 = (u, vv, n) => {
     const ctx3 = cv.getContext("2d"), X = u * cv.width, Y = vv * cv.height, r = Math.max(12, cv.width / 150);
     ctx3.fillStyle = "#1565c0";
     ctx3.beginPath();
@@ -10010,7 +10166,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       for (let n = 1; n <= 3; n++) {
         bar2.innerHTML = `<b>Punkt ${n} von 3:</b> im Plan einen markanten Punkt antippen (z. B. Kreuzung, Gebäudeecke) – vorher zoomen. <button class="btn small" data-c="x">Abbrechen</button>`;
         const uv = await Promise.race([pickPlan(), new Promise((_, rej) => bar2.querySelector("[data-c=x]").onclick = () => rej(new Error("abgebrochen")))]);
-        mark(uv[0], uv[1], n);
+        mark2(uv[0], uv[1], n);
         bar2.innerHTML = `<b>Punkt ${n} von 3:</b> jetzt denselben Punkt auf der Karte antippen.`;
         const ll = await pickMap(n, pts.map((x) => x.ll));
         if (!ll) throw new Error("abgebrochen");
@@ -15077,14 +15233,14 @@ var require_fax = __commonJS({
           }
           return { got, values };
         }
-        const take = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
+        const take2 = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
         {
           const { got, values } = fields(sec.fax);
-          out.nr = take(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
+          out.nr = take2(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
         }
         {
           const { got, values } = fields(sec.mitteiler);
-          let name = take(got, "name")[0] || "", ruf = take(got, "ruf")[0] || "";
+          let name = take2(got, "name")[0] || "", ruf = take2(got, "ruf")[0] || "";
           for (const v of values) {
             if (!ruf && /^[+\d][\d\s/()-]{5,}$/.test(v)) ruf = v;
             else if (!name) name = v;
@@ -15093,8 +15249,8 @@ var require_fax = __commonJS({
         }
         {
           const { got, values } = fields(sec.ort);
-          let str = take(got, "strasse")[0] || "", ort = take(got, "ortname")[0] || "";
-          const extra = [...take(got, "abschnitt"), ...take(got, "plan").map((v) => "Plan " + v), ...take(got, "station").map((v) => "Station " + v)];
+          let str = take2(got, "strasse")[0] || "", ort = take2(got, "ortname")[0] || "";
+          const extra = [...take2(got, "abschnitt"), ...take2(got, "plan").map((v) => "Plan " + v), ...take2(got, "station").map((v) => "Station " + v)];
           for (const v of values) {
             if (!ort && /^\d{5}\b/.test(v)) ort = v;
             else if (!str) str = v;
@@ -15106,7 +15262,7 @@ var require_fax = __commonJS({
         }
         {
           const { got, values } = fields(sec.grund);
-          let sw = take(got, "schlagwort")[0] || "", st2 = take(got, "stichwort")[0] || "";
+          let sw = take2(got, "schlagwort")[0] || "", st2 = take2(got, "stichwort")[0] || "";
           for (const v of values) {
             if (!st2 && /^[A-Z]{1,4}\s?\d{1,2}\b.{0,12}$/.test(v) && !v.includes("#")) st2 = v;
             else if (!sw) sw = v;
@@ -15116,7 +15272,7 @@ var require_fax = __commonJS({
         }
         {
           const { got, values } = fields(sec.mittel);
-          const names2 = take(got, "name");
+          const names2 = take2(got, "name");
           for (const v of values) if (/\d+\/\d+(\/\d+)?/.test(v) && !/gruppe|staffel|trupp|dispo/i.test(v)) names2.push(v);
           out.einsatzmittel = [...new Set(names2)].join(", ");
         }
@@ -16243,9 +16399,31 @@ async function openAlarm(d, c) {
   const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB642(d.iv) }, key2, fromB642(d.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
-async function claim(id) {
+async function take(id) {
   const { data, error } = await ctx2.sb().from("lk_items").delete().eq("unit", UID()).eq("room", ROOM()).eq("id", id).select("id");
   return !error && !!(data == null ? void 0 : data.length);
+}
+var CLAIM_MAX = 2 * 6e4;
+var made = /* @__PURE__ */ new Set();
+var failed = /* @__PURE__ */ new Set();
+var claimT = null;
+async function setKind(id, from, to, u, oldU) {
+  let q = ctx2.sb().from("lk_items").update({ kind: to, u }).eq("unit", UID()).eq("room", ROOM()).eq("id", id).eq("kind", from);
+  if (oldU != null) q = q.eq("u", oldU);
+  const { data, error } = await q.select("id");
+  return !error && !!(data == null ? void 0 : data.length);
+}
+var claim = (id) => setKind(id, "fe2", "fe2c", Date.now());
+var release = (w) => setKind(w.id, "fe2c", "fe2", w.at);
+async function settle(w, ok) {
+  if (ok) {
+    made.add(w.id);
+    await take(w.id);
+  } else {
+    failed.add(w.id);
+    await release(w);
+  }
+  ctx2.notify();
 }
 var inE = () => {
   var _a3;
@@ -16273,8 +16451,9 @@ async function checkFe2() {
   busy7 = true;
   try {
     const sb4 = ctx2.sb();
-    const { data: rows, error } = await sb4.from("lk_items").select("id,data,u,kind").eq("unit", UID()).eq("room", ROOM()).in("kind", ["fe2", "fe2u"]).order("u");
+    const { data: rows, error } = await sb4.from("lk_items").select("id,data,u,kind").eq("unit", UID()).eq("room", ROOM()).in("kind", ["fe2", "fe2u", "fe2c"]).order("u");
     if (error) return;
+    clearTimeout(claimT);
     if (!(rows == null ? void 0 : rows.length)) {
       if (waiting.length) {
         waiting = [];
@@ -16282,20 +16461,40 @@ async function checkFe2() {
       }
       return;
     }
-    const c = await loadCfg();
+    let c = await loadCfg(), fresh = false;
     if (!(c == null ? void 0 : c.priv)) return;
     const list = [], updates = [];
     for (const r of rows) {
+      if (made.has(r.id)) {
+        await take(r.id);
+        continue;
+      }
+      const left = r.kind === "fe2c" ? r.u + CLAIM_MAX - Date.now() : 0;
+      if (left > 0) {
+        claimT = setTimeout(checkFe2, Math.min(left, CLAIM_MAX) + 500);
+        continue;
+      }
       let a;
       try {
         a = await openAlarm(r.data, c);
       } catch (e) {
-        await claim(r.id);
-        continue;
+        if (!fresh) {
+          fresh = true;
+          const n = await loadCfg(true);
+          if (!(n == null ? void 0 : n.priv)) return;
+          c = n;
+        }
+        try {
+          a = await openAlarm(r.data, c);
+        } catch (e2) {
+          await take(r.id);
+          continue;
+        }
       }
+      if (r.kind === "fe2c" && !await setKind(r.id, "fe2c", "fe2", a.at || r.u, r.u)) continue;
       const kind = kindOf(a.p, c), at2 = a.at || r.u;
       if (kind === "test") {
-        if (await claim(r.id)) {
+        if (await take(r.id)) {
           toast(`FE2-Testalarm empfangen (${hhmm2(at2)}) – die Verbindung funktioniert`, 6e3);
           ctx2.notify();
         }
@@ -16305,15 +16504,15 @@ async function checkFe2() {
         if (!inE()) continue;
         const u = mapUpdate(a.p, c);
         if (at2 < (S.e.created || 0) - 10 * 6e4 || u.nr && ((_a3 = S.e.alarm) == null ? void 0 : _a3.nr) && norm2(u.nr) !== norm2(S.e.alarm.nr)) {
-          await claim(r.id);
+          await take(r.id);
           continue;
         }
-        if (await claim(r.id)) updates.push({ kind, u, at: at2 });
+        if (await take(r.id)) updates.push({ kind, u, at: at2 });
         continue;
       }
       const al = mapAlarm(a.p, c);
       if (inE() && al.nr && norm2(al.nr) === norm2((_b2 = S.e.alarm) == null ? void 0 : _b2.nr)) {
-        if (await claim(r.id)) updates.push({ kind: "book", u: { fz: al.einsatzmittel.split(/\s*,\s*/).filter(Boolean) }, at: at2 });
+        if (await take(r.id)) updates.push({ kind: "book", u: { fz: al.einsatzmittel.split(/\s*,\s*/).filter(Boolean) }, at: at2 });
         continue;
       }
       list.push({ id: r.id, at: at2, r: al });
@@ -16323,12 +16522,22 @@ async function checkFe2() {
     });
     waiting = list;
     const last2 = list[list.length - 1];
-    if (last2 && prefs.fe2Auto !== false && !ctx2.active() && !S.e && Date.now() - last2.at < AUTO_MAX) {
+    if (last2 && !failed.has(last2.id) && prefs.fe2Auto !== false && !ctx2.active() && !S.e && Date.now() - last2.at < AUTO_MAX) {
       waiting = list.slice(0, -1);
       if (await claim(last2.id)) {
-        ctx2.notify();
         renderWaiting();
-        await ctx2.create(last2.r, last2.at, true);
+        let ok = false;
+        try {
+          ok = await ctx2.create(last2.r, last2.at, true);
+        } catch (err) {
+          console.error("FE2-Alarm anlegen:", err);
+        }
+        await settle(last2, ok);
+        if (!ok) {
+          waiting = list;
+          renderWaiting();
+          toast(`FE2-Alarm konnte hier nicht angelegt werden: ${summary(last2.r)} – bitte auf der Startseite anlegen`, 15e3);
+        }
         return;
       }
     }
@@ -16363,11 +16572,11 @@ function findForce2(e, name) {
   if (m) return m;
   const k = funkKey(name);
   if (!k) return null;
-  const same = list.filter((f) => {
+  const same2 = list.filter((f) => {
     const fk = funkKey(f.name);
     return fk && fk.nr === k.nr && (!k.place || !fk.place || fk.place === k.place);
   });
-  return same.length === 1 ? same[0] : null;
+  return same2.length === 1 ? same2[0] : null;
 }
 function newForce(e, name, status, t) {
   var _a3;
@@ -16447,19 +16656,30 @@ async function onWaitingClick(ev) {
   if (!w) return;
   if (b.dataset.f === "drop") {
     if (!await confirmDlg(`FE2-Alarm „${summary(w.r)}“ verwerfen? Er wird auf allen Tablets entfernt.`, "Verwerfen", true)) return;
-    await claim(w.id);
+    await take(w.id);
     waiting = waiting.filter((x) => x !== w);
     renderWaiting();
     ctx2.notify();
     return;
   }
-  await ctx2.create(w.r, w.at, false, async () => {
-    const ok = await claim(w.id);
-    waiting = waiting.filter((x) => x !== w);
-    renderWaiting();
-    ctx2.notify();
-    return ok;
-  });
+  let claimed = false;
+  let ok = false;
+  try {
+    ok = await ctx2.create(w.r, w.at, false, async () => {
+      claimed = await claim(w.id);
+      waiting = waiting.filter((x) => x !== w);
+      renderWaiting();
+      return claimed;
+    });
+  } catch (err) {
+    console.error("FE2-Alarm anlegen:", err);
+  }
+  if (!claimed) return;
+  await settle(w, ok);
+  if (!ok) {
+    toast("Einsatz konnte nicht angelegt werden – der Alarm steht wieder auf der Startseite", 8e3);
+    checkFe2();
+  }
 }
 var fnUrl = () => `${prefs.sb.url.replace(/\/+$/, "")}/functions/v1/fe2-alarm`;
 var adminUrl = (c, kind = "alarm") => `${fnUrl()}?k=${c.token}` + TPL[kind].map((f) => Array.isArray(f) ? `&${names(c, f[0])[0] || f[0]}=${f[1]}` : `&${names(c, f)[0] || f}=[${FIELDS.find((x) => x[0] === f)[1].replace(/\s*\(.*\)$/, "").replace(/ bei Status.*$/, "")}]`).join("");
@@ -18566,7 +18786,12 @@ async function alarmEinsatz(r02, at2, auto, claim2) {
   const t0 = new Date(at2 || Date.now());
   const e = createEinsatz({ title: alarmTitle(r) || "FE2-Alarm " + t0.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }), ort: [r.strasse, r.ort].filter(Boolean).join(", "), stichwort: r.stichwort || "", level: newLevel() });
   e.created = Math.min(e.created, t0.getTime());
-  applyFax(e, r, "FE2-Alarm");
+  try {
+    applyFax(e, r, "FE2-Alarm");
+  } catch (err) {
+    deleteEinsatz(e.id);
+    throw err;
+  }
   if (S.e) showHome();
   openEinsatz(e.id, true);
   if (mode === "new") await startForUnit(S.e);
@@ -19216,7 +19441,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "116";
+var APP_VERSION = "118";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
