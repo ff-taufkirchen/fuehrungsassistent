@@ -3,11 +3,10 @@
 // live per Broadcast an die anderen Geräte und dauerhaft in einer einzigen Tabelle.
 import { logWeather } from './afspdf.js';
 import { SB_DEFAULT } from './config.js';
-import { S, saveEinsatz, unsaved, emit, prefs, savePrefs, blankFloor, hooks } from './state.js';
+import { S, saveEinsatz, unsaved, emit, prefs, blankFloor, hooks } from './state.js';
 import { H, fieldMarks, merge, mergeable } from './merge.js';
-import { uid, toast, sheet, esc, $ } from './util.js';
+import { uid, toast, $ } from './util.js';
 import * as E2E from './e2e.js';
-import { showQR, scanQR } from './qr.js';
 
 export const SQL = `-- Lagekarte: einmalig im Supabase SQL Editor ausführen
 -- Geräte melden sich anonym an; Zugriff nur für freigegebene Geräte einer Einheit.
@@ -520,7 +519,7 @@ grant execute on function public.lk_acc_create(text, text, text, text, jsonb, te
   public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
   public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
 
--- Feuerwehrpläne zentral (v100, v101): Alle Konten der Einheit (auch Tablets) legen Pläne an; ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
+-- Feuerwehrpläne zentral (v100, v121): Anlegen, ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
 -- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
 -- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
 -- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
@@ -539,16 +538,16 @@ revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
 grant select, insert, update, delete on public.lk_plans to authenticated;
 grant select on public.lk_plan_share to authenticated;
 
--- Pläne anlegen (nur neue, einmalig mit Objektdaten): alle Mitglieder der Einheit, auch Gerätekonten (Tablets); keine Gäste
-create or replace function public.lk_plan_add(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.lk_fixed(p_unit) $$;
--- Pläne ändern und löschen: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
+-- Pläne anlegen, ändern und löschen (in der Verwaltung): Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
 create or replace function public.lk_plan_edit(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
     or (public.lk_role(p_unit) = 'lead' and exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
       where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'person')) $$;
+-- Anlegen: gleiche Rechte (bis v120 durften das auch Tablets mit Gerätekonto)
+create or replace function public.lk_plan_add(p_unit text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.lk_plan_edit(p_unit) $$;
 -- Alle Pläne offline: Mitglieder der Einheit, außer Gerätekonten mit „Pläne offline“ aus
 create or replace function public.lk_plan_all(p_unit text) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -669,7 +668,7 @@ export function sbError(err) {
   if (/invalid api key|no api key|apikey|jwt|401/i.test(m)) return 'Der Key passt nicht – bitte den „publishable“ Key (sb_publishable_…) neu kopieren.';
   if (/load failed|failed to fetch|networkerror|network request failed|content security/i.test(m) || !m)
     return navigator.onLine === false ? 'Keine Internetverbindung.' : 'Supabase nicht erreichbar – bitte die Project URL prüfen (Form https://xxxx.supabase.co).';
-  if (/permissions to (read|write)|unauthorized/i.test(m)) return 'Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Einstellungen › Supabase-Verbindung einrichten).';
+  if (/permissions to (read|write)|unauthorized/i.test(m)) return 'Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Verwaltung › Technik).';
   if (/rate limit|too many/i.test(m)) return 'Zu viele Anmeldungen in kurzer Zeit – bitte in einer Stunde erneut versuchen.';
   return m;
 }
@@ -680,7 +679,6 @@ export function normUrl(v) {
   return ref ? `https://${ref.toLowerCase()}.supabase.co` : null;
 }
 // Zugangsdaten als Link/QR-Code (#sb=…): nur Project URL + publishable Key, beides ist öffentlich unbedenklich
-export const setupLink = (url, key) => `${location.origin + location.pathname}#sb=${encodeURIComponent(btoa(url + '|' + key))}`;
 export function parseSetup(text) {
   const m = String(text || '').match(/[#&?]sb=([^&\s]+)/); if (!m) return null;
   try { const [u, key] = atob(decodeURIComponent(m[1])).split('|'); const url = normUrl(u); return url && key ? { url, key } : null; } catch { return null; }
@@ -935,46 +933,6 @@ function badge() {
   b.dataset.state = state;
   b.innerHTML = `<span class="sdot"></span>${peers > 1 ? peers : ''}`;
   b.title = { ok: 'Synchronisiert', busy: 'Wird übertragen…', err: 'Fehler: ' + stateMsg, offline: 'Offline – wird nachgeholt' }[state] || '';
-}
-
-// ---------------------------------------------------------------- Dialoge
-export function setupDlg(after) {
-  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `
-    <div class="hint">Einmalig, nur auf dem ersten Tablet – alle weiteren bekommen die Verbindung mit dem Einladungslink.<br>
-      1. Supabase-Projekt anlegen (Region Frankfurt).<br>
-      2. <b>Authentication › Sign In / Providers</b>: „Allow anonymous sign-ins“ einschalten.<br>
-      3. <b>Realtime › Settings</b>: „Allow public access“ ausschalten.<br>
-      4. Das SQL unten im <b>SQL Editor</b> ausführen.<br>
-      5. Unter <b>Project Settings › API</b> Project URL und „anon“/„publishable“ Key hier eintragen.</div>
-    <label>Project URL<input class="input" name="url" placeholder="https://xxxx.supabase.co" value="${esc(prefs.sb?.url || '')}" autocomplete="off"></label>
-    <label>Anon / Publishable Key<input class="input" name="key" placeholder="eyJ… oder sb_publishable_…" value="${esc(prefs.sb?.key || '')}" autocomplete="off"></label>
-    <label>Tabelle anlegen (einmalig im SQL Editor ausführen)<textarea class="input mono" rows="7" readonly>${esc(SQL)}</textarea></label>
-    <button type="button" class="btn" data-copy>SQL kopieren</button>`;
-  body.insertAdjacentHTML('afterbegin', `<div class="row qr-row"><button type="button" class="btn primary" data-scan>📷 Zugangsdaten per QR-Code übernehmen</button><button type="button" class="btn" data-show>QR-Code zeigen</button></div>
-    <div class="hint">Hat ein anderes Gerät die Zugangsdaten schon, dort „QR-Code zeigen“ antippen und hier scannen – kein Abtippen nötig.</div>`);
-  body.querySelector('[data-scan]').onclick = async () => {
-    const t = await scanQR('Zugangsdaten scannen', x => !!parseSetup(x)); const d = parseSetup(t); if (!d) return;
-    body.querySelector('[name=url]').value = d.url; body.querySelector('[name=key]').value = d.key; toast('Zugangsdaten übernommen – jetzt „Speichern“');
-  };
-  body.querySelector('[data-show]').onclick = () => {
-    const url = normUrl(body.querySelector('[name=url]').value), key = body.querySelector('[name=key]').value.trim().replace(/\s+/g, '');
-    if (!url || key.length < 20 || /^sb_secret_/.test(key)) return toast('Erst Project URL und publishable Key eintragen', 4000);
-    showQR('Zugangsdaten', setupLink(url, key), 'Auf dem anderen Gerät unter „Einheit einrichten“ → „Zugangsdaten per QR-Code übernehmen“ scannen. Enthält nur Project URL und publishable Key, keinen Zugang zu Einsatzdaten.');
-  };
-  body.querySelector('[data-copy]').onclick = () => navigator.clipboard?.writeText(SQL).then(() => toast('SQL kopiert'), () => toast('Kopieren nicht möglich – bitte markieren'));
-  sheet({
-    title: 'Supabase verbinden', body, wide: true, buttons: [
-      { label: 'Abbrechen' },
-      { label: 'Speichern', cls: 'primary', onClick: () => {
-        const f = new FormData(body), url = normUrl(f.get('url')), key = f.get('key').trim().replace(/\s+/g, '');
-        if (!url) { toast('Project URL nicht erkannt – Form https://xxxx.supabase.co (Project Settings › Data API)', 6000); return false; }
-        if (/^sb_secret_/.test(key)) { toast('Das ist der geheime Key – bitte den „publishable“ Key (sb_publishable_…) verwenden', 6000); return false; }
-        if (key.length < 20) { toast('Key zu kurz – bitte vollständig kopieren', 4000); return false; }
-        prefs.sb = { url, key }; savePrefs(); toast('Supabase gespeichert'); after?.();
-      } },
-    ],
-  });
 }
 
 // Einsatz der Einheit laden (beim automatischen Einbuchen)

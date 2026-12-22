@@ -12,10 +12,10 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
-import { initFeedback, feedbackDlg, feedbackList, fbState, refreshStatus as fbRefresh, claimReader } from './feedback.js';
-import { connect as syncConnect, disconnect as syncDisconnect, setupDlg, parseSetup } from './sync.js';
+import { initFeedback, feedbackDlg } from './feedback.js';
+import { connect as syncConnect, disconnect as syncDisconnect, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
 import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
@@ -654,9 +654,10 @@ function settingsDlg(inE) {
     <div class="list">
       <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
-      <button class="list-btn" data-a="sb">Supabase-Verbindung einrichten…</button>
+      ${canManage() ? '<button class="list-btn" data-a="admin">Verwaltung öffnen (eigene App)</button>' : ''}
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? 'checked' : ''}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
+      ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? 'checked' : ''}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ''}
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map(m => `<option value="${m}" ${(prefs.saverMin ?? 5) === m ? 'selected' : ''}>${m ? `nach ${m} min` : 'aus'}</option>`).join('')}</select></label>
     </div>
     <h4 class="list-head">Hilfe und App</h4>
@@ -664,24 +665,18 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="help">Kurzanleitung</button>
       <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
-      <div data-fbslot></div>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
       <button class="list-btn" data-a="upd">App aktualisieren (Version ${APP_VERSION})</button>
     </div>` });
-  // Rückmeldungen: Liste nur auf den Empfänger-Geräten, Festlegen nur solange es noch keinen Empfänger gibt
-  const fbSlot = () => { const st = fbState(), el = sh.body.querySelector('[data-fbslot]'); if (!el) return;
-    el.innerHTML = st.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st.open ? ` <span class="badge">${st.open} offen</span>` : ''}</button>`
-      : !st.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : st.why ? `<div class="hint">${esc(st.why)}</div>` : ''; };
-  fbSlot(); fbRefresh().then(fbSlot);
-  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } if (e.target.name === 'einsatzTon') { prefs.einsatzTon = e.target.checked; savePrefs(); } });
+  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } if (e.target.name === 'fe2Auto') { prefs.fe2Auto = e.target.checked; savePrefs(); } if (e.target.name === 'einsatzTon') { prefs.einsatzTon = e.target.checked; savePrefs(); } });
   sh.body.querySelector('[data-tone]').addEventListener('click', ev => { ev.preventDefault(); const on = prefs.einsatzTon; prefs.einsatzTon = true; playFiveTone(); prefs.einsatzTon = on; });
   sh.body.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     sh.close();
-    if (a === 'sb') setupDlg();
     if (a === 'level') levelDlg();
     if (a === 'rec') recordDlg();
     if (a === 'unit') unitDlg();
+    if (a === 'admin') openAdmin();
     if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
     if (a === 'json') exportJSON(S.e);
     if (a === 'help') help();
@@ -691,8 +686,6 @@ function settingsDlg(inE) {
     if (a === 'upd') hardUpdate();
     if (a === 'import') $('#importFile').click();
     if (a === 'fb') feedbackDlg();
-    if (a === 'fblist') feedbackList();
-    if (a === 'fbclaim') claimReader();
   });
 }
 
@@ -716,7 +709,7 @@ function privacy() {
     <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
     <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
-    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Neu anlegen dürfen alle Konten der Einheit (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto; Gäste nichts davon. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
+    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Anlegen, ändern und löschen dürfen nur Admins und Führungskräfte mit Personenkonto, und zwar in der Verwaltung. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -767,14 +760,14 @@ function help() {
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
-    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> unter ⋯ › <b>Einheit</b> › Benutzerkonten an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
-    <li>Rollen: <b>Admin</b> verwaltet Konten, FE2 und Einladungslinks. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
+    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> in der <b>Verwaltung</b> (⋯ › Verwaltung, auch am PC) an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
+    <li>Rollen: <b>Admin</b> verwaltet Konten, Geräte, FE2 und Einladungslinks, alles in der Verwaltung. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
     <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; eine Führungskraft gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
-    <li>Konten und Geräte können gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
+    <li>Bei Verlust eines Geräts sperrt ein Admin das Konto oder Gerät in der Verwaltung.</li>
     <li>Startet ein Tablet einen <b>Neuen Einsatz</b>, werden alle anderen automatisch eingebucht. Läuft schon einer, bietet die App das Beitreten an.</li>
     <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
-    <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname).</li>
+    <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname). Fahrzeuge aus der Verwaltung lassen sich dort einfach antippen.</li>
     <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
     <h4>Präsentation</h4>
     <ul><li>Zeigt Lagekarte und Innenansicht nebeneinander (iPad hochkant: untereinander), mit Einsatzdaten, Uhrzeit und den letzten Meldungen. Nur Ansehen: verschieben und zoomen geht, Bearbeiten nicht.</li>
@@ -880,7 +873,7 @@ function checkJoinHash() {
   if (location.hash.startsWith('#unit=')) { const h = location.hash; history.replaceState(null, '', location.pathname); joinUnit(h); return; }
   if (location.hash.startsWith('#sb=')) {
     const d = parseSetup(location.hash); history.replaceState(null, '', location.pathname);
-    if (d) { prefs.sb = d; savePrefs(); toast('Supabase-Zugangsdaten übernommen – jetzt „Einheit einrichten“', 5000); }
+    if (d) { prefs.sb = d; savePrefs(); toast('Supabase-Zugangsdaten übernommen – jetzt anmelden', 5000); }
   }
 }
 initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });

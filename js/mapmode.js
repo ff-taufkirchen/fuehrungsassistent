@@ -7,6 +7,8 @@ import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabe
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOverlay, gasLayerState } from './plaene.js';
+import { loadFleet, symForType } from './fahrzeuge.js';
+import { BASES } from './karten.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
@@ -18,20 +20,6 @@ import {
   openNav,
 } from './util.js';
 
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
-export const BASES = {
-  hybrid: {
-    name: 'Satellit + Straßen', layers: [
-      { url: ESRI + '/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 19, cors: true, attr: 'Luftbild © Esri, Maxar, Earthstar Geographics' },
-      { url: ESRI + '/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18, cors: true, attr: '' },
-      { url: ESRI + '/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18, cors: true, attr: '' },
-    ],
-  },
-  sat: { name: 'Satellit', layers: [{ url: ESRI + '/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 19, cors: true, attr: 'Luftbild © Esri, Maxar, Earthstar Geographics' }] },
-  osm: { name: 'Straßenkarte (OSM)', layers: [{ url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, cors: true, attr: '© OpenStreetMap-Mitwirkende' }] },
-  none: { name: 'Ohne Kartenhintergrund', layers: [] },
-  basemap: { name: 'basemap.de (amtlich)', layers: [{ url: 'https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png', maxNativeZoom: 18, cors: false, attr: '© basemap.de / BKG' }] },
-};
 
 export const COLORS = [
   ['#c8102e', 'Rot'], ['#0057b8', 'Blau'], ['#ffd500', 'Gelb'], ['#009640', 'Grün'],
@@ -1155,28 +1143,36 @@ function searchDlg() {
 // Jedes Tablet gehört zu einem Fahrzeug (Einstellung nur auf diesem Gerät). „Fahrzeug abstellen“
 // fixiert den aktuellen GPS-Standort einmalig – danach darf das Tablet das Fahrzeug verlassen.
 export function vehicleDlg(after, opt = {}) {
-  const v = { sym: 'fw-hlf', text: '', label: '', ...(opt.value || prefs.myVeh || {}) };
+  const v = { sym: 'fw-hlf', text: '', label: '', ...(prefs.myVeh || {}) };
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
   const fz = SYMBOLS.filter(s => s.cat === 'fzg');
-  body.innerHTML = `${opt.hint ? `<div class="hint"><b>${opt.hint}</b></div>` : ''}<div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
+  body.innerHTML = `${opt.hint ? `<div class="hint"><b>${opt.hint}</b></div>` : ''}<div data-fleet></div><div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
     <div class="palette veh-pal">${fz.map(s => `<button type="button" class="pal-item ${s.id === v.sym ? 'on' : ''}" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join('')}</div>
     <label>Text im Zeichen<input class="input" name="text" value="${esc(v.text || '')}" placeholder="z. B. HLF 20"></label>
     <label>Funkrufname<input class="input" name="label" value="${esc(v.label || '')}" placeholder="z. B. Florian Taufkirchen 40/1"></label>`;
   let sym = v.sym;
-  body.querySelector('.veh-pal').addEventListener('click', e => {
-    const it = e.target.closest('.pal-item'); if (!it) return;
-    sym = it.dataset.id; $$('.veh-pal .pal-item', body).forEach(b => b.classList.toggle('on', b === it));
-  });
+  const pick = id => { sym = id; $$('.veh-pal .pal-item', body).forEach(b => b.classList.toggle('on', b.dataset.id === id)); };
+  body.querySelector('.veh-pal').addEventListener('click', e => { const it = e.target.closest('.pal-item'); if (it) pick(it.dataset.id); });
+  // Fahrzeuge aus der Verwaltung zum Antippen (nur Geräte der Einheit, ohne Verbindung einfach von Hand)
+  if (prefs.unit?.id && prefs.unit.role !== 'guest' && navigator.onLine !== false) loadFleet().then(({ list }) => {
+    if (!list.length) return;
+    const box = body.querySelector('[data-fleet]');
+    box.innerHTML = `<div class="hint">Fahrzeug der Einheit antippen oder unten selbst eintragen:</div><div class="row wrap">${list.map((f, i) => `<button type="button" class="btn small" data-f="${i}">${esc([f.typ, f.name].filter(Boolean).join(' · '))}</button>`).join('')}</div>`;
+    box.addEventListener('click', e => {
+      const f = list[e.target.closest('[data-f]')?.dataset.f]; if (!f) return;
+      body.elements.label.value = f.name; body.elements.text.value = f.typ || ''; const s = symForType(f.typ); if (s) pick(s);
+      $$('[data-f]', box).forEach(b => b.classList.toggle('primary', list[b.dataset.f] === f));
+    });
+  }).catch(() => {});
   let saved = false;
   const sh = sheet({ title: opt.title || 'Mein Fahrzeug', body, wide: true, buttons: [
-    ...(prefs.myVeh && !opt.required && !opt.onSave ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { delete prefs.myVeh; savePrefs(); } }] : []),
+    ...(prefs.myVeh && !opt.required ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { delete prefs.myVeh; savePrefs(); } }] : []),
     { label: 'Abbrechen' },
     { label: opt.ok || 'Speichern', cls: 'primary', onClick: () => {
       const f = new FormData(body);
       if (opt.required && !f.get('label').trim()) { toast('Bitte den Funkrufnamen eintragen', 3500); return false; }
       const nv = { key: v.key || Math.random().toString(36).slice(2, 10), sym, text: f.get('text').trim(), label: f.get('label').trim() };
       saved = true;
-      if (opt.onSave) return after?.(opt.onSave(nv));
       prefs.myVeh = nv; savePrefs(); after?.(true);
     } },
   ] });

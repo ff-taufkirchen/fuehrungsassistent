@@ -1,7 +1,8 @@
 // Freie Karte: Karte ohne Einsatz ansehen (Adresse suchen, Standort, Hydranten). Es wird nichts gespeichert außer dem Ausschnitt.
 import { prefs, savePrefs } from './state.js';
 import { $, esc, sheet, toast, promptDlg } from './util.js';
-import { BASES, hydIcon } from './mapmode.js';
+import { hydIcon } from './mapmode.js';
+import { BASES } from './karten.js';
 import * as HYD from './hydranten.js';
 import { ICON } from './icons.js';
 import { plans, openViewer, isGas } from './plaene.js';

@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Förderstrecken-App. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in foerderstrecke/sw.js.
-export const BUILD = 16;
+export const BUILD = 17;
 export const NEUES = [
+  { v: '1.1.0', d: '22.12.2026', t: [
+    'Die Fahrzeugliste mit Beladung wird jetzt in der Verwaltung gepflegt. An einer Strecke lässt sich die Beladung eines Fahrzeugs weiterhin eintragen.',
+  ] },
   { v: '1.0.0', d: '22.12.2026', t: [
     'Neue Versionsnummern: Die erste Stelle steht für einen großen Umbau, die zweite für eine neue Funktion, die dritte für behobene Fehler.',
     'Diese Liste „Was ist neu“ zeigt ab jetzt, was sich geändert hat.',
