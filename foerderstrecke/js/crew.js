@@ -69,12 +69,33 @@ const steps = (r, s, big = false) => {
 const fleet = () => cloud.list('fv');
 const pumpsText = (r, v) => (v.ks.length ? 'betreibt ' + v.ks.map(k => (k === 'e' ? 'Pumpe an der Einsatzstelle' : T.slotName(r, k))).join(', ') : 'ohne feste Pumpe');
 const loadShort = v => { const b = T.loadOf(v, fleet()); return [b?.b != null && `${b.b} B-Schläuche`, b?.p > 0 && T_pl(b.p), b?.norm && 'Normbeladung'].filter(Boolean).join(' · ') || 'Beladung nicht bekannt'; };
-export function teamHTML() {
+// Reicht der Schlauch an Bord für den Verlegeauftrag?
+const missText = c => (c.state === 'bad' ? `Zu wenig Schlauch: ${c.need} B nötig, ${c.have} B an Bord${c.norm ? ' (Normbeladung)' : ''}, es fehlen ${c.miss} B`
+  : c.state === 'tight' ? `Zu knapp: ${c.need} B nötig, ${c.have} B an Bord${c.norm ? ' (Normbeladung)' : ''}. Für die Reserve (2 B je Pumpe) fehlen ${c.need + c.spare - c.have} B` : '');
+const orderOf = (r, v) => T.order(r, v, markOf(r)), fits = (r, v) => T.plausible(r, v, fleet(), orderOf(r, v));
+const reported = (r, v) => { const m = cloud.mark(r.id, T.handKey(v)); return m.h ? m : null; };       // Übergabe vom Fahrzeug gemeldet
+const nameOf = (r, k) => { const v = crew(r).list.find(x => T.vkey(x.name) === k); return v ? v.name : k; };
+// Ab der Übergabe muss jemand weiterverlegen, außer die Leitung dieses Abschnitts ist schon als fertig gemeldet
+const laidAt = (r, v) => { const h = reported(r, v), o = orderOf(r, v), m = o?.b.h ? o.b.m : !o && h ? h.m : null, s = m == null ? null : T.slots(r).filter(x => x.m < m - 1).pop(); return !!s && !!cloud.mark(r.id, s.k).l; };
+const open = (r, v) => !laidAt(r, v) && !!(orderOf(r, v)?.part || (reported(r, v) && !r.lay?.[T.vkey(v.name)])) && !T.follower(r, v);
+const missLine = (r, v) => {
+  const c = fits(r, v), t = c && missText(c), l = r.lay?.[T.vkey(v.name)], out = [];
+  if (t) out.push(t); if (l && !orderOf(r, v)) out.push('Verlegeabschnitt passt nicht mehr, bitte neu wählen'); if (open(r, v)) out.push('Ab der Übergabe übernimmt noch niemand');
+  return out.map(x => `<b class="warn">${x}</b><br>`).join('');
+};
+// Alle Fahrzeuge zusammen: reicht der Schlauch für die ganze Strecke?
+function sumNote(list, m) {
+  if (!list.length || !m) return '';
+  const c = T.compare(list, m, fleet()), b = c.rows.find(x => x.k === 'b'); if (!b?.miss) return '';
+  return `<div class="note bad">Schlauch reicht nicht für die ganze Strecke: ${num(b.need)} B nötig (mit Reserve), ${num(b.have)} B auf den Fahrzeugen, es fehlen ${num(b.miss)} B.${c.unknown.length ? ` Nicht mitgezählt, weil die Beladung nicht bekannt ist: ${c.unknown.map(v => esc(v.name || v.typ)).join(', ')}.` : ''}</div>`;
+}
+export function teamHTML(mat = null) {
   const r = X.route(), sl = T.slots(r); if (!sl.length) return '';
   const ed = X.editable(), g = T.progress(r, markOf(r)), c = crew(r);
   const chips = k => c.list.filter(v => v.ks.includes(k)).map(v => `<span class="chip">${esc(v.name || v.typ)}</span>`).join('');
   return `<h3>Fahrzeuge der Strecke</h3>
-    ${c.list.map((v, i) => `<button class="list" data-veh="${i}" ${ed ? '' : 'disabled'}>${esc(T.vehLabel(v))}<small>${orderText(r, v) || 'kein fester Verlegeabschnitt'}<br>${pumpsText(r, v)}<br>${loadShort(v)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug zugeteilt.</p>'}
+    ${c.list.map((v, i) => `<button class="list" data-veh="${i}" ${ed ? '' : 'disabled'}>${esc(T.vehLabel(v))}<small>${orderText(r, v) || 'kein fester Verlegeabschnitt'}<br>${missLine(r, v)}${pumpsText(r, v)}<br>${loadShort(v)}</small></button>`).join('') || '<p class="empty">Noch kein Fahrzeug zugeteilt.</p>'}
+    ${sumNote(c.list, mat)}
     ${ed ? `<div class="chips"><button class="chip add" data-add="x">+ Fahrzeug</button></div>` : ''}
     ${c.free.length && ed ? `<div class="note">Im Abschnitt „${T.SEC}“, aber noch keiner Strecke zugeteilt:<div class="chips">${c.free.map((v, i) => `<button class="chip add" data-free="${i}">+ ${esc(v.name || v.typ)}</button>`).join('')}</div></div>` : ''}
     ${isLive(r) ? `<p class="fine">Entspricht dem Abschnitt „${T.SEC}“ im Führungsassistenten. Du kannst die Fahrzeuge hier oder dort zuteilen.</p>` : ''}
@@ -84,7 +105,7 @@ export function teamHTML() {
       <div class="chips">${chips(s.k)}${ed ? `<button class="chip add" data-add="${s.k}">Betrieben von …</button>` : ''}</div>${steps(r, s)}</div>`).join('')}
     ${ed && (g.p || g.l || g.w) ? '<button class="btn small" data-reset>Aufbaustand zurücksetzen</button>' : ''}`;
 }
-const orderText = (r, v) => { const o = T.order(r, v); return o ? `verlegt ${o.a.name} bis ${o.b.name}` : ''; };
+const orderText = (r, v) => { const o = orderOf(r, v), h = reported(r, v); return (o ? `verlegt ${o.a.name} bis ${o.b.name}, ${o.hoses} B` : '') + (h ? `${o ? ', ' : ''}Übergabe bei ${num(h.m)} m gemeldet (${fmtTime(h.h)} Uhr)` : ''); };
 export async function teamClick(e) {
   const r = X.route(), t = e.target, q = a => t.closest(`[data-${a}]`)?.dataset[a];
   if (t.closest('[data-st]')) return toggle(r, q('k'), q('st'));
@@ -98,23 +119,75 @@ export async function teamClick(e) {
   if (t.closest('[data-reset]') && await confirmDlg('Alle Häkchen des Aufbaus löschen? Die Fahrzeuge bleiben zugeteilt.', 'Zurücksetzen', true)) { cloud.clearMarks(r); X.render(); }
 }
 function put(r, k, v) { T.assign(r, k, v); r.ea = 1; cloud.save(r); queueForces(r, { add: { id: v.id || null, name: v.name } }); X.render(); }   // ea: Kennzeichen für ältere Versionen der App
-function off(r, v, k = null) { T.unassign(r, v, k); if (k == null) T.setOrder(r, v, null, null); cloud.save(r); queueForces(r, k == null ? { del: { id: v.id || null, name: v.name } } : {}); X.render(); }
+function off(r, v, k = null) { T.unassign(r, v, k); if (k == null) { T.setOrder(r, v, null, null); unreport(r, v); } cloud.save(r); queueForces(r, k == null ? { del: { id: v.id || null, name: v.name } } : {}); X.render(); }
+
+// Übergabestelle melden: Der Schlauch ist zu Ende, ab hier verlegt ein anderes Fahrzeug
+export function report(r, m, dir) { if (cloud.own() && canMark(r)) cloud.setMark(r, T.handKey({ name: cloud.own() }), { h: Date.now(), m, d: dir }); }
+export function unreport(r, v = { name: cloud.own() }) { if (reported(r, v)) cloud.setMark(r, T.handKey(v), { h: null, m: null, d: null }); }
+export const isReported = r => (cloud.own() ? reported(r, { name: cloud.own() }) : null);
 
 // Ein Fahrzeug: welche Pumpen betreibt es?
 function vehDlg(r, v) {
   if (!v) return;
   const b = document.createElement('div');
-  b.innerHTML = `<p>${loadShort(v)}</p><h4>Verlegt Schlauch</h4><div data-o></div><h4>Betreibt diese Pumpen</h4>${T.slots(r).map(s => `<label class="check"><input type="checkbox" value="${s.k}" ${v.ks.includes(s.k) ? 'checked' : ''}><span>${s.name}<small>bei ${num(s.m)} m</small></span></label>`).join('')}<p class="fine">Ohne Auswahl gehört das Fahrzeug zur Strecke, hat aber keine feste Pumpe.</p>`;
+  b.innerHTML = `<p data-ls>${loadShort(v)}</p><h4>Verlegt Schlauch</h4><div data-o></div><h4>Betreibt diese Pumpen</h4>${T.slots(r).map(s => `<label class="check"><input type="checkbox" value="${s.k}" ${v.ks.includes(s.k) ? 'checked' : ''}><span>${s.name}<small>bei ${num(s.m)} m</small></span></label>`).join('')}<p class="fine">Ohne Auswahl gehört das Fahrzeug zur Strecke, hat aber keine feste Pumpe.</p>`;
   // Verlegeauftrag: Anfang und Ende wählen, die Richtung ergibt sich daraus
-  const sl = T.slots(r), o = { ...r.lay?.[T.vkey(v.name)] }, nm = k => sl.find(s => s.k === k)?.name || 'wählen';
-  const draw = () => { const x = T.order(r, v); b.querySelector('[data-o]').innerHTML = `<div class="row2"><button class="btn" data-end="a">Von: ${nm(o.a)}</button><button class="btn" data-end="b">Bis: ${nm(o.b)}</button></div><p class="fine">${x ? `${num(x.m)} m, ${x.hoses} B. Das Tablet des Fahrzeugs zeigt genau diesen Abschnitt.` : 'Ohne Abschnitt wählt das Fahrzeug die Richtung beim Start selbst.'}</p>${o.a != null || o.b != null ? '<button class="btn small" data-noend>Abschnitt entfernen</button>' : ''}`; };
-  const keep = () => { put(r, 'x', v); T.setOrder(r, v, o.a ?? null, o.b ?? null); cloud.save(r); draw(); X.render(); };
+  const key = T.vkey(v.name), sl = T.slots(r), o = { ...r.lay?.[key] }, from = k => `Übergabe von ${esc(nameOf(r, k.slice(1)))}`;
+  const nm = k => (T.handover(k) ? from(k) : sl.find(s => s.k === k)?.name || 'wählen');
+  const edit = '<button class="btn small" data-eb>Beladung ändern</button>', second = '<button class="btn small" data-next>Zweites Fahrzeug übernimmt den Rest</button>';
+  // Reicht der Schlauch? Wenn nicht: zweites Fahrzeug, kürzer oder Beladung berichtigen
+  const check = x => {
+    const c = fits(r, v); if (!c || c.state === 'ok') return '';
+    const more = !x.part && T.handHoses(r, v, fleet()) ? second : '';
+    if (c.state === '?') return `<div class="note">Beladung nicht bekannt. Ob der Schlauch reicht, kann die App nicht prüfen.<div class="acts">${more}${edit}</div></div>`;
+    return `<div class="note bad"><b>${missText(c)}.</b><div class="acts">${more}${c.fit && !x.part ? `<button class="btn small" data-fit="${c.fit.k}">Nur bis ${c.fit.name}</button>` : ''}${edit}</div></div>`;
+  };
+  const hand = x => {
+    const h = reported(r, v), f = T.follower(r, v); if (!x?.part && !(h && !x)) return '';
+    return `<h4>Übergabe</h4><p>${h ? `Vom Fahrzeug gemeldet: Schlauch zu Ende bei ${num(h.m)} m (${fmtTime(h.h)} Uhr).` : `Verlegt ${x.hoses} B bis ${x.b.h ? 'zur ' : ''}${x.b.name}.`}</p>
+      ${h || !x ? '' : `<div class="numf hand"><button type="button" data-hn="-10">−10</button><button type="button" data-hn="-1">−1</button><b>${x.hoses} B</b><button type="button" data-hn="1">+1</button><button type="button" data-hn="10">+10</button></div>`}
+      ${!open(r, v) ? '' : '<div class="note bad"><b>Ab hier übernimmt noch niemand.</b></div>'}
+      <div class="acts"><button class="btn" data-next>${f ? `Danach übernimmt: ${esc(nameOf(r, f))}` : 'Zweites Fahrzeug wählen'}</button>${h ? '' : '<button class="btn small" data-nocut>Ohne Übergabe</button>'}</div>`;
+  };
+  const draw = () => {
+    const x = orderOf(r, v);
+    b.querySelector('[data-o]').innerHTML = `<div class="row2"><button class="btn" data-end="a">Von: ${nm(o.a)}</button><button class="btn" data-end="b">Bis: ${nm(o.b)}</button></div><p class="fine">${x ? `${num(x.m)} m, ${x.hoses} B. Das Tablet des Fahrzeugs zeigt genau diesen Abschnitt.` : o.a != null && o.b != null ? 'Dieser Abschnitt passt nicht mehr zur Strecke oder zur Übergabe. Bitte neu wählen.' : 'Ohne Abschnitt wählt das Fahrzeug die Richtung beim Start selbst.'}</p>${check(x)}${hand(x)}${o.a != null || o.b != null ? '<div class="acts"><button class="btn small" data-noend>Abschnitt entfernen</button></div>' : ''}`;
+    b.querySelector('[data-ls]').textContent = loadShort(v);
+  };
+  const keep = () => { put(r, 'x', v); T.setOrder(r, v, o.a ?? null, o.b ?? null, o.n); const f = T.follower(r, v); if (f && !orderOf(r, v)?.part) T.setOrder(r, { name: f }, null, null); cloud.save(r); draw(); X.render(); };
+  const fresh = () => { delete o.n; unreport(r, v); };            // neuer Abschnitt: alte Übergabe gilt nicht mehr
+  // In der Auswahl gleich zeigen, wie viel Schlauch der Abschnitt braucht
+  const reach = (w, k) => {
+    const e = { a: o.a, b: o.b, [w]: k }; if (e.a == null || e.b == null) return '';
+    const q = { ...r, lay: { ...r.lay, [key]: e } }, c = T.plausible(q, v, fleet(), T.order(q, v, x => (x === '@' + key ? {} : cloud.mark(r.id, x)))); if (!c) return '';
+    return ` · ${c.need} B${c.state === 'bad' ? `<b class="warn"> zu wenig an Bord (${c.have} B)</b>` : c.state === 'tight' ? '<b class="warn"> ohne Reserve</b>' : ''}`;
+  };
+  // Fahrzeug, das ab der Übergabe weiterverlegt
+  const chain = k => { const c = new Set([k]); for (let p = r.lay?.[k]?.a; T.handover(p) && !c.has(p.slice(1)); p = r.lay?.[p.slice(1)]?.a) c.add(p.slice(1)); return c; };
+  const pickSecond = () => {
+    const not = chain(key), cur = T.follower(r, v), l = choices(isLive(r) ? live() : [r]).filter(x => !not.has(T.vkey(x.name)));
+    const s = sheet({ title: 'Wer übernimmt den Rest?', body: `${l.map((x, i) => { const t = T.vkey(x.name) !== cur && orderText(r, x); return `<button class="list ${T.vkey(x.name) === cur ? 'on' : ''}" data-i="${i}">${esc(T.vehLabel(x))}<small>${loadShort(x)}${t ? `<br><b class="warn">${t}, wird ersetzt</b>` : ''}</small></button>`; }).join('') || '<p class="empty">Kein weiteres Fahrzeug bekannt.</p>'}` });
+    s.body.addEventListener('click', e => {
+      const w = l[e.target.closest('[data-i]')?.dataset.i]; if (!w) return; s.close();
+      const h = reported(r, v), x = orderOf(r, v); if (x && !x.part) { o.n = T.handHoses(r, v, fleet()); if (!o.n) return; keep(); }
+      const end = o.b ?? (h.d > 0 ? sl.find(q => q.m > h.m + 1) : [...sl].reverse().find(q => q.m < h.m - 1))?.k; if (end == null) return;
+      if (cur && cur !== T.vkey(w.name)) T.setOrder(r, { name: cur }, null, null);
+      T.setOrder(r, w, null, null); unreport(r, w); T.setOrder(r, w, '@' + key, end); put(r, 'x', w); draw();
+    });
+  };
   draw();
   b.addEventListener('click', e => {
-    if (e.target.closest('[data-noend]')) { delete o.a; delete o.b; return keep(); }
-    const w = e.target.closest('[data-end]')?.dataset.end; if (!w) return;
-    const s = sheet({ title: w === 'a' ? 'Verlegen ab' : 'Verlegen bis', body: sl.filter(x => x.k !== o[w === 'a' ? 'b' : 'a']).map(x => `<button class="list ${x.k === o[w] ? 'on' : ''}" data-e="${x.k}">${x.name}<small>bei ${num(x.m)} m</small></button>`).join('') });
-    s.body.addEventListener('click', ev => { const k = ev.target.closest('[data-e]')?.dataset.e; if (k == null) return; o[w] = k; s.close(); keep(); });
+    const t = e.target, q = a => t.closest(`[data-${a}]`)?.dataset[a];
+    if (t.closest('[data-noend]')) { delete o.a; delete o.b; fresh(); return keep(); }
+    if (q('fit') != null) { o.b = q('fit'); fresh(); return keep(); }
+    if (t.closest('[data-eb]')) return editVeh(fleet().find(f => T.sameVeh({ name: f.name }, { name: v.name })) || null, v, () => { draw(); X.render(); });
+    if (t.closest('[data-next]')) return pickSecond();
+    if (t.closest('[data-nocut]')) { const f = T.follower(r, v); if (f) T.setOrder(r, { name: f }, null, null); delete o.n; return keep(); }
+    if (q('hn')) { const li = r.opt?.lines || 1, full = T.order({ ...r, lay: { ...r.lay, [key]: { a: o.a, b: o.b } } }, v)?.hoses || 0; o.n = Math.max(li, Math.min(full - li, orderOf(r, v).hoses + +q('hn') * li)); return keep(); }
+    const w = q('end'); if (!w) return;
+    const other = o[w === 'a' ? 'b' : 'a'], hs = w === 'a' ? crew(r).list.filter(x => T.vkey(x.name) !== key && !chain(T.vkey(x.name)).has(key) && (orderOf(r, x)?.part || reported(r, x))) : [];
+    const s = sheet({ title: w === 'a' ? 'Verlegen ab' : 'Verlegen bis', body: [...sl.map(x => ({ k: x.k, name: x.name, m: x.m })), ...hs.map(x => ({ k: T.handKey(x), name: from(T.handKey(x)), m: orderOf(r, x)?.b.m ?? reported(r, x).m }))].filter(x => x.k !== other).map(x => `<button class="list ${x.k === o[w] ? 'on' : ''}" data-e="${esc(x.k)}">${x.name}<small>bei ${num(x.m)} m${reach(w, x.k)}</small></button>`).join('') });
+    s.body.addEventListener('click', ev => { const k = ev.target.closest('[data-e]')?.dataset.e; if (k == null) return; o[w] = k; fresh(); s.close(); keep(); });
   });
   b.addEventListener('change', e => (e.target.checked ? put(r, e.target.value, v) : off(r, v, e.target.value)));
   sheet({ title: T.vehLabel(v), body: b, buttons: [{ label: 'Von der Strecke abziehen', cls: 'danger', onClick: () => off(r, v) }, { label: 'Fertig', cls: 'primary' }] });
@@ -218,17 +291,17 @@ $('#pumpBody').addEventListener('click', e => {
 // Im Einsatz zählen dessen Strecken, ohne Einsatz die Vorplanungen der Einheit (zum Üben)
 const pool = () => (cloud.net.active ? live() : cloud.list().filter(r => !r.room));
 const isOwn = v => T.sameVeh({ name: v.name }, { name: cloud.own() });
-export const ownOrder = r => (cloud.vehicleMode() && cloud.own() ? T.order(r, { name: cloud.own() }) : null);
+export const ownOrder = r => (cloud.vehicleMode() && cloud.own() ? orderOf(r, { name: cloud.own() }) : null);
 const jobs = () => (cloud.own() ? pool().flatMap(r => { const v = crew(r).list.find(isOwn); return v && r.calc ? [{ r, v }] : []; }) : []);
-function choices() {
-  const l = []; for (const v of [...pool().flatMap(r => crew(r).list), ...cloud.net.forces.filter(f => !f.person && f.status !== 'ab' && f.name), ...fleet()]) if (v.name && !l.some(x => T.sameVeh({ name: x.name }, { name: v.name }))) l.push({ name: v.name, typ: v.typ || '' });
+function choices(rs = pool()) {
+  const l = []; for (const v of [...rs.flatMap(r => crew(r).list), ...cloud.net.forces.filter(f => !f.person && f.status !== 'ab' && f.name), ...fleet()]) if (v.name && !l.some(x => T.sameVeh({ name: x.name }, { name: v.name }))) l.push({ name: v.name, typ: v.typ || '' });
   return l;
 }
+const jobWarn = (r, v) => { const c = fits(r, v), t = c && missText(c); return t ? `<div class="note bad">${t}.</div>` : ''; };
 export function vehicleHTML() {
   const a = cloud.net.active, name = cloud.own(), l = jobs(), guest = cloud.unit()?.role === 'guest';
-  const job = ({ r, v }, i) => { const o = T.order(r, v); return `<div class="job"><small>${esc(r.name)}</small>
-      <b>${o ? `${o.a.name} bis ${o.b.name}` : 'Schlauch verlegen'}</b><span>${o ? `${num(o.m)} m, ${o.hoses} B-Schläuche` : 'Kein fester Abschnitt, Richtung beim Start wählen'}</span>
-      <button class="btn primary" data-start="${i}">Verlegen starten</button>
+  const job = ({ r, v }, i) => { const o = orderOf(r, v), h = reported(r, v), f = o?.part && T.follower(r, v); return `<div class="job"><small>${esc(r.name)}</small>
+      <b>${o ? `${o.a.name} bis ${o.b.name}` : 'Schlauch verlegen'}</b><span>${o ? `${num(o.m)} m, ${o.hoses} B-Schläuche` : 'Kein fester Abschnitt, Richtung beim Start wählen'}</span>${f ? `<span>Danach übernimmt ${esc(nameOf(r, f))}</span>` : ''}${h ? `<div class="note">Übergabe bei ${num(h.m)} m gemeldet, ${fmtTime(h.h)} Uhr.</div><button class="btn" data-unh="${i}">Meldung zurücknehmen</button>` : `${jobWarn(r, v)}<button class="btn primary" data-start="${i}">Verlegen starten</button>`}
       ${v.ks.map(k => { const s = T.slots(r).find(x => x.k === k); return s ? `<button class="btn" data-op="${i}" data-k="${k}">Deine Pumpe: ${s.name}${s.pout ? `, Ausgang ${de(s.pout)} bar` : ''}</button>` : ''; }).join('')}</div>`; };
   return `${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
     ${a ? `<p class="fine">Einsatz: ${esc(a.title)}${a.ort ? ', ' + esc(a.ort) : ''}</p>` : ''}
@@ -253,6 +326,7 @@ export function homeClick(e) {
   if (!cloud.vehicleMode()) return false;
   if (q('own')) pickOwn();
   else if (q('start')) { const j = jobs()[+q('start').start]; if (j) startLay(j.r); }
+  else if (q('unh')) { const j = jobs()[+q('unh').unh]; if (j) { unreport(j.r); X.home(); } }
   else if (q('op')) { const d = q('op'), j = jobs()[+d.op]; if (j) openPump(j.r, d.k); }
   return true;
 }

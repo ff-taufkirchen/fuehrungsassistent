@@ -62,3 +62,33 @@ test('Abschnittsleiter im FA: sein Fahrzeug hat die Leitung', () => {
   const f = [{ id: 'k', person: true, name: 'KBM Muster', at: 'm' }, { id: 'm', name: 'Florian Testort 11/1' }, { id: 'w', name: 'Florian Testort 58/1' }], s = [{ id: 'x', name: 'Wasserförderung', leiterF: 'k' }];
   assert.ok(T.leads('Testort 11/1', f, s)); assert.ok(!T.leads('Florian Testort 58/1', f, s)); assert.ok(!T.leads('', f, s)); s[0].leiterF = 'w'; assert.ok(T.leads('Florian Testort 58/1', f, s));
 });
+test('Verlegeauftrag: reicht der Schlauch an Bord?', () => {
+  const r = { pts: [[48, 12], [48.02, 12]], opt: {}, calc: { len: 1600, end: 2, pumps: [0, 300, 600].map(m => ({ ll: [48, 12], m, pin: 2, pout: 10 })) } }, v = { name: 'Florian Testort 45/1', typ: 'LF KatS' }, p = (a, b, f = []) => { T.setOrder(r, v, a, b); return T.plausible(r, v, f); };
+  let c = p('0', '2'); assert.deepEqual([c.need, c.have, c.norm, c.state, c.fit.k], [30, 30, true, 'tight', '1']);          // 600 m mit 30 B: nichts übrig
+  c = p('0', 'e'); assert.deepEqual([c.need, c.miss, c.state, c.fit.k], [80, 50, 'bad', '1']);
+  assert.equal(p('0', '1').state, 'ok'); c = p('2', '0'); assert.deepEqual([c.state, c.fit.k], ['tight', '1']); assert.equal(p('e', '2').fit, null);
+  c = p('0', '2', [{ name: 'Testort 45/1', b: 20 }]); assert.deepEqual([c.have, c.norm, c.miss], [20, false, 10]);
+  assert.equal(p('0', '2', [{ name: 'Testort 45/1', b: 40 }]).state, 'ok');
+  assert.equal(T.plausible(r, { name: 'Testort 45/1', typ: 'MZF' }, []).state, '?'); T.setOrder(r, v, null, null); assert.equal(T.plausible(r, v, []), null);
+});
+test('Zweites Fahrzeug übernimmt zwischen zwei Pumpen', () => {
+  const r = { pts: [[48, 12], [48.01438, 12]], opt: {}, calc: { len: 1600, end: 2, pumps: [0, 600, 1200].map(m => ({ ll: [48, 12], m, pin: 2, pout: 10 })) } };
+  const lf = { name: 'Florian Testort 45/1', typ: 'LF KatS' }, w = { name: 'Florian Testort 58/1' }, x = { name: 'Florian Testort 11/1' };
+  T.setOrder(r, lf, '0', '1'); const n = T.handHoses(r, lf, []); assert.equal(n, 28);                                   // 30 B an Bord, 2 B Reserve
+  T.setOrder(r, lf, '0', '1', n); T.setOrder(r, w, T.handKey(lf), '1'); assert.equal(T.follower(r, lf), 'testort 58/1');
+  let a = T.order(r, lf), b = T.order(r, w); assert.deepEqual([a.m, a.hoses, a.part, a.b.h, b.a.m, b.hoses, b.b.k, b.part], [560, 28, true, true, 560, 2, '1', false]);
+  assert.equal(T.plausible(r, lf, [], a).state, 'ok');
+  // Fahrzeug meldet die tatsächliche Stelle: gilt für beide
+  const mark = k => (k === T.handKey(lf) ? { h: 1, m: 400, d: 1 } : {}); a = T.order(r, lf, mark); b = T.order(r, w, mark); assert.deepEqual([a.hoses, b.a.m, b.hoses], [20, 400, 10]);
+  // drittes Fahrzeug, neues Ziel, dann fällt das zweite aus
+  T.setOrder(r, w, T.handKey(lf), '1', 1); T.setOrder(r, x, T.handKey(w), '1'); assert.deepEqual([T.order(r, x).a.m, T.order(r, x).hoses], [580, 1]);
+  T.setOrder(r, lf, '0', '2', n); assert.deepEqual([T.order(r, w).b.m, T.order(r, x).b.k, T.order(r, x).hoses], [580, '2', 31]);
+  T.setOrder(r, w, null, null); assert.deepEqual([T.follower(r, lf), T.order(r, x).a.m], ['testort 11/1', 560]);
+  // rückwärts und über eine Pumpe hinweg
+  T.setOrder(r, x, null, null); T.setOrder(r, lf, '2', '0', 40); T.setOrder(r, w, T.handKey(lf), '0'); a = T.order(r, lf); b = T.order(r, w);
+  assert.deepEqual([a.dir, a.stops.length, a.hoses, a.b.m, b.dir, b.hoses], [-1, 3, 40, 400, -1, 20]);
+  T.setOrder(r, lf, '2', '0', 30); a = T.order(r, lf); assert.deepEqual([a.b.k, a.b.h, a.part, T.order(r, w).a.k], ['1', undefined, true, '1']);     // Übergabe genau an einer Pumpe
+  // ohne festen Abschnitt verlegt und Schlauch zu Ende gemeldet
+  T.setOrder(r, lf, null, null); T.setOrder(r, w, T.handKey(lf), '1'); assert.equal(T.order(r, w), null); b = T.order(r, w, mark); assert.deepEqual([b.a.m, b.hoses], [400, 10]);
+  r.lay = { 'testort 45/1': { a: '@testort 58/1', b: '1' }, 'testort 58/1': { a: '@testort 45/1', b: '1' } }; assert.equal(T.order(r, lf), null);       // Ringbezug
+});

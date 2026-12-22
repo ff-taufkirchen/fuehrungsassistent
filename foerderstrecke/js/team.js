@@ -1,6 +1,6 @@
 // Aufbau der Strecke: Fahrzeuge je Pumpe, Stand des Aufbaus, Abgleich mit der Beladung, Abschnitt in den Kräften.
 // Reine Rechenfunktionen ohne Seite und Netz (tools/test-team.mjs).
-import { stepLen } from './calc.js';
+import { stepLen, cumLen, pointAt } from './calc.js';
 import { normOf } from './norm.js';
 
 // Funkrufname vergleichbar machen: „FL Taufkirchen 40/1“ = „Florian Taufkirchen 40/1“ (wie funkKey im FA, js/kraefte.js)
@@ -58,17 +58,64 @@ export function crewOf(r, forces = [], sections = [], routes = [r]) {
   return { list, free };
 }
 
-// Verlegeauftrag: r.lay = { [Rufname]: { a: Platz am Anfang, b: Platz am Ende } }. Liegt b vor a, wird Richtung Wasserentnahme verlegt.
-// Ergebnis: { a, b: Plätze, dir, stops: Plätze dazwischen, m, hoses } oder null (kein Auftrag oder Pumpe gibt es nicht mehr)
-export function order(r, v) {
-  const o = v?.name && r.lay?.[vkey(v.name)], sl = slots(r); if (!o) return null;
-  const i = sl.findIndex(s => s.k === o.a), j = sl.findIndex(s => s.k === o.b); if (i < 0 || j < 0 || i === j) return null;
-  const lo = Math.min(i, j), hi = Math.max(i, j);
-  return { a: sl[i], b: sl[j], dir: j > i ? 1 : -1, stops: sl.slice(lo, hi + 1), m: sl[hi].m - sl[lo].m, hoses: sl.slice(lo, hi).reduce((n, s) => n + s.hoses, 0) };
+// Verlegeauftrag: r.lay = { [Rufname]: { a: Platz am Anfang, b: Platz am Ende, n: Schläuche bis zur Übergabe } }. Liegt b vor a, wird Richtung Wasserentnahme verlegt.
+// Ohne n verlegt das Fahrzeug bis b. Mit n endet es nach n Schläuchen, dort übernimmt das Fahrzeug, dessen a = '@' + Rufname ist.
+// mark('@' + Rufname) = { h: Zeitpunkt, m, d: Richtung }: tatsächliche Übergabestelle, vom Fahrzeug gemeldet, geht vor n.
+// Ergebnis: { a, b: Plätze, dir, stops: Plätze dazwischen, m, hoses, part: endet an einer Übergabe } oder null (kein Auftrag oder er passt nicht mehr zur Strecke)
+const NONE = () => ({}), handAt = k => typeof k === 'string' && k[0] === '@';
+export const handKey = v => '@' + vkey(v.name);
+export const handover = k => handAt(k);
+const hosesFor = (r, len) => Math.max(0, Math.ceil(len / stepLen(r.opt?.extra || 0) - 0.05)) * (r.opt?.lines || 1);
+const handSlot = (r, k, m) => ({ k, h: true, name: `Übergabe bei ${Math.round(m).toLocaleString('de-DE')} m`, m, ll: pointAt(r.pts, cumLen(r.pts), m), pin: null, pout: null, bad: false });
+function handStart(r, k, mark, depth) {
+  const o = depth < 9 ? order(r, { name: k.slice(1) }, mark, depth + 1) : null, x = mark(k);
+  return o ? { s: o.b, dir: o.dir } : x.h && x.d && x.m > 0 && x.m < r.calc.len && !r.lay?.[k.slice(1)] ? { s: handSlot(r, k, x.m), dir: x.d } : null;
 }
-export function setOrder(r, v, a, b) {
-  const k = vkey(v.name); if (!k) return; r.lay = { ...r.lay };
-  if (a == null || b == null || a === b) delete r.lay[k]; else r.lay[k] = { a, b };
+export function order(r, v, mark = NONE, depth = 0) {
+  const key = v?.name && vkey(v.name), o = key && r.lay?.[key], sl = slots(r); if (!o || !sl.length) return null;
+  const st = handAt(o.a) ? handStart(r, o.a, mark, depth) : { s: sl.find(s => s.k === o.a) }, a = st?.s; let b = sl.find(s => s.k === o.b); if (!a || !b) return null;
+  const dir = Math.sign(b.m - a.m); if (!dir || (st.dir && st.dir !== dir)) return null;
+  let way = [a, ...(dir > 0 ? sl : [...sl].reverse()).filter(s => (s.m - a.m) * dir > 1 && (b.m - s.m) * dir > 1), b];
+  const x = mark('@' + key), lines = r.opt?.lines || 1; let cut = x.h && (x.m - a.m) * dir > 1 && (b.m - x.m) * dir > 1 ? x.m : null;
+  if (cut == null && o.n > 0) {
+    let n = o.n;
+    for (let i = 1; i < way.length; i++) { const q = hosesFor(r, Math.abs(way[i].m - way[i - 1].m)); if (n < q) { cut = way[i - 1].m + dir * Math.floor(n / lines) * stepLen(r.opt?.extra || 0); break; } n -= q; }
+  }
+  if (cut != null && (cut - a.m) * dir <= 1) return null;
+  if (cut != null) { const near = way.find(s => Math.abs(s.m - cut) <= 1); b = near || handSlot(r, '@' + key, cut); way = [...way.filter(s => (cut - s.m) * dir > 1), b]; }
+  const stops = (dir > 0 ? way : [...way].reverse()).map((s, i, l) => { const next = l[i + 1] || null; return { ...s, prev: l[i - 1] || null, next, toNext: next ? next.m - s.m : 0, hoses: next ? hosesFor(r, next.m - s.m) : 0 }; });
+  return { a, b, dir, stops, m: Math.abs(b.m - a.m), hoses: stops.reduce((n, s) => n + s.hoses, 0), part: cut != null };
+}
+// Wer übernimmt an der Übergabe dieses Fahrzeugs? Ergebnis: Rufname wie in r.lay oder null
+export const follower = (r, v) => Object.entries(r.lay || {}).find(([, o]) => o.a === handKey(v))?.[0] || null;
+export function setOrder(r, v, a, b, n = null) {
+  const k = vkey(v.name); if (!k) return; const old = r.lay?.[k]; r.lay = { ...r.lay };
+  if (a == null || b == null || a === b) {
+    delete r.lay[k]; const f = follower(r, v); if (!f) return;
+    if (old) r.lay[f] = { ...r.lay[f], a: old.a }; else delete r.lay[f];          // das zweite Fahrzeug übernimmt den Rest von vorn
+    return;
+  }
+  r.lay[k] = { a, b, ...(n > 0 ? { n } : {}) };
+  for (let f = follower(r, v), i = 0; f && old && old.b !== b && i < 9; f = follower(r, { name: f }), i++) if (r.lay[f].b === old.b) r.lay[f] = { ...r.lay[f], b };   // neues Ziel gilt auch für die Ablösung
+}
+// So viele Schläuche kann das Fahrzeug bis zur Übergabe verlegen, ohne die Reserve anzugreifen
+export function handHoses(r, v, fleet) {
+  const k = vkey(v.name), o = r.lay?.[k], lines = r.opt?.lines || 1, at = n => ({ ...r, lay: { ...r.lay, [k]: { a: o.a, b: o.b, n } } }); if (!o) return null;
+  const full = order(at(0), v), have = loadOf(v, fleet)?.b; if (!full || full.hoses < 2 * lines) return null;
+  let n = Math.floor(Math.min(full.hoses - lines, have ?? full.hoses / 2) / lines) * lines;
+  for (; n >= lines; n -= lines) { const x = order(at(n), v); if (have == null || (x && x.hoses + (x.stops.length - 1) * 2 <= have)) return n; }
+  return null;
+}
+// Reicht der Schlauch an Bord für den Auftrag? Reserve wie in der Strecke: 2 B je Pumpe (Merkblatt 5.008).
+// Ergebnis: { need, spare, have, norm, miss, state: 'bad' = zu wenig, 'tight' = ohne volle Reserve, 'ok', '?' = Beladung nicht bekannt, fit: Platz, bis zu dem es mit Reserve reicht } oder null
+export function plausible(r, v, fleet, o = order(r, v)) {
+  if (!o) return null;
+  const l = loadOf(v, fleet), have = l?.b ?? null, spare = (o.stops.length - 1) * 2, c = { need: o.hoses, spare, have, norm: !!l?.norm && fleet.find(x => sameVeh({ name: x.name }, v))?.b == null, miss: 0, fit: null };
+  if (have == null) return { ...c, state: '?' };
+  c.miss = Math.max(0, o.hoses - have); c.state = c.miss ? 'bad' : have < o.hoses + spare ? 'tight' : 'ok';
+  const way = o.dir > 0 ? o.stops : [...o.stops].reverse(); let n = 0;
+  for (let i = 1; i < way.length; i++) { n += (o.dir > 0 ? way[i - 1] : way[i]).hoses; if (n + i * 2 > have) break; c.fit = way[i]; }
+  return c;
 }
 // Führt dieses Fahrzeug den Abschnitt „Wasserförderung“? Im FA eingetragener Abschnittsleiter: das Fahrzeug selbst oder eine Führungskraft darin
 export function leads(name, forces, sections) {
