@@ -11,8 +11,9 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 import * as free from './freeview.js';
+import { checkRide } from './check.js';
 
-export const APP_VERSION = '10';
+export const APP_VERSION = '11';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -74,6 +75,7 @@ function renderHome() {
 }
 $('#homeBody').addEventListener('click', e => {
   if (e.target.closest('[data-free]')) return free.startFree();
+  if (e.target.closest('[data-freesave]')) return free.saveFree();
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
@@ -146,6 +148,22 @@ function changed({ keepPumps = false } = {}) {
   if (!keepPumps && R.fixed) { R.fixed = null; toast('Pumpen neu berechnet'); }
   renderAll(); recalc(true);
 }
+// Ergebnis zum Speichern: der FA zeigt es an, ohne selbst zu rechnen
+const summary = (st, res, hoses, src) => ({ ok: res.ok, len: Math.round(st.len), hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
+  pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) });
+// Aufgezeichnete Strecke berechnen, auch wenn dieses Gerät sie nicht öffnen darf
+async function calcSaved(r) {
+  const st = C.stations(r.pts, r.opt.extra), { h, src } = await heights(st.ll), res = h && C.plan(h, { ...r.opt, fixed: r.fixed });
+  if (res?.loss != null) { r.calc = summary(st, res, C.material(res, st.m.length - 1, r.opt).hoses, src); cloud.save(r); }
+}
+// Prüfung einer Aufzeichnung, nur bei Änderung neu gerechnet
+let rideC = {};
+function rideHTML() {
+  if (!R.rec || !K?.mat) return ''; if (!W.net) { W.loadNet().then(() => { if (R) renderSide(); }).catch(() => {}); }
+  const key = [R.id, R.updated, K.st.len, !!W.net].join(); if (rideC.key !== key) rideC = { key, l: checkRide(R, K, W.net) };
+  const bad = rideC.l.filter(x => !x.ok).length;
+  return `<h3>Prüfung der Aufzeichnung</h3><div class="note ${bad ? 'bad' : 'good'}"><b>${bad ? `${pl(bad, 'Punkt', 'Punkte')} ansehen` : 'Aufzeichnung ist plausibel'}</b></div><ul class="chk">${rideC.l.map(x => `<li class="${x.ok ? '' : 'no'}">${esc(x.text)}</li>`).join('')}</ul>`;
+}
 async function recalc(persist) {
   const no = ++calcNo, r = R;
   if (persist) { r.calc = null; cloud.save(r); }     // sofort sichern, Ergebnis folgt
@@ -158,9 +176,7 @@ async function recalc(persist) {
   if (!h) { K = { st, h: null, src: null, res: null }; renderAll(); return; }
   const res = C.plan(h, { ...r.opt, fixed: r.fixed }), hoses = st.m.length - 1;
   K = { st, m: st.m, h, src, res, hoses, mat: res.loss == null ? null : C.material(res, hoses, r.opt) };
-  // Ergebnis mitspeichern: der FA zeigt es an, ohne selbst zu rechnen
-  const sum = res.loss == null ? null : { ok: res.ok, len: Math.round(st.len), hoses: K.mat.hoses, perSite: res.perSite, end: +res.end.toFixed(2), src,
-    pumps: res.pumps.map(p => ({ ll: st.ll[p.i].map(v => +v.toFixed(6)), m: Math.round(st.m[p.i]), pin: p.pin == null ? null : +p.pin.toFixed(2), pout: p.pout, bad: p.bad })) };
+  const sum = res.loss == null ? null : summary(st, res, K.mat.hoses, src);
   if (persist || (editable() && !r.calc)) {
     r.calc = sum; const off = T.prune(r); cloud.save(r);
     if (off.length) toast(`Weniger Pumpen nötig. Jetzt bei „${T.slotName(r, 'x')}“: ${off.map(T.vehLabel).join(', ')}`, 5000);
@@ -261,9 +277,10 @@ function pumpDlg(k) {
     <div class="kv"><span>Ausgangsdruck</span><b>${de(p.pout)} bar</b></div>${crewKv(String(k))}`,
   buttons: [...(k && editable() ? [{ label: 'Entfernen', cls: 'danger', onClick: () => { setPumps(pumpIdx().filter((_, j) => j !== k - 1)); } }, ...(R.fixed ? [{ label: 'Alle automatisch setzen', onClick: () => { R.fixed = null; changed({ keepPumps: true }); } }] : [])] : []), ...crewBtn(String(k))] });
 }
+const tankKv = () => { const o = R.opt, t = C.bufferMin(o); return `<div class="kv"><span>Behälter${t ? `<small>überbrückt bei ${num(o.q)} l/min etwa ${de(t)} Minuten</small>` : ''}</span><b>${num(o.vol)} l</b></div>`; };
 function endDlg() {
   if (!K?.res) return;
-  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>Ankommender Druck</span><b class="${K.res.end < C.PIN ? 'red' : ''}">${de(K.res.end)} bar</b></div><p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
+  sheet({ title: 'Einsatzstelle', body: `<div class="kv"><span>Länge der Strecke</span><b>${num(K.st.len)} m</b></div>${hAt(K.st.m.length - 1)}<div class="kv"><span>${R.opt.open ? 'Druck am Behälter' : 'Ankommender Druck'}</span><b class="${K.res.end < C.minAt(K.res, K.res.p.length - 1) ? 'red' : ''}">${de(K.res.end)} bar</b></div>${R.opt.open ? tankKv() : ''}<p class="fine">Hier kommt die Pumpe an der Einsatzstelle dazu. Sie ist in der Zahl der Pumpen nicht enthalten.</p>${crewKv('e')}`, buttons: crewBtn('e') });
 }
 function pointDlg(i) {
   const first = !i, last = i === R.way.length - 1;
@@ -346,11 +363,12 @@ function problem() {
   const r = K?.res; if (!r) return '';
   if (r.issues.includes('flow')) return `${num(R.opt.q)} l/min sind für eine einfache B-Leitung zu viel. Bitte Doppelleitung wählen.`;
   if (r.issues.includes('steep')) return 'Das Gelände ist an einer Stelle zu steil für diesen Ausgangsdruck.';
+  if (r.free != null && r.low.every(i => i > r.free)) return r.low.length ? `Vor dem Behälter bleibt weniger als ${de(C.TANK_MIN, 0)} bar Restdruck. Pumpen verschieben oder automatisch setzen.` : '';
   if (r.issues.includes('low')) return 'Der Druck fällt an der rot markierten Stelle unter 1,5 bar. Pumpen verschieben oder automatisch setzen.';
   return '';
 }
 function sumHTML() {
-  const o = R.opt, foot = `<span class="sf">${num(o.q)} l/min · ${LINES(o.lines)} · ${de(o.pout, 0)} bar <u>Ändern</u></span>`;
+  const o = R.opt, foot = `<span class="sf">${num(o.q)} l/min · ${LINES(o.lines)} · ${de(o.pout, 0)} bar${o.open ? ' · mit Behälter' : ''} <u>Ändern</u></span>`;
   if (R.pts.length < 2) return `<b>Noch keine Strecke</b>${foot}`;
   if (!K) return `<b>Wird berechnet…</b>${foot}`;
   if (!K.h) return `<b>Keine Höhendaten verfügbar</b><span class="sw">Tippe hier und trage den Höhenunterschied ein.</span>${foot}`;
@@ -362,7 +380,7 @@ function renderSide() {
   const pp = $('#profPane'), mp = $('#matPane'); $('#teamPane').innerHTML = crew.teamHTML(K?.mat) || (document.body.dataset.tab === 'team' ? '<p class="empty">Zeichne zuerst auf der Karte die Strecke ein.</p>' : '');
   if (!K?.res || !K.mat) { const t = `<p class="empty">${R.pts.length < 2 ? 'Zeichne zuerst auf der Karte die Strecke ein.' : !K ? 'Wird berechnet…' : esc(problem() || 'Keine Höhendaten verfügbar. Trage den Höhenunterschied unter „Ändern“ ein.')}</p>`; pp.innerHTML = t; mp.innerHTML = t; return; }
   const W = Math.max(300, pp.clientWidth - 20); if (cur != null && cur >= K.m.length) cur = null;
-  pp.innerHTML = `<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
+  pp.innerHTML = `${rideHTML()}<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
     <p class="read">${cur == null ? 'Über das Bild wischen, um Werte abzulesen.' : `<b>${num(K.m[cur])} m</b>${K.src === 'hand' ? '' : ` · Gelände ${num(K.h[cur])} m`} · Druck ${de(K.res.p[cur])} bar`}</p>
     ${K.res.max > R.opt.pout + 0.05 ? `<div class="note">Durch Gefälle steigt der Druck in der Leitung auf bis zu ${de(K.res.max)} bar. Ausgangsdruck der Pumpe davor entsprechend senken.</div>` : ''}
     <p class="fine">${{ dgm: 'Höhen: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, auf 10 m gemittelt', grob: 'Höhen: Freie Höhenkacheln (Terrain Tiles, EU-DEM, Raster rund 25 m), ungenauer als die amtlichen Daten', hand: 'Höhenunterschied von Hand eingetragen, gleichmäßig über die Strecke verteilt' }[K.src]}</p>`;
@@ -372,15 +390,16 @@ function renderSide() {
     ${row('B-Schläuche', num(m.hoses), `je 20 m${R.opt.lines === 2 ? ', zwei Leitungen' : ''}${R.opt.extra ? `, ${R.opt.extra} % Zuschlag für Bögen` : ''}`)}
     ${row('Reserve B-Schläuche', num(m.spareHoses), '2 je Pumpe')}${row('Reservepumpen', num(m.sparePumps), '1 je 3 Pumpen')}
     ${row('Löschfahrzeug als Reserve', '1', 'mindestens eines für die ganze Strecke')}
-    ${row('Druckbegrenzungsventile', num(m.valves), 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
+    ${row('Druckbegrenzungsventile', num(m.valves), R.opt.open ? 'vor jeder Verstärkerpumpe, etwa 0,5 bar über dem Eingangsdruck, und vor dem Behälter' : 'vor jeder Verstärkerpumpe und vor der Pumpe an der Einsatzstelle, etwa 0,5 bar über dem Eingangsdruck')}
+    ${m.tanks ? `${tankKv()}${row('Verteiler', '1', 'vor dem Behälter, regelt mit dem Druckbegrenzungsventil den Wasserstand')}` : ''}
     <div class="kv"><span>Straßenquerungen<small>je Leitung ein Satz Schlauchbrücken${m.bridges ? `: ${pl(m.bridges, 'Satz', 'Sätze')}` : ''}</small></span>${editable() ? `<span class="step"><button data-b="-1" aria-label="Weniger">−</button><b>${R.opt.bridges}</b><button data-b="1" aria-label="Mehr">+</button></span>` : `<b>${R.opt.bridges}</b>`}</div>
     ${row('Wasser in der Leitung', num(m.water) + ' l', 'zum Füllen der ganzen Strecke')}
     ${crew.loadHTML(m)}
     <h3>Pumpenstandorte</h3><table><tr><th>Pumpe</th><th>Meter</th><th>Eingang</th><th>Ausgang</th></tr>
     ${K.res.pumps.map((p, k) => `<tr class="${p.bad ? 'red' : ''}"><td>${k + 1}</td><td>${num(K.m[p.i])}</td><td>${p.pin == null ? 'Entnahme' : de(p.pin) + ' bar'}</td><td>${de(p.pout)} bar</td></tr>`).join('')}
-    <tr><td>Einsatzstelle</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
+    <tr><td>${R.opt.open ? 'Behälter' : 'Einsatzstelle'}</td><td>${num(K.st.len)}</td><td>${de(K.res.end)} bar</td><td></td></tr></table>
     <h3>Leitungen im Vergleich</h3>${compare()}
-    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, geschlossene Schaltreihe. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
+    <p class="fine">Nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns, ${R.opt.open ? 'offene Schaltreihe mit Behälter vor der Einsatzstelle. Ein Eingangsdruck ist dort nicht nötig. Eingeplant sind ${de(C.TANK_MIN, 0)} bar Restdruck als Sicherheitspuffer, das ist ein eigener Wert und steht nicht im Merkblatt. Wasser gleichmäßig fördern und freien Auslauf vermeiden' : 'geschlossene Schaltreihe'}. ${K.res.qLine < 600 ? 'Unter 600 l/min je Leitung nennt das Merkblatt keinen Reibungswert, gerechnet wird mit dem Wert für 600 l/min. ' : ''}Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.</p>`;
 }
 function compare() {
   const v = [1, 2].map(lines => { const o = { ...R.opt, lines }, r = C.plan(K.h, o); return { lines, r, m: r.loss == null ? null : C.material(r, K.hoses, o) }; });
@@ -413,12 +432,15 @@ function optDlg() {
       <label>Leitung</label>${seg('lines', [[1, 'Einfach'], [2, 'Doppelt']], o.lines)}
       ${o.lines === 1 && o.q > C.LINE_MAX ? '<div class="note bad">Für eine einfache B-Leitung zu viel Wasser.</div>' : o.lines === 1 && o.q > C.ONE_LINE_MAX ? '<div class="note">Über 1.000 l/min empfiehlt das Merkblatt zwei Leitungen.</div>' : ''}
       <label>Ausgangsdruck der Pumpen</label>${seg('pout', [[10, '10 bar'], [8, '8 bar (ältere Pumpen)']], o.pout)}
+      <label>Behälter vor der Einsatzstelle</label>${seg('open', [[0, 'Ohne'], [1, 'Mit Behälter']], o.open)}
+      ${o.open ? `<div class="kv"><span>Inhalt des Behälters<small>überbrückt etwa ${de(C.bufferMin(o))} Minuten</small></span><span class="step vol"><button type="button" data-vol="-1000" aria-label="Weniger">−</button><b>${num(o.vol)} l</b><button type="button" data-vol="1000" aria-label="Mehr">+</button></span></div>` : ''}
       <label>Zuschlag für Bögen und Umwege</label>${seg('extra', [[0, 'Keiner'], [5, '5 %'], [10, '10 %']], o.extra)}
       <label>Höhen</label>${seg('hm', [['auto', 'Aus Höhendaten'], ['hand', 'Von Hand']], st.dz == null ? 'auto' : 'hand')}
       ${st.dz == null ? '' : `<label class="in">Höhenunterschied in m (Gefälle mit Minus)<input class="input" name="dz" type="text" inputmode="text" value="${String(st.dz).replace('.', ',')}"></label><p class="fine">Wird gleichmäßig verteilt. Kuppen und Senken dazwischen fehlen dann in der Rechnung.</p>`}`;
   };
   const readDz = () => { const i = body.elements.dz; if (i) { const v = parseFloat(i.value.replace(',', '.').replace('−', '-')); st.dz = isFinite(v) ? clamp(v, -500, 500) : st.dz; } };
   body.addEventListener('click', e => {
+    const s = e.target.closest('[data-vol]'); if (s) { readDz(); o.vol = clamp(o.vol + +s.dataset.vol, 1000, 50000); return draw(); }
     const b = e.target.closest('[data-v]'); if (!b) return; readDz();
     const n = b.parentElement.dataset.n, v = b.dataset.v;
     if (n === 'hm') st.dz = v === 'hand' ? st.dz ?? 0 : null; else o[n] = +v;
@@ -426,7 +448,7 @@ function optDlg() {
     draw();
   });
   draw();
-  sheet({ title: 'Werte der Strecke', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => { readDz(); R.opt = o; R.dz = st.dz; changed(); } }] });
+  sheet({ title: 'Werte der Strecke', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => { readDz(); const same = st.dz === R.dz && ['q', 'lines', 'pout', 'extra'].every(k => o[k] === R.opt[k]); R.opt = o; R.dz = st.dz; changed({ keepPumps: same }); } }] });
 }
 
 // ================================================================= Menü
@@ -437,11 +459,12 @@ $('#menuBtn').addEventListener('click', () => {
   const a = cloud.net.active, ed = editable(), member = cloud.unit()?.role !== 'guest';
   const s = sheet({ title: R.name, body: [
     ed && ['name', 'Umbenennen'], ed && R.pts.length > 1 && ['rev', 'Richtung umkehren'], ed && R.way.some((w, i) => i && w.s) && ['road', 'Ganze Strecke an Straßen ausrichten'], ed && R.fixed && ['auto', 'Pumpen automatisch setzen'],
-    a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], ed && ['del', 'Strecke löschen', 'danger'],
+    a && member && R.room !== a.room && ['copy', `In den Einsatz „${a.title}“ übernehmen`], R.pts.length > 1 && ['share', 'Als Datei teilen'], ed && ['del', 'Strecke löschen', 'danger'],
   ].filter(Boolean).map(([k, t, c]) => `<button class="list ${c || ''}" data-m="${k}">${esc(t)}</button>`).join('') || '<p>Gäste können die Strecke nur ansehen.</p>' });
   s.body.onclick = async e => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
     if (m === 'name') rename();
+    if (m === 'share') crew.shareRoute(R);
     if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; delete R.lay; cloud.clearHands(R); reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
@@ -455,7 +478,7 @@ function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidat
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
 const addBase = m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); };
-free.initFree({ addBase, home, ui, saveUi });
+free.initFree({ addBase, home, ui, saveUi, saved: async r => { await calcSaved(r); if (cloud.canEdit(r)) { openRoute(r); setTab('prof'); toast('Als Strecke gespeichert'); } else { renderHome(); toast(cloud.unit()?.role === 'guest' ? 'Auf diesem Gerät gespeichert' : 'Gespeichert, die Leitung sieht die Strecke', 4000); } } });
 lay.initLay({ addBase, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
