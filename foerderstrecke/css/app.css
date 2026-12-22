@@ -26,6 +26,8 @@ h2 { font-size: 17px; margin: 20px 0 10px; } h3 { font-size: 17px; margin: 18px 
 .btn.primary { background: var(--red); border-color: var(--red); color: #fff; } .btn.danger { color: var(--red); border-color: #f3c2c6; } .btn.small { min-height: 40px; padding: 6px 12px; } .btn:disabled { opacity: .6; }
 .note { background: #fff6dc; border: 1px solid #eed792; border-radius: 10px; padding: 10px 12px; margin: 12px 0; font-size: 14px; } .note.bad { background: #ffeceb; border-color: #f2b8b5; }
 
+.btn.news { width: 100%; margin: 22px 0 0; } .new { background: var(--red); color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 13px; margin-left: 4px; }
+ul.news { padding-left: 20px; margin: 6px 0 18px; } .news li { margin-bottom: 8px; line-height: 1.4; }
 @media (max-width: 699px) { .head { flex-wrap: wrap; justify-content: space-between; } .head .ht { order: 3; flex: 1 0 100%; } }
 
 /* Strecke */

@@ -1,6 +1,7 @@
 // Förderstrecken-App: lange Schlauchstrecken planen (Stufe 1). Eigenständige PWA neben dem Führungsassistenten (FA).
 /* global L */
-import { $, $$, esc, toast, sheet, confirmDlg, promptDlg, fmtDateTime, clamp } from '../../js/util.js';
+import { $, $$, esc, toast, sheet, confirmDlg, promptDlg, fmtDateTime, clamp, newsDlg, newsUnread } from '../../js/util.js';
+import { APP_VERSION, NEUES } from './neues.js';
 import * as HYD from '../../js/hydranten.js';
 import * as C from './calc.js';
 import { heights } from './dem.js';
@@ -13,7 +14,8 @@ import * as lay from './layview.js';
 import * as free from './freeview.js';
 import { checkRide } from './check.js';
 
-export const APP_VERSION = '13';
+const NEWS_KEY = 'fs:neues';
+const newsBtn = () => `<button class="btn news" data-news>Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="new">neu</span>' : ''}</button>`;
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -57,7 +59,7 @@ async function delRoute(r) {
 function renderHome() {
   const vm = cloud.vehicleMode(); document.body.classList.toggle('veh', vm);
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
-  if (vm) { const h = crew.vehicleHTML(`<button class="btn free" data-map>Karte öffnen<small>${free.anyOpen() ? 'Unterbrochene Freie Fahrt fortsetzen oder speichern' : 'Freie Fahrt: ohne Auftrag eine Leitung legen'}</small></button>`); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
+  if (vm) { const h = crew.vehicleHTML(`<button class="btn free" data-map>Karte öffnen<small>${free.anyOpen() ? 'Unterbrochene Freie Fahrt fortsetzen oder speichern' : 'Freie Fahrt: ohne Auftrag eine Leitung legen'}</small></button>`) + `${newsBtn()}<p class="fine">Version ${APP_VERSION}</p>`; if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
   renderHome.h = null;
   const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
   const guest = cloud.unit()?.role === 'guest';
@@ -74,10 +76,12 @@ function renderHome() {
     ${guest ? '' : '<button class="btn" data-fleet>Fahrzeuge und Beladung</button>'}
     ${cloud.unit() && !guest ? '<button class="btn" data-lead="0">Zur Fahrzeugansicht</button>' : ''}
     ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
+    ${newsBtn()}
     <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
   if (e.target.closest('[data-map]')) return openMap();
+  if (e.target.closest('[data-news]')) { newsDlg(NEWS_KEY, NEUES); return renderHome(); }
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
