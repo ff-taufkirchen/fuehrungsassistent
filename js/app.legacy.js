@@ -399,10 +399,15 @@ function commit(fn) {
   persist();
   emit();
 }
+function keepOwn(now, back) {
+  const own = now.log.filter((l) => l.m), ids = new Set(own.map((l) => l.id));
+  back.log = [...back.log.filter((l) => !l.m && !ids.has(l.id)), ...own].sort((a, b) => a.t - b.t);
+  return back;
+}
 function undo() {
   if (!S.undo.length) return false;
   S.redo.push(JSON.stringify(S.e));
-  S.e = JSON.parse(S.undo.pop());
+  S.e = keepOwn(S.e, JSON.parse(S.undo.pop()));
   persist();
   emit();
   return true;
@@ -410,7 +415,7 @@ function undo() {
 function redo() {
   if (!S.redo.length) return false;
   S.undo.push(JSON.stringify(S.e));
-  S.e = JSON.parse(S.redo.pop());
+  S.e = keepOwn(S.e, JSON.parse(S.redo.pop()));
   persist();
   emit();
   return true;
@@ -5423,7 +5428,7 @@ function renderForces() {
         <td class="num">${f.ankunft ? fmtTime(f.ankunft) : ""}</td><td>${esc(f.auftrag || "")}</td></tr>`;
   }).join("")}
     </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen. Fahrzeuge, die auf der Lagekarte stehen, erscheinen hier automatisch.</p></div>`}
-    <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatzverlauf vermerkt.</p>
+    <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatztagebuch vermerkt.</p>
   </div>`;
 }
 function brBlock(e) {
@@ -6574,6 +6579,46 @@ function infoDlg(r) {
 // js/mapmode.js
 init_state();
 
+// js/tagebuch.js
+init_state();
+init_util();
+function diary(id, objText2) {
+  var _a3;
+  const e = ((_a3 = S.e) == null ? void 0 : _a3.id) === id ? S.e : loadEinsatz(id);
+  if (!e) return null;
+  return [
+    ...e.log.map((l) => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || "", erfasst: l.erf || null, own: !!l.m })),
+    ...e.map.objects.filter((o) => o.t).map((o) => ({ id: o.id, ts: o.t, text: objText2(o), bemerkung: "", erfasst: null, own: false, map: true }))
+  ].sort((a, b) => a.ts - b.ts);
+}
+function change(fn) {
+  const before = S.e.log;
+  S.e.log = fn(before);
+  try {
+    persist();
+  } catch (e) {
+    S.e.log = before;
+    return false;
+  }
+  emit();
+  return true;
+}
+var addEntry = (text, bem = "") => {
+  const x = { id: uid(), t: Date.now(), text, ...bem ? { bem } : {}, m: 1 };
+  return change((log) => [...log, x]) ? x : null;
+};
+var editEntry = (id, v, nachtrag = true) => {
+  if (!S.e.log.some((l) => l.id === id)) return false;
+  return change((log) => log.map((l) => {
+    if (l.id !== id) return l;
+    const x = { ...l, ...v, m: 1 };
+    if (!x.bem) delete x.bem;
+    if (nachtrag && x.t !== l.t) x.erf = l.erf || l.t;
+    return x;
+  }));
+};
+var removeEntry = (id) => change((log) => log.filter((l) => l.id !== id));
+
 // js/wetter.js
 init_state();
 init_util();
@@ -6768,7 +6813,7 @@ function renderWeather() {
         const wx2 = S.e.weather;
         if (!(wx2 == null ? void 0 : wx2.cur)) return;
         commit((ev) => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx2.obs || wx2.t)}): ${weatherLine(wx2)}` }));
-        toast("Im Einsatzverlauf eingetragen");
+        toast("Im Einsatztagebuch eingetragen");
       }
     });
     v.addEventListener("change", (e) => {
@@ -6784,7 +6829,7 @@ function renderWeather() {
   const de = (v2) => v2 == null ? "–" : String(v2).replace(".", ",");
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Wetter am Einsatzort</h2>
-      <div class="row"><button class="btn" data-a="log" ${c ? "" : "disabled"}>In Einsatzverlauf</button><button class="btn primary" data-a="refresh" ${loading ? "disabled" : ""}>${loading ? "Lädt…" : "Aktualisieren"}</button></div></div>
+      <div class="row"><button class="btn" data-a="log" ${c ? "" : "disabled"}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? "disabled" : ""}>${loading ? "Lädt…" : "Aktualisieren"}</button></div></div>
     ${!at2 ? '<div class="empty-state"><p>Noch kein Einsatzort.</p><p class="hint">Auf der Lagekarte die Adresse suchen oder hinzoomen, dann hier aktualisieren.</p></div>' : ""}
     ${c ? `<div class="wx-main">
       <div class="wx-wind">${windArrow(170, c.wdir)}
@@ -6807,7 +6852,7 @@ function renderWeather() {
   }).join("")}
     </tbody></table></div>` : ""}
     <label class="check"><input type="checkbox" name="windmap" ${prefs.windOnMap !== false ? "checked" : ""}> Windpfeil auf der Lagekarte anzeigen</label>
-    <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? " · Station " + esc(wx.station) : ""} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ""}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatzverlauf vermerkt.</p>
+    <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? " · Station " + esc(wx.station) : ""} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ""}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatztagebuch vermerkt.</p>
   </div>`;
 }
 
@@ -11934,7 +11979,7 @@ function buildControls() {
     <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
     <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
     <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="log" title="Einsatzverlauf">${ICON.list}</button>`;
+    <button class="fab" data-act="log" title="Einsatztagebuch">${ICON.list}</button>`;
   c.addEventListener("click", (e) => {
     var _a3;
     const a = (_a3 = e.target.closest("[data-act]")) == null ? void 0 : _a3.dataset.act;
@@ -12280,7 +12325,7 @@ function objText(o) {
 }
 function buildLog() {
   const p = $("#logPanel");
-  p.innerHTML = `<div class="panel-head"><h3>Einsatzverlauf</h3><button class="icon-btn" data-act="close">✕</button></div>
+  p.innerHTML = `<div class="panel-head"><h3>Einsatztagebuch</h3><button class="icon-btn" data-act="close">✕</button></div>
     <div class="log-list"></div>
     <form class="log-add"><input class="input" placeholder="Lagemeldung / Maßnahme eintragen…" autocomplete="off"><button class="btn primary">+</button></form>`;
   p.querySelector("[data-act=close]").onclick = () => {
@@ -12292,8 +12337,7 @@ function buildLog() {
     const i2 = p.querySelector("form input");
     const text = i2.value.trim();
     if (!text) return;
-    i2.value = "";
-    commit((ev) => ev.log.push({ id: uid(), t: Date.now(), text }));
+    if (addEntry(text)) i2.value = "";
   });
   p.querySelector(".log-list").addEventListener("click", (e) => {
     const row = e.target.closest("[data-id]");
@@ -12311,24 +12355,19 @@ function editLog(id) {
   const l = S.e.log.find((x) => x.id === id);
   if (!l) return;
   const body = `<form class="form"><label>Zeitpunkt<input class="input" type="datetime-local" name="t" value="${toLocalInput(l.t)}"></label>
-    <label>Eintrag<textarea class="input" name="text" rows="3">${esc(l.text)}</textarea></label></form>`;
+    <label>Eintrag<textarea class="input" name="text" rows="3">${esc(l.text)}</textarea></label>
+    <label>Bemerkung<input class="input" name="bem" value="${esc(l.bem || "")}" autocomplete="off"></label></form>
+    ${l.erf ? `<div class="hint">Nachgetragen, erfasst ${fmtDateTime(l.erf)}</div>` : ""}`;
   sheet({
     title: "Eintrag bearbeiten",
     body,
     buttons: [
-      { label: "Löschen", cls: "danger", onClick: () => commit((e) => {
-        e.log = e.log.filter((x) => x.id !== id);
-      }) },
+      { label: "Löschen", cls: "danger", onClick: () => removeEntry(id) },
       { label: "Fertig", cls: "primary", onClick: (api2) => {
         const f = new FormData(api2.body.querySelector("form"));
-        commit((e) => {
-          const x = e.log.find((y) => y.id === id);
-          x.text = f.get("text").trim();
-          if (f.get("t") !== toLocalInput(x.t)) {
-            const t = new Date(f.get("t")).getTime();
-            if (!isNaN(t)) x.t = t;
-          }
-        });
+        const v = { text: f.get("text").trim() || l.text, bem: f.get("bem").trim() }, t = new Date(f.get("t")).getTime();
+        if (f.get("t") !== toLocalInput(l.t) && !isNaN(t)) v.t = t;
+        if (v.t || v.text !== l.text || v.bem !== (l.bem || "")) editEntry(id, v);
       } }
     ]
   });
@@ -12337,7 +12376,7 @@ function timelineEntries() {
   var _a3, _b2;
   const lim = (_b2 = (_a3 = S.view) == null ? void 0 : _a3.t) != null ? _b2 : Infinity;
   return [
-    ...S.e.log.filter((l) => l.t <= lim).map((l) => ({ id: l.id, t: l.t, type: "log", text: l.text })),
+    ...S.e.log.filter((l) => l.t <= lim).map((l) => ({ id: l.id, t: l.t, type: "log", text: l.text, bem: l.bem, own: l.m })),
     ...OBJ().map((o) => ({ id: o.id, t: o.t, type: "obj", text: objText(o), o }))
   ].sort((a, b) => a.t - b.t);
 }
@@ -12351,8 +12390,8 @@ function renderLog() {
     const dayHead = day !== lastDay ? `<div class="log-day">${new Date(r.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
     lastDay = day;
     const ic = r.type === "obj" ? r.o.kind === "symbol" ? symbolSVG(r.o.sym, { text: r.o.text }) : `<span class="dot" style="background:${r.o.color}"></span>` : '<span class="dot msg"></span>';
-    return `${dayHead}<div class="log-row" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
-      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}</span></div>`;
+    return `${dayHead}<div class="log-row${r.own ? " own" : ""}" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
+      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ""}</span></div>`;
   }).join("") || '<div class="hint">Noch keine Einträge.</div>';
   list.scrollTop = list.scrollHeight;
 }
@@ -12360,7 +12399,7 @@ async function exportMap(asBlob = false) {
   var _a3, _b2, _c;
   if (!asBlob) toast("Export wird erstellt…", 4e3);
   const size = map.getSize(), W = size.x, H2 = size.y;
-  const HEAD = 76, SIDE = Math.round(clamp(W * 0.34, 300, 420)), SC = 2;
+  const HEAD = 76, SIDE = asBlob ? 0 : Math.round(clamp(W * 0.34, 300, 420)), SC = 2;
   const cv = document.createElement("canvas");
   cv.width = (W + SIDE) * SC;
   cv.height = (H2 + HEAD) * SC;
@@ -12428,7 +12467,7 @@ async function exportMap(asBlob = false) {
     ctx3.fillStyle = "#a00";
     ctx3.fillText("Kartenhintergrund offline nicht verfügbar", 10, HEAD + H2 - 5);
   }
-  drawSide(ctx3, W, HEAD, SIDE, H2, stand);
+  if (SIDE) drawSide(ctx3, W, HEAD, SIDE, H2, stand);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
   const d = new Date(stand);
@@ -12657,7 +12696,7 @@ function drawSide(ctx3, W, top, SW, H2, stand) {
   ctx3.fillRect(W, top, SW, H2);
   ctx3.fillStyle = "#111";
   ctx3.font = "700 16px Helvetica, Arial";
-  ctx3.fillText("Einsatzverlauf", W + 16, top + 26);
+  ctx3.fillText("Einsatztagebuch", W + 16, top + 26);
   let y = top + 50;
   const rows = timelineEntries().filter((r) => r.t <= stand);
   ctx3.font = "13px Helvetica, Arial";
@@ -17246,8 +17285,16 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 124;
+var BUILD = 126;
 var NEUES = [
+  { v: "2.4.0", d: "22.12.2026", t: [
+    "Einsatzverlauf und Doku sind zusammengelegt: Es gibt nur noch ein Einsatztagebuch. Statusmeldungen, Zeichen der Lagekarte und eigene Einträge stehen in einer Liste und zusammen im PDF.",
+    "Was du in der Doku einträgst, sehen jetzt alle Tablets des Einsatzes. Der Listen-Knopf auf der Lagekarte öffnet dasselbe Tagebuch.",
+    "„Rückgängig“ löscht keine selbst geschriebenen Tagebucheinträge mehr."
+  ] },
+  { v: "2.3.2", d: "22.12.2026", t: [
+    "Die Doku braucht keine PIN mehr, auch nicht für Einstellungen, zum Löschen oder für hochgeladene Einsätze. Nur wer noch einen alten, gesperrten Einsatz auf dem Tablet hat, gibt die bisherige PIN dort ein letztes Mal ein."
+  ] },
   { v: "2.3.1", d: "22.12.2026", t: [
     "Die Reiter in den Feuerwehrplänen zeigen die Namen, die in der Verwaltung vergeben wurden."
   ] },
@@ -17702,7 +17749,7 @@ async function withDoku(fn) {
   });
   const ed = get2();
   if (!ed) {
-    toast("Bitte zuerst die Dokumentation mit der PIN entsperren (bzw. beim ersten Mal eine PIN festlegen) – danach noch einmal versuchen.", 6e3);
+    toast("Die Dokumentation ist noch nicht bereit. Bitte gleich noch einmal versuchen.", 6e3);
     return;
   }
   return fn(ed);
@@ -17745,7 +17792,7 @@ function closedDlg(fresh = false) {
 }
 var LEVELS = {
   doku: { n: 1, name: "Doku", sub: "Nur Dokumentation: Fotos, Einsatztagebuch, Messprotokoll" },
-  karte: { n: 2, name: "Lagekarte", sub: "Lagekarte mit Grundriss, Feuerwehrplänen, Einsatzverlauf und Doku" },
+  karte: { n: 2, name: "Lagekarte", sub: "Lagekarte mit Grundriss, Feuerwehrplänen und Doku" },
   gross: { n: 3, name: "Große Lage", sub: "Alles: zusätzlich Kräfte, Funkskizze, Wetter und Präsentation" }
 };
 var MODE_LV = { afs: 1, afsdone: 1, menu: 1, doku: 1, map: 2, floor: 2, forces: 3, radio: 3, weather: 3, present: 3 };
@@ -17819,7 +17866,7 @@ function renderMenu() {
     return (((_a4 = r.search) == null ? void 0 : _a4.n) || 0) > 0;
   }).length;
   const veh = e.map.objects.filter((o) => o.kind === "symbol").length;
-  const pool = poolCount(), last2 = e.log[e.log.length - 1];
+  const pool = poolCount(), last2 = e.log.reduce((a, l) => !a || l.t >= a.t ? l : a, null);
   const start = e.created, dur = Math.max(0, Math.round((Date.now() - start) / 6e4));
   const tiles = [
     ...e.afs ? [
@@ -17833,13 +17880,12 @@ function renderMenu() {
     ["forces", "Kräfte", e.afs ? `${crewTotal(e)} Einsatzkräfte · ${vehicles().length} Fahrzeuge` : t.all ? `Stärke ${stText(t.s)}${t.pa ? ` · PA ${t.pa}` : ""}` : "Noch keine Einheiten", "#0a84ff"],
     ...e.afs ? [] : [["radio", "Funkskizze", `${(e.sections || []).length} Abschnitt${(e.sections || []).length === 1 ? "" : "e"}${pool ? ` · ${pool} nicht verteilt` : ""}`, "#f5a623"]],
     ["weather", "Wetter", ((_a3 = e.weather) == null ? void 0 : _a3.cur) ? `Wind ${windText(e.weather).replace(/ \(\d+°\)/, "").replace(/ \(Bft \d+\)/, "")}` : "Wind, Temperatur, Warnungen", "#0057b8"],
-    ["doku", "Dokumentation", "Fotos, Einsatztagebuch, Messprotokoll", "#5b21b6"],
+    ["doku", "Doku und Einsatztagebuch", last2 ? `${hhmm4(last2.t)} ${last2.text}` : "Einsatztagebuch, Fotos, Protokolle", "#5b21b6"],
     ["present", "Präsentation", "Alles auf einen Blick für den großen Bildschirm", "#34c759"],
     ["plans", "Feuerwehrpläne", (() => {
       const n = nearPlans(e);
       return n.length ? `In der Nähe: ${n.map((p) => p.name).join(", ")}` : `${plans().length} Objekt${plans().length === 1 ? "" : "e"} – keiner in der Nähe`;
-    })(), "#c2185b"],
-    ["log", "Einsatzverlauf", last2 ? hhmm4(last2.t) + " " + last2.text : "", "#6b7280"]
+    })(), "#c2185b"]
   ];
   $("#menuView").innerHTML = `<div class="page menu-page">
     <div class="menu-head">
@@ -17847,7 +17893,7 @@ function renderMenu() {
       <p class="muted">angelegt ${fmtDateTime(start)} · seit ${dur >= 60 ? Math.floor(dur / 60) + " h " : ""}${dur % 60} min</p></div>
       <div class="menu-head-btns"><button class="btn" data-menu="nav">${ICON.nav} Navigation</button><button class="btn" data-menu="meta">Einsatzdaten</button>
       ${e.closed ? `<button class="btn" data-menu="closed">Abgeschlossen ${hhmm4(e.closed)} · Export</button>` : notHost() ? "" : '<button class="btn primary" data-menu="close">Einsatz abschließen</button>'}</div></div>
-    <div class="tiles">${tiles.filter(([m]) => allowed(m === "plans" || m === "log" ? "map" : m)).map(([m, name, sub, c]) => `<button class="tile" ${m === "log" || m === "plans" ? `data-menu="${m}"` : `data-go="${m}"`} style="--c:${c}"><span class="tile-ic">${TILE_ICONS[m]}</span><b>${name}</b><small>${esc(sub)}</small></button>`).join("")}</div>
+    <div class="tiles">${tiles.filter(([m]) => allowed(m === "plans" ? "map" : m)).map(([m, name, sub, c]) => `<button class="tile" ${m === "plans" ? `data-menu="${m}"` : `data-go="${m}"`} style="--c:${c}"><span class="tile-ic">${TILE_ICONS[m]}</span><b>${name}</b><small>${esc(sub)}</small></button>`).join("")}</div>
     ${allowed("map") ? `<div class="tiles small">
       <button class="tile" data-menu="rec" style="--c:#6b7280"><span class="tile-ic">${TILE_ICONS.rec}</span><b>Aufzeichnungen</b><small>${prefs.recMin ? `automatisch alle ${prefs.recMin} min` : "automatisch aus"}</small></button>
     </div>` : ""}
@@ -17866,11 +17912,6 @@ $("#menuView").addEventListener("click", (e) => {
   if (a === "plans") planLibDlg();
   if (a === "close") closeEinsatz();
   if (a === "closed") closedDlg();
-  if (a === "log") {
-    setMode("map");
-    document.body.classList.add("log-open");
-    setTimeout(resizeMap, 260);
-  }
 });
 var hhmm4 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 function renderPresent() {
@@ -17893,6 +17934,14 @@ function renderPresent() {
   $("#presLog").innerHTML = last2.length ? `<h4>${v ? "Meldungen bis " + hhmm4(v.t) : "Letzte Meldungen"}</h4>` + last2.map((r) => `<div class="pr"><b>${hhmm4(r.t)}</b><span>${esc(r.text)}</span></div>`).join("") : "";
 }
 setInterval(renderPresent, 2e4);
+var diaryT = null;
+onChange(() => {
+  clearTimeout(diaryT);
+  diaryT = setTimeout(() => {
+    var _a3, _b2, _c;
+    return (_c = (_b2 = (_a3 = $("#dokuView iframe")) == null ? void 0 : _a3.contentWindow) == null ? void 0 : _b2.EDEmbed) == null ? void 0 : _c.diary();
+  }, 300);
+});
 function renderPresPanels(rows) {
   var _a3, _b2;
   const e = S.e, v = S.view, forces = (v && v.forces || e.forces || []).filter((f) => f.status !== "ab");
@@ -18078,7 +18127,7 @@ function settingsDlg(inE2) {
     <h4 class="list-head">${E1 ? "Dieser Einsatz" : "Einsätze"}</h4>
     <div class="list">
       ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
-      <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
+      <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ""}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
@@ -18204,25 +18253,25 @@ function help() {
     <li>Solange ein Fahrzeug angemeldet ist, geht sein Standort an die AFS (📍 auf dem Gerät). Ende beim Ausbuchen oder Lageende.</li>
     <li>„Liste Landkreis (CSV)“ und „Berichte (PDF)“ fassen alle Einsatzstellen zusammen.</li></ul>
     <h4>Umfang (Stufen)</h4>
-    <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne, Einsatzverlauf + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
-    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatzverlauf und gilt für alle verbundenen Tablets.</li></ul>
+    <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
+    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
     <ul><li><b>Zeichen</b>: Taktisches Zeichen wählen, dann auf die Karte tippen (mehrfach möglich).</li>
     <li><b>Pfeil, Linie, Absperrung, Bereich, Freihand</b>: mit Finger oder Apple Pencil zeichnen. Farbe unten in der Werkzeugleiste.</li>
     <li><b>Bewegen</b>: Karte verschieben, Zeichen ziehen, Objekt antippen zum Bearbeiten (Beschriftung, Uhrzeit, Löschen).</li>
     <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen.</li>
-    <li><b>Einsatzverlauf</b> (Listen-Knopf): Meldungen mit Uhrzeit eintragen. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
+    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
     <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
-    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatzverlauf. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
+    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatztagebuch. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
     <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
-    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatzverlauf vermerkt.</li></ul>
+    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatztagebuch vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
     <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
@@ -18359,6 +18408,20 @@ window.Lagekarte = {
   },
   // Lagebericht für das Einsatztagebuch: Lagekarte, Grundriss, Funkskizze als Bilder, Stärkemeldung und Wetter
   report: async () => buildReport(),
+  // Gemeinsames Einsatztagebuch. Schreiben geht nur im geöffneten Einsatz, sonst kommt null/false zurück
+  diary: (id) => diary(id, objText),
+  diaryAdd: (id, text, bem) => {
+    var _a3;
+    return ((_a3 = S.e) == null ? void 0 : _a3.id) === id ? addEntry(text, bem) : null;
+  },
+  diaryEdit: (id, entry2, v, nachtrag) => {
+    var _a3;
+    return ((_a3 = S.e) == null ? void 0 : _a3.id) === id && editEntry(entry2, v, nachtrag);
+  },
+  diaryDel: (id, entry2) => {
+    var _a3;
+    return ((_a3 = S.e) == null ? void 0 : _a3.id) === id && removeEntry(entry2);
+  },
   // Fax-Foto lesen (für die Doku beim Abschließen)
   readFax: async (file) => bestFax(await readFaxImage(file)),
   takeFax: (id) => {
