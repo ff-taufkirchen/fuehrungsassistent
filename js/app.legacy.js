@@ -408,174 +408,7 @@ var init_state = __esm({
   }
 });
 
-// doku/js/fax.js
-var require_fax = __commonJS({
-  "doku/js/fax.js"(exports, module) {
-    (function(root) {
-      const SECTIONS2 = [
-        ["ende", /ENDE\s*FAX/i],
-        ["mitteiler", /MITTEILER/i],
-        ["ort", /EINSATZ\s*ORT/i],
-        ["grund", /EINSATZ\s*GRUND/i],
-        ["mittel", /EINSATZ\s*MITTEL/i],
-        ["bemerkung", /BEMERKUNG/i],
-        ["fax", /(^|[-–—\s])FAX([-–—\s]|$)/i]
-      ];
-      const LABELS2 = [
-        ["absender", /^absender/i],
-        ["faxnr", /^fax\b/i],
-        ["nr", /^einsatz\s*-?\s*n[ur]m+er|^einsatz\s*nr/i],
-        ["name", /^name\b/i],
-        ["ruf", /^ruf\s*-?\s*nu?m+er|^telefon/i],
-        ["strasse", /^stra(ß|ss|b)e/i],
-        ["abschnitt", /^abschnitt/i],
-        ["ortname", /^ort\b/i],
-        ["plan", /^einsatz\s*plan/i],
-        ["station", /^station/i],
-        ["schlagwort", /^schlag\s*wort/i],
-        ["stichwort", /^stich\s*wort/i],
-        ["geraete", /^gef\.?\s*ger/i]
-      ];
-      const clean3 = (s) => s.replace(/\s+/g, " ").trim();
-      function sectionOf2(line) {
-        const dashy = /[-–—_]{3,}/.test(line);
-        const bare = line.replace(/[-–—_\s]/g, "");
-        for (const [k, re] of SECTIONS2) {
-          if (!re.test(line)) continue;
-          if (dashy || bare.length <= 14) return k;
-        }
-        return null;
-      }
-      function parseFax(text) {
-        const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
-        const sec = {};
-        let cur = "fax";
-        for (let raw of String(text || "").split(/\r?\n/)) {
-          const line = clean3(raw);
-          if (!line) continue;
-          const s = sectionOf2(line);
-          if (s) {
-            cur = s;
-            continue;
-          }
-          if (/^[-–—_=\s]+$/.test(line)) continue;
-          (sec[cur] = sec[cur] || []).push(line);
-        }
-        function fields(lines) {
-          const got = [], values = [];
-          for (const line of lines || []) {
-            let hit = null;
-            let m = null;
-            for (const [k, re] of LABELS2) {
-              m = line.match(re);
-              if (m) {
-                hit = k;
-                break;
-              }
-            }
-            if (hit) {
-              const rest = line.slice(m[0].length).replace(/^\S*?[.:]+|^[^\s:.]*/, "").replace(/^[\s.:]+/, "");
-              got.push([hit, clean3(rest)]);
-            } else values.push(line);
-          }
-          return { got, values };
-        }
-        const take = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
-        {
-          const { got, values } = fields(sec.fax);
-          out.nr = take(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
-        }
-        {
-          const { got, values } = fields(sec.mitteiler);
-          let name = take(got, "name")[0] || "", ruf = take(got, "ruf")[0] || "";
-          for (const v of values) {
-            if (!ruf && /^[+\d][\d\s/()-]{5,}$/.test(v)) ruf = v;
-            else if (!name) name = v;
-          }
-          out.mitteiler = [name, ruf].filter(Boolean).join(", ");
-        }
-        {
-          const { got, values } = fields(sec.ort);
-          let str = take(got, "strasse")[0] || "", ort = take(got, "ortname")[0] || "";
-          const extra = [...take(got, "abschnitt"), ...take(got, "plan").map((v) => "Plan " + v), ...take(got, "station").map((v) => "Station " + v)];
-          for (const v of values) {
-            if (!ort && /^\d{5}\b/.test(v)) ort = v;
-            else if (!str) str = v;
-            else extra.push(v);
-          }
-          out.strasse = str;
-          out.ort = ort;
-          out.objekt = extra.join(", ");
-        }
-        {
-          const { got, values } = fields(sec.grund);
-          let sw = take(got, "schlagwort")[0] || "", st2 = take(got, "stichwort")[0] || "";
-          for (const v of values) {
-            if (!st2 && /^[A-Z]{1,4}\s?\d{1,2}\b.{0,12}$/.test(v) && !v.includes("#")) st2 = v;
-            else if (!sw) sw = v;
-          }
-          out.schlagwort = sw;
-          out.stichwort = st2;
-        }
-        {
-          const { got, values } = fields(sec.mittel);
-          const names2 = take(got, "name");
-          for (const v of values) if (/\d+\/\d+(\/\d+)?/.test(v) && !/gruppe|staffel|trupp|dispo/i.test(v)) names2.push(v);
-          out.einsatzmittel = [...new Set(names2)].join(", ");
-        }
-        out.bemerkung = (sec.bemerkung || []).join(" ");
-        return out;
-      }
-      root.parseFax = parseFax;
-      if (typeof module !== "undefined") module.exports = parseFax;
-    })(typeof window !== "undefined" ? window : globalThis);
-  }
-});
-
-// tools/legacy-polyfills.js
-if (!Object.fromEntries) Object.fromEntries = function(it) {
-  var o = {};
-  for (var p of it) o[p[0]] = p[1];
-  return o;
-};
-if (!Array.prototype.flat) Object.defineProperty(Array.prototype, "flat", { configurable: true, writable: true, value: function(d) {
-  d = d === void 0 ? 1 : +d;
-  return d < 1 ? this.slice() : this.reduce(function(a, v) {
-    return a.concat(Array.isArray(v) ? v.flat(d - 1) : v);
-  }, []);
-} });
-if (!Array.prototype.flatMap) Object.defineProperty(Array.prototype, "flatMap", { configurable: true, writable: true, value: function(f, t) {
-  return this.map(f, t).flat(1);
-} });
-if (!Promise.allSettled) Promise.allSettled = function(ps) {
-  return Promise.all(Array.from(ps, function(p) {
-    return Promise.resolve(p).then(function(value) {
-      return { status: "fulfilled", value };
-    }, function(reason) {
-      return { status: "rejected", reason };
-    });
-  }));
-};
-if (!String.prototype.replaceAll) Object.defineProperty(String.prototype, "replaceAll", { configurable: true, writable: true, value: function(s, r) {
-  return s instanceof RegExp ? this.replace(s, r) : this.split(s).join(r);
-} });
-if (typeof globalThis === "undefined") window.globalThis = window;
-
-// js/app.js
-init_state();
-
-// js/afs.js
-init_state();
-init_util();
-
 // js/afspdf.js
-init_state();
-init_util();
-var hooks2 = {};
-var initAfsPdf = (h) => {
-  hooks2 = h;
-};
-var libP = null;
 function lib() {
   if (window.PDFLib) return Promise.resolve(window.PDFLib);
   return libP || (libP = new Promise((res, rej) => {
@@ -589,37 +422,23 @@ function lib() {
     document.head.append(s);
   }));
 }
-var WIN = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
-var safe = (s) => String(s != null ? s : "").replace(/[\u2028\u2029\t\r]/g, " ").replace(/./gsu, (ch) => {
-  const c = ch.codePointAt(0);
-  return c === 10 || c >= 32 && c < 127 || c >= 160 && c <= 255 || WIN.includes(ch) ? ch : ch === "→" ? "->" : "";
-});
-var nr3 = (n) => String(n || 0).padStart(3, "0");
-var hm = (t) => t ? fmtTime(t) : "–";
-var dt = (t) => t ? fmtDateTime(t) : "–";
-var PRIO = { 1: "Sofort", 2: "Dringend", 3: "Normal" };
-var prioOf = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
-var TOOLS = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
-var STAT = { offen: "offen", zugewiesen: "zugewiesen", uebernommen: "übernommen", vorort: "an Einsatzstelle", erledigt: "erledigt" };
-var DIRS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-var dirName = (d) => d == null ? "–" : DIRS[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
 async function makeDoc(title, { landscape = false } = {}) {
   const { PDFDocument, StandardFonts, rgb } = await lib();
   const doc = await PDFDocument.create();
   doc.setTitle(safe(title));
   doc.setCreator("Führungsassistent");
   doc.setProducer("Führungsassistent");
-  const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
+  const R2 = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
   const C = { ink: rgb(0.06, 0.11, 0.18), mut: rgb(0.38, 0.43, 0.5), line: rgb(0.82, 0.85, 0.89), navy: rgb(27 / 255, 51 / 255, 96 / 255), red: rgb(200 / 255, 16 / 255, 46 / 255), zebra: rgb(0.96, 0.97, 0.98), white: rgb(1, 1, 1) };
   const PW = landscape ? 841.89 : 595.28, PH = landscape ? 595.28 : 841.89, ML = 36, MR = 36, CW = PW - ML - MR, TOP = PH - 70, BOT = 46;
   const e = S.e;
-  const D = { doc, R, B, C, PW, PH, ML, CW, page: null, y: 0, pages: [] };
+  const D = { doc, R: R2, B, C, PW, PH, ML, CW, page: null, y: 0, pages: [] };
   D.newPage = () => {
     D.page = doc.addPage([PW, PH]);
     D.pages.push(D.page);
     D.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C.red });
     D.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C.navy });
-    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R, color: C.mut });
+    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R2, color: C.mut });
     D.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C.line });
     D.y = TOP;
   };
@@ -655,7 +474,7 @@ async function makeDoc(title, { landscape = false } = {}) {
     D.page.drawText(safe(text), { x: ML, y: D.y - 12, size: 12, font: B, color: C.navy });
     D.y -= 20;
   };
-  D.p = (text, { size = 9.5, font: font2 = R, color = C.ink, gap = 3 } = {}) => {
+  D.p = (text, { size = 9.5, font: font2 = R2, color = C.ink, gap = 3 } = {}) => {
     for (const l of D.wrap(text, font2, size, CW)) {
       D.need(size + gap);
       D.page.drawText(l, { x: ML, y: D.y - size, size, font: font2, color });
@@ -664,10 +483,10 @@ async function makeDoc(title, { landscape = false } = {}) {
   };
   D.kv = (rows, kw = 130) => {
     for (const [k, v] of rows) {
-      const lines = D.wrap(v || "–", R, 9.5, CW - kw);
+      const lines = D.wrap(v || "–", R2, 9.5, CW - kw);
       D.need(lines.length * 12.5 + 2);
       D.page.drawText(safe(k), { x: ML, y: D.y - 9.5, size: 9.5, font: B, color: C.mut });
-      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R, color: C.ink }));
+      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R2, color: C.ink }));
       D.y -= lines.length * 12.5 + 3;
     }
   };
@@ -686,7 +505,7 @@ async function makeDoc(title, { landscape = false } = {}) {
     };
     head();
     rows.forEach((r, ri) => {
-      const cl = r.map((v, i2) => D.wrap(v != null ? v : "", i2 === 0 ? B : R, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
+      const cl = r.map((v, i2) => D.wrap(v != null ? v : "", i2 === 0 ? B : R2, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
       if (D.y - rh < BOT) {
         D.newPage();
         head();
@@ -694,7 +513,7 @@ async function makeDoc(title, { landscape = false } = {}) {
       if (ri % 2) D.page.drawRectangle({ x: ML, y: D.y - rh, width: CW, height: rh, color: C.zebra });
       let x = ML;
       cl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R, color: C.ink }));
+        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R2, color: C.ink }));
         x += ws[i2];
       });
       D.page.drawLine({ start: { x: ML, y: D.y - rh }, end: { x: ML + CW, y: D.y - rh }, thickness: 0.4, color: C.line });
@@ -716,20 +535,15 @@ async function makeDoc(title, { landscape = false } = {}) {
   D.finish = async () => {
     const n = D.pages.length;
     D.pages.forEach((p, i2) => {
-      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R, color: C.mut });
+      p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R2, color: C.mut });
       const s = `Seite ${i2 + 1} von ${n}`;
-      p.drawText(s, { x: PW - MR - R.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R, color: C.mut });
+      p.drawText(s, { x: PW - MR - R2.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R2, color: C.mut });
     });
     return new Blob([await doc.save()], { type: "application/pdf" });
   };
   D.newPage();
   return D;
 }
-var jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
-var gfOf = (j) => {
-  var _a3;
-  return ((_a3 = j.report) == null ? void 0 : _a3.gf) || j.gf || "";
-};
 function unitsOf(e) {
   var _a3;
   const m = /* @__PURE__ */ new Map();
@@ -747,11 +561,6 @@ function unitsOf(e) {
   }
   return [...m.values()].sort((a, b) => String(a.label).localeCompare(String(b.label), "de"));
 }
-var jobRow = (j) => {
-  var _a3, _b2, _c, _d;
-  return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
-};
-var JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
 async function reportPages(D, j) {
   var _a3, _b2, _c, _d;
   const r = j.report || {};
@@ -799,7 +608,7 @@ async function totalPdf(e = S.e) {
   var _a3, _b2;
   const D = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
   const js = jobsOf(e), done = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
-  const crew = units.reduce((a, u) => a + (+u.staerke || 0), 0);
+  const crew2 = units.reduce((a, u) => a + (+u.staerke || 0), 0);
   D.h("Lage");
   D.kv([
     ["Bezeichnung", e.title],
@@ -808,7 +617,7 @@ async function totalPdf(e = S.e) {
     ["Beginn", dt(e.created)],
     ["Ende", dt(e.closed || ((_a3 = e.afsSign) == null ? void 0 : _a3.t) || Date.now())],
     ["Einsatzstellen", `${js.length} gesamt · ${done.length} abgeschlossen · ${js.length - done.length} offen`],
-    ["Fahrzeuge", `${units.length}${crew ? ` · ${crew} Einsatzkräfte` : ""}`]
+    ["Fahrzeuge", `${units.length}${crew2 ? ` · ${crew2} Einsatzkräfte` : ""}`]
   ], 150);
   D.h("Wetter im Verlauf");
   const wl = (e.wxlog || []).slice();
@@ -910,7 +719,6 @@ function signDlg() {
     };
   });
 }
-var fileBase = (e) => safeName(e.title || "AFS");
 async function busy(label, fn) {
   toast(label + " …", 2500);
   try {
@@ -923,8 +731,6 @@ async function exportTotal() {
   if (!await signDlg()) return;
   await busy("Gesamtbericht wird erstellt", async () => shareOrDownload(await totalPdf(), fileBase(S.e) + "_Gesamtbericht.pdf"));
 }
-var exportList = () => busy("Einsatzliste wird erstellt", async () => shareOrDownload(await listPdf(), fileBase(S.e) + "_Einsatzliste.pdf"));
-var exportReport = (j) => busy("Kurzbericht wird erstellt", async () => shareOrDownload(await reportPdf(j), `${fileBase(S.e)}_ESt_${nr3(j.nr)}_Kurzbericht.pdf`));
 async function exportFolder() {
   const e = S.e;
   if (!e.afsSign && !await signDlg()) return;
@@ -946,20 +752,6 @@ function logWeather(ev, wx) {
   const h = (wx.hours || [])[0];
   ev.wxlog.push({ t: now, wdir: c.wdir, wspd: c.wspd, gust: c.gust, temp: c.temp, prec: (_b2 = (_a3 = c.prec) != null ? _a3 : h == null ? void 0 : h.prec) != null ? _b2 : null, cond: c.cond || "", alerts: (wx.alerts || []).map((a) => a.head || a.ev).filter(Boolean) });
 }
-var CRC = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-var crc32 = (u8) => {
-  let c = 4294967295;
-  for (let i2 = 0; i2 < u8.length; i2++) c = CRC[(c ^ u8[i2]) & 255] ^ c >>> 8;
-  return (c ^ 4294967295) >>> 0;
-};
 async function zip(files) {
   const parts = [], central = [];
   let off = 0;
@@ -1000,23 +792,72 @@ async function zip(files) {
   end.setUint32(16, off, true);
   return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
 }
+var hooks2, initAfsPdf, libP, WIN, safe, nr3, hm, dt, PRIO, prioOf, TOOLS, STAT, DIRS, dirName, jobsOf, gfOf, jobRow, JOB_COLS, fileBase, exportList, exportReport, CRC, crc32;
+var init_afspdf = __esm({
+  "js/afspdf.js"() {
+    init_state();
+    init_util();
+    hooks2 = {};
+    initAfsPdf = (h) => {
+      hooks2 = h;
+    };
+    libP = null;
+    WIN = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+    safe = (s) => String(s != null ? s : "").replace(/[\u2028\u2029\t\r]/g, " ").replace(/./gsu, (ch) => {
+      const c = ch.codePointAt(0);
+      return c === 10 || c >= 32 && c < 127 || c >= 160 && c <= 255 || WIN.includes(ch) ? ch : ch === "→" ? "->" : "";
+    });
+    nr3 = (n) => String(n || 0).padStart(3, "0");
+    hm = (t) => t ? fmtTime(t) : "–";
+    dt = (t) => t ? fmtDateTime(t) : "–";
+    PRIO = { 1: "Sofort", 2: "Dringend", 3: "Normal" };
+    prioOf = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
+    TOOLS = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
+    STAT = { offen: "offen", zugewiesen: "zugewiesen", uebernommen: "übernommen", vorort: "an Einsatzstelle", erledigt: "erledigt" };
+    DIRS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    dirName = (d) => d == null ? "–" : DIRS[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
+    jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
+    gfOf = (j) => {
+      var _a3;
+      return ((_a3 = j.report) == null ? void 0 : _a3.gf) || j.gf || "";
+    };
+    jobRow = (j) => {
+      var _a3, _b2, _c, _d;
+      return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
+    };
+    JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
+    fileBase = (e) => safeName(e.title || "AFS");
+    exportList = () => busy("Einsatzliste wird erstellt", async () => shareOrDownload(await listPdf(), fileBase(S.e) + "_Einsatzliste.pdf"));
+    exportReport = (j) => busy("Kurzbericht wird erstellt", async () => shareOrDownload(await reportPdf(j), `${fileBase(S.e)}_ESt_${nr3(j.nr)}_Kurzbericht.pdf`));
+    CRC = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+    crc32 = (u8) => {
+      let c = 4294967295;
+      for (let i2 = 0; i2 < u8.length; i2++) c = CRC[(c ^ u8[i2]) & 255] ^ c >>> 8;
+      return (c ^ 4294967295) >>> 0;
+    };
+  }
+});
 
 // js/config.js
-var SB_DEFAULT = {
-  url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
-  key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
-};
-
-// js/sync.js
-init_state();
-init_util();
+var SB_DEFAULT;
+var init_config = __esm({
+  "js/config.js"() {
+    SB_DEFAULT = {
+      url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
+      key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
+    };
+  }
+});
 
 // js/e2e.js
-init_state();
-var b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-var cache = { raw: null, key: null };
-var newKey = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 async function key() {
   var _a3;
   const raw = (_a3 = prefs.unit) == null ? void 0 : _a3.ek;
@@ -1024,12 +865,6 @@ async function key() {
   if (cache.raw !== raw) cache = { raw, key: await crypto.subtle.importKey("raw", unb64(raw), "AES-GCM", false, ["encrypt", "decrypt"]) };
   return cache.key;
 }
-var toB64 = (u8) => {
-  let s = "";
-  for (let i2 = 0; i2 < u8.length; i2 += 32768) s += String.fromCharCode(...u8.subarray(i2, i2 + 32768));
-  return btoa(s);
-};
-var fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function seal(data) {
   if (data == null) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1057,7 +892,6 @@ async function openRows(rows) {
   }
   return { rows: out, bad };
 }
-var accLogin = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
 async function accKeys(name, pw) {
   const enc2 = new TextEncoder();
   const base2 = await crypto.subtle.importKey("raw", enc2.encode(String(pw)), "PBKDF2", false, ["deriveBits"]);
@@ -1084,1643 +918,1668 @@ async function sealBytes(u8) {
 async function openBytes(u8) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u8.subarray(0, 12) }, await key(), u8.subarray(12)));
 }
+var b64, unb64, cache, newKey, hasKey, toB64, fromB64, accLogin;
+var init_e2e = __esm({
+  "js/e2e.js"() {
+    init_state();
+    b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    cache = { raw: null, key: null };
+    newKey = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+    hasKey = () => {
+      var _a3;
+      return !!((_a3 = prefs.unit) == null ? void 0 : _a3.ek);
+    };
+    toB64 = (u8) => {
+      let s = "";
+      for (let i2 = 0; i2 < u8.length; i2 += 32768) s += String.fromCharCode(...u8.subarray(i2, i2 + 32768));
+      return btoa(s);
+    };
+    fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    accLogin = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+});
 
 // vendor/qr/qrcode.mjs
-var qrcode = function(typeNumber, errorCorrectionLevel) {
-  const PAD0 = 236;
-  const PAD1 = 17;
-  let _typeNumber = typeNumber;
-  const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
-  let _modules = null;
-  let _moduleCount = 0;
-  let _dataCache = null;
-  const _dataList = [];
-  const _this = {};
-  const makeImpl = function(test, maskPattern) {
-    _moduleCount = _typeNumber * 4 + 17;
-    _modules = function(moduleCount) {
-      const modules = new Array(moduleCount);
-      for (let row = 0; row < moduleCount; row += 1) {
-        modules[row] = new Array(moduleCount);
-        for (let col = 0; col < moduleCount; col += 1) {
-          modules[row][col] = null;
+var qrcode, QRMode, QRErrorCorrectionLevel, QRMaskPattern, QRUtil, QRMath, qrPolynomial, QRRSBlock, qrBitBuffer, qrNumber, qrAlphaNum, qr8BitByte, qrKanji, byteArrayOutputStream, base64EncodeOutputStream, base64DecodeInputStream, gifImage, createDataURL, qrcode_default, stringToBytes;
+var init_qrcode = __esm({
+  "vendor/qr/qrcode.mjs"() {
+    qrcode = function(typeNumber, errorCorrectionLevel) {
+      const PAD0 = 236;
+      const PAD1 = 17;
+      let _typeNumber = typeNumber;
+      const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+      let _modules = null;
+      let _moduleCount = 0;
+      let _dataCache = null;
+      const _dataList = [];
+      const _this = {};
+      const makeImpl = function(test, maskPattern) {
+        _moduleCount = _typeNumber * 4 + 17;
+        _modules = function(moduleCount) {
+          const modules = new Array(moduleCount);
+          for (let row = 0; row < moduleCount; row += 1) {
+            modules[row] = new Array(moduleCount);
+            for (let col = 0; col < moduleCount; col += 1) {
+              modules[row][col] = null;
+            }
+          }
+          return modules;
+        }(_moduleCount);
+        setupPositionProbePattern(0, 0);
+        setupPositionProbePattern(_moduleCount - 7, 0);
+        setupPositionProbePattern(0, _moduleCount - 7);
+        setupPositionAdjustPattern();
+        setupTimingPattern();
+        setupTypeInfo(test, maskPattern);
+        if (_typeNumber >= 7) {
+          setupTypeNumber(test);
         }
-      }
-      return modules;
-    }(_moduleCount);
-    setupPositionProbePattern(0, 0);
-    setupPositionProbePattern(_moduleCount - 7, 0);
-    setupPositionProbePattern(0, _moduleCount - 7);
-    setupPositionAdjustPattern();
-    setupTimingPattern();
-    setupTypeInfo(test, maskPattern);
-    if (_typeNumber >= 7) {
-      setupTypeNumber(test);
-    }
-    if (_dataCache == null) {
-      _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
-    }
-    mapData(_dataCache, maskPattern);
-  };
-  const setupPositionProbePattern = function(row, col) {
-    for (let r = -1; r <= 7; r += 1) {
-      if (row + r <= -1 || _moduleCount <= row + r) continue;
-      for (let c = -1; c <= 7; c += 1) {
-        if (col + c <= -1 || _moduleCount <= col + c) continue;
-        if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
-          _modules[row + r][col + c] = true;
-        } else {
-          _modules[row + r][col + c] = false;
+        if (_dataCache == null) {
+          _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
         }
-      }
-    }
-  };
-  const getBestMaskPattern = function() {
-    let minLostPoint = 0;
-    let pattern = 0;
-    for (let i2 = 0; i2 < 8; i2 += 1) {
-      makeImpl(true, i2);
-      const lostPoint = QRUtil.getLostPoint(_this);
-      if (i2 == 0 || minLostPoint > lostPoint) {
-        minLostPoint = lostPoint;
-        pattern = i2;
-      }
-    }
-    return pattern;
-  };
-  const setupTimingPattern = function() {
-    for (let r = 8; r < _moduleCount - 8; r += 1) {
-      if (_modules[r][6] != null) {
-        continue;
-      }
-      _modules[r][6] = r % 2 == 0;
-    }
-    for (let c = 8; c < _moduleCount - 8; c += 1) {
-      if (_modules[6][c] != null) {
-        continue;
-      }
-      _modules[6][c] = c % 2 == 0;
-    }
-  };
-  const setupPositionAdjustPattern = function() {
-    const pos = QRUtil.getPatternPosition(_typeNumber);
-    for (let i2 = 0; i2 < pos.length; i2 += 1) {
-      for (let j = 0; j < pos.length; j += 1) {
-        const row = pos[i2];
-        const col = pos[j];
-        if (_modules[row][col] != null) {
-          continue;
-        }
-        for (let r = -2; r <= 2; r += 1) {
-          for (let c = -2; c <= 2; c += 1) {
-            if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+        mapData(_dataCache, maskPattern);
+      };
+      const setupPositionProbePattern = function(row, col) {
+        for (let r = -1; r <= 7; r += 1) {
+          if (row + r <= -1 || _moduleCount <= row + r) continue;
+          for (let c = -1; c <= 7; c += 1) {
+            if (col + c <= -1 || _moduleCount <= col + c) continue;
+            if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
               _modules[row + r][col + c] = true;
             } else {
               _modules[row + r][col + c] = false;
             }
           }
         }
-      }
-    }
-  };
-  const setupTypeNumber = function(test) {
-    const bits = QRUtil.getBCHTypeNumber(_typeNumber);
-    for (let i2 = 0; i2 < 18; i2 += 1) {
-      const mod = !test && (bits >> i2 & 1) == 1;
-      _modules[Math.floor(i2 / 3)][i2 % 3 + _moduleCount - 8 - 3] = mod;
-    }
-    for (let i2 = 0; i2 < 18; i2 += 1) {
-      const mod = !test && (bits >> i2 & 1) == 1;
-      _modules[i2 % 3 + _moduleCount - 8 - 3][Math.floor(i2 / 3)] = mod;
-    }
-  };
-  const setupTypeInfo = function(test, maskPattern) {
-    const data = _errorCorrectionLevel << 3 | maskPattern;
-    const bits = QRUtil.getBCHTypeInfo(data);
-    for (let i2 = 0; i2 < 15; i2 += 1) {
-      const mod = !test && (bits >> i2 & 1) == 1;
-      if (i2 < 6) {
-        _modules[i2][8] = mod;
-      } else if (i2 < 8) {
-        _modules[i2 + 1][8] = mod;
-      } else {
-        _modules[_moduleCount - 15 + i2][8] = mod;
-      }
-    }
-    for (let i2 = 0; i2 < 15; i2 += 1) {
-      const mod = !test && (bits >> i2 & 1) == 1;
-      if (i2 < 8) {
-        _modules[8][_moduleCount - i2 - 1] = mod;
-      } else if (i2 < 9) {
-        _modules[8][15 - i2 - 1 + 1] = mod;
-      } else {
-        _modules[8][15 - i2 - 1] = mod;
-      }
-    }
-    _modules[_moduleCount - 8][8] = !test;
-  };
-  const mapData = function(data, maskPattern) {
-    let inc = -1;
-    let row = _moduleCount - 1;
-    let bitIndex = 7;
-    let byteIndex = 0;
-    const maskFunc = QRUtil.getMaskFunction(maskPattern);
-    for (let col = _moduleCount - 1; col > 0; col -= 2) {
-      if (col == 6) col -= 1;
-      while (true) {
-        for (let c = 0; c < 2; c += 1) {
-          if (_modules[row][col - c] == null) {
-            let dark = false;
-            if (byteIndex < data.length) {
-              dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+      };
+      const getBestMaskPattern = function() {
+        let minLostPoint = 0;
+        let pattern = 0;
+        for (let i2 = 0; i2 < 8; i2 += 1) {
+          makeImpl(true, i2);
+          const lostPoint = QRUtil.getLostPoint(_this);
+          if (i2 == 0 || minLostPoint > lostPoint) {
+            minLostPoint = lostPoint;
+            pattern = i2;
+          }
+        }
+        return pattern;
+      };
+      const setupTimingPattern = function() {
+        for (let r = 8; r < _moduleCount - 8; r += 1) {
+          if (_modules[r][6] != null) {
+            continue;
+          }
+          _modules[r][6] = r % 2 == 0;
+        }
+        for (let c = 8; c < _moduleCount - 8; c += 1) {
+          if (_modules[6][c] != null) {
+            continue;
+          }
+          _modules[6][c] = c % 2 == 0;
+        }
+      };
+      const setupPositionAdjustPattern = function() {
+        const pos = QRUtil.getPatternPosition(_typeNumber);
+        for (let i2 = 0; i2 < pos.length; i2 += 1) {
+          for (let j = 0; j < pos.length; j += 1) {
+            const row = pos[i2];
+            const col = pos[j];
+            if (_modules[row][col] != null) {
+              continue;
             }
-            const mask = maskFunc(row, col - c);
-            if (mask) {
-              dark = !dark;
-            }
-            _modules[row][col - c] = dark;
-            bitIndex -= 1;
-            if (bitIndex == -1) {
-              byteIndex += 1;
-              bitIndex = 7;
+            for (let r = -2; r <= 2; r += 1) {
+              for (let c = -2; c <= 2; c += 1) {
+                if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+                  _modules[row + r][col + c] = true;
+                } else {
+                  _modules[row + r][col + c] = false;
+                }
+              }
             }
           }
         }
-        row += inc;
-        if (row < 0 || _moduleCount <= row) {
-          row -= inc;
-          inc = -inc;
-          break;
+      };
+      const setupTypeNumber = function(test) {
+        const bits = QRUtil.getBCHTypeNumber(_typeNumber);
+        for (let i2 = 0; i2 < 18; i2 += 1) {
+          const mod = !test && (bits >> i2 & 1) == 1;
+          _modules[Math.floor(i2 / 3)][i2 % 3 + _moduleCount - 8 - 3] = mod;
         }
-      }
-    }
-  };
-  const createBytes = function(buffer, rsBlocks) {
-    let offset = 0;
-    let maxDcCount = 0;
-    let maxEcCount = 0;
-    const dcdata = new Array(rsBlocks.length);
-    const ecdata = new Array(rsBlocks.length);
-    for (let r = 0; r < rsBlocks.length; r += 1) {
-      const dcCount = rsBlocks[r].dataCount;
-      const ecCount = rsBlocks[r].totalCount - dcCount;
-      maxDcCount = Math.max(maxDcCount, dcCount);
-      maxEcCount = Math.max(maxEcCount, ecCount);
-      dcdata[r] = new Array(dcCount);
-      for (let i2 = 0; i2 < dcdata[r].length; i2 += 1) {
-        dcdata[r][i2] = 255 & buffer.getBuffer()[i2 + offset];
-      }
-      offset += dcCount;
-      const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
-      const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
-      const modPoly = rawPoly.mod(rsPoly);
-      ecdata[r] = new Array(rsPoly.getLength() - 1);
-      for (let i2 = 0; i2 < ecdata[r].length; i2 += 1) {
-        const modIndex = i2 + modPoly.getLength() - ecdata[r].length;
-        ecdata[r][i2] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
-      }
-    }
-    let totalCodeCount = 0;
-    for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
-      totalCodeCount += rsBlocks[i2].totalCount;
-    }
-    const data = new Array(totalCodeCount);
-    let index = 0;
-    for (let i2 = 0; i2 < maxDcCount; i2 += 1) {
-      for (let r = 0; r < rsBlocks.length; r += 1) {
-        if (i2 < dcdata[r].length) {
-          data[index] = dcdata[r][i2];
-          index += 1;
+        for (let i2 = 0; i2 < 18; i2 += 1) {
+          const mod = !test && (bits >> i2 & 1) == 1;
+          _modules[i2 % 3 + _moduleCount - 8 - 3][Math.floor(i2 / 3)] = mod;
         }
-      }
-    }
-    for (let i2 = 0; i2 < maxEcCount; i2 += 1) {
-      for (let r = 0; r < rsBlocks.length; r += 1) {
-        if (i2 < ecdata[r].length) {
-          data[index] = ecdata[r][i2];
-          index += 1;
+      };
+      const setupTypeInfo = function(test, maskPattern) {
+        const data = _errorCorrectionLevel << 3 | maskPattern;
+        const bits = QRUtil.getBCHTypeInfo(data);
+        for (let i2 = 0; i2 < 15; i2 += 1) {
+          const mod = !test && (bits >> i2 & 1) == 1;
+          if (i2 < 6) {
+            _modules[i2][8] = mod;
+          } else if (i2 < 8) {
+            _modules[i2 + 1][8] = mod;
+          } else {
+            _modules[_moduleCount - 15 + i2][8] = mod;
+          }
         }
-      }
-    }
-    return data;
-  };
-  const createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
-    const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
-    const buffer = qrBitBuffer();
-    for (let i2 = 0; i2 < dataList.length; i2 += 1) {
-      const data = dataList[i2];
-      buffer.put(data.getMode(), 4);
-      buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
-      data.write(buffer);
-    }
-    let totalDataCount = 0;
-    for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
-      totalDataCount += rsBlocks[i2].dataCount;
-    }
-    if (buffer.getLengthInBits() > totalDataCount * 8) {
-      throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
-    }
-    if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
-      buffer.put(0, 4);
-    }
-    while (buffer.getLengthInBits() % 8 != 0) {
-      buffer.putBit(false);
-    }
-    while (true) {
-      if (buffer.getLengthInBits() >= totalDataCount * 8) {
-        break;
-      }
-      buffer.put(PAD0, 8);
-      if (buffer.getLengthInBits() >= totalDataCount * 8) {
-        break;
-      }
-      buffer.put(PAD1, 8);
-    }
-    return createBytes(buffer, rsBlocks);
-  };
-  _this.addData = function(data, mode) {
-    mode = mode || "Byte";
-    let newData = null;
-    switch (mode) {
-      case "Numeric":
-        newData = qrNumber(data);
-        break;
-      case "Alphanumeric":
-        newData = qrAlphaNum(data);
-        break;
-      case "Byte":
-        newData = qr8BitByte(data);
-        break;
-      case "Kanji":
-        newData = qrKanji(data);
-        break;
-      default:
-        throw "mode:" + mode;
-    }
-    _dataList.push(newData);
-    _dataCache = null;
-  };
-  _this.isDark = function(row, col) {
-    if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
-      throw row + "," + col;
-    }
-    return _modules[row][col];
-  };
-  _this.getModuleCount = function() {
-    return _moduleCount;
-  };
-  _this.make = function() {
-    if (_typeNumber < 1) {
-      let typeNumber2 = 1;
-      for (; typeNumber2 < 40; typeNumber2++) {
-        const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+        for (let i2 = 0; i2 < 15; i2 += 1) {
+          const mod = !test && (bits >> i2 & 1) == 1;
+          if (i2 < 8) {
+            _modules[8][_moduleCount - i2 - 1] = mod;
+          } else if (i2 < 9) {
+            _modules[8][15 - i2 - 1 + 1] = mod;
+          } else {
+            _modules[8][15 - i2 - 1] = mod;
+          }
+        }
+        _modules[_moduleCount - 8][8] = !test;
+      };
+      const mapData = function(data, maskPattern) {
+        let inc = -1;
+        let row = _moduleCount - 1;
+        let bitIndex = 7;
+        let byteIndex = 0;
+        const maskFunc = QRUtil.getMaskFunction(maskPattern);
+        for (let col = _moduleCount - 1; col > 0; col -= 2) {
+          if (col == 6) col -= 1;
+          while (true) {
+            for (let c = 0; c < 2; c += 1) {
+              if (_modules[row][col - c] == null) {
+                let dark = false;
+                if (byteIndex < data.length) {
+                  dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+                }
+                const mask = maskFunc(row, col - c);
+                if (mask) {
+                  dark = !dark;
+                }
+                _modules[row][col - c] = dark;
+                bitIndex -= 1;
+                if (bitIndex == -1) {
+                  byteIndex += 1;
+                  bitIndex = 7;
+                }
+              }
+            }
+            row += inc;
+            if (row < 0 || _moduleCount <= row) {
+              row -= inc;
+              inc = -inc;
+              break;
+            }
+          }
+        }
+      };
+      const createBytes = function(buffer, rsBlocks) {
+        let offset = 0;
+        let maxDcCount = 0;
+        let maxEcCount = 0;
+        const dcdata = new Array(rsBlocks.length);
+        const ecdata = new Array(rsBlocks.length);
+        for (let r = 0; r < rsBlocks.length; r += 1) {
+          const dcCount = rsBlocks[r].dataCount;
+          const ecCount = rsBlocks[r].totalCount - dcCount;
+          maxDcCount = Math.max(maxDcCount, dcCount);
+          maxEcCount = Math.max(maxEcCount, ecCount);
+          dcdata[r] = new Array(dcCount);
+          for (let i2 = 0; i2 < dcdata[r].length; i2 += 1) {
+            dcdata[r][i2] = 255 & buffer.getBuffer()[i2 + offset];
+          }
+          offset += dcCount;
+          const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+          const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+          const modPoly = rawPoly.mod(rsPoly);
+          ecdata[r] = new Array(rsPoly.getLength() - 1);
+          for (let i2 = 0; i2 < ecdata[r].length; i2 += 1) {
+            const modIndex = i2 + modPoly.getLength() - ecdata[r].length;
+            ecdata[r][i2] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+          }
+        }
+        let totalCodeCount = 0;
+        for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
+          totalCodeCount += rsBlocks[i2].totalCount;
+        }
+        const data = new Array(totalCodeCount);
+        let index = 0;
+        for (let i2 = 0; i2 < maxDcCount; i2 += 1) {
+          for (let r = 0; r < rsBlocks.length; r += 1) {
+            if (i2 < dcdata[r].length) {
+              data[index] = dcdata[r][i2];
+              index += 1;
+            }
+          }
+        }
+        for (let i2 = 0; i2 < maxEcCount; i2 += 1) {
+          for (let r = 0; r < rsBlocks.length; r += 1) {
+            if (i2 < ecdata[r].length) {
+              data[index] = ecdata[r][i2];
+              index += 1;
+            }
+          }
+        }
+        return data;
+      };
+      const createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+        const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
         const buffer = qrBitBuffer();
-        for (let i2 = 0; i2 < _dataList.length; i2++) {
-          const data = _dataList[i2];
+        for (let i2 = 0; i2 < dataList.length; i2 += 1) {
+          const data = dataList[i2];
           buffer.put(data.getMode(), 4);
           buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
           data.write(buffer);
         }
         let totalDataCount = 0;
-        for (let i2 = 0; i2 < rsBlocks.length; i2++) {
+        for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
           totalDataCount += rsBlocks[i2].dataCount;
         }
-        if (buffer.getLengthInBits() <= totalDataCount * 8) {
-          break;
+        if (buffer.getLengthInBits() > totalDataCount * 8) {
+          throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
         }
-      }
-      _typeNumber = typeNumber2;
-    }
-    makeImpl(false, getBestMaskPattern());
-  };
-  _this.createTableTag = function(cellSize, margin) {
-    cellSize = cellSize || 2;
-    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-    let qrHtml = "";
-    qrHtml += '<table style="';
-    qrHtml += " border-width: 0px; border-style: none;";
-    qrHtml += " border-collapse: collapse;";
-    qrHtml += " padding: 0px; margin: " + margin + "px;";
-    qrHtml += '">';
-    qrHtml += "<tbody>";
-    for (let r = 0; r < _this.getModuleCount(); r += 1) {
-      qrHtml += "<tr>";
-      for (let c = 0; c < _this.getModuleCount(); c += 1) {
-        qrHtml += '<td style="';
+        if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+          buffer.put(0, 4);
+        }
+        while (buffer.getLengthInBits() % 8 != 0) {
+          buffer.putBit(false);
+        }
+        while (true) {
+          if (buffer.getLengthInBits() >= totalDataCount * 8) {
+            break;
+          }
+          buffer.put(PAD0, 8);
+          if (buffer.getLengthInBits() >= totalDataCount * 8) {
+            break;
+          }
+          buffer.put(PAD1, 8);
+        }
+        return createBytes(buffer, rsBlocks);
+      };
+      _this.addData = function(data, mode) {
+        mode = mode || "Byte";
+        let newData = null;
+        switch (mode) {
+          case "Numeric":
+            newData = qrNumber(data);
+            break;
+          case "Alphanumeric":
+            newData = qrAlphaNum(data);
+            break;
+          case "Byte":
+            newData = qr8BitByte(data);
+            break;
+          case "Kanji":
+            newData = qrKanji(data);
+            break;
+          default:
+            throw "mode:" + mode;
+        }
+        _dataList.push(newData);
+        _dataCache = null;
+      };
+      _this.isDark = function(row, col) {
+        if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+          throw row + "," + col;
+        }
+        return _modules[row][col];
+      };
+      _this.getModuleCount = function() {
+        return _moduleCount;
+      };
+      _this.make = function() {
+        if (_typeNumber < 1) {
+          let typeNumber2 = 1;
+          for (; typeNumber2 < 40; typeNumber2++) {
+            const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+            const buffer = qrBitBuffer();
+            for (let i2 = 0; i2 < _dataList.length; i2++) {
+              const data = _dataList[i2];
+              buffer.put(data.getMode(), 4);
+              buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+              data.write(buffer);
+            }
+            let totalDataCount = 0;
+            for (let i2 = 0; i2 < rsBlocks.length; i2++) {
+              totalDataCount += rsBlocks[i2].dataCount;
+            }
+            if (buffer.getLengthInBits() <= totalDataCount * 8) {
+              break;
+            }
+          }
+          _typeNumber = typeNumber2;
+        }
+        makeImpl(false, getBestMaskPattern());
+      };
+      _this.createTableTag = function(cellSize, margin) {
+        cellSize = cellSize || 2;
+        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+        let qrHtml = "";
+        qrHtml += '<table style="';
         qrHtml += " border-width: 0px; border-style: none;";
         qrHtml += " border-collapse: collapse;";
-        qrHtml += " padding: 0px; margin: 0px;";
-        qrHtml += " width: " + cellSize + "px;";
-        qrHtml += " height: " + cellSize + "px;";
-        qrHtml += " background-color: ";
-        qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
-        qrHtml += ";";
-        qrHtml += '"/>';
-      }
-      qrHtml += "</tr>";
-    }
-    qrHtml += "</tbody>";
-    qrHtml += "</table>";
-    return qrHtml;
-  };
-  _this.createSvgTag = function(cellSize, margin, alt, title) {
-    let opts = {};
-    if (typeof arguments[0] == "object") {
-      opts = arguments[0];
-      cellSize = opts.cellSize;
-      margin = opts.margin;
-      alt = opts.alt;
-      title = opts.title;
-    }
-    cellSize = cellSize || 2;
-    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-    alt = typeof alt === "string" ? { text: alt } : alt || {};
-    alt.text = alt.text || null;
-    alt.id = alt.text ? alt.id || "qrcode-description" : null;
-    title = typeof title === "string" ? { text: title } : title || {};
-    title.text = title.text || null;
-    title.id = title.text ? title.id || "qrcode-title" : null;
-    const size = _this.getModuleCount() * cellSize + margin * 2;
-    let c, mc, r, mr, qrSvg = "", rect;
-    rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
-    qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
-    qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
-    qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
-    qrSvg += ' preserveAspectRatio="xMinYMin meet"';
-    qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
-    qrSvg += ">";
-    qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
-    qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
-    qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
-    qrSvg += '<path d="';
-    for (r = 0; r < _this.getModuleCount(); r += 1) {
-      mr = r * cellSize + margin;
-      for (c = 0; c < _this.getModuleCount(); c += 1) {
-        if (_this.isDark(r, c)) {
-          mc = c * cellSize + margin;
-          qrSvg += "M" + mc + "," + mr + rect;
+        qrHtml += " padding: 0px; margin: " + margin + "px;";
+        qrHtml += '">';
+        qrHtml += "<tbody>";
+        for (let r = 0; r < _this.getModuleCount(); r += 1) {
+          qrHtml += "<tr>";
+          for (let c = 0; c < _this.getModuleCount(); c += 1) {
+            qrHtml += '<td style="';
+            qrHtml += " border-width: 0px; border-style: none;";
+            qrHtml += " border-collapse: collapse;";
+            qrHtml += " padding: 0px; margin: 0px;";
+            qrHtml += " width: " + cellSize + "px;";
+            qrHtml += " height: " + cellSize + "px;";
+            qrHtml += " background-color: ";
+            qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+            qrHtml += ";";
+            qrHtml += '"/>';
+          }
+          qrHtml += "</tr>";
         }
-      }
-    }
-    qrSvg += '" stroke="transparent" fill="black"/>';
-    qrSvg += "</svg>";
-    return qrSvg;
-  };
-  _this.createDataURL = function(cellSize, margin) {
-    cellSize = cellSize || 2;
-    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-    const size = _this.getModuleCount() * cellSize + margin * 2;
-    const min = margin;
-    const max = size - margin;
-    return createDataURL(size, size, function(x, y) {
-      if (min <= x && x < max && min <= y && y < max) {
-        const c = Math.floor((x - min) / cellSize);
-        const r = Math.floor((y - min) / cellSize);
-        return _this.isDark(r, c) ? 0 : 1;
-      } else {
-        return 1;
-      }
-    });
-  };
-  _this.createImgTag = function(cellSize, margin, alt) {
-    cellSize = cellSize || 2;
-    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-    const size = _this.getModuleCount() * cellSize + margin * 2;
-    let img = "";
-    img += "<img";
-    img += ' src="';
-    img += _this.createDataURL(cellSize, margin);
-    img += '"';
-    img += ' width="';
-    img += size;
-    img += '"';
-    img += ' height="';
-    img += size;
-    img += '"';
-    if (alt) {
-      img += ' alt="';
-      img += escapeXml(alt);
-      img += '"';
-    }
-    img += "/>";
-    return img;
-  };
-  const escapeXml = function(s) {
-    let escaped = "";
-    for (let i2 = 0; i2 < s.length; i2 += 1) {
-      const c = s.charAt(i2);
-      switch (c) {
-        case "<":
-          escaped += "&lt;";
-          break;
-        case ">":
-          escaped += "&gt;";
-          break;
-        case "&":
-          escaped += "&amp;";
-          break;
-        case '"':
-          escaped += "&quot;";
-          break;
-        default:
-          escaped += c;
-          break;
-      }
-    }
-    return escaped;
-  };
-  const _createHalfASCII = function(margin) {
-    const cellSize = 1;
-    margin = typeof margin == "undefined" ? cellSize * 2 : margin;
-    const size = _this.getModuleCount() * cellSize + margin * 2;
-    const min = margin;
-    const max = size - margin;
-    let y, x, r12, r2, p;
-    const blocks = {
-      "██": "█",
-      "█ ": "▀",
-      " █": "▄",
-      "  ": " "
-    };
-    const blocksLastLineNoMargin = {
-      "██": "▀",
-      "█ ": "▀",
-      " █": " ",
-      "  ": " "
-    };
-    let ascii = "";
-    for (y = 0; y < size; y += 2) {
-      r12 = Math.floor((y - min) / cellSize);
-      r2 = Math.floor((y + 1 - min) / cellSize);
-      for (x = 0; x < size; x += 1) {
-        p = "█";
-        if (min <= x && x < max && min <= y && y < max && _this.isDark(r12, Math.floor((x - min) / cellSize))) {
-          p = " ";
+        qrHtml += "</tbody>";
+        qrHtml += "</table>";
+        return qrHtml;
+      };
+      _this.createSvgTag = function(cellSize, margin, alt, title) {
+        let opts = {};
+        if (typeof arguments[0] == "object") {
+          opts = arguments[0];
+          cellSize = opts.cellSize;
+          margin = opts.margin;
+          alt = opts.alt;
+          title = opts.title;
         }
-        if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
-          p += " ";
-        } else {
-          p += "█";
+        cellSize = cellSize || 2;
+        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+        alt = typeof alt === "string" ? { text: alt } : alt || {};
+        alt.text = alt.text || null;
+        alt.id = alt.text ? alt.id || "qrcode-description" : null;
+        title = typeof title === "string" ? { text: title } : title || {};
+        title.text = title.text || null;
+        title.id = title.text ? title.id || "qrcode-title" : null;
+        const size = _this.getModuleCount() * cellSize + margin * 2;
+        let c, mc, r, mr, qrSvg = "", rect;
+        rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+        qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+        qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+        qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+        qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+        qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+        qrSvg += ">";
+        qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+        qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+        qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+        qrSvg += '<path d="';
+        for (r = 0; r < _this.getModuleCount(); r += 1) {
+          mr = r * cellSize + margin;
+          for (c = 0; c < _this.getModuleCount(); c += 1) {
+            if (_this.isDark(r, c)) {
+              mc = c * cellSize + margin;
+              qrSvg += "M" + mc + "," + mr + rect;
+            }
+          }
         }
-        ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
-      }
-      ascii += "\n";
-    }
-    if (size % 2 && margin > 0) {
-      return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("▀");
-    }
-    return ascii.substring(0, ascii.length - 1);
-  };
-  _this.createASCII = function(cellSize, margin) {
-    cellSize = cellSize || 1;
-    if (cellSize < 2) {
-      return _createHalfASCII(margin);
-    }
-    cellSize -= 1;
-    margin = typeof margin == "undefined" ? cellSize * 2 : margin;
-    const size = _this.getModuleCount() * cellSize + margin * 2;
-    const min = margin;
-    const max = size - margin;
-    let y, x, r, p;
-    const white = Array(cellSize + 1).join("██");
-    const black = Array(cellSize + 1).join("  ");
-    let ascii = "";
-    let line = "";
-    for (y = 0; y < size; y += 1) {
-      r = Math.floor((y - min) / cellSize);
-      line = "";
-      for (x = 0; x < size; x += 1) {
-        p = 1;
-        if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
-          p = 0;
-        }
-        line += p ? white : black;
-      }
-      for (r = 0; r < cellSize; r += 1) {
-        ascii += line + "\n";
-      }
-    }
-    return ascii.substring(0, ascii.length - 1);
-  };
-  _this.renderTo2dContext = function(context, cellSize) {
-    cellSize = cellSize || 2;
-    const length = _this.getModuleCount();
-    for (let row = 0; row < length; row++) {
-      for (let col = 0; col < length; col++) {
-        context.fillStyle = _this.isDark(row, col) ? "black" : "white";
-        context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
-      }
-    }
-  };
-  return _this;
-};
-qrcode.stringToBytes = function(s) {
-  const bytes = [];
-  for (let i2 = 0; i2 < s.length; i2 += 1) {
-    const c = s.charCodeAt(i2);
-    bytes.push(c & 255);
-  }
-  return bytes;
-};
-qrcode.createStringToBytes = function(unicodeData, numChars) {
-  const unicodeMap = function() {
-    const bin = base64DecodeInputStream(unicodeData);
-    const read = function() {
-      const b = bin.read();
-      if (b == -1) throw "eof";
-      return b;
-    };
-    let count = 0;
-    const unicodeMap2 = {};
-    while (true) {
-      const b0 = bin.read();
-      if (b0 == -1) break;
-      const b1 = read();
-      const b2 = read();
-      const b3 = read();
-      const k = String.fromCharCode(b0 << 8 | b1);
-      const v = b2 << 8 | b3;
-      unicodeMap2[k] = v;
-      count += 1;
-    }
-    if (count != numChars) {
-      throw count + " != " + numChars;
-    }
-    return unicodeMap2;
-  }();
-  const unknownChar = "?".charCodeAt(0);
-  return function(s) {
-    const bytes = [];
-    for (let i2 = 0; i2 < s.length; i2 += 1) {
-      const c = s.charCodeAt(i2);
-      if (c < 128) {
-        bytes.push(c);
-      } else {
-        const b = unicodeMap[s.charAt(i2)];
-        if (typeof b == "number") {
-          if ((b & 255) == b) {
-            bytes.push(b);
+        qrSvg += '" stroke="transparent" fill="black"/>';
+        qrSvg += "</svg>";
+        return qrSvg;
+      };
+      _this.createDataURL = function(cellSize, margin) {
+        cellSize = cellSize || 2;
+        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+        const size = _this.getModuleCount() * cellSize + margin * 2;
+        const min = margin;
+        const max = size - margin;
+        return createDataURL(size, size, function(x, y) {
+          if (min <= x && x < max && min <= y && y < max) {
+            const c = Math.floor((x - min) / cellSize);
+            const r = Math.floor((y - min) / cellSize);
+            return _this.isDark(r, c) ? 0 : 1;
           } else {
-            bytes.push(b >>> 8);
-            bytes.push(b & 255);
+            return 1;
+          }
+        });
+      };
+      _this.createImgTag = function(cellSize, margin, alt) {
+        cellSize = cellSize || 2;
+        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+        const size = _this.getModuleCount() * cellSize + margin * 2;
+        let img = "";
+        img += "<img";
+        img += ' src="';
+        img += _this.createDataURL(cellSize, margin);
+        img += '"';
+        img += ' width="';
+        img += size;
+        img += '"';
+        img += ' height="';
+        img += size;
+        img += '"';
+        if (alt) {
+          img += ' alt="';
+          img += escapeXml(alt);
+          img += '"';
+        }
+        img += "/>";
+        return img;
+      };
+      const escapeXml = function(s) {
+        let escaped = "";
+        for (let i2 = 0; i2 < s.length; i2 += 1) {
+          const c = s.charAt(i2);
+          switch (c) {
+            case "<":
+              escaped += "&lt;";
+              break;
+            case ">":
+              escaped += "&gt;";
+              break;
+            case "&":
+              escaped += "&amp;";
+              break;
+            case '"':
+              escaped += "&quot;";
+              break;
+            default:
+              escaped += c;
+              break;
+          }
+        }
+        return escaped;
+      };
+      const _createHalfASCII = function(margin) {
+        const cellSize = 1;
+        margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+        const size = _this.getModuleCount() * cellSize + margin * 2;
+        const min = margin;
+        const max = size - margin;
+        let y, x, r12, r2, p;
+        const blocks = {
+          "██": "█",
+          "█ ": "▀",
+          " █": "▄",
+          "  ": " "
+        };
+        const blocksLastLineNoMargin = {
+          "██": "▀",
+          "█ ": "▀",
+          " █": " ",
+          "  ": " "
+        };
+        let ascii = "";
+        for (y = 0; y < size; y += 2) {
+          r12 = Math.floor((y - min) / cellSize);
+          r2 = Math.floor((y + 1 - min) / cellSize);
+          for (x = 0; x < size; x += 1) {
+            p = "█";
+            if (min <= x && x < max && min <= y && y < max && _this.isDark(r12, Math.floor((x - min) / cellSize))) {
+              p = " ";
+            }
+            if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+              p += " ";
+            } else {
+              p += "█";
+            }
+            ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+          }
+          ascii += "\n";
+        }
+        if (size % 2 && margin > 0) {
+          return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("▀");
+        }
+        return ascii.substring(0, ascii.length - 1);
+      };
+      _this.createASCII = function(cellSize, margin) {
+        cellSize = cellSize || 1;
+        if (cellSize < 2) {
+          return _createHalfASCII(margin);
+        }
+        cellSize -= 1;
+        margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+        const size = _this.getModuleCount() * cellSize + margin * 2;
+        const min = margin;
+        const max = size - margin;
+        let y, x, r, p;
+        const white = Array(cellSize + 1).join("██");
+        const black = Array(cellSize + 1).join("  ");
+        let ascii = "";
+        let line = "";
+        for (y = 0; y < size; y += 1) {
+          r = Math.floor((y - min) / cellSize);
+          line = "";
+          for (x = 0; x < size; x += 1) {
+            p = 1;
+            if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+              p = 0;
+            }
+            line += p ? white : black;
+          }
+          for (r = 0; r < cellSize; r += 1) {
+            ascii += line + "\n";
+          }
+        }
+        return ascii.substring(0, ascii.length - 1);
+      };
+      _this.renderTo2dContext = function(context, cellSize) {
+        cellSize = cellSize || 2;
+        const length = _this.getModuleCount();
+        for (let row = 0; row < length; row++) {
+          for (let col = 0; col < length; col++) {
+            context.fillStyle = _this.isDark(row, col) ? "black" : "white";
+            context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
+          }
+        }
+      };
+      return _this;
+    };
+    qrcode.stringToBytes = function(s) {
+      const bytes = [];
+      for (let i2 = 0; i2 < s.length; i2 += 1) {
+        const c = s.charCodeAt(i2);
+        bytes.push(c & 255);
+      }
+      return bytes;
+    };
+    qrcode.createStringToBytes = function(unicodeData, numChars) {
+      const unicodeMap = function() {
+        const bin = base64DecodeInputStream(unicodeData);
+        const read = function() {
+          const b = bin.read();
+          if (b == -1) throw "eof";
+          return b;
+        };
+        let count = 0;
+        const unicodeMap2 = {};
+        while (true) {
+          const b0 = bin.read();
+          if (b0 == -1) break;
+          const b1 = read();
+          const b2 = read();
+          const b3 = read();
+          const k = String.fromCharCode(b0 << 8 | b1);
+          const v = b2 << 8 | b3;
+          unicodeMap2[k] = v;
+          count += 1;
+        }
+        if (count != numChars) {
+          throw count + " != " + numChars;
+        }
+        return unicodeMap2;
+      }();
+      const unknownChar = "?".charCodeAt(0);
+      return function(s) {
+        const bytes = [];
+        for (let i2 = 0; i2 < s.length; i2 += 1) {
+          const c = s.charCodeAt(i2);
+          if (c < 128) {
+            bytes.push(c);
+          } else {
+            const b = unicodeMap[s.charAt(i2)];
+            if (typeof b == "number") {
+              if ((b & 255) == b) {
+                bytes.push(b);
+              } else {
+                bytes.push(b >>> 8);
+                bytes.push(b & 255);
+              }
+            } else {
+              bytes.push(unknownChar);
+            }
+          }
+        }
+        return bytes;
+      };
+    };
+    QRMode = {
+      MODE_NUMBER: 1 << 0,
+      MODE_ALPHA_NUM: 1 << 1,
+      MODE_8BIT_BYTE: 1 << 2,
+      MODE_KANJI: 1 << 3
+    };
+    QRErrorCorrectionLevel = {
+      L: 1,
+      M: 0,
+      Q: 3,
+      H: 2
+    };
+    QRMaskPattern = {
+      PATTERN000: 0,
+      PATTERN001: 1,
+      PATTERN010: 2,
+      PATTERN011: 3,
+      PATTERN100: 4,
+      PATTERN101: 5,
+      PATTERN110: 6,
+      PATTERN111: 7
+    };
+    QRUtil = function() {
+      const PATTERN_POSITION_TABLE = [
+        [],
+        [6, 18],
+        [6, 22],
+        [6, 26],
+        [6, 30],
+        [6, 34],
+        [6, 22, 38],
+        [6, 24, 42],
+        [6, 26, 46],
+        [6, 28, 50],
+        [6, 30, 54],
+        [6, 32, 58],
+        [6, 34, 62],
+        [6, 26, 46, 66],
+        [6, 26, 48, 70],
+        [6, 26, 50, 74],
+        [6, 30, 54, 78],
+        [6, 30, 56, 82],
+        [6, 30, 58, 86],
+        [6, 34, 62, 90],
+        [6, 28, 50, 72, 94],
+        [6, 26, 50, 74, 98],
+        [6, 30, 54, 78, 102],
+        [6, 28, 54, 80, 106],
+        [6, 32, 58, 84, 110],
+        [6, 30, 58, 86, 114],
+        [6, 34, 62, 90, 118],
+        [6, 26, 50, 74, 98, 122],
+        [6, 30, 54, 78, 102, 126],
+        [6, 26, 52, 78, 104, 130],
+        [6, 30, 56, 82, 108, 134],
+        [6, 34, 60, 86, 112, 138],
+        [6, 30, 58, 86, 114, 142],
+        [6, 34, 62, 90, 118, 146],
+        [6, 30, 54, 78, 102, 126, 150],
+        [6, 24, 50, 76, 102, 128, 154],
+        [6, 28, 54, 80, 106, 132, 158],
+        [6, 32, 58, 84, 110, 136, 162],
+        [6, 26, 54, 82, 110, 138, 166],
+        [6, 30, 58, 86, 114, 142, 170]
+      ];
+      const G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+      const G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+      const G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+      const _this = {};
+      const getBCHDigit = function(data) {
+        let digit = 0;
+        while (data != 0) {
+          digit += 1;
+          data >>>= 1;
+        }
+        return digit;
+      };
+      _this.getBCHTypeInfo = function(data) {
+        let d = data << 10;
+        while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+          d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+        }
+        return (data << 10 | d) ^ G15_MASK;
+      };
+      _this.getBCHTypeNumber = function(data) {
+        let d = data << 12;
+        while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+          d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+        }
+        return data << 12 | d;
+      };
+      _this.getPatternPosition = function(typeNumber) {
+        return PATTERN_POSITION_TABLE[typeNumber - 1];
+      };
+      _this.getMaskFunction = function(maskPattern) {
+        switch (maskPattern) {
+          case QRMaskPattern.PATTERN000:
+            return function(i2, j) {
+              return (i2 + j) % 2 == 0;
+            };
+          case QRMaskPattern.PATTERN001:
+            return function(i2, j) {
+              return i2 % 2 == 0;
+            };
+          case QRMaskPattern.PATTERN010:
+            return function(i2, j) {
+              return j % 3 == 0;
+            };
+          case QRMaskPattern.PATTERN011:
+            return function(i2, j) {
+              return (i2 + j) % 3 == 0;
+            };
+          case QRMaskPattern.PATTERN100:
+            return function(i2, j) {
+              return (Math.floor(i2 / 2) + Math.floor(j / 3)) % 2 == 0;
+            };
+          case QRMaskPattern.PATTERN101:
+            return function(i2, j) {
+              return i2 * j % 2 + i2 * j % 3 == 0;
+            };
+          case QRMaskPattern.PATTERN110:
+            return function(i2, j) {
+              return (i2 * j % 2 + i2 * j % 3) % 2 == 0;
+            };
+          case QRMaskPattern.PATTERN111:
+            return function(i2, j) {
+              return (i2 * j % 3 + (i2 + j) % 2) % 2 == 0;
+            };
+          default:
+            throw "bad maskPattern:" + maskPattern;
+        }
+      };
+      _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+        let a = qrPolynomial([1], 0);
+        for (let i2 = 0; i2 < errorCorrectLength; i2 += 1) {
+          a = a.multiply(qrPolynomial([1, QRMath.gexp(i2)], 0));
+        }
+        return a;
+      };
+      _this.getLengthInBits = function(mode, type) {
+        if (1 <= type && type < 10) {
+          switch (mode) {
+            case QRMode.MODE_NUMBER:
+              return 10;
+            case QRMode.MODE_ALPHA_NUM:
+              return 9;
+            case QRMode.MODE_8BIT_BYTE:
+              return 8;
+            case QRMode.MODE_KANJI:
+              return 8;
+            default:
+              throw "mode:" + mode;
+          }
+        } else if (type < 27) {
+          switch (mode) {
+            case QRMode.MODE_NUMBER:
+              return 12;
+            case QRMode.MODE_ALPHA_NUM:
+              return 11;
+            case QRMode.MODE_8BIT_BYTE:
+              return 16;
+            case QRMode.MODE_KANJI:
+              return 10;
+            default:
+              throw "mode:" + mode;
+          }
+        } else if (type < 41) {
+          switch (mode) {
+            case QRMode.MODE_NUMBER:
+              return 14;
+            case QRMode.MODE_ALPHA_NUM:
+              return 13;
+            case QRMode.MODE_8BIT_BYTE:
+              return 16;
+            case QRMode.MODE_KANJI:
+              return 12;
+            default:
+              throw "mode:" + mode;
           }
         } else {
-          bytes.push(unknownChar);
+          throw "type:" + type;
         }
+      };
+      _this.getLostPoint = function(qrcode2) {
+        const moduleCount = qrcode2.getModuleCount();
+        let lostPoint = 0;
+        for (let row = 0; row < moduleCount; row += 1) {
+          for (let col = 0; col < moduleCount; col += 1) {
+            let sameCount = 0;
+            const dark = qrcode2.isDark(row, col);
+            for (let r = -1; r <= 1; r += 1) {
+              if (row + r < 0 || moduleCount <= row + r) {
+                continue;
+              }
+              for (let c = -1; c <= 1; c += 1) {
+                if (col + c < 0 || moduleCount <= col + c) {
+                  continue;
+                }
+                if (r == 0 && c == 0) {
+                  continue;
+                }
+                if (dark == qrcode2.isDark(row + r, col + c)) {
+                  sameCount += 1;
+                }
+              }
+            }
+            if (sameCount > 5) {
+              lostPoint += 3 + sameCount - 5;
+            }
+          }
+        }
+        ;
+        for (let row = 0; row < moduleCount - 1; row += 1) {
+          for (let col = 0; col < moduleCount - 1; col += 1) {
+            let count = 0;
+            if (qrcode2.isDark(row, col)) count += 1;
+            if (qrcode2.isDark(row + 1, col)) count += 1;
+            if (qrcode2.isDark(row, col + 1)) count += 1;
+            if (qrcode2.isDark(row + 1, col + 1)) count += 1;
+            if (count == 0 || count == 4) {
+              lostPoint += 3;
+            }
+          }
+        }
+        for (let row = 0; row < moduleCount; row += 1) {
+          for (let col = 0; col < moduleCount - 6; col += 1) {
+            if (qrcode2.isDark(row, col) && !qrcode2.isDark(row, col + 1) && qrcode2.isDark(row, col + 2) && qrcode2.isDark(row, col + 3) && qrcode2.isDark(row, col + 4) && !qrcode2.isDark(row, col + 5) && qrcode2.isDark(row, col + 6)) {
+              lostPoint += 40;
+            }
+          }
+        }
+        for (let col = 0; col < moduleCount; col += 1) {
+          for (let row = 0; row < moduleCount - 6; row += 1) {
+            if (qrcode2.isDark(row, col) && !qrcode2.isDark(row + 1, col) && qrcode2.isDark(row + 2, col) && qrcode2.isDark(row + 3, col) && qrcode2.isDark(row + 4, col) && !qrcode2.isDark(row + 5, col) && qrcode2.isDark(row + 6, col)) {
+              lostPoint += 40;
+            }
+          }
+        }
+        let darkCount = 0;
+        for (let col = 0; col < moduleCount; col += 1) {
+          for (let row = 0; row < moduleCount; row += 1) {
+            if (qrcode2.isDark(row, col)) {
+              darkCount += 1;
+            }
+          }
+        }
+        const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+        lostPoint += ratio * 10;
+        return lostPoint;
+      };
+      return _this;
+    }();
+    QRMath = function() {
+      const EXP_TABLE = new Array(256);
+      const LOG_TABLE = new Array(256);
+      for (let i2 = 0; i2 < 8; i2 += 1) {
+        EXP_TABLE[i2] = 1 << i2;
       }
-    }
-    return bytes;
-  };
-};
-var QRMode = {
-  MODE_NUMBER: 1 << 0,
-  MODE_ALPHA_NUM: 1 << 1,
-  MODE_8BIT_BYTE: 1 << 2,
-  MODE_KANJI: 1 << 3
-};
-var QRErrorCorrectionLevel = {
-  L: 1,
-  M: 0,
-  Q: 3,
-  H: 2
-};
-var QRMaskPattern = {
-  PATTERN000: 0,
-  PATTERN001: 1,
-  PATTERN010: 2,
-  PATTERN011: 3,
-  PATTERN100: 4,
-  PATTERN101: 5,
-  PATTERN110: 6,
-  PATTERN111: 7
-};
-var QRUtil = function() {
-  const PATTERN_POSITION_TABLE = [
-    [],
-    [6, 18],
-    [6, 22],
-    [6, 26],
-    [6, 30],
-    [6, 34],
-    [6, 22, 38],
-    [6, 24, 42],
-    [6, 26, 46],
-    [6, 28, 50],
-    [6, 30, 54],
-    [6, 32, 58],
-    [6, 34, 62],
-    [6, 26, 46, 66],
-    [6, 26, 48, 70],
-    [6, 26, 50, 74],
-    [6, 30, 54, 78],
-    [6, 30, 56, 82],
-    [6, 30, 58, 86],
-    [6, 34, 62, 90],
-    [6, 28, 50, 72, 94],
-    [6, 26, 50, 74, 98],
-    [6, 30, 54, 78, 102],
-    [6, 28, 54, 80, 106],
-    [6, 32, 58, 84, 110],
-    [6, 30, 58, 86, 114],
-    [6, 34, 62, 90, 118],
-    [6, 26, 50, 74, 98, 122],
-    [6, 30, 54, 78, 102, 126],
-    [6, 26, 52, 78, 104, 130],
-    [6, 30, 56, 82, 108, 134],
-    [6, 34, 60, 86, 112, 138],
-    [6, 30, 58, 86, 114, 142],
-    [6, 34, 62, 90, 118, 146],
-    [6, 30, 54, 78, 102, 126, 150],
-    [6, 24, 50, 76, 102, 128, 154],
-    [6, 28, 54, 80, 106, 132, 158],
-    [6, 32, 58, 84, 110, 136, 162],
-    [6, 26, 54, 82, 110, 138, 166],
-    [6, 30, 58, 86, 114, 142, 170]
-  ];
-  const G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
-  const G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
-  const G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
-  const _this = {};
-  const getBCHDigit = function(data) {
-    let digit = 0;
-    while (data != 0) {
-      digit += 1;
-      data >>>= 1;
-    }
-    return digit;
-  };
-  _this.getBCHTypeInfo = function(data) {
-    let d = data << 10;
-    while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
-      d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
-    }
-    return (data << 10 | d) ^ G15_MASK;
-  };
-  _this.getBCHTypeNumber = function(data) {
-    let d = data << 12;
-    while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
-      d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
-    }
-    return data << 12 | d;
-  };
-  _this.getPatternPosition = function(typeNumber) {
-    return PATTERN_POSITION_TABLE[typeNumber - 1];
-  };
-  _this.getMaskFunction = function(maskPattern) {
-    switch (maskPattern) {
-      case QRMaskPattern.PATTERN000:
-        return function(i2, j) {
-          return (i2 + j) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN001:
-        return function(i2, j) {
-          return i2 % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN010:
-        return function(i2, j) {
-          return j % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN011:
-        return function(i2, j) {
-          return (i2 + j) % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN100:
-        return function(i2, j) {
-          return (Math.floor(i2 / 2) + Math.floor(j / 3)) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN101:
-        return function(i2, j) {
-          return i2 * j % 2 + i2 * j % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN110:
-        return function(i2, j) {
-          return (i2 * j % 2 + i2 * j % 3) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN111:
-        return function(i2, j) {
-          return (i2 * j % 3 + (i2 + j) % 2) % 2 == 0;
-        };
-      default:
-        throw "bad maskPattern:" + maskPattern;
-    }
-  };
-  _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
-    let a = qrPolynomial([1], 0);
-    for (let i2 = 0; i2 < errorCorrectLength; i2 += 1) {
-      a = a.multiply(qrPolynomial([1, QRMath.gexp(i2)], 0));
-    }
-    return a;
-  };
-  _this.getLengthInBits = function(mode, type) {
-    if (1 <= type && type < 10) {
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 10;
-        case QRMode.MODE_ALPHA_NUM:
-          return 9;
-        case QRMode.MODE_8BIT_BYTE:
-          return 8;
-        case QRMode.MODE_KANJI:
-          return 8;
-        default:
-          throw "mode:" + mode;
+      for (let i2 = 8; i2 < 256; i2 += 1) {
+        EXP_TABLE[i2] = EXP_TABLE[i2 - 4] ^ EXP_TABLE[i2 - 5] ^ EXP_TABLE[i2 - 6] ^ EXP_TABLE[i2 - 8];
       }
-    } else if (type < 27) {
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 12;
-        case QRMode.MODE_ALPHA_NUM:
-          return 11;
-        case QRMode.MODE_8BIT_BYTE:
-          return 16;
-        case QRMode.MODE_KANJI:
-          return 10;
-        default:
-          throw "mode:" + mode;
+      for (let i2 = 0; i2 < 255; i2 += 1) {
+        LOG_TABLE[EXP_TABLE[i2]] = i2;
       }
-    } else if (type < 41) {
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 14;
-        case QRMode.MODE_ALPHA_NUM:
-          return 13;
-        case QRMode.MODE_8BIT_BYTE:
-          return 16;
-        case QRMode.MODE_KANJI:
-          return 12;
-        default:
-          throw "mode:" + mode;
+      const _this = {};
+      _this.glog = function(n) {
+        if (n < 1) {
+          throw "glog(" + n + ")";
+        }
+        return LOG_TABLE[n];
+      };
+      _this.gexp = function(n) {
+        while (n < 0) {
+          n += 255;
+        }
+        while (n >= 256) {
+          n -= 255;
+        }
+        return EXP_TABLE[n];
+      };
+      return _this;
+    }();
+    qrPolynomial = function(num3, shift) {
+      if (typeof num3.length == "undefined") {
+        throw num3.length + "/" + shift;
       }
-    } else {
-      throw "type:" + type;
-    }
-  };
-  _this.getLostPoint = function(qrcode2) {
-    const moduleCount = qrcode2.getModuleCount();
-    let lostPoint = 0;
-    for (let row = 0; row < moduleCount; row += 1) {
-      for (let col = 0; col < moduleCount; col += 1) {
-        let sameCount = 0;
-        const dark = qrcode2.isDark(row, col);
-        for (let r = -1; r <= 1; r += 1) {
-          if (row + r < 0 || moduleCount <= row + r) {
+      const _num = function() {
+        let offset = 0;
+        while (offset < num3.length && num3[offset] == 0) {
+          offset += 1;
+        }
+        const _num2 = new Array(num3.length - offset + shift);
+        for (let i2 = 0; i2 < num3.length - offset; i2 += 1) {
+          _num2[i2] = num3[i2 + offset];
+        }
+        return _num2;
+      }();
+      const _this = {};
+      _this.getAt = function(index) {
+        return _num[index];
+      };
+      _this.getLength = function() {
+        return _num.length;
+      };
+      _this.multiply = function(e) {
+        const num4 = new Array(_this.getLength() + e.getLength() - 1);
+        for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
+          for (let j = 0; j < e.getLength(); j += 1) {
+            num4[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
+          }
+        }
+        return qrPolynomial(num4, 0);
+      };
+      _this.mod = function(e) {
+        if (_this.getLength() - e.getLength() < 0) {
+          return _this;
+        }
+        const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+        const num4 = new Array(_this.getLength());
+        for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
+          num4[i2] = _this.getAt(i2);
+        }
+        for (let i2 = 0; i2 < e.getLength(); i2 += 1) {
+          num4[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
+        }
+        return qrPolynomial(num4, 0).mod(e);
+      };
+      return _this;
+    };
+    QRRSBlock = function() {
+      const RS_BLOCK_TABLE = [
+        // L
+        // M
+        // Q
+        // H
+        // 1
+        [1, 26, 19],
+        [1, 26, 16],
+        [1, 26, 13],
+        [1, 26, 9],
+        // 2
+        [1, 44, 34],
+        [1, 44, 28],
+        [1, 44, 22],
+        [1, 44, 16],
+        // 3
+        [1, 70, 55],
+        [1, 70, 44],
+        [2, 35, 17],
+        [2, 35, 13],
+        // 4
+        [1, 100, 80],
+        [2, 50, 32],
+        [2, 50, 24],
+        [4, 25, 9],
+        // 5
+        [1, 134, 108],
+        [2, 67, 43],
+        [2, 33, 15, 2, 34, 16],
+        [2, 33, 11, 2, 34, 12],
+        // 6
+        [2, 86, 68],
+        [4, 43, 27],
+        [4, 43, 19],
+        [4, 43, 15],
+        // 7
+        [2, 98, 78],
+        [4, 49, 31],
+        [2, 32, 14, 4, 33, 15],
+        [4, 39, 13, 1, 40, 14],
+        // 8
+        [2, 121, 97],
+        [2, 60, 38, 2, 61, 39],
+        [4, 40, 18, 2, 41, 19],
+        [4, 40, 14, 2, 41, 15],
+        // 9
+        [2, 146, 116],
+        [3, 58, 36, 2, 59, 37],
+        [4, 36, 16, 4, 37, 17],
+        [4, 36, 12, 4, 37, 13],
+        // 10
+        [2, 86, 68, 2, 87, 69],
+        [4, 69, 43, 1, 70, 44],
+        [6, 43, 19, 2, 44, 20],
+        [6, 43, 15, 2, 44, 16],
+        // 11
+        [4, 101, 81],
+        [1, 80, 50, 4, 81, 51],
+        [4, 50, 22, 4, 51, 23],
+        [3, 36, 12, 8, 37, 13],
+        // 12
+        [2, 116, 92, 2, 117, 93],
+        [6, 58, 36, 2, 59, 37],
+        [4, 46, 20, 6, 47, 21],
+        [7, 42, 14, 4, 43, 15],
+        // 13
+        [4, 133, 107],
+        [8, 59, 37, 1, 60, 38],
+        [8, 44, 20, 4, 45, 21],
+        [12, 33, 11, 4, 34, 12],
+        // 14
+        [3, 145, 115, 1, 146, 116],
+        [4, 64, 40, 5, 65, 41],
+        [11, 36, 16, 5, 37, 17],
+        [11, 36, 12, 5, 37, 13],
+        // 15
+        [5, 109, 87, 1, 110, 88],
+        [5, 65, 41, 5, 66, 42],
+        [5, 54, 24, 7, 55, 25],
+        [11, 36, 12, 7, 37, 13],
+        // 16
+        [5, 122, 98, 1, 123, 99],
+        [7, 73, 45, 3, 74, 46],
+        [15, 43, 19, 2, 44, 20],
+        [3, 45, 15, 13, 46, 16],
+        // 17
+        [1, 135, 107, 5, 136, 108],
+        [10, 74, 46, 1, 75, 47],
+        [1, 50, 22, 15, 51, 23],
+        [2, 42, 14, 17, 43, 15],
+        // 18
+        [5, 150, 120, 1, 151, 121],
+        [9, 69, 43, 4, 70, 44],
+        [17, 50, 22, 1, 51, 23],
+        [2, 42, 14, 19, 43, 15],
+        // 19
+        [3, 141, 113, 4, 142, 114],
+        [3, 70, 44, 11, 71, 45],
+        [17, 47, 21, 4, 48, 22],
+        [9, 39, 13, 16, 40, 14],
+        // 20
+        [3, 135, 107, 5, 136, 108],
+        [3, 67, 41, 13, 68, 42],
+        [15, 54, 24, 5, 55, 25],
+        [15, 43, 15, 10, 44, 16],
+        // 21
+        [4, 144, 116, 4, 145, 117],
+        [17, 68, 42],
+        [17, 50, 22, 6, 51, 23],
+        [19, 46, 16, 6, 47, 17],
+        // 22
+        [2, 139, 111, 7, 140, 112],
+        [17, 74, 46],
+        [7, 54, 24, 16, 55, 25],
+        [34, 37, 13],
+        // 23
+        [4, 151, 121, 5, 152, 122],
+        [4, 75, 47, 14, 76, 48],
+        [11, 54, 24, 14, 55, 25],
+        [16, 45, 15, 14, 46, 16],
+        // 24
+        [6, 147, 117, 4, 148, 118],
+        [6, 73, 45, 14, 74, 46],
+        [11, 54, 24, 16, 55, 25],
+        [30, 46, 16, 2, 47, 17],
+        // 25
+        [8, 132, 106, 4, 133, 107],
+        [8, 75, 47, 13, 76, 48],
+        [7, 54, 24, 22, 55, 25],
+        [22, 45, 15, 13, 46, 16],
+        // 26
+        [10, 142, 114, 2, 143, 115],
+        [19, 74, 46, 4, 75, 47],
+        [28, 50, 22, 6, 51, 23],
+        [33, 46, 16, 4, 47, 17],
+        // 27
+        [8, 152, 122, 4, 153, 123],
+        [22, 73, 45, 3, 74, 46],
+        [8, 53, 23, 26, 54, 24],
+        [12, 45, 15, 28, 46, 16],
+        // 28
+        [3, 147, 117, 10, 148, 118],
+        [3, 73, 45, 23, 74, 46],
+        [4, 54, 24, 31, 55, 25],
+        [11, 45, 15, 31, 46, 16],
+        // 29
+        [7, 146, 116, 7, 147, 117],
+        [21, 73, 45, 7, 74, 46],
+        [1, 53, 23, 37, 54, 24],
+        [19, 45, 15, 26, 46, 16],
+        // 30
+        [5, 145, 115, 10, 146, 116],
+        [19, 75, 47, 10, 76, 48],
+        [15, 54, 24, 25, 55, 25],
+        [23, 45, 15, 25, 46, 16],
+        // 31
+        [13, 145, 115, 3, 146, 116],
+        [2, 74, 46, 29, 75, 47],
+        [42, 54, 24, 1, 55, 25],
+        [23, 45, 15, 28, 46, 16],
+        // 32
+        [17, 145, 115],
+        [10, 74, 46, 23, 75, 47],
+        [10, 54, 24, 35, 55, 25],
+        [19, 45, 15, 35, 46, 16],
+        // 33
+        [17, 145, 115, 1, 146, 116],
+        [14, 74, 46, 21, 75, 47],
+        [29, 54, 24, 19, 55, 25],
+        [11, 45, 15, 46, 46, 16],
+        // 34
+        [13, 145, 115, 6, 146, 116],
+        [14, 74, 46, 23, 75, 47],
+        [44, 54, 24, 7, 55, 25],
+        [59, 46, 16, 1, 47, 17],
+        // 35
+        [12, 151, 121, 7, 152, 122],
+        [12, 75, 47, 26, 76, 48],
+        [39, 54, 24, 14, 55, 25],
+        [22, 45, 15, 41, 46, 16],
+        // 36
+        [6, 151, 121, 14, 152, 122],
+        [6, 75, 47, 34, 76, 48],
+        [46, 54, 24, 10, 55, 25],
+        [2, 45, 15, 64, 46, 16],
+        // 37
+        [17, 152, 122, 4, 153, 123],
+        [29, 74, 46, 14, 75, 47],
+        [49, 54, 24, 10, 55, 25],
+        [24, 45, 15, 46, 46, 16],
+        // 38
+        [4, 152, 122, 18, 153, 123],
+        [13, 74, 46, 32, 75, 47],
+        [48, 54, 24, 14, 55, 25],
+        [42, 45, 15, 32, 46, 16],
+        // 39
+        [20, 147, 117, 4, 148, 118],
+        [40, 75, 47, 7, 76, 48],
+        [43, 54, 24, 22, 55, 25],
+        [10, 45, 15, 67, 46, 16],
+        // 40
+        [19, 148, 118, 6, 149, 119],
+        [18, 75, 47, 31, 76, 48],
+        [34, 54, 24, 34, 55, 25],
+        [20, 45, 15, 61, 46, 16]
+      ];
+      const qrRSBlock = function(totalCount, dataCount) {
+        const _this2 = {};
+        _this2.totalCount = totalCount;
+        _this2.dataCount = dataCount;
+        return _this2;
+      };
+      const _this = {};
+      const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+        switch (errorCorrectionLevel) {
+          case QRErrorCorrectionLevel.L:
+            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+          case QRErrorCorrectionLevel.M:
+            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+          case QRErrorCorrectionLevel.Q:
+            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+          case QRErrorCorrectionLevel.H:
+            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+          default:
+            return void 0;
+        }
+      };
+      _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+        const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+        if (typeof rsBlock == "undefined") {
+          throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+        }
+        const length = rsBlock.length / 3;
+        const list = [];
+        for (let i2 = 0; i2 < length; i2 += 1) {
+          const count = rsBlock[i2 * 3 + 0];
+          const totalCount = rsBlock[i2 * 3 + 1];
+          const dataCount = rsBlock[i2 * 3 + 2];
+          for (let j = 0; j < count; j += 1) {
+            list.push(qrRSBlock(totalCount, dataCount));
+          }
+        }
+        return list;
+      };
+      return _this;
+    }();
+    qrBitBuffer = function() {
+      const _buffer = [];
+      let _length = 0;
+      const _this = {};
+      _this.getBuffer = function() {
+        return _buffer;
+      };
+      _this.getAt = function(index) {
+        const bufIndex = Math.floor(index / 8);
+        return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+      };
+      _this.put = function(num3, length) {
+        for (let i2 = 0; i2 < length; i2 += 1) {
+          _this.putBit((num3 >>> length - i2 - 1 & 1) == 1);
+        }
+      };
+      _this.getLengthInBits = function() {
+        return _length;
+      };
+      _this.putBit = function(bit) {
+        const bufIndex = Math.floor(_length / 8);
+        if (_buffer.length <= bufIndex) {
+          _buffer.push(0);
+        }
+        if (bit) {
+          _buffer[bufIndex] |= 128 >>> _length % 8;
+        }
+        _length += 1;
+      };
+      return _this;
+    };
+    qrNumber = function(data) {
+      const _mode = QRMode.MODE_NUMBER;
+      const _data = data;
+      const _this = {};
+      _this.getMode = function() {
+        return _mode;
+      };
+      _this.getLength = function(buffer) {
+        return _data.length;
+      };
+      _this.write = function(buffer) {
+        const data2 = _data;
+        let i2 = 0;
+        while (i2 + 2 < data2.length) {
+          buffer.put(strToNum(data2.substring(i2, i2 + 3)), 10);
+          i2 += 3;
+        }
+        if (i2 < data2.length) {
+          if (data2.length - i2 == 1) {
+            buffer.put(strToNum(data2.substring(i2, i2 + 1)), 4);
+          } else if (data2.length - i2 == 2) {
+            buffer.put(strToNum(data2.substring(i2, i2 + 2)), 7);
+          }
+        }
+      };
+      const strToNum = function(s) {
+        let num3 = 0;
+        for (let i2 = 0; i2 < s.length; i2 += 1) {
+          num3 = num3 * 10 + chatToNum(s.charAt(i2));
+        }
+        return num3;
+      };
+      const chatToNum = function(c) {
+        if ("0" <= c && c <= "9") {
+          return c.charCodeAt(0) - "0".charCodeAt(0);
+        }
+        throw "illegal char :" + c;
+      };
+      return _this;
+    };
+    qrAlphaNum = function(data) {
+      const _mode = QRMode.MODE_ALPHA_NUM;
+      const _data = data;
+      const _this = {};
+      _this.getMode = function() {
+        return _mode;
+      };
+      _this.getLength = function(buffer) {
+        return _data.length;
+      };
+      _this.write = function(buffer) {
+        const s = _data;
+        let i2 = 0;
+        while (i2 + 1 < s.length) {
+          buffer.put(
+            getCode(s.charAt(i2)) * 45 + getCode(s.charAt(i2 + 1)),
+            11
+          );
+          i2 += 2;
+        }
+        if (i2 < s.length) {
+          buffer.put(getCode(s.charAt(i2)), 6);
+        }
+      };
+      const getCode = function(c) {
+        if ("0" <= c && c <= "9") {
+          return c.charCodeAt(0) - "0".charCodeAt(0);
+        } else if ("A" <= c && c <= "Z") {
+          return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+        } else {
+          switch (c) {
+            case " ":
+              return 36;
+            case "$":
+              return 37;
+            case "%":
+              return 38;
+            case "*":
+              return 39;
+            case "+":
+              return 40;
+            case "-":
+              return 41;
+            case ".":
+              return 42;
+            case "/":
+              return 43;
+            case ":":
+              return 44;
+            default:
+              throw "illegal char :" + c;
+          }
+        }
+      };
+      return _this;
+    };
+    qr8BitByte = function(data) {
+      const _mode = QRMode.MODE_8BIT_BYTE;
+      const _data = data;
+      const _bytes = qrcode.stringToBytes(data);
+      const _this = {};
+      _this.getMode = function() {
+        return _mode;
+      };
+      _this.getLength = function(buffer) {
+        return _bytes.length;
+      };
+      _this.write = function(buffer) {
+        for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
+          buffer.put(_bytes[i2], 8);
+        }
+      };
+      return _this;
+    };
+    qrKanji = function(data) {
+      const _mode = QRMode.MODE_KANJI;
+      const _data = data;
+      const stringToBytes2 = qrcode.stringToBytes;
+      !function(c, code) {
+        const test = stringToBytes2(c);
+        if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+          throw "sjis not supported.";
+        }
+      }("友", 38726);
+      const _bytes = stringToBytes2(data);
+      const _this = {};
+      _this.getMode = function() {
+        return _mode;
+      };
+      _this.getLength = function(buffer) {
+        return ~~(_bytes.length / 2);
+      };
+      _this.write = function(buffer) {
+        const data2 = _bytes;
+        let i2 = 0;
+        while (i2 + 1 < data2.length) {
+          let c = (255 & data2[i2]) << 8 | 255 & data2[i2 + 1];
+          if (33088 <= c && c <= 40956) {
+            c -= 33088;
+          } else if (57408 <= c && c <= 60351) {
+            c -= 49472;
+          } else {
+            throw "illegal char at " + (i2 + 1) + "/" + c;
+          }
+          c = (c >>> 8 & 255) * 192 + (c & 255);
+          buffer.put(c, 13);
+          i2 += 2;
+        }
+        if (i2 < data2.length) {
+          throw "illegal char at " + (i2 + 1);
+        }
+      };
+      return _this;
+    };
+    byteArrayOutputStream = function() {
+      const _bytes = [];
+      const _this = {};
+      _this.writeByte = function(b) {
+        _bytes.push(b & 255);
+      };
+      _this.writeShort = function(i2) {
+        _this.writeByte(i2);
+        _this.writeByte(i2 >>> 8);
+      };
+      _this.writeBytes = function(b, off, len) {
+        off = off || 0;
+        len = len || b.length;
+        for (let i2 = 0; i2 < len; i2 += 1) {
+          _this.writeByte(b[i2 + off]);
+        }
+      };
+      _this.writeString = function(s) {
+        for (let i2 = 0; i2 < s.length; i2 += 1) {
+          _this.writeByte(s.charCodeAt(i2));
+        }
+      };
+      _this.toByteArray = function() {
+        return _bytes;
+      };
+      _this.toString = function() {
+        let s = "";
+        s += "[";
+        for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
+          if (i2 > 0) {
+            s += ",";
+          }
+          s += _bytes[i2];
+        }
+        s += "]";
+        return s;
+      };
+      return _this;
+    };
+    base64EncodeOutputStream = function() {
+      let _buffer = 0;
+      let _buflen = 0;
+      let _length = 0;
+      let _base64 = "";
+      const _this = {};
+      const writeEncoded = function(b) {
+        _base64 += String.fromCharCode(encode(b & 63));
+      };
+      const encode = function(n) {
+        if (n < 0) {
+          throw "n:" + n;
+        } else if (n < 26) {
+          return 65 + n;
+        } else if (n < 52) {
+          return 97 + (n - 26);
+        } else if (n < 62) {
+          return 48 + (n - 52);
+        } else if (n == 62) {
+          return 43;
+        } else if (n == 63) {
+          return 47;
+        } else {
+          throw "n:" + n;
+        }
+      };
+      _this.writeByte = function(n) {
+        _buffer = _buffer << 8 | n & 255;
+        _buflen += 8;
+        _length += 1;
+        while (_buflen >= 6) {
+          writeEncoded(_buffer >>> _buflen - 6);
+          _buflen -= 6;
+        }
+      };
+      _this.flush = function() {
+        if (_buflen > 0) {
+          writeEncoded(_buffer << 6 - _buflen);
+          _buffer = 0;
+          _buflen = 0;
+        }
+        if (_length % 3 != 0) {
+          const padlen = 3 - _length % 3;
+          for (let i2 = 0; i2 < padlen; i2 += 1) {
+            _base64 += "=";
+          }
+        }
+      };
+      _this.toString = function() {
+        return _base64;
+      };
+      return _this;
+    };
+    base64DecodeInputStream = function(str) {
+      const _str = str;
+      let _pos = 0;
+      let _buffer = 0;
+      let _buflen = 0;
+      const _this = {};
+      _this.read = function() {
+        while (_buflen < 8) {
+          if (_pos >= _str.length) {
+            if (_buflen == 0) {
+              return -1;
+            }
+            throw "unexpected end of file./" + _buflen;
+          }
+          const c = _str.charAt(_pos);
+          _pos += 1;
+          if (c == "=") {
+            _buflen = 0;
+            return -1;
+          } else if (c.match(/^\s$/)) {
             continue;
           }
-          for (let c = -1; c <= 1; c += 1) {
-            if (col + c < 0 || moduleCount <= col + c) {
-              continue;
-            }
-            if (r == 0 && c == 0) {
-              continue;
-            }
-            if (dark == qrcode2.isDark(row + r, col + c)) {
-              sameCount += 1;
-            }
-          }
+          _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+          _buflen += 6;
         }
-        if (sameCount > 5) {
-          lostPoint += 3 + sameCount - 5;
+        const n = _buffer >>> _buflen - 8 & 255;
+        _buflen -= 8;
+        return n;
+      };
+      const decode = function(c) {
+        if (65 <= c && c <= 90) {
+          return c - 65;
+        } else if (97 <= c && c <= 122) {
+          return c - 97 + 26;
+        } else if (48 <= c && c <= 57) {
+          return c - 48 + 52;
+        } else if (c == 43) {
+          return 62;
+        } else if (c == 47) {
+          return 63;
+        } else {
+          throw "c:" + c;
         }
-      }
-    }
-    ;
-    for (let row = 0; row < moduleCount - 1; row += 1) {
-      for (let col = 0; col < moduleCount - 1; col += 1) {
-        let count = 0;
-        if (qrcode2.isDark(row, col)) count += 1;
-        if (qrcode2.isDark(row + 1, col)) count += 1;
-        if (qrcode2.isDark(row, col + 1)) count += 1;
-        if (qrcode2.isDark(row + 1, col + 1)) count += 1;
-        if (count == 0 || count == 4) {
-          lostPoint += 3;
-        }
-      }
-    }
-    for (let row = 0; row < moduleCount; row += 1) {
-      for (let col = 0; col < moduleCount - 6; col += 1) {
-        if (qrcode2.isDark(row, col) && !qrcode2.isDark(row, col + 1) && qrcode2.isDark(row, col + 2) && qrcode2.isDark(row, col + 3) && qrcode2.isDark(row, col + 4) && !qrcode2.isDark(row, col + 5) && qrcode2.isDark(row, col + 6)) {
-          lostPoint += 40;
-        }
-      }
-    }
-    for (let col = 0; col < moduleCount; col += 1) {
-      for (let row = 0; row < moduleCount - 6; row += 1) {
-        if (qrcode2.isDark(row, col) && !qrcode2.isDark(row + 1, col) && qrcode2.isDark(row + 2, col) && qrcode2.isDark(row + 3, col) && qrcode2.isDark(row + 4, col) && !qrcode2.isDark(row + 5, col) && qrcode2.isDark(row + 6, col)) {
-          lostPoint += 40;
-        }
-      }
-    }
-    let darkCount = 0;
-    for (let col = 0; col < moduleCount; col += 1) {
-      for (let row = 0; row < moduleCount; row += 1) {
-        if (qrcode2.isDark(row, col)) {
-          darkCount += 1;
-        }
-      }
-    }
-    const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
-    lostPoint += ratio * 10;
-    return lostPoint;
-  };
-  return _this;
-}();
-var QRMath = function() {
-  const EXP_TABLE = new Array(256);
-  const LOG_TABLE = new Array(256);
-  for (let i2 = 0; i2 < 8; i2 += 1) {
-    EXP_TABLE[i2] = 1 << i2;
-  }
-  for (let i2 = 8; i2 < 256; i2 += 1) {
-    EXP_TABLE[i2] = EXP_TABLE[i2 - 4] ^ EXP_TABLE[i2 - 5] ^ EXP_TABLE[i2 - 6] ^ EXP_TABLE[i2 - 8];
-  }
-  for (let i2 = 0; i2 < 255; i2 += 1) {
-    LOG_TABLE[EXP_TABLE[i2]] = i2;
-  }
-  const _this = {};
-  _this.glog = function(n) {
-    if (n < 1) {
-      throw "glog(" + n + ")";
-    }
-    return LOG_TABLE[n];
-  };
-  _this.gexp = function(n) {
-    while (n < 0) {
-      n += 255;
-    }
-    while (n >= 256) {
-      n -= 255;
-    }
-    return EXP_TABLE[n];
-  };
-  return _this;
-}();
-var qrPolynomial = function(num2, shift) {
-  if (typeof num2.length == "undefined") {
-    throw num2.length + "/" + shift;
-  }
-  const _num = function() {
-    let offset = 0;
-    while (offset < num2.length && num2[offset] == 0) {
-      offset += 1;
-    }
-    const _num2 = new Array(num2.length - offset + shift);
-    for (let i2 = 0; i2 < num2.length - offset; i2 += 1) {
-      _num2[i2] = num2[i2 + offset];
-    }
-    return _num2;
-  }();
-  const _this = {};
-  _this.getAt = function(index) {
-    return _num[index];
-  };
-  _this.getLength = function() {
-    return _num.length;
-  };
-  _this.multiply = function(e) {
-    const num3 = new Array(_this.getLength() + e.getLength() - 1);
-    for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
-      for (let j = 0; j < e.getLength(); j += 1) {
-        num3[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
-      }
-    }
-    return qrPolynomial(num3, 0);
-  };
-  _this.mod = function(e) {
-    if (_this.getLength() - e.getLength() < 0) {
+      };
       return _this;
-    }
-    const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
-    const num3 = new Array(_this.getLength());
-    for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
-      num3[i2] = _this.getAt(i2);
-    }
-    for (let i2 = 0; i2 < e.getLength(); i2 += 1) {
-      num3[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
-    }
-    return qrPolynomial(num3, 0).mod(e);
-  };
-  return _this;
-};
-var QRRSBlock = function() {
-  const RS_BLOCK_TABLE = [
-    // L
-    // M
-    // Q
-    // H
-    // 1
-    [1, 26, 19],
-    [1, 26, 16],
-    [1, 26, 13],
-    [1, 26, 9],
-    // 2
-    [1, 44, 34],
-    [1, 44, 28],
-    [1, 44, 22],
-    [1, 44, 16],
-    // 3
-    [1, 70, 55],
-    [1, 70, 44],
-    [2, 35, 17],
-    [2, 35, 13],
-    // 4
-    [1, 100, 80],
-    [2, 50, 32],
-    [2, 50, 24],
-    [4, 25, 9],
-    // 5
-    [1, 134, 108],
-    [2, 67, 43],
-    [2, 33, 15, 2, 34, 16],
-    [2, 33, 11, 2, 34, 12],
-    // 6
-    [2, 86, 68],
-    [4, 43, 27],
-    [4, 43, 19],
-    [4, 43, 15],
-    // 7
-    [2, 98, 78],
-    [4, 49, 31],
-    [2, 32, 14, 4, 33, 15],
-    [4, 39, 13, 1, 40, 14],
-    // 8
-    [2, 121, 97],
-    [2, 60, 38, 2, 61, 39],
-    [4, 40, 18, 2, 41, 19],
-    [4, 40, 14, 2, 41, 15],
-    // 9
-    [2, 146, 116],
-    [3, 58, 36, 2, 59, 37],
-    [4, 36, 16, 4, 37, 17],
-    [4, 36, 12, 4, 37, 13],
-    // 10
-    [2, 86, 68, 2, 87, 69],
-    [4, 69, 43, 1, 70, 44],
-    [6, 43, 19, 2, 44, 20],
-    [6, 43, 15, 2, 44, 16],
-    // 11
-    [4, 101, 81],
-    [1, 80, 50, 4, 81, 51],
-    [4, 50, 22, 4, 51, 23],
-    [3, 36, 12, 8, 37, 13],
-    // 12
-    [2, 116, 92, 2, 117, 93],
-    [6, 58, 36, 2, 59, 37],
-    [4, 46, 20, 6, 47, 21],
-    [7, 42, 14, 4, 43, 15],
-    // 13
-    [4, 133, 107],
-    [8, 59, 37, 1, 60, 38],
-    [8, 44, 20, 4, 45, 21],
-    [12, 33, 11, 4, 34, 12],
-    // 14
-    [3, 145, 115, 1, 146, 116],
-    [4, 64, 40, 5, 65, 41],
-    [11, 36, 16, 5, 37, 17],
-    [11, 36, 12, 5, 37, 13],
-    // 15
-    [5, 109, 87, 1, 110, 88],
-    [5, 65, 41, 5, 66, 42],
-    [5, 54, 24, 7, 55, 25],
-    [11, 36, 12, 7, 37, 13],
-    // 16
-    [5, 122, 98, 1, 123, 99],
-    [7, 73, 45, 3, 74, 46],
-    [15, 43, 19, 2, 44, 20],
-    [3, 45, 15, 13, 46, 16],
-    // 17
-    [1, 135, 107, 5, 136, 108],
-    [10, 74, 46, 1, 75, 47],
-    [1, 50, 22, 15, 51, 23],
-    [2, 42, 14, 17, 43, 15],
-    // 18
-    [5, 150, 120, 1, 151, 121],
-    [9, 69, 43, 4, 70, 44],
-    [17, 50, 22, 1, 51, 23],
-    [2, 42, 14, 19, 43, 15],
-    // 19
-    [3, 141, 113, 4, 142, 114],
-    [3, 70, 44, 11, 71, 45],
-    [17, 47, 21, 4, 48, 22],
-    [9, 39, 13, 16, 40, 14],
-    // 20
-    [3, 135, 107, 5, 136, 108],
-    [3, 67, 41, 13, 68, 42],
-    [15, 54, 24, 5, 55, 25],
-    [15, 43, 15, 10, 44, 16],
-    // 21
-    [4, 144, 116, 4, 145, 117],
-    [17, 68, 42],
-    [17, 50, 22, 6, 51, 23],
-    [19, 46, 16, 6, 47, 17],
-    // 22
-    [2, 139, 111, 7, 140, 112],
-    [17, 74, 46],
-    [7, 54, 24, 16, 55, 25],
-    [34, 37, 13],
-    // 23
-    [4, 151, 121, 5, 152, 122],
-    [4, 75, 47, 14, 76, 48],
-    [11, 54, 24, 14, 55, 25],
-    [16, 45, 15, 14, 46, 16],
-    // 24
-    [6, 147, 117, 4, 148, 118],
-    [6, 73, 45, 14, 74, 46],
-    [11, 54, 24, 16, 55, 25],
-    [30, 46, 16, 2, 47, 17],
-    // 25
-    [8, 132, 106, 4, 133, 107],
-    [8, 75, 47, 13, 76, 48],
-    [7, 54, 24, 22, 55, 25],
-    [22, 45, 15, 13, 46, 16],
-    // 26
-    [10, 142, 114, 2, 143, 115],
-    [19, 74, 46, 4, 75, 47],
-    [28, 50, 22, 6, 51, 23],
-    [33, 46, 16, 4, 47, 17],
-    // 27
-    [8, 152, 122, 4, 153, 123],
-    [22, 73, 45, 3, 74, 46],
-    [8, 53, 23, 26, 54, 24],
-    [12, 45, 15, 28, 46, 16],
-    // 28
-    [3, 147, 117, 10, 148, 118],
-    [3, 73, 45, 23, 74, 46],
-    [4, 54, 24, 31, 55, 25],
-    [11, 45, 15, 31, 46, 16],
-    // 29
-    [7, 146, 116, 7, 147, 117],
-    [21, 73, 45, 7, 74, 46],
-    [1, 53, 23, 37, 54, 24],
-    [19, 45, 15, 26, 46, 16],
-    // 30
-    [5, 145, 115, 10, 146, 116],
-    [19, 75, 47, 10, 76, 48],
-    [15, 54, 24, 25, 55, 25],
-    [23, 45, 15, 25, 46, 16],
-    // 31
-    [13, 145, 115, 3, 146, 116],
-    [2, 74, 46, 29, 75, 47],
-    [42, 54, 24, 1, 55, 25],
-    [23, 45, 15, 28, 46, 16],
-    // 32
-    [17, 145, 115],
-    [10, 74, 46, 23, 75, 47],
-    [10, 54, 24, 35, 55, 25],
-    [19, 45, 15, 35, 46, 16],
-    // 33
-    [17, 145, 115, 1, 146, 116],
-    [14, 74, 46, 21, 75, 47],
-    [29, 54, 24, 19, 55, 25],
-    [11, 45, 15, 46, 46, 16],
-    // 34
-    [13, 145, 115, 6, 146, 116],
-    [14, 74, 46, 23, 75, 47],
-    [44, 54, 24, 7, 55, 25],
-    [59, 46, 16, 1, 47, 17],
-    // 35
-    [12, 151, 121, 7, 152, 122],
-    [12, 75, 47, 26, 76, 48],
-    [39, 54, 24, 14, 55, 25],
-    [22, 45, 15, 41, 46, 16],
-    // 36
-    [6, 151, 121, 14, 152, 122],
-    [6, 75, 47, 34, 76, 48],
-    [46, 54, 24, 10, 55, 25],
-    [2, 45, 15, 64, 46, 16],
-    // 37
-    [17, 152, 122, 4, 153, 123],
-    [29, 74, 46, 14, 75, 47],
-    [49, 54, 24, 10, 55, 25],
-    [24, 45, 15, 46, 46, 16],
-    // 38
-    [4, 152, 122, 18, 153, 123],
-    [13, 74, 46, 32, 75, 47],
-    [48, 54, 24, 14, 55, 25],
-    [42, 45, 15, 32, 46, 16],
-    // 39
-    [20, 147, 117, 4, 148, 118],
-    [40, 75, 47, 7, 76, 48],
-    [43, 54, 24, 22, 55, 25],
-    [10, 45, 15, 67, 46, 16],
-    // 40
-    [19, 148, 118, 6, 149, 119],
-    [18, 75, 47, 31, 76, 48],
-    [34, 54, 24, 34, 55, 25],
-    [20, 45, 15, 61, 46, 16]
-  ];
-  const qrRSBlock = function(totalCount, dataCount) {
-    const _this2 = {};
-    _this2.totalCount = totalCount;
-    _this2.dataCount = dataCount;
-    return _this2;
-  };
-  const _this = {};
-  const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
-    switch (errorCorrectionLevel) {
-      case QRErrorCorrectionLevel.L:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
-      case QRErrorCorrectionLevel.M:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
-      case QRErrorCorrectionLevel.Q:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
-      case QRErrorCorrectionLevel.H:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
-      default:
-        return void 0;
-    }
-  };
-  _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
-    const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
-    if (typeof rsBlock == "undefined") {
-      throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
-    }
-    const length = rsBlock.length / 3;
-    const list = [];
-    for (let i2 = 0; i2 < length; i2 += 1) {
-      const count = rsBlock[i2 * 3 + 0];
-      const totalCount = rsBlock[i2 * 3 + 1];
-      const dataCount = rsBlock[i2 * 3 + 2];
-      for (let j = 0; j < count; j += 1) {
-        list.push(qrRSBlock(totalCount, dataCount));
-      }
-    }
-    return list;
-  };
-  return _this;
-}();
-var qrBitBuffer = function() {
-  const _buffer = [];
-  let _length = 0;
-  const _this = {};
-  _this.getBuffer = function() {
-    return _buffer;
-  };
-  _this.getAt = function(index) {
-    const bufIndex = Math.floor(index / 8);
-    return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
-  };
-  _this.put = function(num2, length) {
-    for (let i2 = 0; i2 < length; i2 += 1) {
-      _this.putBit((num2 >>> length - i2 - 1 & 1) == 1);
-    }
-  };
-  _this.getLengthInBits = function() {
-    return _length;
-  };
-  _this.putBit = function(bit) {
-    const bufIndex = Math.floor(_length / 8);
-    if (_buffer.length <= bufIndex) {
-      _buffer.push(0);
-    }
-    if (bit) {
-      _buffer[bufIndex] |= 128 >>> _length % 8;
-    }
-    _length += 1;
-  };
-  return _this;
-};
-var qrNumber = function(data) {
-  const _mode = QRMode.MODE_NUMBER;
-  const _data = data;
-  const _this = {};
-  _this.getMode = function() {
-    return _mode;
-  };
-  _this.getLength = function(buffer) {
-    return _data.length;
-  };
-  _this.write = function(buffer) {
-    const data2 = _data;
-    let i2 = 0;
-    while (i2 + 2 < data2.length) {
-      buffer.put(strToNum(data2.substring(i2, i2 + 3)), 10);
-      i2 += 3;
-    }
-    if (i2 < data2.length) {
-      if (data2.length - i2 == 1) {
-        buffer.put(strToNum(data2.substring(i2, i2 + 1)), 4);
-      } else if (data2.length - i2 == 2) {
-        buffer.put(strToNum(data2.substring(i2, i2 + 2)), 7);
-      }
-    }
-  };
-  const strToNum = function(s) {
-    let num2 = 0;
-    for (let i2 = 0; i2 < s.length; i2 += 1) {
-      num2 = num2 * 10 + chatToNum(s.charAt(i2));
-    }
-    return num2;
-  };
-  const chatToNum = function(c) {
-    if ("0" <= c && c <= "9") {
-      return c.charCodeAt(0) - "0".charCodeAt(0);
-    }
-    throw "illegal char :" + c;
-  };
-  return _this;
-};
-var qrAlphaNum = function(data) {
-  const _mode = QRMode.MODE_ALPHA_NUM;
-  const _data = data;
-  const _this = {};
-  _this.getMode = function() {
-    return _mode;
-  };
-  _this.getLength = function(buffer) {
-    return _data.length;
-  };
-  _this.write = function(buffer) {
-    const s = _data;
-    let i2 = 0;
-    while (i2 + 1 < s.length) {
-      buffer.put(
-        getCode(s.charAt(i2)) * 45 + getCode(s.charAt(i2 + 1)),
-        11
-      );
-      i2 += 2;
-    }
-    if (i2 < s.length) {
-      buffer.put(getCode(s.charAt(i2)), 6);
-    }
-  };
-  const getCode = function(c) {
-    if ("0" <= c && c <= "9") {
-      return c.charCodeAt(0) - "0".charCodeAt(0);
-    } else if ("A" <= c && c <= "Z") {
-      return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
-    } else {
-      switch (c) {
-        case " ":
-          return 36;
-        case "$":
-          return 37;
-        case "%":
-          return 38;
-        case "*":
-          return 39;
-        case "+":
-          return 40;
-        case "-":
-          return 41;
-        case ".":
-          return 42;
-        case "/":
-          return 43;
-        case ":":
-          return 44;
-        default:
-          throw "illegal char :" + c;
-      }
-    }
-  };
-  return _this;
-};
-var qr8BitByte = function(data) {
-  const _mode = QRMode.MODE_8BIT_BYTE;
-  const _data = data;
-  const _bytes = qrcode.stringToBytes(data);
-  const _this = {};
-  _this.getMode = function() {
-    return _mode;
-  };
-  _this.getLength = function(buffer) {
-    return _bytes.length;
-  };
-  _this.write = function(buffer) {
-    for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
-      buffer.put(_bytes[i2], 8);
-    }
-  };
-  return _this;
-};
-var qrKanji = function(data) {
-  const _mode = QRMode.MODE_KANJI;
-  const _data = data;
-  const stringToBytes2 = qrcode.stringToBytes;
-  !function(c, code) {
-    const test = stringToBytes2(c);
-    if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
-      throw "sjis not supported.";
-    }
-  }("友", 38726);
-  const _bytes = stringToBytes2(data);
-  const _this = {};
-  _this.getMode = function() {
-    return _mode;
-  };
-  _this.getLength = function(buffer) {
-    return ~~(_bytes.length / 2);
-  };
-  _this.write = function(buffer) {
-    const data2 = _bytes;
-    let i2 = 0;
-    while (i2 + 1 < data2.length) {
-      let c = (255 & data2[i2]) << 8 | 255 & data2[i2 + 1];
-      if (33088 <= c && c <= 40956) {
-        c -= 33088;
-      } else if (57408 <= c && c <= 60351) {
-        c -= 49472;
-      } else {
-        throw "illegal char at " + (i2 + 1) + "/" + c;
-      }
-      c = (c >>> 8 & 255) * 192 + (c & 255);
-      buffer.put(c, 13);
-      i2 += 2;
-    }
-    if (i2 < data2.length) {
-      throw "illegal char at " + (i2 + 1);
-    }
-  };
-  return _this;
-};
-var byteArrayOutputStream = function() {
-  const _bytes = [];
-  const _this = {};
-  _this.writeByte = function(b) {
-    _bytes.push(b & 255);
-  };
-  _this.writeShort = function(i2) {
-    _this.writeByte(i2);
-    _this.writeByte(i2 >>> 8);
-  };
-  _this.writeBytes = function(b, off, len) {
-    off = off || 0;
-    len = len || b.length;
-    for (let i2 = 0; i2 < len; i2 += 1) {
-      _this.writeByte(b[i2 + off]);
-    }
-  };
-  _this.writeString = function(s) {
-    for (let i2 = 0; i2 < s.length; i2 += 1) {
-      _this.writeByte(s.charCodeAt(i2));
-    }
-  };
-  _this.toByteArray = function() {
-    return _bytes;
-  };
-  _this.toString = function() {
-    let s = "";
-    s += "[";
-    for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
-      if (i2 > 0) {
-        s += ",";
-      }
-      s += _bytes[i2];
-    }
-    s += "]";
-    return s;
-  };
-  return _this;
-};
-var base64EncodeOutputStream = function() {
-  let _buffer = 0;
-  let _buflen = 0;
-  let _length = 0;
-  let _base64 = "";
-  const _this = {};
-  const writeEncoded = function(b) {
-    _base64 += String.fromCharCode(encode(b & 63));
-  };
-  const encode = function(n) {
-    if (n < 0) {
-      throw "n:" + n;
-    } else if (n < 26) {
-      return 65 + n;
-    } else if (n < 52) {
-      return 97 + (n - 26);
-    } else if (n < 62) {
-      return 48 + (n - 52);
-    } else if (n == 62) {
-      return 43;
-    } else if (n == 63) {
-      return 47;
-    } else {
-      throw "n:" + n;
-    }
-  };
-  _this.writeByte = function(n) {
-    _buffer = _buffer << 8 | n & 255;
-    _buflen += 8;
-    _length += 1;
-    while (_buflen >= 6) {
-      writeEncoded(_buffer >>> _buflen - 6);
-      _buflen -= 6;
-    }
-  };
-  _this.flush = function() {
-    if (_buflen > 0) {
-      writeEncoded(_buffer << 6 - _buflen);
-      _buffer = 0;
-      _buflen = 0;
-    }
-    if (_length % 3 != 0) {
-      const padlen = 3 - _length % 3;
-      for (let i2 = 0; i2 < padlen; i2 += 1) {
-        _base64 += "=";
-      }
-    }
-  };
-  _this.toString = function() {
-    return _base64;
-  };
-  return _this;
-};
-var base64DecodeInputStream = function(str) {
-  const _str = str;
-  let _pos = 0;
-  let _buffer = 0;
-  let _buflen = 0;
-  const _this = {};
-  _this.read = function() {
-    while (_buflen < 8) {
-      if (_pos >= _str.length) {
-        if (_buflen == 0) {
-          return -1;
+    };
+    gifImage = function(width, height) {
+      const _width = width;
+      const _height = height;
+      const _data = new Array(width * height);
+      const _this = {};
+      _this.setPixel = function(x, y, pixel) {
+        _data[y * _width + x] = pixel;
+      };
+      _this.write = function(out) {
+        out.writeString("GIF87a");
+        out.writeShort(_width);
+        out.writeShort(_height);
+        out.writeByte(128);
+        out.writeByte(0);
+        out.writeByte(0);
+        out.writeByte(0);
+        out.writeByte(0);
+        out.writeByte(0);
+        out.writeByte(255);
+        out.writeByte(255);
+        out.writeByte(255);
+        out.writeString(",");
+        out.writeShort(0);
+        out.writeShort(0);
+        out.writeShort(_width);
+        out.writeShort(_height);
+        out.writeByte(0);
+        const lzwMinCodeSize = 2;
+        const raster2 = getLZWRaster(lzwMinCodeSize);
+        out.writeByte(lzwMinCodeSize);
+        let offset = 0;
+        while (raster2.length - offset > 255) {
+          out.writeByte(255);
+          out.writeBytes(raster2, offset, 255);
+          offset += 255;
         }
-        throw "unexpected end of file./" + _buflen;
-      }
-      const c = _str.charAt(_pos);
-      _pos += 1;
-      if (c == "=") {
-        _buflen = 0;
-        return -1;
-      } else if (c.match(/^\s$/)) {
-        continue;
-      }
-      _buffer = _buffer << 6 | decode(c.charCodeAt(0));
-      _buflen += 6;
-    }
-    const n = _buffer >>> _buflen - 8 & 255;
-    _buflen -= 8;
-    return n;
-  };
-  const decode = function(c) {
-    if (65 <= c && c <= 90) {
-      return c - 65;
-    } else if (97 <= c && c <= 122) {
-      return c - 97 + 26;
-    } else if (48 <= c && c <= 57) {
-      return c - 48 + 52;
-    } else if (c == 43) {
-      return 62;
-    } else if (c == 47) {
-      return 63;
-    } else {
-      throw "c:" + c;
-    }
-  };
-  return _this;
-};
-var gifImage = function(width, height) {
-  const _width = width;
-  const _height = height;
-  const _data = new Array(width * height);
-  const _this = {};
-  _this.setPixel = function(x, y, pixel) {
-    _data[y * _width + x] = pixel;
-  };
-  _this.write = function(out) {
-    out.writeString("GIF87a");
-    out.writeShort(_width);
-    out.writeShort(_height);
-    out.writeByte(128);
-    out.writeByte(0);
-    out.writeByte(0);
-    out.writeByte(0);
-    out.writeByte(0);
-    out.writeByte(0);
-    out.writeByte(255);
-    out.writeByte(255);
-    out.writeByte(255);
-    out.writeString(",");
-    out.writeShort(0);
-    out.writeShort(0);
-    out.writeShort(_width);
-    out.writeShort(_height);
-    out.writeByte(0);
-    const lzwMinCodeSize = 2;
-    const raster2 = getLZWRaster(lzwMinCodeSize);
-    out.writeByte(lzwMinCodeSize);
-    let offset = 0;
-    while (raster2.length - offset > 255) {
-      out.writeByte(255);
-      out.writeBytes(raster2, offset, 255);
-      offset += 255;
-    }
-    out.writeByte(raster2.length - offset);
-    out.writeBytes(raster2, offset, raster2.length - offset);
-    out.writeByte(0);
-    out.writeString(";");
-  };
-  const bitOutputStream = function(out) {
-    const _out = out;
-    let _bitLength = 0;
-    let _bitBuffer = 0;
-    const _this2 = {};
-    _this2.write = function(data, length) {
-      if (data >>> length != 0) {
-        throw "length over";
-      }
-      while (_bitLength + length >= 8) {
-        _out.writeByte(255 & (data << _bitLength | _bitBuffer));
-        length -= 8 - _bitLength;
-        data >>>= 8 - _bitLength;
-        _bitBuffer = 0;
-        _bitLength = 0;
-      }
-      _bitBuffer = data << _bitLength | _bitBuffer;
-      _bitLength = _bitLength + length;
-    };
-    _this2.flush = function() {
-      if (_bitLength > 0) {
-        _out.writeByte(_bitBuffer);
-      }
-    };
-    return _this2;
-  };
-  const getLZWRaster = function(lzwMinCodeSize) {
-    const clearCode = 1 << lzwMinCodeSize;
-    const endCode = (1 << lzwMinCodeSize) + 1;
-    let bitLength = lzwMinCodeSize + 1;
-    const table = lzwTable();
-    for (let i2 = 0; i2 < clearCode; i2 += 1) {
-      table.add(String.fromCharCode(i2));
-    }
-    table.add(String.fromCharCode(clearCode));
-    table.add(String.fromCharCode(endCode));
-    const byteOut = byteArrayOutputStream();
-    const bitOut = bitOutputStream(byteOut);
-    bitOut.write(clearCode, bitLength);
-    let dataIndex = 0;
-    let s = String.fromCharCode(_data[dataIndex]);
-    dataIndex += 1;
-    while (dataIndex < _data.length) {
-      const c = String.fromCharCode(_data[dataIndex]);
-      dataIndex += 1;
-      if (table.contains(s + c)) {
-        s = s + c;
-      } else {
-        bitOut.write(table.indexOf(s), bitLength);
-        if (table.size() < 4095) {
-          if (table.size() == 1 << bitLength) {
-            bitLength += 1;
+        out.writeByte(raster2.length - offset);
+        out.writeBytes(raster2, offset, raster2.length - offset);
+        out.writeByte(0);
+        out.writeString(";");
+      };
+      const bitOutputStream = function(out) {
+        const _out = out;
+        let _bitLength = 0;
+        let _bitBuffer = 0;
+        const _this2 = {};
+        _this2.write = function(data, length) {
+          if (data >>> length != 0) {
+            throw "length over";
           }
-          table.add(s + c);
+          while (_bitLength + length >= 8) {
+            _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+            length -= 8 - _bitLength;
+            data >>>= 8 - _bitLength;
+            _bitBuffer = 0;
+            _bitLength = 0;
+          }
+          _bitBuffer = data << _bitLength | _bitBuffer;
+          _bitLength = _bitLength + length;
+        };
+        _this2.flush = function() {
+          if (_bitLength > 0) {
+            _out.writeByte(_bitBuffer);
+          }
+        };
+        return _this2;
+      };
+      const getLZWRaster = function(lzwMinCodeSize) {
+        const clearCode = 1 << lzwMinCodeSize;
+        const endCode = (1 << lzwMinCodeSize) + 1;
+        let bitLength = lzwMinCodeSize + 1;
+        const table = lzwTable();
+        for (let i2 = 0; i2 < clearCode; i2 += 1) {
+          table.add(String.fromCharCode(i2));
         }
-        s = c;
+        table.add(String.fromCharCode(clearCode));
+        table.add(String.fromCharCode(endCode));
+        const byteOut = byteArrayOutputStream();
+        const bitOut = bitOutputStream(byteOut);
+        bitOut.write(clearCode, bitLength);
+        let dataIndex = 0;
+        let s = String.fromCharCode(_data[dataIndex]);
+        dataIndex += 1;
+        while (dataIndex < _data.length) {
+          const c = String.fromCharCode(_data[dataIndex]);
+          dataIndex += 1;
+          if (table.contains(s + c)) {
+            s = s + c;
+          } else {
+            bitOut.write(table.indexOf(s), bitLength);
+            if (table.size() < 4095) {
+              if (table.size() == 1 << bitLength) {
+                bitLength += 1;
+              }
+              table.add(s + c);
+            }
+            s = c;
+          }
+        }
+        bitOut.write(table.indexOf(s), bitLength);
+        bitOut.write(endCode, bitLength);
+        bitOut.flush();
+        return byteOut.toByteArray();
+      };
+      const lzwTable = function() {
+        const _map = {};
+        let _size = 0;
+        const _this2 = {};
+        _this2.add = function(key2) {
+          if (_this2.contains(key2)) {
+            throw "dup key:" + key2;
+          }
+          _map[key2] = _size;
+          _size += 1;
+        };
+        _this2.size = function() {
+          return _size;
+        };
+        _this2.indexOf = function(key2) {
+          return _map[key2];
+        };
+        _this2.contains = function(key2) {
+          return typeof _map[key2] != "undefined";
+        };
+        return _this2;
+      };
+      return _this;
+    };
+    createDataURL = function(width, height, getPixel) {
+      const gif = gifImage(width, height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          gif.setPixel(x, y, getPixel(x, y));
+        }
       }
-    }
-    bitOut.write(table.indexOf(s), bitLength);
-    bitOut.write(endCode, bitLength);
-    bitOut.flush();
-    return byteOut.toByteArray();
-  };
-  const lzwTable = function() {
-    const _map = {};
-    let _size = 0;
-    const _this2 = {};
-    _this2.add = function(key2) {
-      if (_this2.contains(key2)) {
-        throw "dup key:" + key2;
+      const b = byteArrayOutputStream();
+      gif.write(b);
+      const base64 = base64EncodeOutputStream();
+      const bytes = b.toByteArray();
+      for (let i2 = 0; i2 < bytes.length; i2 += 1) {
+        base64.writeByte(bytes[i2]);
       }
-      _map[key2] = _size;
-      _size += 1;
+      base64.flush();
+      return "data:image/gif;base64," + base64;
     };
-    _this2.size = function() {
-      return _size;
-    };
-    _this2.indexOf = function(key2) {
-      return _map[key2];
-    };
-    _this2.contains = function(key2) {
-      return typeof _map[key2] != "undefined";
-    };
-    return _this2;
-  };
-  return _this;
-};
-var createDataURL = function(width, height, getPixel) {
-  const gif = gifImage(width, height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      gif.setPixel(x, y, getPixel(x, y));
-    }
+    qrcode_default = qrcode;
+    stringToBytes = qrcode.stringToBytes;
   }
-  const b = byteArrayOutputStream();
-  gif.write(b);
-  const base64 = base64EncodeOutputStream();
-  const bytes = b.toByteArray();
-  for (let i2 = 0; i2 < bytes.length; i2 += 1) {
-    base64.writeByte(bytes[i2]);
-  }
-  base64.flush();
-  return "data:image/gif;base64," + base64;
-};
-var qrcode_default = qrcode;
-var stringToBytes = qrcode.stringToBytes;
+});
 
 // js/qr.js
-init_util();
 function qrSVG(text) {
   const q = qrcode_default(0, "M");
   q.addData(text, "Byte");
@@ -2730,18 +2589,6 @@ function qrSVG(text) {
 function showQR(title, text, hint = "", buttons) {
   return sheet({ title, body: `<div class="qr-box">${qrSVG(text)}</div>${hint ? `<div class="hint">${hint}</div>` : ""}`, buttons });
 }
-var libP2 = null;
-var lib2 = () => libP2 || (libP2 = new Promise((res, rej) => {
-  if (window.jsQR) return res(window.jsQR);
-  const s = document.createElement("script");
-  s.src = "vendor/qr/jsQR.js";
-  s.onload = () => res(window.jsQR);
-  s.onerror = (e) => {
-    libP2 = null;
-    rej(e);
-  };
-  document.head.append(s);
-}));
 function scanQR(title = "QR-Code scannen", match = () => true) {
   return new Promise(async (resolve) => {
     let stream = null, done = false, raf = 0;
@@ -2790,9 +2637,470 @@ function scanQR(title = "QR-Code scannen", match = () => true) {
     }
   });
 }
+var libP2, lib2;
+var init_qr = __esm({
+  "js/qr.js"() {
+    init_qrcode();
+    init_util();
+    libP2 = null;
+    lib2 = () => libP2 || (libP2 = new Promise((res, rej) => {
+      if (window.jsQR) return res(window.jsQR);
+      const s = document.createElement("script");
+      s.src = "vendor/qr/jsQR.js";
+      s.onload = () => res(window.jsQR);
+      s.onerror = (e) => {
+        libP2 = null;
+        rej(e);
+      };
+      document.head.append(s);
+    }));
+  }
+});
 
 // js/sync.js
-var SQL = `-- Lagekarte: einmalig im Supabase SQL Editor ausführen
+function cyrb(str) {
+  let h1 = 3735928559, h2 = 1103547991;
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const c = str.charCodeAt(i2);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+async function lib3() {
+  var _a3;
+  if ((_a3 = window.supabase) == null ? void 0 : _a3.createClient) return window.supabase;
+  await new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = window.__lkLegacy ? "vendor/supabase/supabase.legacy.js" : "vendor/supabase/supabase.js";
+    s.onload = res;
+    s.onerror = rej;
+    document.head.append(s);
+  });
+  return window.supabase;
+}
+function sbError(err) {
+  const m = String((err == null ? void 0 : err.message) || err || "");
+  if (/anonymous sign-ins are disabled/i.test(m)) return "Anonyme Anmeldungen sind in Supabase aus (Authentication › Sign In / Providers › „Allow anonymous sign-ins“ einschalten und speichern).";
+  if (/invalid api key|no api key|apikey|jwt|401/i.test(m)) return "Der Key passt nicht – bitte den „publishable“ Key (sb_publishable_…) neu kopieren.";
+  if (/load failed|failed to fetch|networkerror|network request failed|content security/i.test(m) || !m)
+    return navigator.onLine === false ? "Keine Internetverbindung." : "Supabase nicht erreichbar – bitte die Project URL prüfen (Form https://xxxx.supabase.co).";
+  if (/permissions to (read|write)|unauthorized/i.test(m)) return "Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Einstellungen › Supabase-Verbindung einrichten).";
+  if (/rate limit|too many/i.test(m)) return "Zu viele Anmeldungen in kurzer Zeit – bitte in einer Stunde erneut versuchen.";
+  return m;
+}
+function normUrl(v) {
+  var _a3, _b2, _c;
+  v = String(v || "").trim();
+  const ref = ((_a3 = v.match(/dashboard\/project\/([a-z0-9]{15,30})/i)) == null ? void 0 : _a3[1]) || ((_b2 = v.match(/^https?:\/\/([a-z0-9]{15,30})\.supabase\.co/i)) == null ? void 0 : _b2[1]) || ((_c = v.match(/^([a-z0-9]{15,30})$/i)) == null ? void 0 : _c[1]);
+  return ref ? `https://${ref.toLowerCase()}.supabase.co` : null;
+}
+function parseSetup(text) {
+  const m = String(text || "").match(/[#&?]sb=([^&\s]+)/);
+  if (!m) return null;
+  try {
+    const [u, key2] = atob(decodeURIComponent(m[1])).split("|");
+    const url = normUrl(u);
+    return url && key2 ? { url, key: key2 } : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function api() {
+  await lib3();
+  const cfg2 = prefs.sb.url + "|" + prefs.sb.key;
+  if (!shared || shared._cfg !== cfg2) {
+    shared = window.supabase.createClient(prefs.sb.url, prefs.sb.key, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: "lk-auth" },
+      realtime: { params: { eventsPerSecond: 10 } }
+    });
+    shared._cfg = cfg2;
+    authP = null;
+  }
+  if (!authP) authP = (async () => {
+    var _a3;
+    let s = (_a3 = (await shared.auth.getSession()).data) == null ? void 0 : _a3.session;
+    if (!s) {
+      const r = await shared.auth.signInAnonymously();
+      if (r.error) throw r.error;
+      s = r.data.session;
+    }
+    try {
+      await shared.realtime.setAuth(s.access_token);
+    } catch (e) {
+    }
+    shared.auth.onAuthStateChange((_e, ss) => {
+      if (ss) try {
+        shared.realtime.setAuth(ss.access_token);
+      } catch (e) {
+      }
+    });
+    return s.user.id;
+  })().catch((e) => {
+    authP = null;
+    throw e;
+  });
+  shared._uid = await authP;
+  return shared;
+}
+function dropChannel(c) {
+  var _a3;
+  if (!c) return;
+  try {
+    c.unsubscribe().catch(() => {
+    });
+  } catch (e) {
+  }
+  try {
+    c.teardown();
+  } catch (e) {
+  }
+  try {
+    if ((_a3 = shared == null ? void 0 : shared.realtime) == null ? void 0 : _a3.channels) shared.realtime.channels = shared.realtime.channels.filter((x) => x !== c);
+  } catch (e) {
+  }
+}
+function newRoom() {
+  const a = "abcdefghjkmnpqrstuvwxyz23456789", b = crypto.getRandomValues(new Uint8Array(24));
+  return [...b].map((x) => a[x % a.length]).join("").replace(/(.{6})(?=.)/g, "$1-");
+}
+function items(e) {
+  const m = /* @__PURE__ */ new Map();
+  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs } });
+  for (const j of e.jobs || []) m.set("j:" + j.id, { kind: "job", data: j });
+  for (const f of e.forces || []) m.set("k:" + f.id, { kind: "force", data: f });
+  for (const s of e.sections || []) m.set("s:" + s.id, { kind: "section", data: s });
+  if (e.el && Object.keys(e.el).length) m.set("el", { kind: "el", data: e.el });
+  if (e.weather) m.set("wx", { kind: "wx", data: e.weather });
+  for (const o of e.map.objects) m.set("o:" + o.id, { kind: "obj", data: o });
+  for (const l of e.log) m.set("l:" + l.id, { kind: "log", data: l });
+  for (const f of e.floors) m.set("f:" + f.id, { kind: "floor", data: f });
+  if (e.map.image) m.set("img", { kind: "img", data: e.map.image });
+  for (const [fid, bg] of Object.entries(e.floorBg || {})) m.set("fb:" + fid, { kind: "fbg", data: bg });
+  return m;
+}
+function put(arr, id, r) {
+  const i2 = arr.findIndex((x) => x.id === id);
+  if (r.deleted) {
+    if (i2 >= 0) arr.splice(i2, 1);
+  } else if (i2 >= 0) arr[i2] = r.data;
+  else arr.push(r.data);
+}
+function applyRow(e, r) {
+  const c = r.id.indexOf(":"), p = c < 0 ? r.id : r.id.slice(0, c), id = c < 0 ? null : r.id.slice(c + 1);
+  if (p === "meta" && !r.deleted) {
+    const d = r.data;
+    Object.assign(e, { title: d.title, ort: d.ort, stichwort: d.stichwort, created: d.created });
+    e.map.base = d.base || e.map.base;
+    e._order = d.floors;
+    if (d.north != null) e.north = d.north;
+    if (d.objPlan !== void 0) e.objPlan = d.objPlan;
+    if (d.level) e.level = d.level;
+    if (d.ziel) e.ziel = d.ziel;
+    if (d.afs) e.afs = true;
+  } else if (p === "o") put(e.map.objects, id, r);
+  else if (p === "l") put(e.log, id, r);
+  else if (p === "f") put(e.floors, id, r);
+  else if (p === "k") put(e.forces || (e.forces = []), id, r);
+  else if (p === "j") put(e.jobs || (e.jobs = []), id, r);
+  else if (p === "s") put(e.sections || (e.sections = []), id, r);
+  else if (p === "el") e.el = r.deleted ? {} : r.data;
+  else if (p === "wx") {
+    if (r.deleted) delete e.weather;
+    else {
+      e.weather = r.data;
+      logWeather(e, r.data);
+    }
+  } else if (p === "fb") {
+    e.floorBg || (e.floorBg = {});
+    if (r.deleted) delete e.floorBg[id];
+    else e.floorBg[id] = r.data;
+  } else if (p === "img") {
+    if (r.deleted) delete e.map.image;
+    else e.map.image = r.data;
+  }
+}
+function finish(e) {
+  const o = e._order;
+  delete e._order;
+  if (o) e.floors.sort((a, b) => (o.indexOf(a.id) + 1 || 999) - (o.indexOf(b.id) + 1 || 999));
+  if (!e.floors.length) e.floors.push(blankFloor("EG"));
+}
+async function connect(e) {
+  var _a3;
+  disconnect();
+  if (!((_a3 = e == null ? void 0 : e.sync) == null ? void 0 : _a3.room) || !e.sync.unit || !configured()) return setState("off");
+  eid = e.id;
+  room = e.sync.room;
+  unit = e.sync.unit;
+  hashes = loadHashes(eid);
+  setState("busy");
+  try {
+    sb = await api();
+  } catch (err) {
+    return setState("err", sbError(err));
+  }
+  if (eid !== e.id) return;
+  chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
+  chan.on("broadcast", { event: "rows" }, ({ payload }) => receiveSealed(payload.rows));
+  chan.on("presence", { event: "sync" }, () => {
+    peers = Object.keys(chan.presenceState()).length;
+    badge();
+  });
+  const ch = chan;
+  let first = true;
+  chan.subscribe((st2) => {
+    if (st2 !== "SUBSCRIBED" || ch !== chan) return;
+    chan.track({ t: Date.now() }).catch(() => {
+    });
+    if (first) first = false;
+    else catchUp();
+  });
+  await pull();
+  await push();
+}
+async function catchUp() {
+  if (!sb || !S.e || S.e.id !== eid || checking) return;
+  checking = true;
+  try {
+    const { data, error } = await sb.from("lk_items").select("id,u").eq("room", room);
+    if (error || !data) return;
+    const ids = data.filter((r) => !hashes[r.id] || hashes[r.id][1] !== r.u).map((r) => r.id);
+    for (let i2 = 0; i2 < ids.length; i2 += 80) await pull(ids.slice(i2, i2 + 80));
+    await push();
+  } finally {
+    checking = false;
+  }
+}
+function disconnect() {
+  clearTimeout(timer);
+  clearTimeout(retry);
+  dropChannel(chan);
+  sb = chan = room = unit = eid = null;
+  peers = 0;
+  setState("off");
+}
+async function pull(ids) {
+  if (!sb) return;
+  let q = sb.from("lk_items").select("id,kind,data,u,deleted").eq("room", room);
+  if (ids) q = q.in("id", ids);
+  const { data, error } = await q;
+  if (error) {
+    setState("err", error.message);
+    scheduleRetry();
+    return;
+  }
+  await receiveSealed(data, true);
+}
+async function receiveSealed(rows, fromDb = false) {
+  const { rows: plain, bad } = await openRows(rows);
+  if (bad) setState("err", "Daten nicht lesbar – Schlüssel der Einheit passt nicht");
+  receive(plain, fromDb);
+}
+function receive(rows, fromDb = false) {
+  if (!S.e || S.e.id !== eid || !(rows == null ? void 0 : rows.length)) return;
+  const refs = [];
+  let changed2 = false;
+  const applied = [];
+  for (const r of rows) {
+    if (r.ref && !fromDb) {
+      if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id);
+      continue;
+    }
+    const k = hashes[r.id];
+    if (k && (fromDb ? k[1] === r.u : k[1] >= r.u)) continue;
+    applyRow(S.e, r);
+    applied.push(r);
+    hashes[r.id] = [r.deleted ? "x" : H(r.data), r.u];
+    changed2 = true;
+  }
+  if (applied.length) {
+    const rebase = (list) => list.slice(-30).map((str) => {
+      const x = JSON.parse(str);
+      for (const r of applied) applyRow(x, r);
+      finish(x);
+      return JSON.stringify(x);
+    });
+    S.undo = rebase(S.undo);
+    S.redo = rebase(S.redo);
+  }
+  if (refs.length) pull(refs);
+  if (!changed2) return;
+  finish(S.e);
+  saveHashes();
+  saveEinsatz(S.e);
+  emit();
+}
+function schedule() {
+  if (!sb) return;
+  clearTimeout(timer);
+  timer = setTimeout(push, 500);
+  setState("busy");
+}
+async function push() {
+  if (!sb || !S.e || S.e.id !== eid) return;
+  const its = items(S.e), rows = [], now = Date.now();
+  for (const [k, v] of its) {
+    const h = H(v.data);
+    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _h: h });
+  }
+  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== "x") rows.push({ unit, room, id: k, kind: "del", data: null, u: now, deleted: true, _h: "x" });
+  if (!rows.length) return setState("ok");
+  let sealed;
+  try {
+    sealed = await Promise.all(rows.map(async ({ _h, ...r }) => ({ ...r, data: await seal(r.data) })));
+  } catch (err) {
+    setState("err", err.message);
+    return;
+  }
+  const { error } = await sb.from("lk_items").upsert(sealed);
+  if (error) {
+    setState(navigator.onLine === false ? "offline" : "err", error.message);
+    scheduleRetry();
+    return;
+  }
+  for (const r of rows) hashes[r.id] = [r._h, r.u];
+  saveHashes();
+  const live = sealed.map(({ room: _r, unit: _u, ...r }) => JSON.stringify(r.data || "").length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r);
+  for (let i2 = 0; i2 < live.length; i2 += 20) chan == null ? void 0 : chan.send({ type: "broadcast", event: "rows", payload: { rows: live.slice(i2, i2 + 20) } }).catch(() => {
+  });
+  setState("ok");
+}
+function scheduleRetry() {
+  clearTimeout(retry);
+  retry = setTimeout(() => {
+    pull().then(push);
+  }, 15e3);
+}
+function setState(s, msg = "") {
+  state = s;
+  stateMsg = msg;
+  badge();
+}
+function badge() {
+  const b = $("#syncBadge");
+  if (!b) return;
+  b.hidden = state === "off";
+  b.dataset.state = state;
+  b.innerHTML = `<span class="sdot"></span>${peers > 1 ? peers : ""}`;
+  b.title = { ok: "Synchronisiert", busy: "Wird übertragen…", err: "Fehler: " + stateMsg, offline: "Offline – wird nachgeholt" }[state] || "";
+}
+function setupDlg(after) {
+  var _a3, _b2;
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `
+    <div class="hint">Einmalig, nur auf dem ersten Tablet – alle weiteren bekommen die Verbindung mit dem Einladungslink.<br>
+      1. Supabase-Projekt anlegen (Region Frankfurt).<br>
+      2. <b>Authentication › Sign In / Providers</b>: „Allow anonymous sign-ins“ einschalten.<br>
+      3. <b>Realtime › Settings</b>: „Allow public access“ ausschalten.<br>
+      4. Das SQL unten im <b>SQL Editor</b> ausführen.<br>
+      5. Unter <b>Project Settings › API</b> Project URL und „anon“/„publishable“ Key hier eintragen.</div>
+    <label>Project URL<input class="input" name="url" placeholder="https://xxxx.supabase.co" value="${esc(((_a3 = prefs.sb) == null ? void 0 : _a3.url) || "")}" autocomplete="off"></label>
+    <label>Anon / Publishable Key<input class="input" name="key" placeholder="eyJ… oder sb_publishable_…" value="${esc(((_b2 = prefs.sb) == null ? void 0 : _b2.key) || "")}" autocomplete="off"></label>
+    <label>Tabelle anlegen (einmalig im SQL Editor ausführen)<textarea class="input mono" rows="7" readonly>${esc(SQL)}</textarea></label>
+    <button type="button" class="btn" data-copy>SQL kopieren</button>`;
+  body.insertAdjacentHTML("afterbegin", `<div class="row qr-row"><button type="button" class="btn primary" data-scan>📷 Zugangsdaten per QR-Code übernehmen</button><button type="button" class="btn" data-show>QR-Code zeigen</button></div>
+    <div class="hint">Hat ein anderes Gerät die Zugangsdaten schon, dort „QR-Code zeigen“ antippen und hier scannen – kein Abtippen nötig.</div>`);
+  body.querySelector("[data-scan]").onclick = async () => {
+    const t = await scanQR("Zugangsdaten scannen", (x) => !!parseSetup(x));
+    const d = parseSetup(t);
+    if (!d) return;
+    body.querySelector("[name=url]").value = d.url;
+    body.querySelector("[name=key]").value = d.key;
+    toast("Zugangsdaten übernommen – jetzt „Speichern“");
+  };
+  body.querySelector("[data-show]").onclick = () => {
+    const url = normUrl(body.querySelector("[name=url]").value), key2 = body.querySelector("[name=key]").value.trim().replace(/\s+/g, "");
+    if (!url || key2.length < 20 || /^sb_secret_/.test(key2)) return toast("Erst Project URL und publishable Key eintragen", 4e3);
+    showQR("Zugangsdaten", setupLink(url, key2), "Auf dem anderen Gerät unter „Einheit einrichten“ → „Zugangsdaten per QR-Code übernehmen“ scannen. Enthält nur Project URL und publishable Key, keinen Zugang zu Einsatzdaten.");
+  };
+  body.querySelector("[data-copy]").onclick = () => {
+    var _a4;
+    return (_a4 = navigator.clipboard) == null ? void 0 : _a4.writeText(SQL).then(() => toast("SQL kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
+  };
+  sheet({
+    title: "Supabase verbinden",
+    body,
+    wide: true,
+    buttons: [
+      { label: "Abbrechen" },
+      { label: "Speichern", cls: "primary", onClick: () => {
+        const f = new FormData(body), url = normUrl(f.get("url")), key2 = f.get("key").trim().replace(/\s+/g, "");
+        if (!url) {
+          toast("Project URL nicht erkannt – Form https://xxxx.supabase.co (Project Settings › Data API)", 6e3);
+          return false;
+        }
+        if (/^sb_secret_/.test(key2)) {
+          toast("Das ist der geheime Key – bitte den „publishable“ Key (sb_publishable_…) verwenden", 6e3);
+          return false;
+        }
+        if (key2.length < 20) {
+          toast("Key zu kurz – bitte vollständig kopieren", 4e3);
+          return false;
+        }
+        prefs.sb = { url, key: key2 };
+        savePrefs();
+        toast("Supabase gespeichert");
+        after == null ? void 0 : after();
+      } }
+    ]
+  });
+}
+async function join(code, unitId3, openFn) {
+  var _a3;
+  const { listEinsaetze: listEinsaetze2, loadEinsatz: loadEinsatz2 } = await Promise.resolve().then(() => (init_state(), state_exports));
+  for (const x of listEinsaetze2()) {
+    const ex = loadEinsatz2(x.id);
+    if (((_a3 = ex == null ? void 0 : ex.sync) == null ? void 0 : _a3.room) === code) return openFn(ex.id);
+  }
+  let c;
+  try {
+    c = await api();
+  } catch (err) {
+    return toast("Anmeldung fehlgeschlagen: " + sbError(err), 7e3);
+  }
+  const { data, error } = await c.from("lk_items").select("id,kind,data,u,deleted").eq("room", code);
+  if (error) return toast("Fehler: " + error.message, 5e3);
+  if (!data.length) return toast("Einsatz noch nicht verfügbar – bitte gleich erneut versuchen", 4e3);
+  const { rows: plain, bad } = await openRows(data);
+  if (bad || !plain.length) return toast("Einsatzdaten nicht lesbar – bitte über einen aktuellen Einladungslink neu beitreten", 6e3);
+  const e = {
+    v: 1,
+    id: uid(),
+    title: "Einsatz",
+    ort: "",
+    stichwort: "",
+    created: Date.now(),
+    updated: Date.now(),
+    map: { center: null, zoom: null, base: "hybrid", objects: [] },
+    log: [],
+    floors: [],
+    sync: { room: code, unit: unitId3 }
+  };
+  const hs = {};
+  for (const r of plain) {
+    applyRow(e, r);
+    hs[r.id] = [r.deleted ? "x" : H(r.data), r.u];
+  }
+  finish(e);
+  saveEinsatz(e);
+  localStorage.setItem("lk:sync:" + e.id, JSON.stringify(hs));
+  openFn(e.id);
+}
+var SQL, BROADCAST_MAX, sb, chan, room, unit, eid, hashes, timer, retry, peers, state, H, loadHashes, saveHashes, configured, shared, authP, setupLink, checking, stateMsg;
+var init_sync = __esm({
+  "js/sync.js"() {
+    init_afspdf();
+    init_config();
+    init_state();
+    init_util();
+    init_e2e();
+    init_qr();
+    SQL = `-- Lagekarte: einmalig im Supabase SQL Editor ausführen
 -- Geräte melden sich anonym an; Zugriff nur für freigegebene Geräte einer Einheit.
 create table if not exists public.lk_units (
   id text primary key, name text not null,
@@ -3400,527 +3708,51 @@ create policy "lk plans file edit" on storage.objects for update to authenticate
 drop policy if exists "lk plans file del" on storage.objects;
 create policy "lk plans file del" on storage.objects for delete to authenticated
   using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));`;
-var BROADCAST_MAX = 12e4;
-var sb = null;
-var chan = null;
-var room = null;
-var unit = null;
-var eid = null;
-var hashes = {};
-var timer = null;
-var retry = null;
-var peers = 0;
-var state = "off";
-function cyrb(str) {
-  let h1 = 3735928559, h2 = 1103547991;
-  for (let i2 = 0; i2 < str.length; i2++) {
-    const c = str.charCodeAt(i2);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
-}
-var H = (d) => cyrb(JSON.stringify(d));
-var loadHashes = (id) => {
-  try {
-    return JSON.parse(localStorage.getItem("lk:sync:" + id)) || {};
-  } catch (e) {
-    return {};
-  }
-};
-var saveHashes = () => {
-  if (eid) localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
-};
-var configured = () => {
-  if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
-  return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
-};
-async function lib3() {
-  var _a3;
-  if ((_a3 = window.supabase) == null ? void 0 : _a3.createClient) return window.supabase;
-  await new Promise((res, rej) => {
-    const s = document.createElement("script");
-    s.src = window.__lkLegacy ? "vendor/supabase/supabase.legacy.js" : "vendor/supabase/supabase.js";
-    s.onload = res;
-    s.onerror = rej;
-    document.head.append(s);
-  });
-  return window.supabase;
-}
-var shared = null;
-var authP = null;
-function sbError(err) {
-  const m = String((err == null ? void 0 : err.message) || err || "");
-  if (/anonymous sign-ins are disabled/i.test(m)) return "Anonyme Anmeldungen sind in Supabase aus (Authentication › Sign In / Providers › „Allow anonymous sign-ins“ einschalten und speichern).";
-  if (/invalid api key|no api key|apikey|jwt|401/i.test(m)) return "Der Key passt nicht – bitte den „publishable“ Key (sb_publishable_…) neu kopieren.";
-  if (/load failed|failed to fetch|networkerror|network request failed|content security/i.test(m) || !m)
-    return navigator.onLine === false ? "Keine Internetverbindung." : "Supabase nicht erreichbar – bitte die Project URL prüfen (Form https://xxxx.supabase.co).";
-  if (/permissions to (read|write)|unauthorized/i.test(m)) return "Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Einstellungen › Supabase-Verbindung einrichten).";
-  if (/rate limit|too many/i.test(m)) return "Zu viele Anmeldungen in kurzer Zeit – bitte in einer Stunde erneut versuchen.";
-  return m;
-}
-function normUrl(v) {
-  var _a3, _b2, _c;
-  v = String(v || "").trim();
-  const ref = ((_a3 = v.match(/dashboard\/project\/([a-z0-9]{15,30})/i)) == null ? void 0 : _a3[1]) || ((_b2 = v.match(/^https?:\/\/([a-z0-9]{15,30})\.supabase\.co/i)) == null ? void 0 : _b2[1]) || ((_c = v.match(/^([a-z0-9]{15,30})$/i)) == null ? void 0 : _c[1]);
-  return ref ? `https://${ref.toLowerCase()}.supabase.co` : null;
-}
-var setupLink = (url, key2) => `${location.origin + location.pathname}#sb=${encodeURIComponent(btoa(url + "|" + key2))}`;
-function parseSetup(text) {
-  const m = String(text || "").match(/[#&?]sb=([^&\s]+)/);
-  if (!m) return null;
-  try {
-    const [u, key2] = atob(decodeURIComponent(m[1])).split("|");
-    const url = normUrl(u);
-    return url && key2 ? { url, key: key2 } : null;
-  } catch (e) {
-    return null;
-  }
-}
-async function api() {
-  await lib3();
-  const cfg2 = prefs.sb.url + "|" + prefs.sb.key;
-  if (!shared || shared._cfg !== cfg2) {
-    shared = window.supabase.createClient(prefs.sb.url, prefs.sb.key, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: "lk-auth" },
-      realtime: { params: { eventsPerSecond: 10 } }
-    });
-    shared._cfg = cfg2;
-    authP = null;
-  }
-  if (!authP) authP = (async () => {
-    var _a3;
-    let s = (_a3 = (await shared.auth.getSession()).data) == null ? void 0 : _a3.session;
-    if (!s) {
-      const r = await shared.auth.signInAnonymously();
-      if (r.error) throw r.error;
-      s = r.data.session;
-    }
-    try {
-      await shared.realtime.setAuth(s.access_token);
-    } catch (e) {
-    }
-    shared.auth.onAuthStateChange((_e, ss) => {
-      if (ss) try {
-        shared.realtime.setAuth(ss.access_token);
+    BROADCAST_MAX = 12e4;
+    sb = null;
+    chan = null;
+    room = null;
+    unit = null;
+    eid = null;
+    hashes = {};
+    timer = null;
+    retry = null;
+    peers = 0;
+    state = "off";
+    H = (d) => cyrb(JSON.stringify(d));
+    loadHashes = (id) => {
+      try {
+        return JSON.parse(localStorage.getItem("lk:sync:" + id)) || {};
       } catch (e) {
+        return {};
       }
-    });
-    return s.user.id;
-  })().catch((e) => {
+    };
+    saveHashes = () => {
+      if (eid) localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
+    };
+    configured = () => {
+      if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
+      return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+    };
+    shared = null;
     authP = null;
-    throw e;
-  });
-  shared._uid = await authP;
-  return shared;
-}
-function dropChannel(c) {
-  var _a3;
-  if (!c) return;
-  try {
-    c.unsubscribe().catch(() => {
-    });
-  } catch (e) {
-  }
-  try {
-    c.teardown();
-  } catch (e) {
-  }
-  try {
-    if ((_a3 = shared == null ? void 0 : shared.realtime) == null ? void 0 : _a3.channels) shared.realtime.channels = shared.realtime.channels.filter((x) => x !== c);
-  } catch (e) {
-  }
-}
-function newRoom() {
-  const a = "abcdefghjkmnpqrstuvwxyz23456789", b = crypto.getRandomValues(new Uint8Array(24));
-  return [...b].map((x) => a[x % a.length]).join("").replace(/(.{6})(?=.)/g, "$1-");
-}
-function items(e) {
-  const m = /* @__PURE__ */ new Map();
-  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs } });
-  for (const j of e.jobs || []) m.set("j:" + j.id, { kind: "job", data: j });
-  for (const f of e.forces || []) m.set("k:" + f.id, { kind: "force", data: f });
-  for (const s of e.sections || []) m.set("s:" + s.id, { kind: "section", data: s });
-  if (e.el && Object.keys(e.el).length) m.set("el", { kind: "el", data: e.el });
-  if (e.weather) m.set("wx", { kind: "wx", data: e.weather });
-  for (const o of e.map.objects) m.set("o:" + o.id, { kind: "obj", data: o });
-  for (const l of e.log) m.set("l:" + l.id, { kind: "log", data: l });
-  for (const f of e.floors) m.set("f:" + f.id, { kind: "floor", data: f });
-  if (e.map.image) m.set("img", { kind: "img", data: e.map.image });
-  for (const [fid, bg] of Object.entries(e.floorBg || {})) m.set("fb:" + fid, { kind: "fbg", data: bg });
-  return m;
-}
-function put(arr, id, r) {
-  const i2 = arr.findIndex((x) => x.id === id);
-  if (r.deleted) {
-    if (i2 >= 0) arr.splice(i2, 1);
-  } else if (i2 >= 0) arr[i2] = r.data;
-  else arr.push(r.data);
-}
-function applyRow(e, r) {
-  const c = r.id.indexOf(":"), p = c < 0 ? r.id : r.id.slice(0, c), id = c < 0 ? null : r.id.slice(c + 1);
-  if (p === "meta" && !r.deleted) {
-    const d = r.data;
-    Object.assign(e, { title: d.title, ort: d.ort, stichwort: d.stichwort, created: d.created });
-    e.map.base = d.base || e.map.base;
-    e._order = d.floors;
-    if (d.north != null) e.north = d.north;
-    if (d.objPlan !== void 0) e.objPlan = d.objPlan;
-    if (d.level) e.level = d.level;
-    if (d.ziel) e.ziel = d.ziel;
-    if (d.afs) e.afs = true;
-  } else if (p === "o") put(e.map.objects, id, r);
-  else if (p === "l") put(e.log, id, r);
-  else if (p === "f") put(e.floors, id, r);
-  else if (p === "k") put(e.forces || (e.forces = []), id, r);
-  else if (p === "j") put(e.jobs || (e.jobs = []), id, r);
-  else if (p === "s") put(e.sections || (e.sections = []), id, r);
-  else if (p === "el") e.el = r.deleted ? {} : r.data;
-  else if (p === "wx") {
-    if (r.deleted) delete e.weather;
-    else {
-      e.weather = r.data;
-      logWeather(e, r.data);
-    }
-  } else if (p === "fb") {
-    e.floorBg || (e.floorBg = {});
-    if (r.deleted) delete e.floorBg[id];
-    else e.floorBg[id] = r.data;
-  } else if (p === "img") {
-    if (r.deleted) delete e.map.image;
-    else e.map.image = r.data;
-  }
-}
-function finish(e) {
-  const o = e._order;
-  delete e._order;
-  if (o) e.floors.sort((a, b) => (o.indexOf(a.id) + 1 || 999) - (o.indexOf(b.id) + 1 || 999));
-  if (!e.floors.length) e.floors.push(blankFloor("EG"));
-}
-async function connect(e) {
-  var _a3;
-  disconnect();
-  if (!((_a3 = e == null ? void 0 : e.sync) == null ? void 0 : _a3.room) || !e.sync.unit || !configured()) return setState("off");
-  eid = e.id;
-  room = e.sync.room;
-  unit = e.sync.unit;
-  hashes = loadHashes(eid);
-  setState("busy");
-  try {
-    sb = await api();
-  } catch (err) {
-    return setState("err", sbError(err));
-  }
-  if (eid !== e.id) return;
-  chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
-  chan.on("broadcast", { event: "rows" }, ({ payload }) => receiveSealed(payload.rows));
-  chan.on("presence", { event: "sync" }, () => {
-    peers = Object.keys(chan.presenceState()).length;
-    badge();
-  });
-  const ch = chan;
-  let first = true;
-  chan.subscribe((st2) => {
-    if (st2 !== "SUBSCRIBED" || ch !== chan) return;
-    chan.track({ t: Date.now() }).catch(() => {
-    });
-    if (first) first = false;
-    else catchUp();
-  });
-  await pull();
-  await push();
-}
-var checking = false;
-async function catchUp() {
-  if (!sb || !S.e || S.e.id !== eid || checking) return;
-  checking = true;
-  try {
-    const { data, error } = await sb.from("lk_items").select("id,u").eq("room", room);
-    if (error || !data) return;
-    const ids = data.filter((r) => !hashes[r.id] || hashes[r.id][1] !== r.u).map((r) => r.id);
-    for (let i2 = 0; i2 < ids.length; i2 += 80) await pull(ids.slice(i2, i2 + 80));
-    await push();
-  } finally {
+    setupLink = (url, key2) => `${location.origin + location.pathname}#sb=${encodeURIComponent(btoa(url + "|" + key2))}`;
     checking = false;
-  }
-}
-setInterval(() => {
-  if (document.visibilityState === "visible") catchUp();
-}, 3e4);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") catchUp();
-});
-function disconnect() {
-  clearTimeout(timer);
-  clearTimeout(retry);
-  dropChannel(chan);
-  sb = chan = room = unit = eid = null;
-  peers = 0;
-  setState("off");
-}
-async function pull(ids) {
-  if (!sb) return;
-  let q = sb.from("lk_items").select("id,kind,data,u,deleted").eq("room", room);
-  if (ids) q = q.in("id", ids);
-  const { data, error } = await q;
-  if (error) {
-    setState("err", error.message);
-    scheduleRetry();
-    return;
-  }
-  await receiveSealed(data, true);
-}
-async function receiveSealed(rows, fromDb = false) {
-  const { rows: plain, bad } = await openRows(rows);
-  if (bad) setState("err", "Daten nicht lesbar – Schlüssel der Einheit passt nicht");
-  receive(plain, fromDb);
-}
-function receive(rows, fromDb = false) {
-  if (!S.e || S.e.id !== eid || !(rows == null ? void 0 : rows.length)) return;
-  const refs = [];
-  let changed2 = false;
-  const applied = [];
-  for (const r of rows) {
-    if (r.ref && !fromDb) {
-      if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id);
-      continue;
-    }
-    const k = hashes[r.id];
-    if (k && (fromDb ? k[1] === r.u : k[1] >= r.u)) continue;
-    applyRow(S.e, r);
-    applied.push(r);
-    hashes[r.id] = [r.deleted ? "x" : H(r.data), r.u];
-    changed2 = true;
-  }
-  if (applied.length) {
-    const rebase = (list) => list.slice(-30).map((str) => {
-      const x = JSON.parse(str);
-      for (const r of applied) applyRow(x, r);
-      finish(x);
-      return JSON.stringify(x);
+    setInterval(() => {
+      if (document.visibilityState === "visible") catchUp();
+    }, 3e4);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") catchUp();
     });
-    S.undo = rebase(S.undo);
-    S.redo = rebase(S.redo);
+    window.addEventListener("online", () => {
+      if (sb) catchUp();
+    });
+    hooks.afterPersist = schedule;
+    stateMsg = "";
   }
-  if (refs.length) pull(refs);
-  if (!changed2) return;
-  finish(S.e);
-  saveHashes();
-  saveEinsatz(S.e);
-  emit();
-}
-function schedule() {
-  if (!sb) return;
-  clearTimeout(timer);
-  timer = setTimeout(push, 500);
-  setState("busy");
-}
-async function push() {
-  if (!sb || !S.e || S.e.id !== eid) return;
-  const its = items(S.e), rows = [], now = Date.now();
-  for (const [k, v] of its) {
-    const h = H(v.data);
-    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _h: h });
-  }
-  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== "x") rows.push({ unit, room, id: k, kind: "del", data: null, u: now, deleted: true, _h: "x" });
-  if (!rows.length) return setState("ok");
-  let sealed;
-  try {
-    sealed = await Promise.all(rows.map(async ({ _h, ...r }) => ({ ...r, data: await seal(r.data) })));
-  } catch (err) {
-    setState("err", err.message);
-    return;
-  }
-  const { error } = await sb.from("lk_items").upsert(sealed);
-  if (error) {
-    setState(navigator.onLine === false ? "offline" : "err", error.message);
-    scheduleRetry();
-    return;
-  }
-  for (const r of rows) hashes[r.id] = [r._h, r.u];
-  saveHashes();
-  const live = sealed.map(({ room: _r, unit: _u, ...r }) => JSON.stringify(r.data || "").length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r);
-  for (let i2 = 0; i2 < live.length; i2 += 20) chan == null ? void 0 : chan.send({ type: "broadcast", event: "rows", payload: { rows: live.slice(i2, i2 + 20) } }).catch(() => {
-  });
-  setState("ok");
-}
-function scheduleRetry() {
-  clearTimeout(retry);
-  retry = setTimeout(() => {
-    pull().then(push);
-  }, 15e3);
-}
-window.addEventListener("online", () => {
-  if (sb) catchUp();
 });
-hooks.afterPersist = schedule;
-var stateMsg = "";
-function setState(s, msg = "") {
-  state = s;
-  stateMsg = msg;
-  badge();
-}
-function badge() {
-  const b = $("#syncBadge");
-  if (!b) return;
-  b.hidden = state === "off";
-  b.dataset.state = state;
-  b.innerHTML = `<span class="sdot"></span>${peers > 1 ? peers : ""}`;
-  b.title = { ok: "Synchronisiert", busy: "Wird übertragen…", err: "Fehler: " + stateMsg, offline: "Offline – wird nachgeholt" }[state] || "";
-}
-function setupDlg(after) {
-  var _a3, _b2;
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `
-    <div class="hint">Einmalig, nur auf dem ersten Tablet – alle weiteren bekommen die Verbindung mit dem Einladungslink.<br>
-      1. Supabase-Projekt anlegen (Region Frankfurt).<br>
-      2. <b>Authentication › Sign In / Providers</b>: „Allow anonymous sign-ins“ einschalten.<br>
-      3. <b>Realtime › Settings</b>: „Allow public access“ ausschalten.<br>
-      4. Das SQL unten im <b>SQL Editor</b> ausführen.<br>
-      5. Unter <b>Project Settings › API</b> Project URL und „anon“/„publishable“ Key hier eintragen.</div>
-    <label>Project URL<input class="input" name="url" placeholder="https://xxxx.supabase.co" value="${esc(((_a3 = prefs.sb) == null ? void 0 : _a3.url) || "")}" autocomplete="off"></label>
-    <label>Anon / Publishable Key<input class="input" name="key" placeholder="eyJ… oder sb_publishable_…" value="${esc(((_b2 = prefs.sb) == null ? void 0 : _b2.key) || "")}" autocomplete="off"></label>
-    <label>Tabelle anlegen (einmalig im SQL Editor ausführen)<textarea class="input mono" rows="7" readonly>${esc(SQL)}</textarea></label>
-    <button type="button" class="btn" data-copy>SQL kopieren</button>`;
-  body.insertAdjacentHTML("afterbegin", `<div class="row qr-row"><button type="button" class="btn primary" data-scan>📷 Zugangsdaten per QR-Code übernehmen</button><button type="button" class="btn" data-show>QR-Code zeigen</button></div>
-    <div class="hint">Hat ein anderes Gerät die Zugangsdaten schon, dort „QR-Code zeigen“ antippen und hier scannen – kein Abtippen nötig.</div>`);
-  body.querySelector("[data-scan]").onclick = async () => {
-    const t = await scanQR("Zugangsdaten scannen", (x) => !!parseSetup(x));
-    const d = parseSetup(t);
-    if (!d) return;
-    body.querySelector("[name=url]").value = d.url;
-    body.querySelector("[name=key]").value = d.key;
-    toast("Zugangsdaten übernommen – jetzt „Speichern“");
-  };
-  body.querySelector("[data-show]").onclick = () => {
-    const url = normUrl(body.querySelector("[name=url]").value), key2 = body.querySelector("[name=key]").value.trim().replace(/\s+/g, "");
-    if (!url || key2.length < 20 || /^sb_secret_/.test(key2)) return toast("Erst Project URL und publishable Key eintragen", 4e3);
-    showQR("Zugangsdaten", setupLink(url, key2), "Auf dem anderen Gerät unter „Einheit einrichten“ → „Zugangsdaten per QR-Code übernehmen“ scannen. Enthält nur Project URL und publishable Key, keinen Zugang zu Einsatzdaten.");
-  };
-  body.querySelector("[data-copy]").onclick = () => {
-    var _a4;
-    return (_a4 = navigator.clipboard) == null ? void 0 : _a4.writeText(SQL).then(() => toast("SQL kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
-  };
-  sheet({
-    title: "Supabase verbinden",
-    body,
-    wide: true,
-    buttons: [
-      { label: "Abbrechen" },
-      { label: "Speichern", cls: "primary", onClick: () => {
-        const f = new FormData(body), url = normUrl(f.get("url")), key2 = f.get("key").trim().replace(/\s+/g, "");
-        if (!url) {
-          toast("Project URL nicht erkannt – Form https://xxxx.supabase.co (Project Settings › Data API)", 6e3);
-          return false;
-        }
-        if (/^sb_secret_/.test(key2)) {
-          toast("Das ist der geheime Key – bitte den „publishable“ Key (sb_publishable_…) verwenden", 6e3);
-          return false;
-        }
-        if (key2.length < 20) {
-          toast("Key zu kurz – bitte vollständig kopieren", 4e3);
-          return false;
-        }
-        prefs.sb = { url, key: key2 };
-        savePrefs();
-        toast("Supabase gespeichert");
-        after == null ? void 0 : after();
-      } }
-    ]
-  });
-}
-async function join(code, unitId3, openFn) {
-  var _a3;
-  const { listEinsaetze: listEinsaetze2, loadEinsatz: loadEinsatz2 } = await Promise.resolve().then(() => (init_state(), state_exports));
-  for (const x of listEinsaetze2()) {
-    const ex = loadEinsatz2(x.id);
-    if (((_a3 = ex == null ? void 0 : ex.sync) == null ? void 0 : _a3.room) === code) return openFn(ex.id);
-  }
-  let c;
-  try {
-    c = await api();
-  } catch (err) {
-    return toast("Anmeldung fehlgeschlagen: " + sbError(err), 7e3);
-  }
-  const { data, error } = await c.from("lk_items").select("id,kind,data,u,deleted").eq("room", code);
-  if (error) return toast("Fehler: " + error.message, 5e3);
-  if (!data.length) return toast("Einsatz noch nicht verfügbar – bitte gleich erneut versuchen", 4e3);
-  const { rows: plain, bad } = await openRows(data);
-  if (bad || !plain.length) return toast("Einsatzdaten nicht lesbar – bitte über einen aktuellen Einladungslink neu beitreten", 6e3);
-  const e = {
-    v: 1,
-    id: uid(),
-    title: "Einsatz",
-    ort: "",
-    stichwort: "",
-    created: Date.now(),
-    updated: Date.now(),
-    map: { center: null, zoom: null, base: "hybrid", objects: [] },
-    log: [],
-    floors: [],
-    sync: { room: code, unit: unitId3 }
-  };
-  const hs = {};
-  for (const r of plain) {
-    applyRow(e, r);
-    hs[r.id] = [r.deleted ? "x" : H(r.data), r.u];
-  }
-  finish(e);
-  saveEinsatz(e);
-  localStorage.setItem("lk:sync:" + e.id, JSON.stringify(hs));
-  openFn(e.id);
-}
 
 // js/afs.js
-var STATUS = {
-  offen: { name: "offen", c: "#c8102e" },
-  zugewiesen: { name: "zugewiesen", c: "#f5a623" },
-  uebernommen: { name: "übernommen", c: "#0a84ff" },
-  vorort: { name: "an Einsatzstelle", c: "#5b21b6" },
-  erledigt: { name: "erledigt", c: "#34c759" }
-};
-var FMS = {
-  1: { name: "Einsatzbereit Funk", c: "#f5c400", tc: "#7a5d00", on: "#1b1b1b" },
-  2: { name: "Auf Wache", c: "#2e9e4f" },
-  3: { name: "Einsatz übernommen", c: "#f08c00" },
-  4: { name: "Einsatzstelle an", c: "#c8102e" },
-  5: { name: "Sprechwunsch", c: "#0a84ff" },
-  6: { name: "Außer Dienst", c: "#5f6368" }
-};
-var TOOLS2 = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
-var toolTags = (t = []) => t.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("");
-var fmsTag = (n, sm = "") => FMS[n] ? `<span class="fms-tag ${sm}" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b>${FMS[n].name}</span>` : "";
-var PRIO2 = { 1: { name: "Sofort", c: "#c8102e" }, 2: { name: "Dringend", c: "#f08c00" }, 3: { name: "Normal", c: "#2e9e4f" } };
-var prioOf2 = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO2[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
-var prioTag = (j) => {
-  const p = prioOf2(j);
-  return `<span class="prio-tag p${p}" style="--pc:${PRIO2[p].c}">${PRIO2[p].name}</span>`;
-};
-var MASS = [
-  "Erkundung ohne Befund",
-  "Baum/Äste beseitigt",
-  "Wasser abgepumpt",
-  "Keller ausgepumpt",
-  "Sandsäcke verbaut",
-  "Straße gesperrt",
-  "Verkehrsabsicherung",
-  "Dach/Gebäude gesichert",
-  "Gefahrenstelle abgesperrt",
-  "Ölspur abgestreut",
-  "Personen betreut",
-  "Übergabe an Bauhof/Gemeinde",
-  "Nachforderung nötig"
-];
-var GPS_MOVE = 50;
-var GPS_MAX = 6e4;
-var nr32 = (n) => String(n).padStart(3, "0");
-var hhmm = (t) => t ? fmtTime(t) : "–";
-var XR = (room2) => room2 + ":x";
-var dbP = null;
 function db() {
   return dbP || (dbP = new Promise((res, rej) => {
     const r = indexedDB.open("lagekarte-afs", 1);
@@ -3941,12 +3773,6 @@ async function idb(store, mode, fn) {
     tx3.onerror = () => rej(tx3.error);
   });
 }
-var idbGet = (s, k) => idb(s, "readonly", (st2) => st2.get(k));
-var idbPut = (s, k, v) => idb(s, "readwrite", (st2) => st2.put(v, k));
-var idbDel = (s, k) => idb(s, "readwrite", (st2) => st2.delete(k));
-var idbAll = (s) => idb(s, "readonly", (st2) => st2.getAll());
-var photo = (id) => idbGet("p", id).catch(() => null);
-var sb2 = null;
 async function client() {
   return sb2 || (sb2 = await api());
 }
@@ -3989,25 +3815,9 @@ async function getRows(room2, q = (x) => x) {
   }
   return out;
 }
-var A = null;
-var hooks3 = { isHost: () => false, readFax: null, approve: null, pending: () => 0 };
-initAfsPdf({ vehicles: () => vehicles(), photo: (id) => photo(id), csv: (e) => csvBlob(e) });
 function initAfs(h) {
   hooks3 = { ...hooks3, ...h };
 }
-var redraw = () => window.dispatchEvent(new Event("lk:afs"));
-var fmsOf = (v) => FMS[v == null ? void 0 : v.fms] && +v.fms !== 5 ? +v.fms : 1;
-var swOn = (v) => !!((v == null ? void 0 : v.sw) && !((A == null ? void 0 : A.q.get(v.uid)) >= v.sw));
-var dispFms = (v) => swOn(v) ? 5 : fmsOf(v);
-var vehicles = () => A ? [...A.veh.values()].sort((a, b) => dispFms(a) - dispFms(b) || String(a.label).localeCompare(String(b.label), "de")) : [];
-var vehOf = (vuid) => (A == null ? void 0 : A.veh.get(vuid)) || null;
-var canTake = (v) => fmsOf(v) <= 2;
-var lacks = (v, tools = []) => tools.filter((k) => !(v.tools || []).includes(k));
-var vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy2(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
-var hidden = (vs, j, tools = j.tools || []) => {
-  const n = vs.filter((v) => v.uid !== j.veh && !(canTake(v) && !lacks(v, tools).length)).length;
-  return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
-};
 async function startAfs(e) {
   var _a3;
   stopAfs();
@@ -4050,7 +3860,6 @@ async function onPos(p) {
   } catch (e) {
   }
 }
-var pulling = false;
 async function pullAfs(full = false) {
   var _a3, _b2;
   if (!A || pulling) return;
@@ -4165,7 +3974,6 @@ function ingest(rows) {
   });
   for (const [k, , d] of changes) if (k === "r") fetchPhotos(d.photos || []);
 }
-var ORDER = ["offen", "zugewiesen", "uebernommen", "vorort", "erledigt"];
 async function fetchPhotos(ids) {
   if (!A) return;
   for (const pid of ids) {
@@ -4377,10 +4185,6 @@ function assign(jobId, vehUid) {
   const x = S.e.jobs.find((y) => y.id === jobId);
   if (x) sendJob(x).catch((err) => toast("Auftrag nicht gesendet: " + err.message, 5e3));
 }
-var busy2 = (vuid, except) => {
-  var _a3;
-  return (((_a3 = S.e) == null ? void 0 : _a3.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
-};
 async function kick(v) {
   if (!A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, "Ausbuchen", true)) return;
   await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(A.room)).eq("id", "v:" + v.uid);
@@ -4398,28 +4202,6 @@ async function kick(v) {
   for (const j of S.e.jobs || []) if (!j.veh && j.status === "offen") sendJob(j).catch(() => {
   });
 }
-var ACTIVE = ["zugewiesen", "uebernommen", "vorort"];
-var byPrio = (a, b) => prioOf2(a) - prioOf2(b) || a.nr - b.nr;
-var jobCounts = (e = S.e) => {
-  const j = (e == null ? void 0 : e.jobs) || [];
-  return { open: j.filter((x) => x.status === "offen").length, run: j.filter((x) => ACTIVE.includes(x.status)).length, done: j.filter((x) => x.status === "erledigt").length, all: j.length };
-};
-var crewTotal = (e = S.e) => {
-  const vs = vehicles(), sum2 = (a) => a.reduce((x, y) => x + (+y || 0), 0);
-  const fBy = new Map(((e == null ? void 0 : e.forces) || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
-  return sum2(vs.map((v) => {
-    var _a3;
-    return +v.staerke || sum2(((_a3 = fBy.get(v.uid)) == null ? void 0 : _a3.staerke) || []);
-  })) + sum2(((e == null ? void 0 : e.forces) || []).filter((f) => (!f.afsUid || !vs.some((v) => v.uid === f.afsUid)) && f.status !== "ab").map((f) => sum2(f.staerke || [])));
-};
-var jobCard = (j, vs) => {
-  var _a3, _b2;
-  return `<div class="afs-job ${j.status}" data-job="${j.id}" style="--c:${STATUS[j.status].c}">
-    <div class="afs-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b>${prioTag(j)}${toolTags(j.tools)}<span class="afs-st">${STATUS[j.status].name}</span></div>
-    <div class="afs-adr">${esc(j.adr || "")}${j.ll ? "" : j.adr ? ' <small class="warn">(Adresse nicht gefunden)</small>' : ""}</div>
-    <div class="afs-jf"><select class="input small" data-assign><option value="">– Fahrzeug –</option>${vehOpts(vs, j)}${j.veh && !vs.some((v) => v.uid === j.veh) ? `<option value="${esc(j.veh)}" selected>${esc(j.vehName)} (abgemeldet)</option>` : ""}</select>
-      <small>${((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
-};
 function renderAfs() {
   const el2 = $("#afsView");
   const e = S.e;
@@ -4598,24 +4380,22 @@ async function printReports(e = S.e) {
     setTimeout(done, 1500);
   }, 300);
 }
-function drawAfs(L2, layer) {
+function drawAfs(L3, layer) {
   layer.clearLayers();
   const e = S.e;
   if (!(e == null ? void 0 : e.afs)) return;
   for (const j of e.jobs || []) {
     if (!j.ll) continue;
-    const ic = L2.divIcon({ className: "afs-pin", html: `<span class="p${prioOf2(j)}" style="--c:${STATUS[j.status].c};--pc:${PRIO2[prioOf2(j)].c}">${nr32(j.nr)}</span>`, iconSize: [40, 24], iconAnchor: [20, 12] });
-    L2.marker(j.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>ESt ${nr32(j.nr)}</b> ${esc(j.title)}<br>${esc(j.adr)}<br>${STATUS[j.status].name}${j.vehName ? " · " + esc(j.vehName) : ""}`).addTo(layer);
+    const ic = L3.divIcon({ className: "afs-pin", html: `<span class="p${prioOf2(j)}" style="--c:${STATUS[j.status].c};--pc:${PRIO2[prioOf2(j)].c}">${nr32(j.nr)}</span>`, iconSize: [40, 24], iconAnchor: [20, 12] });
+    L3.marker(j.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>ESt ${nr32(j.nr)}</b> ${esc(j.title)}<br>${esc(j.adr)}<br>${STATUS[j.status].name}${j.vehName ? " · " + esc(j.vehName) : ""}`).addTo(layer);
   }
   for (const v of vehicles()) {
     if (!v.pos) continue;
     const old = Date.now() - v.pos.t > 5 * 6e4;
-    const ic = L2.divIcon({ className: "afs-car" + (old ? " old" : ""), html: `<span>${((n) => `<i class="fms-n" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}">${n}</i>`)(dispFms(v))} ${esc(v.label.replace(/^(Florian|FL)\s+/i, ""))}</span>`, iconSize: [150, 22], iconAnchor: [10, 11] });
-    L2.marker(v.pos.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>${esc(v.label)}</b><br>${esc(v.typ || "")}<br>Status ${dispFms(v)} – ${FMS[dispFms(v)].name}${v.gf ? "<br>GF " + esc(v.gf) : ""}<br>Standort ${fmtTime(v.pos.t)} (± ${Math.round(v.pos.acc)} m)`).addTo(layer);
+    const ic = L3.divIcon({ className: "afs-car" + (old ? " old" : ""), html: `<span>${((n) => `<i class="fms-n" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}">${n}</i>`)(dispFms(v))} ${esc(v.label.replace(/^(Florian|FL)\s+/i, ""))}</span>`, iconSize: [150, 22], iconAnchor: [10, 11] });
+    L3.marker(v.pos.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>${esc(v.label)}</b><br>${esc(v.typ || "")}<br>Status ${dispFms(v)} – ${FMS[dispFms(v)].name}${v.gf ? "<br>GF " + esc(v.gf) : ""}<br>Standort ${fmtTime(v.pos.t)} (± ${Math.round(v.pos.acc)} m)`).addTo(layer);
   }
 }
-var V = null;
-var vehicleActive = () => !!V;
 async function openVehicle({ room: room2, title, as, myUid: myUid2, onEnd, onWork }) {
   if ((V == null ? void 0 : V.room) === room2) return showVeh();
   stopVehicle();
@@ -4697,8 +4477,6 @@ async function pullVeh() {
   } catch (e) {
   }
 }
-var crewFields = (r = {}) => `<label>Mannstärke (Einsatzkräfte inkl. Gruppenführer)<input class="input" type="number" inputmode="numeric" min="1" max="60" name="staerke" value="${+r.staerke || ""}" placeholder="z. B. 9"></label>
-  <div class="lv-pick"><span class="lv-pick-t">Gerät an Bord</span><div class="tool-pick">${Object.entries(TOOLS2).map(([k, n]) => `<label class="check"><input type="checkbox" name="tools" value="${k}" ${(r.tools || []).includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div></div>`;
 function editCrew() {
   const body = document.createElement("form");
   body.className = "form";
@@ -4829,7 +4607,6 @@ function miniMap(el2, ll) {
   }, 60);
   return m;
 }
-var AC = null;
 function audio() {
   try {
     AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
@@ -4855,11 +4632,6 @@ function unlockAudio() {
   } catch (e) {
   }
 }
-for (const t of ["pointerdown", "touchend", "click"]) document.addEventListener(t, unlockAudio, { capture: true, passive: true });
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && AC) AC.resume().catch(() => {
-  });
-});
 function tones(list, vol = 0.35, type = "square") {
   const ac2 = audio();
   if (!ac2) return;
@@ -4881,7 +4653,6 @@ function tones(list, vol = 0.35, type = "square") {
   } catch (e) {
   }
 }
-var hapEl = null;
 function haptic(pattern = 40) {
   try {
     if (navigator.vibrate) {
@@ -4902,28 +4673,6 @@ function haptic(pattern = 40) {
   } catch (e) {
   }
 }
-var signal = {
-  job: () => {
-    var _a3;
-    tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]);
-    try {
-      (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [300, 150, 300]);
-    } catch (e) {
-    }
-  },
-  // Töne nach Simons Aufnahme eines BOS-Funkgeräts (2026-12-15): kurzer Piep 1500 Hz / 0,11 s und Ton 770 Hz / 0,5 s,
-  // beide nahezu reine Sinustöne
-  // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
-  ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, "sine"),
-  err: () => {
-    var _a3;
-    tones([[300, 0, 0.22], [300, 0.3, 0.22]]);
-    try {
-      (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [200, 100, 200]);
-    } catch (e) {
-    }
-  }
-};
 function popJob(j) {
   var _a3;
   if (!j || !V) return;
@@ -4963,7 +4712,6 @@ function navTo(j) {
     <a class="list-btn" href="https://maps.apple.com/?daddr=${encodeURIComponent(dest)}&dirflg=d" target="_blank" rel="noopener">Apple Karten</a>
     <a class="list-btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving" target="_blank" rel="noopener">Google Maps</a></div>` });
 }
-var curJob = () => [...V.jobs.values()].filter((j) => !j.done).sort((a, b) => prioOf2(a) - prioOf2(b) || b.t - a.t)[0];
 async function pressFms(n) {
   if (!(V == null ? void 0 : V.reg)) return;
   if (n === 5) return sendSw();
@@ -5108,7 +4856,6 @@ async function queue(rows, jobId = null) {
   }
   await flushOut();
 }
-var flushing = false;
 async function flushOut() {
   var _a3;
   if (flushing || !((_a3 = prefs.unit) == null ? void 0 : _a3.id)) return;
@@ -5142,7 +4889,6 @@ async function flushOut() {
     flushing = false;
   }
 }
-window.addEventListener("online", () => flushOut());
 function startGps() {
   if (!V || V.watch || !navigator.geolocation) return;
   V.watch = navigator.geolocation.watchPosition((p) => {
@@ -5193,142 +4939,290 @@ async function maybeSend(tick3 = false) {
   } catch (e) {
   }
 }
-
-// js/mapmode.js
-init_state();
+var STATUS, FMS, TOOLS2, toolTags, fmsTag, PRIO2, prioOf2, prioTag, MASS, GPS_MOVE, GPS_MAX, nr32, hhmm, XR, dbP, idbGet, idbPut, idbDel, idbAll, photo, sb2, A, hooks3, redraw, fmsOf, swOn, dispFms, vehicles, vehOf, canTake, lacks, vehOpts, hidden, pulling, ORDER, busy2, ACTIVE, byPrio, jobCounts, crewTotal, jobCard, V, vehicleActive, crewFields, AC, hapEl, signal, curJob, flushing;
+var init_afs = __esm({
+  "js/afs.js"() {
+    init_state();
+    init_util();
+    init_sync();
+    init_e2e();
+    init_afspdf();
+    STATUS = {
+      offen: { name: "offen", c: "#c8102e" },
+      zugewiesen: { name: "zugewiesen", c: "#f5a623" },
+      uebernommen: { name: "übernommen", c: "#0a84ff" },
+      vorort: { name: "an Einsatzstelle", c: "#5b21b6" },
+      erledigt: { name: "erledigt", c: "#34c759" }
+    };
+    FMS = {
+      1: { name: "Einsatzbereit Funk", c: "#f5c400", tc: "#7a5d00", on: "#1b1b1b" },
+      2: { name: "Auf Wache", c: "#2e9e4f" },
+      3: { name: "Einsatz übernommen", c: "#f08c00" },
+      4: { name: "Einsatzstelle an", c: "#c8102e" },
+      5: { name: "Sprechwunsch", c: "#0a84ff" },
+      6: { name: "Außer Dienst", c: "#5f6368" }
+    };
+    TOOLS2 = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
+    toolTags = (t = []) => t.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("");
+    fmsTag = (n, sm = "") => FMS[n] ? `<span class="fms-tag ${sm}" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b>${FMS[n].name}</span>` : "";
+    PRIO2 = { 1: { name: "Sofort", c: "#c8102e" }, 2: { name: "Dringend", c: "#f08c00" }, 3: { name: "Normal", c: "#2e9e4f" } };
+    prioOf2 = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO2[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
+    prioTag = (j) => {
+      const p = prioOf2(j);
+      return `<span class="prio-tag p${p}" style="--pc:${PRIO2[p].c}">${PRIO2[p].name}</span>`;
+    };
+    MASS = [
+      "Erkundung ohne Befund",
+      "Baum/Äste beseitigt",
+      "Wasser abgepumpt",
+      "Keller ausgepumpt",
+      "Sandsäcke verbaut",
+      "Straße gesperrt",
+      "Verkehrsabsicherung",
+      "Dach/Gebäude gesichert",
+      "Gefahrenstelle abgesperrt",
+      "Ölspur abgestreut",
+      "Personen betreut",
+      "Übergabe an Bauhof/Gemeinde",
+      "Nachforderung nötig"
+    ];
+    GPS_MOVE = 50;
+    GPS_MAX = 6e4;
+    nr32 = (n) => String(n).padStart(3, "0");
+    hhmm = (t) => t ? fmtTime(t) : "–";
+    XR = (room2) => room2 + ":x";
+    dbP = null;
+    idbGet = (s, k) => idb(s, "readonly", (st2) => st2.get(k));
+    idbPut = (s, k, v) => idb(s, "readwrite", (st2) => st2.put(v, k));
+    idbDel = (s, k) => idb(s, "readwrite", (st2) => st2.delete(k));
+    idbAll = (s) => idb(s, "readonly", (st2) => st2.getAll());
+    photo = (id) => idbGet("p", id).catch(() => null);
+    sb2 = null;
+    A = null;
+    hooks3 = { isHost: () => false, readFax: null, approve: null, pending: () => 0 };
+    initAfsPdf({ vehicles: () => vehicles(), photo: (id) => photo(id), csv: (e) => csvBlob(e) });
+    redraw = () => window.dispatchEvent(new Event("lk:afs"));
+    fmsOf = (v) => FMS[v == null ? void 0 : v.fms] && +v.fms !== 5 ? +v.fms : 1;
+    swOn = (v) => !!((v == null ? void 0 : v.sw) && !((A == null ? void 0 : A.q.get(v.uid)) >= v.sw));
+    dispFms = (v) => swOn(v) ? 5 : fmsOf(v);
+    vehicles = () => A ? [...A.veh.values()].sort((a, b) => dispFms(a) - dispFms(b) || String(a.label).localeCompare(String(b.label), "de")) : [];
+    vehOf = (vuid) => (A == null ? void 0 : A.veh.get(vuid)) || null;
+    canTake = (v) => fmsOf(v) <= 2;
+    lacks = (v, tools = []) => tools.filter((k) => !(v.tools || []).includes(k));
+    vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy2(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
+    hidden = (vs, j, tools = j.tools || []) => {
+      const n = vs.filter((v) => v.uid !== j.veh && !(canTake(v) && !lacks(v, tools).length)).length;
+      return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
+    };
+    pulling = false;
+    ORDER = ["offen", "zugewiesen", "uebernommen", "vorort", "erledigt"];
+    busy2 = (vuid, except) => {
+      var _a3;
+      return (((_a3 = S.e) == null ? void 0 : _a3.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
+    };
+    ACTIVE = ["zugewiesen", "uebernommen", "vorort"];
+    byPrio = (a, b) => prioOf2(a) - prioOf2(b) || a.nr - b.nr;
+    jobCounts = (e = S.e) => {
+      const j = (e == null ? void 0 : e.jobs) || [];
+      return { open: j.filter((x) => x.status === "offen").length, run: j.filter((x) => ACTIVE.includes(x.status)).length, done: j.filter((x) => x.status === "erledigt").length, all: j.length };
+    };
+    crewTotal = (e = S.e) => {
+      const vs = vehicles(), sum2 = (a) => a.reduce((x, y) => x + (+y || 0), 0);
+      const fBy = new Map(((e == null ? void 0 : e.forces) || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
+      return sum2(vs.map((v) => {
+        var _a3;
+        return +v.staerke || sum2(((_a3 = fBy.get(v.uid)) == null ? void 0 : _a3.staerke) || []);
+      })) + sum2(((e == null ? void 0 : e.forces) || []).filter((f) => (!f.afsUid || !vs.some((v) => v.uid === f.afsUid)) && f.status !== "ab").map((f) => sum2(f.staerke || [])));
+    };
+    jobCard = (j, vs) => {
+      var _a3, _b2;
+      return `<div class="afs-job ${j.status}" data-job="${j.id}" style="--c:${STATUS[j.status].c}">
+    <div class="afs-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b>${prioTag(j)}${toolTags(j.tools)}<span class="afs-st">${STATUS[j.status].name}</span></div>
+    <div class="afs-adr">${esc(j.adr || "")}${j.ll ? "" : j.adr ? ' <small class="warn">(Adresse nicht gefunden)</small>' : ""}</div>
+    <div class="afs-jf"><select class="input small" data-assign><option value="">– Fahrzeug –</option>${vehOpts(vs, j)}${j.veh && !vs.some((v) => v.uid === j.veh) ? `<option value="${esc(j.veh)}" selected>${esc(j.vehName)} (abgemeldet)</option>` : ""}</select>
+      <small>${((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
+    };
+    V = null;
+    vehicleActive = () => !!V;
+    crewFields = (r = {}) => `<label>Mannstärke (Einsatzkräfte inkl. Gruppenführer)<input class="input" type="number" inputmode="numeric" min="1" max="60" name="staerke" value="${+r.staerke || ""}" placeholder="z. B. 9"></label>
+  <div class="lv-pick"><span class="lv-pick-t">Gerät an Bord</span><div class="tool-pick">${Object.entries(TOOLS2).map(([k, n]) => `<label class="check"><input type="checkbox" name="tools" value="${k}" ${(r.tools || []).includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div></div>`;
+    AC = null;
+    for (const t of ["pointerdown", "touchend", "click"]) document.addEventListener(t, unlockAudio, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && AC) AC.resume().catch(() => {
+      });
+    });
+    hapEl = null;
+    signal = {
+      job: () => {
+        var _a3;
+        tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]);
+        try {
+          (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [300, 150, 300]);
+        } catch (e) {
+        }
+      },
+      // Töne nach Simons Aufnahme eines BOS-Funkgeräts (2026-12-15): kurzer Piep 1500 Hz / 0,11 s und Ton 770 Hz / 0,5 s,
+      // beide nahezu reine Sinustöne
+      // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
+      ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, "sine"),
+      err: () => {
+        var _a3;
+        tones([[300, 0, 0.22], [300, 0.3, 0.22]]);
+        try {
+          (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [200, 100, 200]);
+        } catch (e) {
+        }
+      }
+    };
+    curJob = () => [...V.jobs.values()].filter((j) => !j.done).sort((a, b) => prioOf2(a) - prioOf2(b) || b.t - a.t)[0];
+    flushing = false;
+    window.addEventListener("online", () => flushOut());
+  }
+});
 
 // vendor/taktische-zeichen/einheiten.js
-var einheiten = [
-  {
-    id: "trupp",
-    label: "Trupp",
-    size: [6, 7],
-    render: (svg) => svg.circle([3, 3], 2).attr("fill", "black")
-  },
-  {
-    id: "staffel",
-    label: "Staffel",
-    size: [6, 14],
-    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([3, 10], 2))
-  },
-  {
-    id: "gruppe",
-    label: "Gruppe",
-    size: [13, 7],
-    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2))
-  },
-  {
-    id: "zug",
-    label: "Zug",
-    size: [20, 7],
-    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2)).push(svg.circle([17, 3], 2))
-  },
-  {
-    id: "zugtrupp",
-    label: "Zugtrupp",
-    size: [16, 7],
-    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([8, 3], 2)).push(svg.g().attr("stroke", "currentColor").attr("fill", "currentColor").push(svg.circle([2, 12], 1.5)).push(svg.circle([8, 12], 1.5)).push(svg.circle([14, 12], 1.5)))
-  },
-  {
-    id: "bereitschaft",
-    label: "Bereitschaft (Verband I)",
-    size: [5, 9],
-    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z").attr("fill", "black")
-  },
-  {
-    id: "abteilung",
-    label: "Abteilung (Verband II)",
-    size: [12, 9],
-    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
-  },
-  {
-    id: "grossverband",
-    label: "Großverband (Verband III)",
-    size: [19, 9],
-    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
+var einheiten;
+var init_einheiten = __esm({
+  "vendor/taktische-zeichen/einheiten.js"() {
+    einheiten = [
+      {
+        id: "trupp",
+        label: "Trupp",
+        size: [6, 7],
+        render: (svg) => svg.circle([3, 3], 2).attr("fill", "black")
+      },
+      {
+        id: "staffel",
+        label: "Staffel",
+        size: [6, 14],
+        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([3, 10], 2))
+      },
+      {
+        id: "gruppe",
+        label: "Gruppe",
+        size: [13, 7],
+        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2))
+      },
+      {
+        id: "zug",
+        label: "Zug",
+        size: [20, 7],
+        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2)).push(svg.circle([17, 3], 2))
+      },
+      {
+        id: "zugtrupp",
+        label: "Zugtrupp",
+        size: [16, 7],
+        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([8, 3], 2)).push(svg.g().attr("stroke", "currentColor").attr("fill", "currentColor").push(svg.circle([2, 12], 1.5)).push(svg.circle([8, 12], 1.5)).push(svg.circle([14, 12], 1.5)))
+      },
+      {
+        id: "bereitschaft",
+        label: "Bereitschaft (Verband I)",
+        size: [5, 9],
+        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z").attr("fill", "black")
+      },
+      {
+        id: "abteilung",
+        label: "Abteilung (Verband II)",
+        size: [12, 9],
+        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
+      },
+      {
+        id: "grossverband",
+        label: "Großverband (Verband III)",
+        size: [19, 9],
+        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/font-widths.js
-var letterSpacing = 1;
-var widths = {
-  "0": 16,
-  "1": 12,
-  "2": 16,
-  "3": 15,
-  "4": 16,
-  "5": 15,
-  "6": 16,
-  "7": 15,
-  "8": 15,
-  "9": 16,
-  a: 15,
-  b: 16,
-  c: 15,
-  d: 17,
-  e: 15,
-  f: 10,
-  g: 16,
-  h: 18,
-  i: 9,
-  j: 8,
-  k: 17,
-  l: 9,
-  m: 27,
-  n: 18,
-  o: 16,
-  p: 17,
-  q: 16,
-  r: 12,
-  s: 14,
-  t: 10,
-  u: 18,
-  v: 16,
-  w: 23,
-  x: 16,
-  y: 17,
-  z: 15,
-  A: 21,
-  B: 19,
-  C: 18,
-  D: 20,
-  E: 18,
-  F: 18,
-  G: 19,
-  H: 22,
-  I: 9,
-  J: 16,
-  K: 20,
-  L: 17,
-  M: 27,
-  N: 22,
-  O: 20,
-  P: 18,
-  Q: 20,
-  R: 20,
-  S: 17,
-  T: 19,
-  U: 22,
-  V: 21,
-  W: 28,
-  X: 20,
-  Y: 19,
-  Z: 17,
-  "/": 10,
-  "-": 11,
-  _: 15,
-  "(": 9,
-  ")": 9,
-  "?": 13,
-  "!": 6,
-  " ": 6
-};
-var styles = {
-  "font-family": "Roboto Slab",
-  "font-weight": "bold",
-  "font-size": "30px",
-  "letter-spacing": "-1px"
-};
+var letterSpacing, widths, styles;
+var init_font_widths = __esm({
+  "vendor/taktische-zeichen/font-widths.js"() {
+    letterSpacing = 1;
+    widths = {
+      "0": 16,
+      "1": 12,
+      "2": 16,
+      "3": 15,
+      "4": 16,
+      "5": 15,
+      "6": 16,
+      "7": 15,
+      "8": 15,
+      "9": 16,
+      a: 15,
+      b: 16,
+      c: 15,
+      d: 17,
+      e: 15,
+      f: 10,
+      g: 16,
+      h: 18,
+      i: 9,
+      j: 8,
+      k: 17,
+      l: 9,
+      m: 27,
+      n: 18,
+      o: 16,
+      p: 17,
+      q: 16,
+      r: 12,
+      s: 14,
+      t: 10,
+      u: 18,
+      v: 16,
+      w: 23,
+      x: 16,
+      y: 17,
+      z: 15,
+      A: 21,
+      B: 19,
+      C: 18,
+      D: 20,
+      E: 18,
+      F: 18,
+      G: 19,
+      H: 22,
+      I: 9,
+      J: 16,
+      K: 20,
+      L: 17,
+      M: 27,
+      N: 22,
+      O: 20,
+      P: 18,
+      Q: 20,
+      R: 20,
+      S: 17,
+      T: 19,
+      U: 22,
+      V: 21,
+      W: 28,
+      X: 20,
+      Y: 19,
+      Z: 17,
+      "/": 10,
+      "-": 11,
+      _: 15,
+      "(": 9,
+      ")": 9,
+      "?": 13,
+      "!": 6,
+      " ": 6
+    };
+    styles = {
+      "font-family": "Roboto Slab",
+      "font-weight": "bold",
+      "font-size": "30px",
+      "letter-spacing": "-1px"
+    };
+  }
+});
 
 // vendor/taktische-zeichen/font.js
 function createFontStyle(svg) {
@@ -5342,7 +5236,6 @@ function createFontStyle(svg) {
 function applyFontStyles(element) {
   return Object.entries(styles).reduce((element2, [key2, value]) => element2.style(key2, value), element);
 }
-var defaultChar = "x";
 function calculateTextWidth(text) {
   const width = text.split("").map((char) => {
     var _a3;
@@ -5350,6 +5243,13 @@ function calculateTextWidth(text) {
   }).reduce((a, b) => a + b, 0);
   return width + text.length - 1 * letterSpacing;
 }
+var defaultChar;
+var init_font = __esm({
+  "vendor/taktische-zeichen/font.js"() {
+    init_font_widths();
+    defaultChar = "x";
+  }
+});
 
 // vendor/taktische-zeichen/text.js
 function renderText(svg, text) {
@@ -5366,300 +5266,16 @@ function createTextSymbol(text) {
 function getTextHeight(text) {
   return ["g", "j", "p", "q", "y"].some((letter) => text.includes(letter)) ? 28 : 21.5;
 }
+var init_text = __esm({
+  "vendor/taktische-zeichen/text.js"() {
+    init_font();
+  }
+});
 
 // vendor/taktische-zeichen/symbole.js
 function applyProps(element, props) {
   return element.attr("fill", props == null ? void 0 : props.fill);
 }
-var drehleiter = {
-  size: [35, 35],
-  render: (svg) => svg.path("M1,34 L24,11 H34 V1 H24 V11")
-};
-var hebegeraet = {
-  size: [20, 30],
-  render: (svg) => svg.path("M1,30 v-29 h8 a5 5 0 0 0 10 0")
-};
-var bagger = {
-  size: [35.5, 23],
-  render: (svg) => svg.path("M1,22 l20.5,-20.5 l5,5 a5 5 0 0 0 8 8")
-};
-var bruecke = {
-  size: [41, 16],
-  render: (svg) => svg.path("M.5,1 l10,5 h20 l10,-5 M.5,15 l10,-5 h20 l10,5")
-};
-var raeumgeraet = {
-  size: [30, 19],
-  render: (svg) => svg.path("M0,9 h21 m0,-9 v14 l8,4")
-};
-var sprengmittel = {
-  size: [16, 17],
-  render: (svg) => svg.g().push(svg.circle([8, 9], 1).attr("fill", "currentColor")).push(svg.circle([8, 9], 7)).push(svg.path("M4,2.5 l-1,-2 M11.5,2.5 l1,-2"))
-};
-var technischeHilfeleistung = {
-  size: [38, 10],
-  render: (svg) => svg.path("M1,1 l11,3 M1,9 l11,-3 M12,2 h15 v6 h-15 Z M27,4 c3,-3 7,-3 10,0 M27,7 c3,-3 7,-3 10,0")
-};
-var seelsorge = {
-  size: [20, 27],
-  render: (svg) => svg.path("M8,0 V27 m4,0 V0 M0,8 H20 m0,4 H0")
-};
-var bergung = {
-  size: [75, 45],
-  render: (svg) => svg.path("M0,15 H15 A22.5 20 180 1 0 60 15 H75")
-};
-var ausfall25 = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 22]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "1").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-};
-var ausfall50 = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "2").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-};
-var ausfall75 = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.rect([1, 1], [21, 21]).attr("fill", "green")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "3").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-};
-var ausfall100 = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "4").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-};
-var tendenzSteigend = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.path("M5,40 L38,7")).push(svg.path("M40,5 l-8,3 l5,5 l3,-8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-};
-var tendenzFallend = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.path("M5,5 L38,38")).push(svg.path("M40,40 l-8,-3 l5,-5 l3,8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-};
-var tendenzUnveraendert = {
-  size: [45, 45],
-  render: (svg) => svg.g().push(svg.path("M5,23 L38,23")).push(svg.path("M40,23 l-8,4 l0,-8 l8,4").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-};
-var beleuchtung = {
-  size: [15, 20],
-  render: (svg) => svg.g().push(svg.path("M1,20 v-14 a5 5 0 0 1 10 0")).push(svg.circle([11, 9], 3))
-};
-var bett = {
-  size: [30, 18],
-  render: (svg) => svg.path("M1,0 v18 m0,-5 h28 m0,5 v-18 m0,15 c0,-8 -28,-8 -28,0")
-};
-var verpflegung = {
-  size: [17.8, 20],
-  render: (svg) => svg.path("M10,10 l6.36,-6.36 a9 9 0 1 0 0 12.72 z")
-};
-var verbrauchsgueter = {
-  size: [18, 24],
-  render: (svg) => svg.path("M7,24 v-14 l-7,-10 h18 l-7,10 v14")
-};
-var trinkwasser = {
-  size: [28, 14],
-  render: (svg) => svg.path("M1,14 v-3 a7 7 0 0 1 7 -7 h20 m-15,-3 v7 m-4,-7 h8")
-};
-var brauchwasser = {
-  size: [50, 17],
-  render: (svg) => svg.path("M1,9 c0,-10 16,-10 16,-1 0,10 16,10 16,1 0,-10 16,-10 16,0")
-};
-var elektrizitaet = {
-  size: [17, 24],
-  render: (svg) => svg.g().push(svg.path("M14.5,1 l-10,10 h10 l-10,10")).push(svg.path("M4.5,21 l5,2 l-8,0 l2,-7 Z").attr("fill", "black"))
-};
-var geraete = {
-  size: [37, 14],
-  render: (svg) => svg.path("M6,7 l25,0 m6,-6 a6 6 0 0 0 0 12 M0,1 a6 6 0 0 1 0 12")
-};
-var sprengung = {
-  size: [10, 17],
-  render: (svg) => svg.path("M1,1 c0,5 3,15 4,15 1,0 4,-10 4,-15 Z").attr("fill", "black")
-};
-var transport = {
-  size: [30, 30],
-  render: (svg) => svg.g().push(svg.circle([15, 15], 14)).push(svg.path("M1,15 h28 M15,1 v28 M5,5 l20,20  M5,25 l20,-20"))
-};
-var fahrzeug = {
-  size: [75, 45],
-  render: (svg, props) => applyProps(svg.path("M1,44 V1 Q37.5,10 74,1 V44 Z"), props)
-};
-var fahrrad = {
-  size: [42, 45],
-  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45"),
-  deprecated: "Ersetzt durch 'zweirad'"
-};
-var kraftrad = {
-  size: [42, 45],
-  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45 m-10,-20 h20"),
-  deprecated: "Ersetzt durch 'zweirad'"
-};
-var zweirad = {
-  size: [42, 45],
-  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-22,-20 v45 m4,0 v-45")
-};
-var flugzeug = {
-  size: [38, 15],
-  render: (svg, props) => svg.g().push(svg.path("M19,0 v15")).push(applyProps(svg.path("M5,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
-};
-var hubschrauber = {
-  size: [38, 23],
-  render: (svg, props) => svg.g().push(svg.path("M19,2 v20 m-10,0 h20")).push(applyProps(svg.path("M5,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
-};
-var beschaedigt = {
-  size: [30, 30],
-  render: (svg) => svg.path("M1,1 L29,29 M1,29 L29,1")
-};
-var teilzerstoert = {
-  size: [30, 30],
-  render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9")
-};
-var zerstoert = {
-  size: [30, 30],
-  render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9 M5,5 L25,25 M5,25 L25,5")
-};
-var teilblockiert = {
-  size: [6, 30],
-  render: (svg) => svg.path("M1,0 V30 M5,0 V30")
-};
-var blockiert = {
-  size: [14, 30],
-  render: (svg) => svg.path("M1,0 V30 M5,0 V30 M9,0 V30 M13,0 V30")
-};
-var entstehungsbrand = {
-  size: [13, 34],
-  render: (svg) => svg.g().push(svg.clipPath("tz_brand-clip").push(svg.path("M13,0 v34 h-12.5 Z"))).push(svg.path("M12,5 v28 h-10 l12,-33").attr("clip-path", "url(#tz_brand-clip)").attr("stroke", "#cc0000"))
-};
-var fortentwickelterBrand = {
-  size: [23, 34],
-  render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10))
-};
-var vollbrand = {
-  size: [33, 34],
-  render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10)).push(svg.use("#tz_brand").attr("x", 20))
-};
-var sirene = {
-  size: [30, 20],
-  render: (svg) => svg.path("M2,8.5 a15 15 0 0 1 26 0 Z M15,8.5 v11.5")
-};
-var lautsprecher = {
-  size: [27, 23],
-  render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z")
-};
-var warnung = {
-  size: [38.5, 23],
-  render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z M30,4 a25 25 0 0 1 0 16 m5,-18 a25 25 0 0 1 0 20")
-};
-var zelt = {
-  size: [30, 30],
-  render: (svg) => svg.path("M13,1 l15,28 h-26 l15,-28")
-};
-var sichten = {
-  size: [30, 30],
-  render: (svg) => svg.path("M7,3 l-3,2 l3,2 Z m0,2 h16 m0,-2 l3,2 l-3,2 Z").attr("fill", "black")
-};
-var sammeln = {
-  size: [42, 12],
-  render: (svg) => svg.path("M0,6 h30 m-5,-5 l5,5 -5,5 m6,-5.1 a5 5 0 1 1 0 .2 Z")
-};
-var sammelplatzBetroffene = {
-  size: [35, 46],
-  render: (svg) => svg.g().push(svg.path("M5,10 l-3,2 l3,2 Z m0,2 h25 m0,-2 l3,2 l-3,2 Z").attr("fill", "currentColor")).push(svg.path("M17.5,0 v30 l-15,15 m30,0 l-15,-15"))
-};
-var veterinaerwesen = {
-  size: [30, 30],
-  render: (svg) => svg.path("M0,1 h5 l10,26 l10,-26 h5")
-};
-var schlachten = {
-  size: [45, 12],
-  render: (svg) => svg.path("M0,1 h45 m-39,0 l-4,10 h15 l-4,-10")
-};
-var tierVerletzt = {
-  size: [30, 35],
-  render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20")
-};
-var tierTot = {
-  size: [30, 35],
-  render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20 m-5,-14 h10")
-};
-var person = {
-  size: [45, 45],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z")
-};
-var personVerletzt = {
-  size: [45, 45],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42")
-};
-var personTot = {
-  size: [45, 45],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42 M14,10 h17")
-};
-var personVermisst = {
-  size: [49, 49],
-  render: (svg) => svg.g().push(svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z").attr("transform", "translate(2,2)")).push(svg.path("M1,23 L23,1 M26,48 L48,26"))
-};
-var personVerschuettet = {
-  size: [45, 45],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,1 h45")
-};
-var personGerettet = {
-  size: [45, 45],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h45")
-};
-var personZuTransportieren = {
-  size: [45, 48],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z")
-};
-var personTransportiert = {
-  size: [45, 48],
-  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z m4,-2 v8")
-};
-var abc = {
-  size: [30, 30],
-  render: (svg) => svg.g().push(svg.circle([4, 4], 3).attr("fill", "black")).push(svg.circle([26, 4], 3).attr("fill", "black")).push(svg.path("M5.7,1.5 L29,29 M24.3,1.5 L1,29"))
-};
-var dekontamination = {
-  size: abc.size,
-  render: (svg) => svg.g().push(abc.render(svg)).push(svg.path("M5.7,1.5 L29,29 M22.3,27.8 l6.7,1 -1,-6.7 M24.3,1.5 L1,29 M7.9,27.8 l-6.7,1 1,-6.7"))
-};
-var dekontaminationPersonen = {
-  size: abc.size,
-  render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M13.5,30 v-9 h2 a2 2 0 0 1 0 4.5 h-2"))
-};
-var dekontaminationGeraete = {
-  size: abc.size,
-  render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M18.5,23 a4 4 0 1 0 0 4 m-3,-1 h3 v4"))
-};
-var wasser = {
-  size: [32, 12.5],
-  render: (svg) => svg.path("M1,3.5 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0 M1,9 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0")
-};
-var wasserfahrzeug = {
-  size: [42, 22],
-  render: (svg) => svg.path("M1,1 a20 20 0 0 0 40 0 Z")
-};
-var hund = {
-  size: [33, 19],
-  render: (svg) => svg.path("M2,10 h10 l-5,-8 Z m10,0 h15 l5,-8 m-10,16 l5,-8 5,8 m-15,0 l-5,-8 -5,8")
-};
-var pumpe = {
-  size: [42, 42],
-  render: (svg) => {
-    const g = svg.g().attr("transform", "translate(22 22)");
-    g.push(svg.circle([0, 0], 10));
-    for (let i2 = 0; i2 < 5; i2++) {
-      g.push(svg.path("M0,-10 a8 8 0 0 1 5 -10").attr("transform", `rotate(${i2 * 72 + 50})`));
-    }
-    return g;
-  }
-};
-var vermutung = {
-  size: [15, 22],
-  render: (svg) => renderText(svg, "?").attr("y", 21.5).attr("fill", "currentColor")
-};
-var akut = {
-  size: [5, 33],
-  render: (svg) => svg.path("M1,1 v10 l1,15 h1 l1,-15 v-10 Z m0,28 h3 v3 h-3 Z").attr("fill", "currentColor")
-};
-var funk = {
-  size: [62, 12.5],
-  render: (svg) => svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10")
-};
 function mitFunk(symbol) {
   const margin = 1;
   const scale = Math.min(symbol.size[0] / funk.size[0], 1);
@@ -5672,347 +5288,633 @@ function mitFunk(symbol) {
     render: (svg) => svg.g().push(symbol.render(svg)).push(funk.render(svg).attr("transform", `scale(${scale}) translate(0 ${(symbol.size[1] + margin) / scale})`))
   };
 }
-var bilduebertragung = {
-  size: [42, 27],
-  render: (svg) => svg.path("M1,6 a5 5 0 0 1 5 -5 h30 a5 5 0 0 1 5 5 v15 a5 5 0 0 1 -5 5 h-30 a5 5 0 0 1 -5 -5 Z")
-};
-var bilduebertragungFunk = mitFunk(bilduebertragung);
-var datenuebertragung = {
-  size: [45, 17],
-  render: (svg) => svg.path("M0,1 h15 v15 h15 v-15 h15")
-};
-var datenuebertragungFunk = mitFunk(datenuebertragung);
-var fax = {
-  size: [50, 22],
-  render: (svg) => renderText(svg, "Fax").attr("y", 21.5).attr("fill", "black")
-};
-var faxFunk = mitFunk(fax);
-var fernsprechen = {
-  size: [45, 2],
-  render: (svg) => svg.path("M0,1 h45")
-};
-var fernsprechenFunk = mitFunk(fernsprechen);
-var fernschreiben = {
-  size: [45, 6],
-  render: (svg) => svg.path("M0,1 h45 M0,5 h45")
-};
-var fernschreibenFunk = mitFunk(fernschreiben);
-var festbilduebertragung = {
-  size: [40, 40],
-  render: (svg) => svg.path("M0,8 h40 m-40,8 h40 m-40,8 h40 m-40,8 h40 M8,0 v40 m8,-40 v40 m8,-40 v40 m8,-40 v40")
-};
-var festbilduebertragungFunk = mitFunk(festbilduebertragung);
-var relaisfunkbetrieb = {
-  size: [45, 11.5],
-  render: (svg) => svg.g().push(svg.path("M0,1 h45")).push(svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10 M-3,1.5 a7 7 0 0 1 0 11 M65,1.5 a7 7 0 0 0 0 11").attr("transform", "scale(0.65) translate(3.7 4)"))
-};
-var richtbetrieb = {
-  size: [22, 36],
-  render: (svg) => svg.path("M0,1 h12 m-6,0 v20 l15,-10 v25")
-};
-var kabelbau = {
-  size: [22, 35],
-  render: (svg) => svg.path("M1,0 a10 10 0 0 0 20 0 m-10,10 v25")
-};
-var drohne = {
-  size: [40, 13],
-  render: (svg) => svg.path("M0,0 l20,5 20,-5 v3 l-20,10 -20,-10 z").attr("stroke", "none").attr("fill", "currentColor")
-};
-var symbole = [
-  { ...drehleiter, id: "drehleiter", label: "Drehleiter" },
-  { ...hebegeraet, id: "hebegeraet", label: "Hebegerät" },
-  { ...bagger, id: "bagger", label: "Bagger" },
-  { ...raeumgeraet, id: "raeumgeraet", label: "Räumgerät" },
-  { ...bruecke, id: "bruecke", label: "Brücke" },
-  { ...sprengmittel, id: "sprengmittel", label: "Sprengmittel" },
-  { ...beleuchtung, id: "beleuchtung", label: "Beleuchtung" },
-  { ...bett, id: "bett", label: "Bett" },
-  { ...verpflegung, id: "verpflegung", label: "Verpflegung" },
-  { ...verbrauchsgueter, id: "verbrauchsgueter", label: "Verbrauchsgüter" },
-  { ...trinkwasser, id: "trinkwasser", label: "Trinkwasser" },
-  { ...brauchwasser, id: "brauchwasser", label: "Brauchwasser" },
-  { ...elektrizitaet, id: "elektrizitaet", label: "Elektrizität" },
-  { ...geraete, id: "geraete", label: "Geräte" },
-  { ...sprengung, id: "sprengung", label: "Sprengung" },
-  { ...transport, id: "transport", label: "Transport" },
-  { ...fahrzeug, id: "fahrzeug", label: "Fahrzeug" },
-  { ...fahrrad, id: "fahrrad", label: "Fahrrad" },
-  { ...kraftrad, id: "kraftrad", label: "Kraftrad" },
-  { ...zweirad, id: "zweirad", label: "Zweirad, Kraftrad" },
-  { ...flugzeug, id: "flugzeug", label: "Flugzeug" },
-  { ...hubschrauber, id: "hubschrauber", label: "Hubschrauber" },
-  { ...entstehungsbrand, id: "entstehungsbrand", label: "Entstehungsbrand" },
-  {
-    ...fortentwickelterBrand,
-    id: "fortentwickelter-brand",
-    label: "Fortentwickelter Brand"
-  },
-  { ...vollbrand, id: "vollbrand", label: "Vollbrand" },
-  { ...sirene, id: "sirene", label: "Sirene" },
-  { ...lautsprecher, id: "lautsprecher", label: "Lautsprecher" },
-  { ...warnung, id: "warnung", label: "Warnung" },
-  { ...zelt, id: "zelt", label: "Zelt" },
-  { ...sichten, id: "sichten", label: "Sichten, ordnen, verteilen" },
-  { ...sammeln, id: "sammeln", label: "Sammeln" },
-  {
-    ...sammelplatzBetroffene,
-    id: "sammelplatz-betroffene",
-    label: "Sammelplatz für Betroffene"
-  },
-  { ...veterinaerwesen, id: "veterinaerwesen", label: "Veterinärwesen" },
-  { ...schlachten, id: "schlachten", label: "Schlachten" },
-  { ...tierVerletzt, id: "tier-verletzt", label: "Tier verletzt" },
-  { ...tierTot, id: "tier-tot", label: "Tier tot" },
-  { ...person, id: "person", label: "Person" },
-  { ...personVerletzt, id: "person-verletzt", label: "Person verletzt" },
-  { ...personTot, id: "person-tot", label: "Person tot" },
-  { ...personVermisst, id: "person-vermisst", label: "Person vermisst" },
-  {
-    ...personVerschuettet,
-    id: "person-verschuettet",
-    label: "Person verschuettet"
-  },
-  { ...personGerettet, id: "person-gerettet", label: "Person gerettet" },
-  {
-    ...personZuTransportieren,
-    id: "person-zu-transportieren",
-    label: "Person zu transportieren"
-  },
-  {
-    ...personTransportiert,
-    id: "person-transportiert",
-    label: "Person transportiert"
-  },
-  { ...beschaedigt, id: "beschaedigt", label: "beschädigt" },
-  { ...teilzerstoert, id: "teilzerstoert", label: "teilzerstört" },
-  { ...zerstoert, id: "zerstoert", label: "zerstört" },
-  { ...teilblockiert, id: "teilblockiert", label: "teilblockiert" },
-  { ...blockiert, id: "blockiert", label: "blockiert" },
-  { ...tendenzSteigend, id: "tendenz-steigend", label: "Tendenz steigend" },
-  { ...tendenzFallend, id: "tendenz-fallend", label: "Tendenz fallend" },
-  {
-    ...tendenzUnveraendert,
-    id: "tendenz-unveraendert",
-    label: "Tendenz unverändert"
-  },
-  { ...ausfall25, id: "ausfall-25", label: "Ausfall 25%" },
-  { ...ausfall50, id: "ausfall-50", label: "Ausfall 50%" },
-  { ...ausfall75, id: "ausfall-75", label: "Ausfall 75%" },
-  { ...ausfall100, id: "ausfall-100", label: "Totalausfall" },
-  { ...abc, id: "abc", label: "Gefährliche Stoffen oder Güter, ABC" },
-  { ...dekontamination, id: "dekontamination", label: "Dekontamination" },
-  {
-    ...dekontaminationPersonen,
-    id: "dekontamination-personen",
-    label: "Dekontamination (Personen)"
-  },
-  {
-    ...dekontaminationGeraete,
-    id: "dekontamination-geraete",
-    label: "Dekontamination (Geräte)"
-  },
-  { ...wasser, id: "wasser", label: "Wasser" },
-  { ...wasserfahrzeug, id: "wasserfahrzeug", label: "Wasserfahrzeug" },
-  { ...pumpe, id: "pumpe", label: "Pumpe" },
-  {
-    ...bilduebertragung,
-    id: "bilduebertragung",
-    label: "Bildübertragung (Draht)"
-  },
-  {
-    ...bilduebertragungFunk,
-    id: "bilduebertragung-funk",
-    label: "Bildübertragung (Funk)"
-  },
-  {
-    ...datenuebertragung,
-    id: "datenuebertragung",
-    label: "Datenübertragung (Draht)"
-  },
-  {
-    ...datenuebertragungFunk,
-    id: "datenuebertragung-funk",
-    label: "Datenübertragung (Funk)"
-  },
-  { ...fax, id: "fax", label: "Fax (Draht)" },
-  { ...faxFunk, id: "fax-funk", label: "Fax (Funk)" },
-  { ...fernsprechen, id: "fernsprechen", label: "Fernsprechen (Draht)" },
-  {
-    ...fernsprechenFunk,
-    id: "fernsprechen-funk",
-    label: "Fernsprechen (Funk)"
-  },
-  { ...fernschreiben, id: "fernschreiben", label: "Fernschreiben (Draht)" },
-  {
-    ...fernschreibenFunk,
-    id: "fernschreiben-funk",
-    label: "Fernschreiben (Funk)"
-  },
-  {
-    ...festbilduebertragung,
-    id: "festbilduebertragung",
-    label: "Festbildübertragung (Draht)"
-  },
-  {
-    ...festbilduebertragungFunk,
-    id: "festbilduebertragung-funk",
-    label: "Festbildübertragung (Funk)"
-  },
-  {
-    ...relaisfunkbetrieb,
-    id: "relaisfunkbetrieb",
-    label: "Relaisfunkbetrieb"
-  },
-  { ...richtbetrieb, id: "richtbetrieb", label: "Richtbetrieb" },
-  { ...kabelbau, id: "kabelbau", label: "Kabelbau" },
-  { ...vermutung, id: "vermutung", label: "Vermutung" },
-  { ...akut, id: "akut", label: "Akute Situation" },
-  {
-    ...technischeHilfeleistung,
-    id: "technische-hilfeleistung",
-    label: "Technische Hilfeleistung"
-  },
-  { ...bergung, id: "bergung", label: "Bergung" },
-  { ...seelsorge, id: "seelsorge", label: "Seelsorge" },
-  { ...drohne, id: "drohne", label: "Drohne" }
-];
+var drehleiter, hebegeraet, bagger, bruecke, raeumgeraet, sprengmittel, technischeHilfeleistung, seelsorge, bergung, ausfall25, ausfall50, ausfall75, ausfall100, tendenzSteigend, tendenzFallend, tendenzUnveraendert, beleuchtung, bett, verpflegung, verbrauchsgueter, trinkwasser, brauchwasser, elektrizitaet, geraete, sprengung, transport, fahrzeug, fahrrad, kraftrad, zweirad, flugzeug, hubschrauber, beschaedigt, teilzerstoert, zerstoert, teilblockiert, blockiert, entstehungsbrand, fortentwickelterBrand, vollbrand, sirene, lautsprecher, warnung, zelt, sichten, sammeln, sammelplatzBetroffene, veterinaerwesen, schlachten, tierVerletzt, tierTot, person, personVerletzt, personTot, personVermisst, personVerschuettet, personGerettet, personZuTransportieren, personTransportiert, abc, dekontamination, dekontaminationPersonen, dekontaminationGeraete, wasser, wasserfahrzeug, hund, pumpe, vermutung, akut, funk, bilduebertragung, bilduebertragungFunk, datenuebertragung, datenuebertragungFunk, fax, faxFunk, fernsprechen, fernsprechenFunk, fernschreiben, fernschreibenFunk, festbilduebertragung, festbilduebertragungFunk, relaisfunkbetrieb, richtbetrieb, kabelbau, drohne, symbole;
+var init_symbole = __esm({
+  "vendor/taktische-zeichen/symbole.js"() {
+    init_text();
+    drehleiter = {
+      size: [35, 35],
+      render: (svg) => svg.path("M1,34 L24,11 H34 V1 H24 V11")
+    };
+    hebegeraet = {
+      size: [20, 30],
+      render: (svg) => svg.path("M1,30 v-29 h8 a5 5 0 0 0 10 0")
+    };
+    bagger = {
+      size: [35.5, 23],
+      render: (svg) => svg.path("M1,22 l20.5,-20.5 l5,5 a5 5 0 0 0 8 8")
+    };
+    bruecke = {
+      size: [41, 16],
+      render: (svg) => svg.path("M.5,1 l10,5 h20 l10,-5 M.5,15 l10,-5 h20 l10,5")
+    };
+    raeumgeraet = {
+      size: [30, 19],
+      render: (svg) => svg.path("M0,9 h21 m0,-9 v14 l8,4")
+    };
+    sprengmittel = {
+      size: [16, 17],
+      render: (svg) => svg.g().push(svg.circle([8, 9], 1).attr("fill", "currentColor")).push(svg.circle([8, 9], 7)).push(svg.path("M4,2.5 l-1,-2 M11.5,2.5 l1,-2"))
+    };
+    technischeHilfeleistung = {
+      size: [38, 10],
+      render: (svg) => svg.path("M1,1 l11,3 M1,9 l11,-3 M12,2 h15 v6 h-15 Z M27,4 c3,-3 7,-3 10,0 M27,7 c3,-3 7,-3 10,0")
+    };
+    seelsorge = {
+      size: [20, 27],
+      render: (svg) => svg.path("M8,0 V27 m4,0 V0 M0,8 H20 m0,4 H0")
+    };
+    bergung = {
+      size: [75, 45],
+      render: (svg) => svg.path("M0,15 H15 A22.5 20 180 1 0 60 15 H75")
+    };
+    ausfall25 = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 22]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "1").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+    };
+    ausfall50 = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "2").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+    };
+    ausfall75 = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.rect([1, 1], [21, 21]).attr("fill", "green")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "3").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+    };
+    ausfall100 = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "4").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+    };
+    tendenzSteigend = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.path("M5,40 L38,7")).push(svg.path("M40,5 l-8,3 l5,5 l3,-8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+    };
+    tendenzFallend = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.path("M5,5 L38,38")).push(svg.path("M40,40 l-8,-3 l5,-5 l3,8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+    };
+    tendenzUnveraendert = {
+      size: [45, 45],
+      render: (svg) => svg.g().push(svg.path("M5,23 L38,23")).push(svg.path("M40,23 l-8,4 l0,-8 l8,4").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+    };
+    beleuchtung = {
+      size: [15, 20],
+      render: (svg) => svg.g().push(svg.path("M1,20 v-14 a5 5 0 0 1 10 0")).push(svg.circle([11, 9], 3))
+    };
+    bett = {
+      size: [30, 18],
+      render: (svg) => svg.path("M1,0 v18 m0,-5 h28 m0,5 v-18 m0,15 c0,-8 -28,-8 -28,0")
+    };
+    verpflegung = {
+      size: [17.8, 20],
+      render: (svg) => svg.path("M10,10 l6.36,-6.36 a9 9 0 1 0 0 12.72 z")
+    };
+    verbrauchsgueter = {
+      size: [18, 24],
+      render: (svg) => svg.path("M7,24 v-14 l-7,-10 h18 l-7,10 v14")
+    };
+    trinkwasser = {
+      size: [28, 14],
+      render: (svg) => svg.path("M1,14 v-3 a7 7 0 0 1 7 -7 h20 m-15,-3 v7 m-4,-7 h8")
+    };
+    brauchwasser = {
+      size: [50, 17],
+      render: (svg) => svg.path("M1,9 c0,-10 16,-10 16,-1 0,10 16,10 16,1 0,-10 16,-10 16,0")
+    };
+    elektrizitaet = {
+      size: [17, 24],
+      render: (svg) => svg.g().push(svg.path("M14.5,1 l-10,10 h10 l-10,10")).push(svg.path("M4.5,21 l5,2 l-8,0 l2,-7 Z").attr("fill", "black"))
+    };
+    geraete = {
+      size: [37, 14],
+      render: (svg) => svg.path("M6,7 l25,0 m6,-6 a6 6 0 0 0 0 12 M0,1 a6 6 0 0 1 0 12")
+    };
+    sprengung = {
+      size: [10, 17],
+      render: (svg) => svg.path("M1,1 c0,5 3,15 4,15 1,0 4,-10 4,-15 Z").attr("fill", "black")
+    };
+    transport = {
+      size: [30, 30],
+      render: (svg) => svg.g().push(svg.circle([15, 15], 14)).push(svg.path("M1,15 h28 M15,1 v28 M5,5 l20,20  M5,25 l20,-20"))
+    };
+    fahrzeug = {
+      size: [75, 45],
+      render: (svg, props) => applyProps(svg.path("M1,44 V1 Q37.5,10 74,1 V44 Z"), props)
+    };
+    fahrrad = {
+      size: [42, 45],
+      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45"),
+      deprecated: "Ersetzt durch 'zweirad'"
+    };
+    kraftrad = {
+      size: [42, 45],
+      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45 m-10,-20 h20"),
+      deprecated: "Ersetzt durch 'zweirad'"
+    };
+    zweirad = {
+      size: [42, 45],
+      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-22,-20 v45 m4,0 v-45")
+    };
+    flugzeug = {
+      size: [38, 15],
+      render: (svg, props) => svg.g().push(svg.path("M19,0 v15")).push(applyProps(svg.path("M5,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
+    };
+    hubschrauber = {
+      size: [38, 23],
+      render: (svg, props) => svg.g().push(svg.path("M19,2 v20 m-10,0 h20")).push(applyProps(svg.path("M5,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
+    };
+    beschaedigt = {
+      size: [30, 30],
+      render: (svg) => svg.path("M1,1 L29,29 M1,29 L29,1")
+    };
+    teilzerstoert = {
+      size: [30, 30],
+      render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9")
+    };
+    zerstoert = {
+      size: [30, 30],
+      render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9 M5,5 L25,25 M5,25 L25,5")
+    };
+    teilblockiert = {
+      size: [6, 30],
+      render: (svg) => svg.path("M1,0 V30 M5,0 V30")
+    };
+    blockiert = {
+      size: [14, 30],
+      render: (svg) => svg.path("M1,0 V30 M5,0 V30 M9,0 V30 M13,0 V30")
+    };
+    entstehungsbrand = {
+      size: [13, 34],
+      render: (svg) => svg.g().push(svg.clipPath("tz_brand-clip").push(svg.path("M13,0 v34 h-12.5 Z"))).push(svg.path("M12,5 v28 h-10 l12,-33").attr("clip-path", "url(#tz_brand-clip)").attr("stroke", "#cc0000"))
+    };
+    fortentwickelterBrand = {
+      size: [23, 34],
+      render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10))
+    };
+    vollbrand = {
+      size: [33, 34],
+      render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10)).push(svg.use("#tz_brand").attr("x", 20))
+    };
+    sirene = {
+      size: [30, 20],
+      render: (svg) => svg.path("M2,8.5 a15 15 0 0 1 26 0 Z M15,8.5 v11.5")
+    };
+    lautsprecher = {
+      size: [27, 23],
+      render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z")
+    };
+    warnung = {
+      size: [38.5, 23],
+      render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z M30,4 a25 25 0 0 1 0 16 m5,-18 a25 25 0 0 1 0 20")
+    };
+    zelt = {
+      size: [30, 30],
+      render: (svg) => svg.path("M13,1 l15,28 h-26 l15,-28")
+    };
+    sichten = {
+      size: [30, 30],
+      render: (svg) => svg.path("M7,3 l-3,2 l3,2 Z m0,2 h16 m0,-2 l3,2 l-3,2 Z").attr("fill", "black")
+    };
+    sammeln = {
+      size: [42, 12],
+      render: (svg) => svg.path("M0,6 h30 m-5,-5 l5,5 -5,5 m6,-5.1 a5 5 0 1 1 0 .2 Z")
+    };
+    sammelplatzBetroffene = {
+      size: [35, 46],
+      render: (svg) => svg.g().push(svg.path("M5,10 l-3,2 l3,2 Z m0,2 h25 m0,-2 l3,2 l-3,2 Z").attr("fill", "currentColor")).push(svg.path("M17.5,0 v30 l-15,15 m30,0 l-15,-15"))
+    };
+    veterinaerwesen = {
+      size: [30, 30],
+      render: (svg) => svg.path("M0,1 h5 l10,26 l10,-26 h5")
+    };
+    schlachten = {
+      size: [45, 12],
+      render: (svg) => svg.path("M0,1 h45 m-39,0 l-4,10 h15 l-4,-10")
+    };
+    tierVerletzt = {
+      size: [30, 35],
+      render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20")
+    };
+    tierTot = {
+      size: [30, 35],
+      render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20 m-5,-14 h10")
+    };
+    person = {
+      size: [45, 45],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z")
+    };
+    personVerletzt = {
+      size: [45, 45],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42")
+    };
+    personTot = {
+      size: [45, 45],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42 M14,10 h17")
+    };
+    personVermisst = {
+      size: [49, 49],
+      render: (svg) => svg.g().push(svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z").attr("transform", "translate(2,2)")).push(svg.path("M1,23 L23,1 M26,48 L48,26"))
+    };
+    personVerschuettet = {
+      size: [45, 45],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,1 h45")
+    };
+    personGerettet = {
+      size: [45, 45],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h45")
+    };
+    personZuTransportieren = {
+      size: [45, 48],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z")
+    };
+    personTransportiert = {
+      size: [45, 48],
+      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z m4,-2 v8")
+    };
+    abc = {
+      size: [30, 30],
+      render: (svg) => svg.g().push(svg.circle([4, 4], 3).attr("fill", "black")).push(svg.circle([26, 4], 3).attr("fill", "black")).push(svg.path("M5.7,1.5 L29,29 M24.3,1.5 L1,29"))
+    };
+    dekontamination = {
+      size: abc.size,
+      render: (svg) => svg.g().push(abc.render(svg)).push(svg.path("M5.7,1.5 L29,29 M22.3,27.8 l6.7,1 -1,-6.7 M24.3,1.5 L1,29 M7.9,27.8 l-6.7,1 1,-6.7"))
+    };
+    dekontaminationPersonen = {
+      size: abc.size,
+      render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M13.5,30 v-9 h2 a2 2 0 0 1 0 4.5 h-2"))
+    };
+    dekontaminationGeraete = {
+      size: abc.size,
+      render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M18.5,23 a4 4 0 1 0 0 4 m-3,-1 h3 v4"))
+    };
+    wasser = {
+      size: [32, 12.5],
+      render: (svg) => svg.path("M1,3.5 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0 M1,9 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0")
+    };
+    wasserfahrzeug = {
+      size: [42, 22],
+      render: (svg) => svg.path("M1,1 a20 20 0 0 0 40 0 Z")
+    };
+    hund = {
+      size: [33, 19],
+      render: (svg) => svg.path("M2,10 h10 l-5,-8 Z m10,0 h15 l5,-8 m-10,16 l5,-8 5,8 m-15,0 l-5,-8 -5,8")
+    };
+    pumpe = {
+      size: [42, 42],
+      render: (svg) => {
+        const g = svg.g().attr("transform", "translate(22 22)");
+        g.push(svg.circle([0, 0], 10));
+        for (let i2 = 0; i2 < 5; i2++) {
+          g.push(svg.path("M0,-10 a8 8 0 0 1 5 -10").attr("transform", `rotate(${i2 * 72 + 50})`));
+        }
+        return g;
+      }
+    };
+    vermutung = {
+      size: [15, 22],
+      render: (svg) => renderText(svg, "?").attr("y", 21.5).attr("fill", "currentColor")
+    };
+    akut = {
+      size: [5, 33],
+      render: (svg) => svg.path("M1,1 v10 l1,15 h1 l1,-15 v-10 Z m0,28 h3 v3 h-3 Z").attr("fill", "currentColor")
+    };
+    funk = {
+      size: [62, 12.5],
+      render: (svg) => svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10")
+    };
+    bilduebertragung = {
+      size: [42, 27],
+      render: (svg) => svg.path("M1,6 a5 5 0 0 1 5 -5 h30 a5 5 0 0 1 5 5 v15 a5 5 0 0 1 -5 5 h-30 a5 5 0 0 1 -5 -5 Z")
+    };
+    bilduebertragungFunk = mitFunk(bilduebertragung);
+    datenuebertragung = {
+      size: [45, 17],
+      render: (svg) => svg.path("M0,1 h15 v15 h15 v-15 h15")
+    };
+    datenuebertragungFunk = mitFunk(datenuebertragung);
+    fax = {
+      size: [50, 22],
+      render: (svg) => renderText(svg, "Fax").attr("y", 21.5).attr("fill", "black")
+    };
+    faxFunk = mitFunk(fax);
+    fernsprechen = {
+      size: [45, 2],
+      render: (svg) => svg.path("M0,1 h45")
+    };
+    fernsprechenFunk = mitFunk(fernsprechen);
+    fernschreiben = {
+      size: [45, 6],
+      render: (svg) => svg.path("M0,1 h45 M0,5 h45")
+    };
+    fernschreibenFunk = mitFunk(fernschreiben);
+    festbilduebertragung = {
+      size: [40, 40],
+      render: (svg) => svg.path("M0,8 h40 m-40,8 h40 m-40,8 h40 m-40,8 h40 M8,0 v40 m8,-40 v40 m8,-40 v40 m8,-40 v40")
+    };
+    festbilduebertragungFunk = mitFunk(festbilduebertragung);
+    relaisfunkbetrieb = {
+      size: [45, 11.5],
+      render: (svg) => svg.g().push(svg.path("M0,1 h45")).push(svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10 M-3,1.5 a7 7 0 0 1 0 11 M65,1.5 a7 7 0 0 0 0 11").attr("transform", "scale(0.65) translate(3.7 4)"))
+    };
+    richtbetrieb = {
+      size: [22, 36],
+      render: (svg) => svg.path("M0,1 h12 m-6,0 v20 l15,-10 v25")
+    };
+    kabelbau = {
+      size: [22, 35],
+      render: (svg) => svg.path("M1,0 a10 10 0 0 0 20 0 m-10,10 v25")
+    };
+    drohne = {
+      size: [40, 13],
+      render: (svg) => svg.path("M0,0 l20,5 20,-5 v3 l-20,10 -20,-10 z").attr("stroke", "none").attr("fill", "currentColor")
+    };
+    symbole = [
+      { ...drehleiter, id: "drehleiter", label: "Drehleiter" },
+      { ...hebegeraet, id: "hebegeraet", label: "Hebegerät" },
+      { ...bagger, id: "bagger", label: "Bagger" },
+      { ...raeumgeraet, id: "raeumgeraet", label: "Räumgerät" },
+      { ...bruecke, id: "bruecke", label: "Brücke" },
+      { ...sprengmittel, id: "sprengmittel", label: "Sprengmittel" },
+      { ...beleuchtung, id: "beleuchtung", label: "Beleuchtung" },
+      { ...bett, id: "bett", label: "Bett" },
+      { ...verpflegung, id: "verpflegung", label: "Verpflegung" },
+      { ...verbrauchsgueter, id: "verbrauchsgueter", label: "Verbrauchsgüter" },
+      { ...trinkwasser, id: "trinkwasser", label: "Trinkwasser" },
+      { ...brauchwasser, id: "brauchwasser", label: "Brauchwasser" },
+      { ...elektrizitaet, id: "elektrizitaet", label: "Elektrizität" },
+      { ...geraete, id: "geraete", label: "Geräte" },
+      { ...sprengung, id: "sprengung", label: "Sprengung" },
+      { ...transport, id: "transport", label: "Transport" },
+      { ...fahrzeug, id: "fahrzeug", label: "Fahrzeug" },
+      { ...fahrrad, id: "fahrrad", label: "Fahrrad" },
+      { ...kraftrad, id: "kraftrad", label: "Kraftrad" },
+      { ...zweirad, id: "zweirad", label: "Zweirad, Kraftrad" },
+      { ...flugzeug, id: "flugzeug", label: "Flugzeug" },
+      { ...hubschrauber, id: "hubschrauber", label: "Hubschrauber" },
+      { ...entstehungsbrand, id: "entstehungsbrand", label: "Entstehungsbrand" },
+      {
+        ...fortentwickelterBrand,
+        id: "fortentwickelter-brand",
+        label: "Fortentwickelter Brand"
+      },
+      { ...vollbrand, id: "vollbrand", label: "Vollbrand" },
+      { ...sirene, id: "sirene", label: "Sirene" },
+      { ...lautsprecher, id: "lautsprecher", label: "Lautsprecher" },
+      { ...warnung, id: "warnung", label: "Warnung" },
+      { ...zelt, id: "zelt", label: "Zelt" },
+      { ...sichten, id: "sichten", label: "Sichten, ordnen, verteilen" },
+      { ...sammeln, id: "sammeln", label: "Sammeln" },
+      {
+        ...sammelplatzBetroffene,
+        id: "sammelplatz-betroffene",
+        label: "Sammelplatz für Betroffene"
+      },
+      { ...veterinaerwesen, id: "veterinaerwesen", label: "Veterinärwesen" },
+      { ...schlachten, id: "schlachten", label: "Schlachten" },
+      { ...tierVerletzt, id: "tier-verletzt", label: "Tier verletzt" },
+      { ...tierTot, id: "tier-tot", label: "Tier tot" },
+      { ...person, id: "person", label: "Person" },
+      { ...personVerletzt, id: "person-verletzt", label: "Person verletzt" },
+      { ...personTot, id: "person-tot", label: "Person tot" },
+      { ...personVermisst, id: "person-vermisst", label: "Person vermisst" },
+      {
+        ...personVerschuettet,
+        id: "person-verschuettet",
+        label: "Person verschuettet"
+      },
+      { ...personGerettet, id: "person-gerettet", label: "Person gerettet" },
+      {
+        ...personZuTransportieren,
+        id: "person-zu-transportieren",
+        label: "Person zu transportieren"
+      },
+      {
+        ...personTransportiert,
+        id: "person-transportiert",
+        label: "Person transportiert"
+      },
+      { ...beschaedigt, id: "beschaedigt", label: "beschädigt" },
+      { ...teilzerstoert, id: "teilzerstoert", label: "teilzerstört" },
+      { ...zerstoert, id: "zerstoert", label: "zerstört" },
+      { ...teilblockiert, id: "teilblockiert", label: "teilblockiert" },
+      { ...blockiert, id: "blockiert", label: "blockiert" },
+      { ...tendenzSteigend, id: "tendenz-steigend", label: "Tendenz steigend" },
+      { ...tendenzFallend, id: "tendenz-fallend", label: "Tendenz fallend" },
+      {
+        ...tendenzUnveraendert,
+        id: "tendenz-unveraendert",
+        label: "Tendenz unverändert"
+      },
+      { ...ausfall25, id: "ausfall-25", label: "Ausfall 25%" },
+      { ...ausfall50, id: "ausfall-50", label: "Ausfall 50%" },
+      { ...ausfall75, id: "ausfall-75", label: "Ausfall 75%" },
+      { ...ausfall100, id: "ausfall-100", label: "Totalausfall" },
+      { ...abc, id: "abc", label: "Gefährliche Stoffen oder Güter, ABC" },
+      { ...dekontamination, id: "dekontamination", label: "Dekontamination" },
+      {
+        ...dekontaminationPersonen,
+        id: "dekontamination-personen",
+        label: "Dekontamination (Personen)"
+      },
+      {
+        ...dekontaminationGeraete,
+        id: "dekontamination-geraete",
+        label: "Dekontamination (Geräte)"
+      },
+      { ...wasser, id: "wasser", label: "Wasser" },
+      { ...wasserfahrzeug, id: "wasserfahrzeug", label: "Wasserfahrzeug" },
+      { ...pumpe, id: "pumpe", label: "Pumpe" },
+      {
+        ...bilduebertragung,
+        id: "bilduebertragung",
+        label: "Bildübertragung (Draht)"
+      },
+      {
+        ...bilduebertragungFunk,
+        id: "bilduebertragung-funk",
+        label: "Bildübertragung (Funk)"
+      },
+      {
+        ...datenuebertragung,
+        id: "datenuebertragung",
+        label: "Datenübertragung (Draht)"
+      },
+      {
+        ...datenuebertragungFunk,
+        id: "datenuebertragung-funk",
+        label: "Datenübertragung (Funk)"
+      },
+      { ...fax, id: "fax", label: "Fax (Draht)" },
+      { ...faxFunk, id: "fax-funk", label: "Fax (Funk)" },
+      { ...fernsprechen, id: "fernsprechen", label: "Fernsprechen (Draht)" },
+      {
+        ...fernsprechenFunk,
+        id: "fernsprechen-funk",
+        label: "Fernsprechen (Funk)"
+      },
+      { ...fernschreiben, id: "fernschreiben", label: "Fernschreiben (Draht)" },
+      {
+        ...fernschreibenFunk,
+        id: "fernschreiben-funk",
+        label: "Fernschreiben (Funk)"
+      },
+      {
+        ...festbilduebertragung,
+        id: "festbilduebertragung",
+        label: "Festbildübertragung (Draht)"
+      },
+      {
+        ...festbilduebertragungFunk,
+        id: "festbilduebertragung-funk",
+        label: "Festbildübertragung (Funk)"
+      },
+      {
+        ...relaisfunkbetrieb,
+        id: "relaisfunkbetrieb",
+        label: "Relaisfunkbetrieb"
+      },
+      { ...richtbetrieb, id: "richtbetrieb", label: "Richtbetrieb" },
+      { ...kabelbau, id: "kabelbau", label: "Kabelbau" },
+      { ...vermutung, id: "vermutung", label: "Vermutung" },
+      { ...akut, id: "akut", label: "Akute Situation" },
+      {
+        ...technischeHilfeleistung,
+        id: "technische-hilfeleistung",
+        label: "Technische Hilfeleistung"
+      },
+      { ...bergung, id: "bergung", label: "Bergung" },
+      { ...seelsorge, id: "seelsorge", label: "Seelsorge" },
+      { ...drohne, id: "drohne", label: "Drohne" }
+    ];
+  }
+});
 
 // vendor/taktische-zeichen/svg.js
-var Element = class {
-  constructor(name) {
-    __publicField(this, "name");
-    __publicField(this, "attributes", {});
-    __publicField(this, "styles", {});
-    this.name = name;
+var Element, Leaf, Container, TextNode, SVG;
+var init_svg = __esm({
+  "vendor/taktische-zeichen/svg.js"() {
+    init_font();
+    Element = class {
+      constructor(name) {
+        __publicField(this, "name");
+        __publicField(this, "attributes", {});
+        __publicField(this, "styles", {});
+        this.name = name;
+      }
+      attr(key2, value) {
+        if (value !== void 0)
+          this.attributes[key2] = value.toString();
+        return this;
+      }
+      style(key2, value) {
+        if (value !== void 0)
+          this.styles[key2] = value.toString();
+        return this;
+      }
+      renderTag(autoClose) {
+        let tag = `<${this.name}`;
+        const attributes = this.renderAttributes();
+        if (attributes)
+          tag += ` ${attributes}`;
+        if (autoClose)
+          tag += " /";
+        tag += ">";
+        return tag;
+      }
+      renderAttributes() {
+        const attrs = this.attributes;
+        const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}:${value}`).join(";");
+        if (style)
+          attrs.style = style;
+        return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}="${value}"`).join(" ");
+      }
+    };
+    Leaf = class extends Element {
+      render() {
+        return this.renderTag(true);
+      }
+    };
+    Container = class extends Element {
+      constructor() {
+        super(...arguments);
+        __publicField(this, "children", []);
+      }
+      push(child) {
+        this.children.push(child);
+        return this;
+      }
+      render() {
+        if (!this.children.length)
+          return this.renderTag(true);
+        return this.renderTag(false) + this.children.map((c) => c.render()).join("") + `</${this.name}>`;
+      }
+    };
+    TextNode = class extends Element {
+      constructor(name, text) {
+        super(name);
+        __publicField(this, "text");
+        this.text = text;
+      }
+      render() {
+        return this.renderTag(false) + "<![CDATA[" + this.text + `]]></${this.name}>`;
+      }
+    };
+    SVG = class extends Container {
+      constructor(options) {
+        super("svg");
+        __publicField(this, "options");
+        __publicField(this, "isTextRegistered", false);
+        __publicField(this, "defs", new Container("defs"));
+        this.options = options;
+        this.attr("xmlns", "http://www.w3.org/2000/svg");
+        this.push(this.defs);
+      }
+      def(element) {
+        this.defs.push(element);
+        return this;
+      }
+      registerText() {
+        var _a3;
+        if (!this.isTextRegistered && !((_a3 = this.options) == null ? void 0 : _a3.skipFontRegistration)) {
+          this.def(createFontStyle(this));
+          this.isTextRegistered = true;
+        }
+        return this;
+      }
+      g() {
+        return new Container("g");
+      }
+      path(d) {
+        return new Leaf("path").attr("d", d);
+      }
+      circle(center, radius) {
+        return new Leaf("circle").attr("cx", center[0]).attr("cy", center[1]).attr("r", radius);
+      }
+      rect(pos, size) {
+        return new Leaf("rect").attr("x", pos[0]).attr("y", pos[1]).attr("width", size[0]).attr("height", size[1]);
+      }
+      line(start, end) {
+        return new Leaf("line").attr("x1", start[0]).attr("y1", start[1]).attr("x2", end[0]).attr("y2", end[1]);
+      }
+      mask(id) {
+        return new Container("mask").attr("id", id);
+      }
+      clipPath(id) {
+        return new Container("clipPath").attr("id", id);
+      }
+      use(href) {
+        return new Leaf("use").attr("href", href);
+      }
+      textNode(name, content) {
+        return new TextNode(name, content);
+      }
+      render() {
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' + super.render();
+      }
+    };
   }
-  attr(key2, value) {
-    if (value !== void 0)
-      this.attributes[key2] = value.toString();
-    return this;
-  }
-  style(key2, value) {
-    if (value !== void 0)
-      this.styles[key2] = value.toString();
-    return this;
-  }
-  renderTag(autoClose) {
-    let tag = `<${this.name}`;
-    const attributes = this.renderAttributes();
-    if (attributes)
-      tag += ` ${attributes}`;
-    if (autoClose)
-      tag += " /";
-    tag += ">";
-    return tag;
-  }
-  renderAttributes() {
-    const attrs = this.attributes;
-    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}:${value}`).join(";");
-    if (style)
-      attrs.style = style;
-    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}="${value}"`).join(" ");
-  }
-};
-var Leaf = class extends Element {
-  render() {
-    return this.renderTag(true);
-  }
-};
-var Container = class extends Element {
-  constructor() {
-    super(...arguments);
-    __publicField(this, "children", []);
-  }
-  push(child) {
-    this.children.push(child);
-    return this;
-  }
-  render() {
-    if (!this.children.length)
-      return this.renderTag(true);
-    return this.renderTag(false) + this.children.map((c) => c.render()).join("") + `</${this.name}>`;
-  }
-};
-var TextNode = class extends Element {
-  constructor(name, text) {
-    super(name);
-    __publicField(this, "text");
-    this.text = text;
-  }
-  render() {
-    return this.renderTag(false) + "<![CDATA[" + this.text + `]]></${this.name}>`;
-  }
-};
-var SVG = class extends Container {
-  constructor(options) {
-    super("svg");
-    __publicField(this, "options");
-    __publicField(this, "isTextRegistered", false);
-    __publicField(this, "defs", new Container("defs"));
-    this.options = options;
-    this.attr("xmlns", "http://www.w3.org/2000/svg");
-    this.push(this.defs);
-  }
-  def(element) {
-    this.defs.push(element);
-    return this;
-  }
-  registerText() {
-    var _a3;
-    if (!this.isTextRegistered && !((_a3 = this.options) == null ? void 0 : _a3.skipFontRegistration)) {
-      this.def(createFontStyle(this));
-      this.isTextRegistered = true;
-    }
-    return this;
-  }
-  g() {
-    return new Container("g");
-  }
-  path(d) {
-    return new Leaf("path").attr("d", d);
-  }
-  circle(center, radius) {
-    return new Leaf("circle").attr("cx", center[0]).attr("cy", center[1]).attr("r", radius);
-  }
-  rect(pos, size) {
-    return new Leaf("rect").attr("x", pos[0]).attr("y", pos[1]).attr("width", size[0]).attr("height", size[1]);
-  }
-  line(start, end) {
-    return new Leaf("line").attr("x1", start[0]).attr("y1", start[1]).attr("x2", end[0]).attr("y2", end[1]);
-  }
-  mask(id) {
-    return new Container("mask").attr("id", id);
-  }
-  clipPath(id) {
-    return new Container("clipPath").attr("id", id);
-  }
-  use(href) {
-    return new Leaf("use").attr("href", href);
-  }
-  textNode(name, content) {
-    return new TextNode(name, content);
-  }
-  render() {
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + super.render();
-  }
-};
+});
 
 // vendor/taktische-zeichen/utils.js
-var fromByteArray = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
-var ImageImpl = class {
-  constructor(svg, size) {
-    __publicField(this, "svg");
-    __publicField(this, "size");
-    this.svg = svg;
-    this.size = size;
-  }
-  get dataUrl() {
-    return `data:image/svg+xml;base64,${toBase64(this.toString())}`;
-  }
-  toString() {
-    return this.svg.render();
-  }
-};
 function toBase64(string) {
   if (typeof Buffer !== "undefined") {
     return Buffer.from(string).toString("base64");
@@ -6101,17 +6003,29 @@ function transformRect(rect, { offset, scale }) {
     addPoints(originalOffset, offset, scaledSize)
   ];
 }
+var fromByteArray, ImageImpl;
+var init_utils = __esm({
+  "vendor/taktische-zeichen/utils.js"() {
+    init_svg();
+    fromByteArray = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+    ImageImpl = class {
+      constructor(svg, size) {
+        __publicField(this, "svg");
+        __publicField(this, "size");
+        this.svg = svg;
+        this.size = size;
+      }
+      get dataUrl() {
+        return `data:image/svg+xml;base64,${toBase64(this.toString())}`;
+      }
+      toString() {
+        return this.svg.render();
+      }
+    };
+  }
+});
 
 // vendor/taktische-zeichen/fachaufgaben.js
-var brandbekaempfung = (svg) => svg.path("M0,22.5 H75 M75,0 L50,22.5 L75,45");
-var logistik = {
-  size: [74, 45],
-  paintableArea: [
-    [0, 0],
-    [74, 37]
-  ],
-  render: (svg) => svg.rect([0, 37], [75, 8]).attr("fill", "black")
-};
 function logistikFachaufgabe({ symbol, ...props }) {
   return {
     ...props,
@@ -6133,298 +6047,319 @@ function logistikFachaufgabe({ symbol, ...props }) {
     }).element)
   };
 }
-var erkunden = (svg) => svg.path("M0,45 L75,0");
 function symbolFachaufgabe(symbol) {
   return {
     size: symbol.size,
     render: (svg) => symbol.render(svg)
   };
 }
-var fachaufgaben = [
-  {
-    id: "brandbekaempfung",
-    label: "Brandbekämpfung",
-    size: [75, 45],
-    cover: true,
-    render: brandbekaempfung,
-    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
-  },
-  {
-    id: "hoehenrettung",
-    label: "Rettung aus Höhen und Tiefen",
-    ...symbolFachaufgabe(drehleiter)
-  },
-  {
-    id: "wasserversorgung",
-    label: "Wasserversorgung und -förderung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(brandbekaempfung(svg)).push(svg.path("M27,19 v-5 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 v5")),
-    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
-  },
-  {
-    id: "technische-hilfeleistung",
-    label: "Technische Hilfeleistung",
-    ...symbolFachaufgabe(technischeHilfeleistung)
-  },
-  {
-    id: "heben",
-    label: "Heben von Lasten",
-    ...symbolFachaufgabe(hebegeraet)
-  },
-  {
-    id: "bergung",
-    label: "Bergung",
-    ...symbolFachaufgabe(bergung),
-    cover: true
-  },
-  {
-    id: "raeumen",
-    label: "Räumen, Beseitigung von Hindernissen",
-    ...symbolFachaufgabe(raeumgeraet)
-  },
-  {
-    id: "entschaerfen",
-    label: "Entschärfung, Kampfmittelräumung",
-    ...symbolFachaufgabe(sprengmittel)
-  },
-  {
-    id: "sprengen",
-    label: "Sprengen",
-    ...symbolFachaufgabe(sprengung)
-  },
-  {
-    id: "beleuchtung",
-    label: "Beleuchtung",
-    ...symbolFachaufgabe(beleuchtung)
-  },
-  {
-    id: "transport",
-    label: "Transport",
-    ...symbolFachaufgabe(transport)
-  },
-  {
-    id: "abc",
-    label: "Gefahrenabwehr bei Gefährlichen Stoffen und Gütern, ABC-Schutz",
-    ...symbolFachaufgabe(abc)
-  },
-  {
-    id: "messen",
-    label: "Messen, Spüren",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(erkunden(svg)).push(placeComponent({
-      parent: { size: [75, 45] },
-      component: abc,
-      padding: [10, 20],
-      svg
-    }).element)
-  },
-  {
-    id: "dekontamination",
-    label: "Dekontamination",
-    ...symbolFachaufgabe(dekontamination)
-  },
-  {
-    id: "dekontamination-personen",
-    label: "Dekontamination Personen",
-    ...symbolFachaufgabe(dekontaminationPersonen)
-  },
-  {
-    id: "dekontamination-geraete",
-    label: "Dekontamination Geräte",
-    ...symbolFachaufgabe(dekontaminationGeraete)
-  },
-  {
-    id: "umweltschaeden-gewaesser",
-    label: "Beseitigung von Umweltschäden auf Gewässern, Ölschadenbekämpfung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(dekontamination.render(svg).attr("transform", "scale(.6) translate(47.5,14)")).push(wasser.render(svg).attr("transform", "scale(.8) translate(31,35)"))
-  },
-  {
-    id: "rettungswesen",
-    label: "Rettungswesen, Sanitätswesen, Gesundheitswesen",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45")
-  },
-  {
-    id: "aerztliche-versorgung",
-    label: "Ärztliche Versorgung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M25,33 H50")
-  },
-  {
-    id: "krankenhaus",
-    label: "Krankenhaus",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M20,14.5 v16 M55,14.5 v16")
-  },
-  {
-    id: "einsatzeinheit",
-    label: "Einsatzeinheit",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M0,45 L37.5,1 L75,45")
-  },
-  {
-    id: "betreuung",
-    label: "Betreuung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.path("M0,45 L37.5,1 L75,45"),
-    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-5, 0])]
-  },
-  {
-    id: "seelsorge",
-    label: "Seelsorge",
-    ...symbolFachaufgabe(seelsorge)
-  },
-  {
-    id: "unterbringung",
-    label: "Unterbringung",
-    ...symbolFachaufgabe(bett)
-  },
-  {
-    id: "logistik",
-    label: "Versorgung, Logistik",
-    cover: true,
-    ...logistik,
-    organisationNameArea: (grund) => [
-      addPoints(grund[0], [0, -7]),
-      addPoints(grund[1], [0, -7])
-    ],
-    typArea: (grund) => [
-      addPoints(grund[0], [0, -7]),
-      addPoints(grund[1], [0, -7])
-    ]
-  },
-  logistikFachaufgabe({
-    id: "verpflegung",
-    label: "Verpflegung",
-    symbol: verpflegung
-  }),
-  logistikFachaufgabe({
-    id: "verbrauchsgueter",
-    label: "Versorgung mit Verbrauchsgütern und Betriebsstoffen",
-    symbol: verbrauchsgueter
-  }),
-  logistikFachaufgabe({
-    id: "versorgung-trinkwasser",
-    label: "Versorgung mit Trinkwasser",
-    symbol: trinkwasser
-  }),
-  logistikFachaufgabe({
-    id: "versorgung-brauchwasser",
-    label: "Versorgung mit Brauchwasser",
-    symbol: brauchwasser
-  }),
-  logistikFachaufgabe({
-    id: "versorgung-elektrizitaet",
-    label: "Versorgung mit Elektrizität",
-    symbol: elektrizitaet
-  }),
-  logistikFachaufgabe({
-    id: "instandhaltung",
-    label: "Instandhaltung",
-    symbol: geraete
-  }),
-  {
-    id: "fuehrung",
-    label: "Führung, Leitung, Stab",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.rect([0, 0], [75, 8]).attr("fill", "black"),
-    nameArea: (grund) => [
-      addPoints(grund[0], [0, 7]),
-      addPoints(grund[1], [0, 7])
-    ]
-  },
-  {
-    id: "iuk",
-    label: "Information und Kommunikation",
-    size: [75, 45],
-    cover: true,
-    nameArea: (grund) => [
-      addPoints(grund[0], [17, 0]),
-      addPoints(grund[1], [17, 0])
-    ],
-    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-10, 0])],
-    render: (svg) => svg.path("M0,0 l37.5,28 v-11 L75,45")
-  },
-  {
-    id: "erkundung",
-    label: "Erkundung",
-    size: [75, 45],
-    cover: true,
-    render: erkunden
-  },
-  {
-    id: "veterinaerwesen",
-    label: "Veterinärwesen",
-    ...symbolFachaufgabe(veterinaerwesen)
-  },
-  {
-    id: "schlachten",
-    label: "Schlachten",
-    ...symbolFachaufgabe(schlachten)
-  },
-  {
-    id: "wasserrettung",
-    label: "Wasserrettung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(svg.path("M15,10 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M15,16 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M37.5,23 l8,8 -8,8 -8,-8 Z"))
-  },
-  {
-    id: "wasserfahrzeuge",
-    label: "Einsatz von Wasserfahrzeugen, Fahren auf dem Wasser",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(wasserfahrzeug.render(svg).attr("transform", "scale(.5) translate(54,30)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(5,25)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(70,25)"))
-  },
-  {
-    id: "rettungshunde",
-    label: "Suchen und Orten mit Rettungshunden",
-    ...symbolFachaufgabe(hund)
-  },
-  {
-    id: "pumpen",
-    label: "Pumpen, Lenzen, Beseitigen von Wasserschäden",
-    ...symbolFachaufgabe(pumpe)
-  },
-  {
-    id: "abwehr-wassergefahren",
-    label: "Abwehr von Wassergefahren, Deichverteidigung",
-    size: [75, 45],
-    cover: true,
-    render: (svg) => svg.g().push(svg.path("M20,35 h10 l10,-25 h10 l5,15 h10")).push(wasser.render(svg).attr("transform", "scale(.8) translate(10,15)"))
-  },
-  {
-    id: "warnen",
-    label: "Warnen",
-    ...symbolFachaufgabe(warnung)
+var brandbekaempfung, logistik, erkunden, fachaufgaben;
+var init_fachaufgaben = __esm({
+  "vendor/taktische-zeichen/fachaufgaben.js"() {
+    init_symbole();
+    init_utils();
+    brandbekaempfung = (svg) => svg.path("M0,22.5 H75 M75,0 L50,22.5 L75,45");
+    logistik = {
+      size: [74, 45],
+      paintableArea: [
+        [0, 0],
+        [74, 37]
+      ],
+      render: (svg) => svg.rect([0, 37], [75, 8]).attr("fill", "black")
+    };
+    erkunden = (svg) => svg.path("M0,45 L75,0");
+    fachaufgaben = [
+      {
+        id: "brandbekaempfung",
+        label: "Brandbekämpfung",
+        size: [75, 45],
+        cover: true,
+        render: brandbekaempfung,
+        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
+      },
+      {
+        id: "hoehenrettung",
+        label: "Rettung aus Höhen und Tiefen",
+        ...symbolFachaufgabe(drehleiter)
+      },
+      {
+        id: "wasserversorgung",
+        label: "Wasserversorgung und -förderung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(brandbekaempfung(svg)).push(svg.path("M27,19 v-5 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 v5")),
+        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
+      },
+      {
+        id: "technische-hilfeleistung",
+        label: "Technische Hilfeleistung",
+        ...symbolFachaufgabe(technischeHilfeleistung)
+      },
+      {
+        id: "heben",
+        label: "Heben von Lasten",
+        ...symbolFachaufgabe(hebegeraet)
+      },
+      {
+        id: "bergung",
+        label: "Bergung",
+        ...symbolFachaufgabe(bergung),
+        cover: true
+      },
+      {
+        id: "raeumen",
+        label: "Räumen, Beseitigung von Hindernissen",
+        ...symbolFachaufgabe(raeumgeraet)
+      },
+      {
+        id: "entschaerfen",
+        label: "Entschärfung, Kampfmittelräumung",
+        ...symbolFachaufgabe(sprengmittel)
+      },
+      {
+        id: "sprengen",
+        label: "Sprengen",
+        ...symbolFachaufgabe(sprengung)
+      },
+      {
+        id: "beleuchtung",
+        label: "Beleuchtung",
+        ...symbolFachaufgabe(beleuchtung)
+      },
+      {
+        id: "transport",
+        label: "Transport",
+        ...symbolFachaufgabe(transport)
+      },
+      {
+        id: "abc",
+        label: "Gefahrenabwehr bei Gefährlichen Stoffen und Gütern, ABC-Schutz",
+        ...symbolFachaufgabe(abc)
+      },
+      {
+        id: "messen",
+        label: "Messen, Spüren",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(erkunden(svg)).push(placeComponent({
+          parent: { size: [75, 45] },
+          component: abc,
+          padding: [10, 20],
+          svg
+        }).element)
+      },
+      {
+        id: "dekontamination",
+        label: "Dekontamination",
+        ...symbolFachaufgabe(dekontamination)
+      },
+      {
+        id: "dekontamination-personen",
+        label: "Dekontamination Personen",
+        ...symbolFachaufgabe(dekontaminationPersonen)
+      },
+      {
+        id: "dekontamination-geraete",
+        label: "Dekontamination Geräte",
+        ...symbolFachaufgabe(dekontaminationGeraete)
+      },
+      {
+        id: "umweltschaeden-gewaesser",
+        label: "Beseitigung von Umweltschäden auf Gewässern, Ölschadenbekämpfung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(dekontamination.render(svg).attr("transform", "scale(.6) translate(47.5,14)")).push(wasser.render(svg).attr("transform", "scale(.8) translate(31,35)"))
+      },
+      {
+        id: "rettungswesen",
+        label: "Rettungswesen, Sanitätswesen, Gesundheitswesen",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45")
+      },
+      {
+        id: "aerztliche-versorgung",
+        label: "Ärztliche Versorgung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M25,33 H50")
+      },
+      {
+        id: "krankenhaus",
+        label: "Krankenhaus",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M20,14.5 v16 M55,14.5 v16")
+      },
+      {
+        id: "einsatzeinheit",
+        label: "Einsatzeinheit",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M0,45 L37.5,1 L75,45")
+      },
+      {
+        id: "betreuung",
+        label: "Betreuung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.path("M0,45 L37.5,1 L75,45"),
+        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-5, 0])]
+      },
+      {
+        id: "seelsorge",
+        label: "Seelsorge",
+        ...symbolFachaufgabe(seelsorge)
+      },
+      {
+        id: "unterbringung",
+        label: "Unterbringung",
+        ...symbolFachaufgabe(bett)
+      },
+      {
+        id: "logistik",
+        label: "Versorgung, Logistik",
+        cover: true,
+        ...logistik,
+        organisationNameArea: (grund) => [
+          addPoints(grund[0], [0, -7]),
+          addPoints(grund[1], [0, -7])
+        ],
+        typArea: (grund) => [
+          addPoints(grund[0], [0, -7]),
+          addPoints(grund[1], [0, -7])
+        ]
+      },
+      logistikFachaufgabe({
+        id: "verpflegung",
+        label: "Verpflegung",
+        symbol: verpflegung
+      }),
+      logistikFachaufgabe({
+        id: "verbrauchsgueter",
+        label: "Versorgung mit Verbrauchsgütern und Betriebsstoffen",
+        symbol: verbrauchsgueter
+      }),
+      logistikFachaufgabe({
+        id: "versorgung-trinkwasser",
+        label: "Versorgung mit Trinkwasser",
+        symbol: trinkwasser
+      }),
+      logistikFachaufgabe({
+        id: "versorgung-brauchwasser",
+        label: "Versorgung mit Brauchwasser",
+        symbol: brauchwasser
+      }),
+      logistikFachaufgabe({
+        id: "versorgung-elektrizitaet",
+        label: "Versorgung mit Elektrizität",
+        symbol: elektrizitaet
+      }),
+      logistikFachaufgabe({
+        id: "instandhaltung",
+        label: "Instandhaltung",
+        symbol: geraete
+      }),
+      {
+        id: "fuehrung",
+        label: "Führung, Leitung, Stab",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.rect([0, 0], [75, 8]).attr("fill", "black"),
+        nameArea: (grund) => [
+          addPoints(grund[0], [0, 7]),
+          addPoints(grund[1], [0, 7])
+        ]
+      },
+      {
+        id: "iuk",
+        label: "Information und Kommunikation",
+        size: [75, 45],
+        cover: true,
+        nameArea: (grund) => [
+          addPoints(grund[0], [17, 0]),
+          addPoints(grund[1], [17, 0])
+        ],
+        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-10, 0])],
+        render: (svg) => svg.path("M0,0 l37.5,28 v-11 L75,45")
+      },
+      {
+        id: "erkundung",
+        label: "Erkundung",
+        size: [75, 45],
+        cover: true,
+        render: erkunden
+      },
+      {
+        id: "veterinaerwesen",
+        label: "Veterinärwesen",
+        ...symbolFachaufgabe(veterinaerwesen)
+      },
+      {
+        id: "schlachten",
+        label: "Schlachten",
+        ...symbolFachaufgabe(schlachten)
+      },
+      {
+        id: "wasserrettung",
+        label: "Wasserrettung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(svg.path("M15,10 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M15,16 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M37.5,23 l8,8 -8,8 -8,-8 Z"))
+      },
+      {
+        id: "wasserfahrzeuge",
+        label: "Einsatz von Wasserfahrzeugen, Fahren auf dem Wasser",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(wasserfahrzeug.render(svg).attr("transform", "scale(.5) translate(54,30)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(5,25)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(70,25)"))
+      },
+      {
+        id: "rettungshunde",
+        label: "Suchen und Orten mit Rettungshunden",
+        ...symbolFachaufgabe(hund)
+      },
+      {
+        id: "pumpen",
+        label: "Pumpen, Lenzen, Beseitigen von Wasserschäden",
+        ...symbolFachaufgabe(pumpe)
+      },
+      {
+        id: "abwehr-wassergefahren",
+        label: "Abwehr von Wassergefahren, Deichverteidigung",
+        size: [75, 45],
+        cover: true,
+        render: (svg) => svg.g().push(svg.path("M20,35 h10 l10,-25 h10 l5,15 h10")).push(wasser.render(svg).attr("transform", "scale(.8) translate(10,15)"))
+      },
+      {
+        id: "warnen",
+        label: "Warnen",
+        ...symbolFachaufgabe(warnung)
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/funktionen.js
-var funktionen = [
-  {
-    id: "fuehrungskraft",
-    label: "Führungskraft",
-    size: [30, 8],
-    render: (svg) => svg.path("M0,0 h30 v8 h-30 Z").attr("fill", "black")
-  },
-  {
-    id: "sonderfunktion",
-    label: "Sonderfunktion (Fachberater)",
-    size: [30, 8],
-    render: (svg) => svg.path("M0,8 h30")
+var funktionen;
+var init_funktionen = __esm({
+  "vendor/taktische-zeichen/funktionen.js"() {
+    funktionen = [
+      {
+        id: "fuehrungskraft",
+        label: "Führungskraft",
+        size: [30, 8],
+        render: (svg) => svg.path("M0,0 h30 v8 h-30 Z").attr("fill", "black")
+      },
+      {
+        id: "sonderfunktion",
+        label: "Sonderfunktion (Fachberater)",
+        size: [30, 8],
+        render: (svg) => svg.path("M0,8 h30")
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/grundzeichen.js
 function applyProps2(element, props) {
@@ -6445,650 +6380,662 @@ function symbolShape(symbol) {
     render: (svg, props) => symbol.render(svg, props)
   };
 }
-var nameHeight = 6;
-var fahrzeugAccepts = [
-  "fachaufgabe",
-  "symbol",
-  "organisation",
-  "name",
-  "typ"
-];
-var fahrzeugGrundzeichen = {
-  size: fahrzeug.size,
-  render: (svg, props) => fahrzeug.render(svg, props),
-  clipPath: fahrzeug.render,
-  paintableArea: [[0, 0], fahrzeug.size],
-  nameArea: [
-    [3, 7],
-    [35, 7 + nameHeight]
-  ],
-  typArea: [
-    [3, 42 - nameHeight],
-    [35, 42]
-  ],
-  organisationNameArea: [
-    [40, 42 - nameHeight],
-    [72, 42]
-  ],
-  einheitAnchor: [37.5, 4.5],
-  accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-  padding: [15, 20, 10],
-  textPadding: [15, 10, 10]
-};
-var grundzeichen = [
-  {
-    id: "ohne",
-    label: "Kein Grundzeichen",
-    size: [45, 45],
-    accepts: ["symbol"],
-    render: (svg) => svg.g()
-  },
-  {
-    id: "taktische-formation",
-    label: "Taktische Formation",
-    size: [75, 45],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-    padding: [10, 20],
-    nameArea: [
-      [3, 3],
-      [35, 3 + nameHeight]
-    ],
-    typArea: [
-      [3, 42 - nameHeight],
-      [35, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    textPadding: [10, 10],
-    ...singleShape((svg) => svg.path("M1,1 H74 V44 H1 Z"))
-  },
-  {
-    id: "befehlsstelle",
-    label: "Befehlsstelle",
-    size: [75, 55],
-    render: withProps((svg) => svg.path("M1,55 V1 H74 V44 H1")),
-    clipPath: (svg) => svg.path("M1,1 H74 V44 H1 Z"),
-    paintableArea: [
-      [0, 0],
-      [75, 45]
-    ],
-    nameArea: [
-      [3, 3],
-      [35, 3 + nameHeight]
-    ],
-    typArea: [
-      [3, 42 - nameHeight],
-      [35, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    padding: [10, 20],
-    textPadding: [10, 10],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"]
-  },
-  {
-    id: "stelle",
-    label: "Stelle, Einrichtung",
-    size: [45, 45],
-    ...singleShape((svg) => svg.circle([22.5, 22.5], 21.5)),
-    accepts: ["fachaufgabe", "symbol", "organisation"],
-    padding: [10, 10],
-    textPadding: [10, 5]
-  },
-  {
-    id: "ortsfeste-stelle",
-    label: "Stelle, Einrichtung (ortsfest)",
-    size: [46, 47.5],
-    render: (svg, props) => svg.g().push(applyProps2(svg.circle([23, 25], 21.5), props)).push(svg.path("M.5,8 L23,1 L45.5,8")),
-    clipPath: (svg) => svg.circle([23, 25], 21.5),
-    accepts: ["fachaufgabe", "symbol", "organisation"],
-    paintableArea: [
-      [1.5, 3.5],
-      [44.5, 46.5]
-    ],
-    padding: [10, 10],
-    textPadding: [10, 5]
-  },
-  {
-    id: "person",
-    label: "Person",
-    size: person.size,
-    render: withProps(person.render),
-    clipPath: (svg) => person.render(svg),
-    accepts: [
-      "einheit",
-      "verwaltungsstufe",
+var nameHeight, fahrzeugAccepts, fahrzeugGrundzeichen, grundzeichen;
+var init_grundzeichen = __esm({
+  "vendor/taktische-zeichen/grundzeichen.js"() {
+    init_symbole();
+    init_text();
+    nameHeight = 6;
+    fahrzeugAccepts = [
       "fachaufgabe",
-      "funktion",
       "symbol",
-      "organisation"
-    ],
-    padding: [15, 15],
-    textPadding: [10, 12]
-  },
-  {
-    id: "gebaeude",
-    label: "Gebäude",
-    size: [75, 45],
-    render: (svg, props) => svg.g().push(svg.path("M1,10 H74 V44 H1 Z").attr("fill", props == null ? void 0 : props.fill)).push(svg.path("M1,10 L37.5,1 L74,10")),
-    clipPath: (svg) => svg.path("M1,10 H74 V44 H1 Z"),
-    paintableArea: [
-      [0, 10],
-      [75, 45]
-    ],
-    nameArea: [
-      [3, 12],
-      [35, 12 + nameHeight]
-    ],
-    typArea: [
-      [3, 42 - nameHeight],
-      [35, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    accepts: ["fachaufgabe", "symbol", "organisation", "name", "typ"],
-    padding: [10, 20],
-    textPadding: [10, 10]
-  },
-  {
-    id: "fahrzeug",
-    label: "Fahrzeug",
-    ...fahrzeugGrundzeichen
-  },
-  {
-    id: "kraftfahrzeug-landgebunden",
-    label: "Kraftfahrzeug landgebunden",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5))
-  },
-  {
-    id: "kraftfahrzeug-gelaendegaengig",
-    label: "Kraftfahrzeug geländegängig oder geländefähig",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5))
-  },
-  {
-    id: "kraftfahrzeug-gelaendegaengig-kategorie3",
-    label: "Kraftfahrzeug geländegängig zum Befahren aller Wege und für Geländefahrten (Kategorie 3)",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.line([15, 49], [32.5, 49])).push(svg.line([42.5, 49], [60, 49]))
-  },
-  {
-    id: "amphibienfahrzeug",
-    label: "Amphibienfahrzeug",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.path("M22,50 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0"))
-  },
-  {
-    id: "wechsellader",
-    label: "Kraftfahrzeug straßenfähig, Typ Wechsellader",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"), props)).push(svg.circle([7, 8], 3)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
-    clipPath: (svg) => svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"),
-    paintableArea: [
-      [10, 0],
-      [75, 42]
-    ],
-    nameArea: [
-      [12, 7],
-      [35, 7 + nameHeight]
-    ],
-    typArea: [
-      [12, 39 - nameHeight],
-      [35, 39]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [72, 39]
-    ],
-    einheitAnchor: [39.5, 4.5],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-    padding: [15, 10, 10]
-  },
-  {
-    id: "wechsellader-wechselbehaelter",
-    label: "Kraftfahrzeug straßenfähig, Typ Wechselbehälter/Container",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M4,5 h69 v36 h-69z"), props)).push(svg.path("M4,5 a4 4 180 0 1 8 0m53 0a4 4 180 0 1 8 0")).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
-    clipPath: (svg) => svg.path("M4,5 h69 v36 h-69z"),
-    paintableArea: [
-      [4, 5],
-      [75, 41]
-    ],
-    nameArea: [
-      [6, 7],
-      [35, 7 + nameHeight]
-    ],
-    typArea: [
-      [6, 39 - nameHeight],
-      [35, 39]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [72, 39]
-    ],
-    einheitAnchor: [39.5, 4.5],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-    padding: [15, 10, 10]
-  },
-  {
-    id: "abrollbehaelter",
-    label: "Abrollbehälter",
-    size: [75, 45],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1 Q35,10 74,1 V44 Z"), props)).push(svg.circle([4, 10], 3)),
-    clipPath: (svg) => svg.path("M7,44 V1 Q35,10 74,1 V44 Z"),
-    paintableArea: [
-      [6, 0],
-      [75, 45]
-    ],
-    nameArea: [
-      [9, 7],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [9, 42 - nameHeight],
-      [39, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "wechselbehaelter",
-    label: "Wechselbehälter/Container",
-    size: [75, 45],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,5 H74 V44H1z"), props)).push(svg.path("M1,5 a4 4 180 0 1 8 0M66 5a4 4 180 0 1 8 0")),
-    clipPath: (svg) => svg.path("M1,5 H74 V44H1z"),
-    paintableArea: [
-      [0, 5],
-      [75, 45]
-    ],
-    nameArea: [
-      [3, 7],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [3, 42 - nameHeight],
-      [39, 42]
-    ],
-    organisationNameArea: [
-      [40, 40 - nameHeight],
-      [74, 40]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "wechselbruecke",
-    label: "Wechselbrücke",
-    size: [75, 45],
-    render: (svg, props) => applyProps2(svg.path("M1,1 H74 V39H1zM10 39V45M65 39V45"), props),
-    clipPath: (svg) => svg.path("M1,1 H74 V39H1z"),
-    paintableArea: [
-      [0, 1],
-      [75, 40]
-    ],
-    nameArea: [
-      [3, 3],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [3, 39 - nameHeight],
-      [39, 39]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [72, 39]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "rollcontainer",
-    label: "Rollcontainer",
-    size: [35, 55],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"), props)).push(svg.path("M30,1.5 a4 4 180 0 1 0 8")).push(svg.circle([10, 49], 5)).push(svg.circle([21, 49], 5)),
-    clipPath: (svg) => svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"),
-    paintableArea: [
-      [0, 0],
-      [35, 55]
-    ],
-    nameArea: [
-      [3, 7],
-      [34, 7 + nameHeight]
-    ],
-    typArea: [
-      [3, 42 - nameHeight],
-      [34, 42]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [34, 39]
-    ],
-    einheitAnchor: [16, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "anhaenger",
-    label: "Anhänger allgemein",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-    paintableArea: [
-      [7, 1],
-      [75, 44]
-    ],
-    nameArea: [
-      [9, 7],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [9, 42 - nameHeight],
-      [39, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "anhaenger-abrollbehaelter",
-    label: "Anhänger, Typ Abrollbehälter",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"), props)).push(svg.circle([13, 8], 3)).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-    clipPath: (svg) => svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"),
-    paintableArea: [
-      [16, 1],
-      [75, 41]
-    ],
-    nameArea: [
-      [18, 7],
-      [35, 7 + nameHeight]
-    ],
-    typArea: [
-      [18, 39 - nameHeight],
-      [35, 39]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [72, 39]
-    ],
-    einheitAnchor: [39.5, 4.5],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-    padding: [15, 10, 10]
-  },
-  {
-    id: "anhaenger-wechselbehaelter",
-    label: "Anhänger, Typ Wechselbehälter/Container",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M10,5 H74 v36 H10z"), props)).push(svg.path("M10,5 a4 4 180 0 1 8 0m48 0a4 4 180 0 1 8 0")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-    clipPath: (svg) => svg.path("M10,5 H74 v36 H10z"),
-    paintableArea: [
-      [10, 5],
-      [74, 41]
-    ],
-    nameArea: [
-      [12, 7],
-      [35, 7 + nameHeight]
-    ],
-    typArea: [
-      [12, 39 - nameHeight],
-      [35, 39]
-    ],
-    organisationNameArea: [
-      [40, 39 - nameHeight],
-      [72, 39]
-    ],
-    einheitAnchor: [39.5, 4.5],
-    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-    padding: [15, 10, 10]
-  },
-  {
-    id: "anhaenger-pkw",
-    label: "Anhänger von Pkw gezogen",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([42, 49], 5)),
-    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-    paintableArea: [
-      [7, 0],
-      [75, 45]
-    ],
-    nameArea: [
-      [9, 7],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [9, 42 - nameHeight],
-      [39, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "anhaenger-lkw",
-    label: "Anhänger von Lkw gezogen",
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([35, 49], 5)).push(svg.circle([49, 49], 5)),
-    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-    paintableArea: [
-      [7, 0],
-      [75, 45]
-    ],
-    nameArea: [
-      [9, 7],
-      [39, 7 + nameHeight]
-    ],
-    typArea: [
-      [9, 42 - nameHeight],
-      [39, 42]
-    ],
-    organisationNameArea: [
-      [40, 42 - nameHeight],
-      [72, 42]
-    ],
-    einheitAnchor: [40, 4.5],
-    accepts: fahrzeugAccepts,
-    padding: [15, 10, 10]
-  },
-  {
-    id: "schienenfahrzeug",
-    label: "Schienenfahrzeug",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([22, 49], 5)).push(svg.circle([53, 49], 5)).push(svg.circle([65, 49], 5))
-  },
-  {
-    id: "kettenfahrzeug",
-    label: "Kettenfahrzeug",
-    ...fahrzeugGrundzeichen,
-    size: [75, 55],
-    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.path("M8 45 a4.5 4.5 0 0 0 0 9 h59 a4.5 4.5 0 0 0 0 -9 Z"))
-  },
-  {
-    id: "fahrrad",
-    label: "Fahrrad",
-    accepts: [],
-    deprecated: "Ersetzt durch 'zweirad'",
-    ...symbolShape(fahrrad)
-  },
-  {
-    id: "kraftrad",
-    label: "Kraftrad",
-    accepts: [],
-    deprecated: "Ersetzt durch 'zweirad'",
-    ...symbolShape(kraftrad)
-  },
-  {
-    id: "zweirad",
-    label: "Zweirad, Kraftrad",
-    accepts: [],
-    ...symbolShape(zweirad)
-  },
-  {
-    id: "wasserfahrzeug",
-    label: "Wasserfahrzeug",
-    size: wasserfahrzeug.size,
-    nameArea: [
-      [3, 2.5],
-      [20, 7]
-    ],
-    typArea: [
-      [3, 11.75 - nameHeight],
-      [35, 11.75]
-    ],
-    organisationNameArea: [
-      [21.75, 11.75],
-      [21.75 + 13, 11.75 + 3]
-    ],
-    accepts: [
-      "einheit",
-      "verwaltungsstufe",
       "organisation",
-      "fachaufgabe",
       "name",
       "typ"
-    ],
-    ...singleShape(wasserfahrzeug.render)
-  },
-  {
-    id: "flugzeug",
-    label: "Flugzeug",
-    accepts: ["einheit", "verwaltungsstufe", "organisation"],
-    ...symbolShape(flugzeug)
-  },
-  {
-    id: "hubschrauber",
-    label: "Hubschrauber",
-    accepts: ["einheit", "verwaltungsstufe", "organisation"],
-    ...symbolShape(hubschrauber)
-  },
-  {
-    id: "massnahme",
-    label: "Maßnahme",
-    size: [45, 36],
-    accepts: ["symbol", "farbe"],
-    defaultColor: "#3264fa",
-    ...singleShape((svg) => svg.path("M22.5,34 L43.2,1 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
-    padding: [15, 15, 5]
-  },
-  {
-    id: "anlass",
-    label: "Anlass, Ereignis",
-    size: [45, 36],
-    render: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6").attr("fill", "white"),
-    clipPath: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6 Z"),
-    accepts: ["symbol"],
-    padding: [5, 15, 15]
-  },
-  {
-    id: "gefahr",
-    label: "Gefahr",
-    size: [45, 36],
-    accepts: ["symbol", "farbe"],
-    defaultColor: "#fa321e",
-    ...singleShape((svg) => svg.path("M22.5,1.8 L43.2,35 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
-    padding: [15, 15, 5]
-  },
-  {
-    id: "gefahr-vermutet",
-    label: "Gefahr (vermutet)",
-    size: [51.5, 36],
-    accepts: ["symbol", "farbe"],
-    defaultColor: "#fa321e",
-    render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(renderText(svg, "?").attr("y", 25).attr("fill", "currentColor")),
-    clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
-    paintableArea: [
-      [18, 16],
-      [38, 31]
-    ]
-  },
-  {
-    id: "gefahr-akut",
-    label: "Gefahr (akut)",
-    size: [51.5, 36],
-    accepts: ["symbol", "farbe"],
-    defaultColor: "#fa321e",
-    render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(svg.path("M5,3 v15 h4.5 v-15 Z m0,17 v4 h4.5 v-4 Z").attr("fill", "currentColor").attr("stroke", "none")),
-    clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
-    paintableArea: [
-      [18, 16],
-      [38, 31]
-    ]
+    ];
+    fahrzeugGrundzeichen = {
+      size: fahrzeug.size,
+      render: (svg, props) => fahrzeug.render(svg, props),
+      clipPath: fahrzeug.render,
+      paintableArea: [[0, 0], fahrzeug.size],
+      nameArea: [
+        [3, 7],
+        [35, 7 + nameHeight]
+      ],
+      typArea: [
+        [3, 42 - nameHeight],
+        [35, 42]
+      ],
+      organisationNameArea: [
+        [40, 42 - nameHeight],
+        [72, 42]
+      ],
+      einheitAnchor: [37.5, 4.5],
+      accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+      padding: [15, 20, 10],
+      textPadding: [15, 10, 10]
+    };
+    grundzeichen = [
+      {
+        id: "ohne",
+        label: "Kein Grundzeichen",
+        size: [45, 45],
+        accepts: ["symbol"],
+        render: (svg) => svg.g()
+      },
+      {
+        id: "taktische-formation",
+        label: "Taktische Formation",
+        size: [75, 45],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+        padding: [10, 20],
+        nameArea: [
+          [3, 3],
+          [35, 3 + nameHeight]
+        ],
+        typArea: [
+          [3, 42 - nameHeight],
+          [35, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        textPadding: [10, 10],
+        ...singleShape((svg) => svg.path("M1,1 H74 V44 H1 Z"))
+      },
+      {
+        id: "befehlsstelle",
+        label: "Befehlsstelle",
+        size: [75, 55],
+        render: withProps((svg) => svg.path("M1,55 V1 H74 V44 H1")),
+        clipPath: (svg) => svg.path("M1,1 H74 V44 H1 Z"),
+        paintableArea: [
+          [0, 0],
+          [75, 45]
+        ],
+        nameArea: [
+          [3, 3],
+          [35, 3 + nameHeight]
+        ],
+        typArea: [
+          [3, 42 - nameHeight],
+          [35, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        padding: [10, 20],
+        textPadding: [10, 10],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"]
+      },
+      {
+        id: "stelle",
+        label: "Stelle, Einrichtung",
+        size: [45, 45],
+        ...singleShape((svg) => svg.circle([22.5, 22.5], 21.5)),
+        accepts: ["fachaufgabe", "symbol", "organisation"],
+        padding: [10, 10],
+        textPadding: [10, 5]
+      },
+      {
+        id: "ortsfeste-stelle",
+        label: "Stelle, Einrichtung (ortsfest)",
+        size: [46, 47.5],
+        render: (svg, props) => svg.g().push(applyProps2(svg.circle([23, 25], 21.5), props)).push(svg.path("M.5,8 L23,1 L45.5,8")),
+        clipPath: (svg) => svg.circle([23, 25], 21.5),
+        accepts: ["fachaufgabe", "symbol", "organisation"],
+        paintableArea: [
+          [1.5, 3.5],
+          [44.5, 46.5]
+        ],
+        padding: [10, 10],
+        textPadding: [10, 5]
+      },
+      {
+        id: "person",
+        label: "Person",
+        size: person.size,
+        render: withProps(person.render),
+        clipPath: (svg) => person.render(svg),
+        accepts: [
+          "einheit",
+          "verwaltungsstufe",
+          "fachaufgabe",
+          "funktion",
+          "symbol",
+          "organisation"
+        ],
+        padding: [15, 15],
+        textPadding: [10, 12]
+      },
+      {
+        id: "gebaeude",
+        label: "Gebäude",
+        size: [75, 45],
+        render: (svg, props) => svg.g().push(svg.path("M1,10 H74 V44 H1 Z").attr("fill", props == null ? void 0 : props.fill)).push(svg.path("M1,10 L37.5,1 L74,10")),
+        clipPath: (svg) => svg.path("M1,10 H74 V44 H1 Z"),
+        paintableArea: [
+          [0, 10],
+          [75, 45]
+        ],
+        nameArea: [
+          [3, 12],
+          [35, 12 + nameHeight]
+        ],
+        typArea: [
+          [3, 42 - nameHeight],
+          [35, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        accepts: ["fachaufgabe", "symbol", "organisation", "name", "typ"],
+        padding: [10, 20],
+        textPadding: [10, 10]
+      },
+      {
+        id: "fahrzeug",
+        label: "Fahrzeug",
+        ...fahrzeugGrundzeichen
+      },
+      {
+        id: "kraftfahrzeug-landgebunden",
+        label: "Kraftfahrzeug landgebunden",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5))
+      },
+      {
+        id: "kraftfahrzeug-gelaendegaengig",
+        label: "Kraftfahrzeug geländegängig oder geländefähig",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5))
+      },
+      {
+        id: "kraftfahrzeug-gelaendegaengig-kategorie3",
+        label: "Kraftfahrzeug geländegängig zum Befahren aller Wege und für Geländefahrten (Kategorie 3)",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.line([15, 49], [32.5, 49])).push(svg.line([42.5, 49], [60, 49]))
+      },
+      {
+        id: "amphibienfahrzeug",
+        label: "Amphibienfahrzeug",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.path("M22,50 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0"))
+      },
+      {
+        id: "wechsellader",
+        label: "Kraftfahrzeug straßenfähig, Typ Wechsellader",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"), props)).push(svg.circle([7, 8], 3)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
+        clipPath: (svg) => svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"),
+        paintableArea: [
+          [10, 0],
+          [75, 42]
+        ],
+        nameArea: [
+          [12, 7],
+          [35, 7 + nameHeight]
+        ],
+        typArea: [
+          [12, 39 - nameHeight],
+          [35, 39]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [72, 39]
+        ],
+        einheitAnchor: [39.5, 4.5],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+        padding: [15, 10, 10]
+      },
+      {
+        id: "wechsellader-wechselbehaelter",
+        label: "Kraftfahrzeug straßenfähig, Typ Wechselbehälter/Container",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M4,5 h69 v36 h-69z"), props)).push(svg.path("M4,5 a4 4 180 0 1 8 0m53 0a4 4 180 0 1 8 0")).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
+        clipPath: (svg) => svg.path("M4,5 h69 v36 h-69z"),
+        paintableArea: [
+          [4, 5],
+          [75, 41]
+        ],
+        nameArea: [
+          [6, 7],
+          [35, 7 + nameHeight]
+        ],
+        typArea: [
+          [6, 39 - nameHeight],
+          [35, 39]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [72, 39]
+        ],
+        einheitAnchor: [39.5, 4.5],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+        padding: [15, 10, 10]
+      },
+      {
+        id: "abrollbehaelter",
+        label: "Abrollbehälter",
+        size: [75, 45],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1 Q35,10 74,1 V44 Z"), props)).push(svg.circle([4, 10], 3)),
+        clipPath: (svg) => svg.path("M7,44 V1 Q35,10 74,1 V44 Z"),
+        paintableArea: [
+          [6, 0],
+          [75, 45]
+        ],
+        nameArea: [
+          [9, 7],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [9, 42 - nameHeight],
+          [39, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "wechselbehaelter",
+        label: "Wechselbehälter/Container",
+        size: [75, 45],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,5 H74 V44H1z"), props)).push(svg.path("M1,5 a4 4 180 0 1 8 0M66 5a4 4 180 0 1 8 0")),
+        clipPath: (svg) => svg.path("M1,5 H74 V44H1z"),
+        paintableArea: [
+          [0, 5],
+          [75, 45]
+        ],
+        nameArea: [
+          [3, 7],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [3, 42 - nameHeight],
+          [39, 42]
+        ],
+        organisationNameArea: [
+          [40, 40 - nameHeight],
+          [74, 40]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "wechselbruecke",
+        label: "Wechselbrücke",
+        size: [75, 45],
+        render: (svg, props) => applyProps2(svg.path("M1,1 H74 V39H1zM10 39V45M65 39V45"), props),
+        clipPath: (svg) => svg.path("M1,1 H74 V39H1z"),
+        paintableArea: [
+          [0, 1],
+          [75, 40]
+        ],
+        nameArea: [
+          [3, 3],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [3, 39 - nameHeight],
+          [39, 39]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [72, 39]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "rollcontainer",
+        label: "Rollcontainer",
+        size: [35, 55],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"), props)).push(svg.path("M30,1.5 a4 4 180 0 1 0 8")).push(svg.circle([10, 49], 5)).push(svg.circle([21, 49], 5)),
+        clipPath: (svg) => svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"),
+        paintableArea: [
+          [0, 0],
+          [35, 55]
+        ],
+        nameArea: [
+          [3, 7],
+          [34, 7 + nameHeight]
+        ],
+        typArea: [
+          [3, 42 - nameHeight],
+          [34, 42]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [34, 39]
+        ],
+        einheitAnchor: [16, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "anhaenger",
+        label: "Anhänger allgemein",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+        paintableArea: [
+          [7, 1],
+          [75, 44]
+        ],
+        nameArea: [
+          [9, 7],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [9, 42 - nameHeight],
+          [39, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "anhaenger-abrollbehaelter",
+        label: "Anhänger, Typ Abrollbehälter",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"), props)).push(svg.circle([13, 8], 3)).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+        clipPath: (svg) => svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"),
+        paintableArea: [
+          [16, 1],
+          [75, 41]
+        ],
+        nameArea: [
+          [18, 7],
+          [35, 7 + nameHeight]
+        ],
+        typArea: [
+          [18, 39 - nameHeight],
+          [35, 39]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [72, 39]
+        ],
+        einheitAnchor: [39.5, 4.5],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+        padding: [15, 10, 10]
+      },
+      {
+        id: "anhaenger-wechselbehaelter",
+        label: "Anhänger, Typ Wechselbehälter/Container",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M10,5 H74 v36 H10z"), props)).push(svg.path("M10,5 a4 4 180 0 1 8 0m48 0a4 4 180 0 1 8 0")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+        clipPath: (svg) => svg.path("M10,5 H74 v36 H10z"),
+        paintableArea: [
+          [10, 5],
+          [74, 41]
+        ],
+        nameArea: [
+          [12, 7],
+          [35, 7 + nameHeight]
+        ],
+        typArea: [
+          [12, 39 - nameHeight],
+          [35, 39]
+        ],
+        organisationNameArea: [
+          [40, 39 - nameHeight],
+          [72, 39]
+        ],
+        einheitAnchor: [39.5, 4.5],
+        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+        padding: [15, 10, 10]
+      },
+      {
+        id: "anhaenger-pkw",
+        label: "Anhänger von Pkw gezogen",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([42, 49], 5)),
+        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+        paintableArea: [
+          [7, 0],
+          [75, 45]
+        ],
+        nameArea: [
+          [9, 7],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [9, 42 - nameHeight],
+          [39, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "anhaenger-lkw",
+        label: "Anhänger von Lkw gezogen",
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([35, 49], 5)).push(svg.circle([49, 49], 5)),
+        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+        paintableArea: [
+          [7, 0],
+          [75, 45]
+        ],
+        nameArea: [
+          [9, 7],
+          [39, 7 + nameHeight]
+        ],
+        typArea: [
+          [9, 42 - nameHeight],
+          [39, 42]
+        ],
+        organisationNameArea: [
+          [40, 42 - nameHeight],
+          [72, 42]
+        ],
+        einheitAnchor: [40, 4.5],
+        accepts: fahrzeugAccepts,
+        padding: [15, 10, 10]
+      },
+      {
+        id: "schienenfahrzeug",
+        label: "Schienenfahrzeug",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([22, 49], 5)).push(svg.circle([53, 49], 5)).push(svg.circle([65, 49], 5))
+      },
+      {
+        id: "kettenfahrzeug",
+        label: "Kettenfahrzeug",
+        ...fahrzeugGrundzeichen,
+        size: [75, 55],
+        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.path("M8 45 a4.5 4.5 0 0 0 0 9 h59 a4.5 4.5 0 0 0 0 -9 Z"))
+      },
+      {
+        id: "fahrrad",
+        label: "Fahrrad",
+        accepts: [],
+        deprecated: "Ersetzt durch 'zweirad'",
+        ...symbolShape(fahrrad)
+      },
+      {
+        id: "kraftrad",
+        label: "Kraftrad",
+        accepts: [],
+        deprecated: "Ersetzt durch 'zweirad'",
+        ...symbolShape(kraftrad)
+      },
+      {
+        id: "zweirad",
+        label: "Zweirad, Kraftrad",
+        accepts: [],
+        ...symbolShape(zweirad)
+      },
+      {
+        id: "wasserfahrzeug",
+        label: "Wasserfahrzeug",
+        size: wasserfahrzeug.size,
+        nameArea: [
+          [3, 2.5],
+          [20, 7]
+        ],
+        typArea: [
+          [3, 11.75 - nameHeight],
+          [35, 11.75]
+        ],
+        organisationNameArea: [
+          [21.75, 11.75],
+          [21.75 + 13, 11.75 + 3]
+        ],
+        accepts: [
+          "einheit",
+          "verwaltungsstufe",
+          "organisation",
+          "fachaufgabe",
+          "name",
+          "typ"
+        ],
+        ...singleShape(wasserfahrzeug.render)
+      },
+      {
+        id: "flugzeug",
+        label: "Flugzeug",
+        accepts: ["einheit", "verwaltungsstufe", "organisation"],
+        ...symbolShape(flugzeug)
+      },
+      {
+        id: "hubschrauber",
+        label: "Hubschrauber",
+        accepts: ["einheit", "verwaltungsstufe", "organisation"],
+        ...symbolShape(hubschrauber)
+      },
+      {
+        id: "massnahme",
+        label: "Maßnahme",
+        size: [45, 36],
+        accepts: ["symbol", "farbe"],
+        defaultColor: "#3264fa",
+        ...singleShape((svg) => svg.path("M22.5,34 L43.2,1 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
+        padding: [15, 15, 5]
+      },
+      {
+        id: "anlass",
+        label: "Anlass, Ereignis",
+        size: [45, 36],
+        render: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6").attr("fill", "white"),
+        clipPath: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6 Z"),
+        accepts: ["symbol"],
+        padding: [5, 15, 15]
+      },
+      {
+        id: "gefahr",
+        label: "Gefahr",
+        size: [45, 36],
+        accepts: ["symbol", "farbe"],
+        defaultColor: "#fa321e",
+        ...singleShape((svg) => svg.path("M22.5,1.8 L43.2,35 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
+        padding: [15, 15, 5]
+      },
+      {
+        id: "gefahr-vermutet",
+        label: "Gefahr (vermutet)",
+        size: [51.5, 36],
+        accepts: ["symbol", "farbe"],
+        defaultColor: "#fa321e",
+        render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(renderText(svg, "?").attr("y", 25).attr("fill", "currentColor")),
+        clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
+        paintableArea: [
+          [18, 16],
+          [38, 31]
+        ]
+      },
+      {
+        id: "gefahr-akut",
+        label: "Gefahr (akut)",
+        size: [51.5, 36],
+        accepts: ["symbol", "farbe"],
+        defaultColor: "#fa321e",
+        render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(svg.path("M5,3 v15 h4.5 v-15 Z m0,17 v4 h4.5 v-4 Z").attr("fill", "currentColor").attr("stroke", "none")),
+        clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
+        paintableArea: [
+          [18, 16],
+          [38, 31]
+        ]
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/organisationen.js
-var organisationen = [
-  {
-    id: "feuerwehr",
-    label: "Feuerwehr",
-    background: "#fa321e",
-    textColor: "#ffffff"
-  },
-  {
-    id: "thw",
-    label: "THW",
-    background: "#003399",
-    textColor: "#ffffff"
-  },
-  {
-    id: "fuehrung",
-    label: "Führung",
-    background: "#fafa00"
-  },
-  {
-    id: "polizei",
-    label: "Polizei",
-    background: "#64dc32"
-  },
-  {
-    id: "gefahrenabwehr",
-    label: "Gefahrenabwehr",
-    background: "#fa8c00"
-  },
-  {
-    id: "hilfsorganisation",
-    label: "Hilfsorganisationen",
-    background: "#ffffff"
-  },
-  {
-    id: "bundeswehr",
-    label: "Bundeswehr",
-    background: "#b4783c",
-    textColor: "#ffffff"
-  },
-  {
-    id: "zivil",
-    label: "Zivile Einheiten",
-    background: "#bebebe",
-    textColor: "#ffffff"
+var organisationen;
+var init_organisationen = __esm({
+  "vendor/taktische-zeichen/organisationen.js"() {
+    organisationen = [
+      {
+        id: "feuerwehr",
+        label: "Feuerwehr",
+        background: "#fa321e",
+        textColor: "#ffffff"
+      },
+      {
+        id: "thw",
+        label: "THW",
+        background: "#003399",
+        textColor: "#ffffff"
+      },
+      {
+        id: "fuehrung",
+        label: "Führung",
+        background: "#fafa00"
+      },
+      {
+        id: "polizei",
+        label: "Polizei",
+        background: "#64dc32"
+      },
+      {
+        id: "gefahrenabwehr",
+        label: "Gefahrenabwehr",
+        background: "#fa8c00"
+      },
+      {
+        id: "hilfsorganisation",
+        label: "Hilfsorganisationen",
+        background: "#ffffff"
+      },
+      {
+        id: "bundeswehr",
+        label: "Bundeswehr",
+        background: "#b4783c",
+        textColor: "#ffffff"
+      },
+      {
+        id: "zivil",
+        label: "Zivile Einheiten",
+        background: "#bebebe",
+        textColor: "#ffffff"
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/verwaltungsstufen.js
 function stern(svg) {
@@ -7109,43 +7056,48 @@ function sterne(count) {
     }
   };
 }
-var verwaltungsstufen = [
-  {
-    id: "gemeinde",
-    label: "Gemeinde, kreisangehörige Stadt",
-    size: [8, 9],
-    render: (svg) => svg.g().push(stern(svg).attr("transform", "scale(0.8)"))
-  },
-  {
-    id: "kreis",
-    label: "Kreis, Landkreis, kreisfreie Stadt",
-    ...sterne(2)
-  },
-  {
-    id: "bezirk",
-    label: "Bezirk",
-    ...sterne(3)
-  },
-  {
-    id: "land",
-    label: "Land, Freistaat",
-    ...sterne(4)
-  },
-  {
-    id: "brd",
-    label: "Bundesrepublik Deutschland",
-    ...sterne(5)
-  },
-  {
-    id: "eu",
-    label: "Europäische Union",
-    size: [33, 19],
-    render: (svg) => {
-      const g = defineStern(svg).g();
-      return g.push(svg.use("#tz_stern").attr("x", 8)).push(svg.use("#tz_stern").attr("y", 5)).push(svg.use("#tz_stern").attr("x", 17)).push(svg.use("#tz_stern").attr("x", 8).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 17).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 25).attr("y", 5));
-    }
+var verwaltungsstufen;
+var init_verwaltungsstufen = __esm({
+  "vendor/taktische-zeichen/verwaltungsstufen.js"() {
+    verwaltungsstufen = [
+      {
+        id: "gemeinde",
+        label: "Gemeinde, kreisangehörige Stadt",
+        size: [8, 9],
+        render: (svg) => svg.g().push(stern(svg).attr("transform", "scale(0.8)"))
+      },
+      {
+        id: "kreis",
+        label: "Kreis, Landkreis, kreisfreie Stadt",
+        ...sterne(2)
+      },
+      {
+        id: "bezirk",
+        label: "Bezirk",
+        ...sterne(3)
+      },
+      {
+        id: "land",
+        label: "Land, Freistaat",
+        ...sterne(4)
+      },
+      {
+        id: "brd",
+        label: "Bundesrepublik Deutschland",
+        ...sterne(5)
+      },
+      {
+        id: "eu",
+        label: "Europäische Union",
+        size: [33, 19],
+        render: (svg) => {
+          const g = defineStern(svg).g();
+          return g.push(svg.use("#tz_stern").attr("x", 8)).push(svg.use("#tz_stern").attr("y", 5)).push(svg.use("#tz_stern").attr("x", 17)).push(svg.use("#tz_stern").attr("x", 8).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 17).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 25).attr("y", 5));
+        }
+      }
+    ];
   }
-];
+});
 
 // vendor/taktische-zeichen/taktisches-zeichen.js
 function get(id, items2) {
@@ -7313,18 +7265,22 @@ function accepts({ accepts: accepts2 }, type) {
     return true;
   return accepts2.includes(type);
 }
+var init_taktisches_zeichen = __esm({
+  "vendor/taktische-zeichen/taktisches-zeichen.js"() {
+    init_einheiten();
+    init_fachaufgaben();
+    init_funktionen();
+    init_grundzeichen();
+    init_organisationen();
+    init_svg();
+    init_symbole();
+    init_text();
+    init_utils();
+    init_verwaltungsstufen();
+  }
+});
 
 // js/symbols.js
-var ORG = {
-  fw: { fill: "#c8102e", text: "#ffffff", name: "Feuerwehr" },
-  rd: { fill: "#ffffff", text: "#c8102e", name: "Rettungsdienst" },
-  thw: { fill: "#0057b8", text: "#ffffff", name: "THW" },
-  pol: { fill: "#009640", text: "#ffffff", name: "Polizei" },
-  fue: { fill: "#ffd500", text: "#111111", name: "Führung" },
-  sonst: { fill: "#ff7f00", text: "#111111", name: "Sonstige" }
-};
-var STROKE = "#111";
-var font = 'font-family="Helvetica, Arial, sans-serif" font-weight="700"';
 function fitText(label, maxW = 48, base2 = 22) {
   const n = Math.max(1, String(label).length);
   return Math.max(8, Math.min(base2, maxW / n * 1.7));
@@ -7336,421 +7292,187 @@ function txt(label, x, y, color, maxW, base2) {
 function esc2(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
-var place = (fill, color, label) => (o) => `
-    <circle cx="32" cy="32" r="27" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
-    ${txt(o.text || label, 32, 33, color, 40)}`;
-var danger = (label, extra = "") => (o) => `
-    <path d="M32 4 L61 58 L3 58 Z" fill="#ffd500" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"/>
-    ${extra || txt(o.text || label, 32, 42, "#111", 28, 20)}`;
-var boxed = (fill, color, label) => (o) => `
-    <rect x="4" y="12" width="56" height="40" rx="4" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
-    ${txt(o.text || label, 32, 32, color, 50)}`;
-var smoke = () => `
-  <path d="M14 46 C6 46 6 34 14 34 C14 24 28 22 30 30 C34 20 50 22 50 34 C60 34 60 46 50 46 Z" fill="#8a8f98" stroke="#111" stroke-width="2.5"/>
-  <path d="M20 54 L44 54" stroke="#8a8f98" stroke-width="4" stroke-linecap="round"/>`;
-var nozzle = (label) => (o) => `
-  <path d="M4 26 L34 26 L60 20 L60 44 L34 38 L4 38 Z" fill="${ORG.fw.fill}" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
-  ${txt(o.text || label, 22, 32, "#fff", 26, 16)}`;
-var hydrant = (label) => (o) => `
-  <circle cx="32" cy="32" r="26" fill="#0057b8" stroke="#111" stroke-width="2.5"/>
-  <circle cx="32" cy="32" r="9" fill="#fff"/>
-  ${txt(o.text || label, 32, 52, "#fff", 30, 11)}`;
-var marker = (fill) => () => `
-  <path d="M32 60 C20 42 12 34 12 24 A20 20 0 0 1 52 24 C52 34 44 42 32 60 Z" fill="${fill}" stroke="#111" stroke-width="2.5"/>
-  <circle cx="32" cy="24" r="7" fill="#fff"/>`;
-var stairs = () => `
-  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
-  <path d="M12 52 L12 42 L22 42 L22 32 L32 32 L32 22 L42 22 L42 12 L52 12" fill="none" stroke="#111" stroke-width="3.5"/>`;
-var lift = () => `
-  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
-  <path d="M24 26 L32 12 L40 26 Z M24 38 L32 52 L40 38 Z" fill="#111"/>`;
-var bolt = (bg) => () => `
-  <path d="M32 4 L61 58 L3 58 Z" fill="${bg}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M35 20 L24 41 L32 41 L28 54 L41 32 L33 32 Z" fill="#111"/>`;
-var tzCache = /* @__PURE__ */ new Map();
-var dv = (spec, text = "") => (o) => {
-  const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
-  const key2 = JSON.stringify(spec) + "|" + (t || "");
-  let out = tzCache.get(key2);
-  if (!out) {
-    try {
-      const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
-      const img = erzeugeTaktischesZeichen({ ...sp, text: t, skipFontRegistration: true });
-      const [w, h] = img.size, sc = 60 / Math.max(w, h);
-      const uidn = tzCache.size;
-      out = img.toString().replace(/^<\?xml[^>]*>/, "").replace(/tz_([\w-]+)/g, (m, g) => `tz${uidn}_${g}`).replace("<svg ", `<svg x="${(32 - w * sc / 2).toFixed(2)}" y="${(32 - h * sc / 2).toFixed(2)}" width="${(w * sc).toFixed(2)}" height="${(h * sc).toFixed(2)}" overflow="visible" `);
-    } catch (e) {
-      out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
-    }
-    tzCache.set(key2, out);
-  }
-  return out;
-};
-var KFZ = "kraftfahrzeug-landgebunden";
-var fwKfz = (fachaufgabe, text) => dv({ grundzeichen: KFZ, organisation: "feuerwehr", fachaufgabe }, text);
-var fwEinheit = (einheit, text, fachaufgabe = "brandbekaempfung") => dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", fachaufgabe, einheit }, text);
-var gefahr = (extra, text) => dv({ grundzeichen: "gefahr", ...extra }, text);
-var stelle = (extra, text) => dv({ grundzeichen: "stelle", ...extra }, text);
-var sym = (id) => dv({ symbol: id });
-var CATEGORIES = [
-  { id: "fzg", name: "Fahrzeuge" },
-  { id: "einh", name: "Einheiten & Führung" },
-  { id: "gef", name: "Gefahren & Schaden" },
-  { id: "pers", name: "Personen" },
-  { id: "stelle", name: "Stellen & Maßnahmen" },
-  { id: "geb", name: "Gebäude" }
-];
-var SYMBOLS = [
-  // Fahrzeuge Feuerwehr (DV 102: Kraftfahrzeug, Feuerwehr-Rot, Fachaufgabe)
-  { id: "fw-elw", cat: "fzg", name: "ELW", svg: fwKfz("fuehrung", "ELW"), editableText: true },
-  ...["HLF", "LF", "TLF"].map((l) => ({ id: "fw-" + l.toLowerCase(), cat: "fzg", name: l, svg: fwKfz(void 0, l), editableText: true })),
-  { id: "fw-dlk", cat: "fzg", name: "DLK", svg: dv({ grundzeichen: KFZ, organisation: "feuerwehr", symbol: "drehleiter" }, ""), editableText: true },
-  { id: "fw-rw", cat: "fzg", name: "RW", svg: fwKfz("technische-hilfeleistung", "RW"), editableText: true },
-  { id: "fw-gw", cat: "fzg", name: "GW", svg: fwKfz("logistik", "GW"), editableText: true },
-  { id: "fw-mtw", cat: "fzg", name: "MTW", svg: fwKfz("transport", "MTW"), editableText: true },
-  { id: "fw-wlf", cat: "fzg", name: "WLF", svg: dv({ grundzeichen: "wechsellader", organisation: "feuerwehr" }, "WLF"), editableText: true },
-  { id: "fw-sw", cat: "fzg", name: "SW", svg: fwKfz("wasserversorgung", "SW"), editableText: true },
-  ...["RTW", "NEF", "KTW", "NAW"].map((l) => ({ id: "rd-" + l.toLowerCase(), cat: "fzg", name: l, svg: dv({ grundzeichen: KFZ, organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, l), editableText: true })),
-  { id: "pol-fzg", cat: "fzg", name: "Polizei", svg: dv({ grundzeichen: KFZ, organisation: "polizei" }, "POL"), editableText: true },
-  { id: "thw-fzg", cat: "fzg", name: "THW", svg: dv({ grundzeichen: KFZ, organisation: "thw" }, "THW"), editableText: true },
-  { id: "sonst-fzg", cat: "fzg", name: "Fahrzeug", svg: dv({ grundzeichen: KFZ, organisation: "gefahrenabwehr" }, ""), editableText: true },
-  // Einheiten & Führung
-  { id: "el", cat: "einh", name: "Einsatzleitung", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EL"), editableText: true },
-  { id: "fw-fk", cat: "einh", name: "Führungskraft", svg: dv({ grundzeichen: "person", organisation: "feuerwehr", funktion: "fuehrungskraft" }, ""), editableText: true },
-  { id: "ea", cat: "einh", name: "Einsatzabschnitt", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EA"), editableText: true },
-  { id: "fw-trupp", cat: "einh", name: "Trupp", svg: fwEinheit("trupp", ""), editableText: true },
-  { id: "fw-staffel", cat: "einh", name: "Staffel", svg: fwEinheit("staffel", ""), editableText: true },
-  { id: "fw-gruppe", cat: "einh", name: "Gruppe", svg: fwEinheit("gruppe", ""), editableText: true },
-  { id: "fw-zug", cat: "einh", name: "Zug", svg: fwEinheit("zug", ""), editableText: true },
-  { id: "fw-verband", cat: "einh", name: "Verband", svg: fwEinheit("bereitschaft", ""), editableText: true },
-  { id: "at-trupp", cat: "einh", name: "Atemschutztrupp", svg: dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", einheit: "trupp" }, "AGT"), editableText: true },
-  { id: "rd-einheit", cat: "einh", name: "San-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "hilfsorganisation", fachaufgabe: "rettungswesen", einheit: "gruppe" }, ""), editableText: true },
-  { id: "thw-einheit", cat: "einh", name: "THW-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "thw", einheit: "zug" }, "THW"), editableText: true },
-  // Schaden & Gefahren
-  { id: "schadenstelle", cat: "gef", name: "Schadenstelle / Ereignis", svg: dv({ grundzeichen: "anlass" }, ""), editableText: true },
-  { id: "brand-entst", cat: "gef", name: "Entstehungsbrand", svg: sym("entstehungsbrand") },
-  { id: "brand", cat: "gef", name: "Fortentwickelter Brand", svg: sym("fortentwickelter-brand") },
-  { id: "brand-voll", cat: "gef", name: "Vollbrand", svg: sym("vollbrand") },
-  { id: "rauch", cat: "gef", name: "Rauch", svg: smoke },
-  { id: "gefahr", cat: "gef", name: "Gefahr", svg: gefahr({}, ""), editableText: true },
-  { id: "gefahr-verm", cat: "gef", name: "Gefahr vermutet", svg: dv({ grundzeichen: "gefahr-vermutet" }) },
-  { id: "gefahr-akut", cat: "gef", name: "Gefahr akut", svg: dv({ grundzeichen: "gefahr-akut" }) },
-  { id: "gef-a", cat: "gef", name: "Atomar (A)", svg: gefahr({}, "A") },
-  { id: "gef-b", cat: "gef", name: "Biologisch (B)", svg: gefahr({}, "B") },
-  { id: "gef-c", cat: "gef", name: "Chemisch (C)", svg: gefahr({}, "C") },
-  { id: "gef-ex", cat: "gef", name: "Explosion", svg: gefahr({}, "Ex") },
-  { id: "gef-strom", cat: "gef", name: "Elektrizität", svg: gefahr({ symbol: "elektrizitaet" }) },
-  { id: "gef-gas", cat: "gef", name: "Gas", svg: gefahr({}, "Gas") },
-  { id: "gef-einsturz", cat: "gef", name: "Einsturz", svg: gefahr({ symbol: "teilzerstoert" }) },
-  { id: "wasser", cat: "gef", name: "Wasser/Überflutung", svg: gefahr({ symbol: "wasser" }) },
-  { id: "vu", cat: "gef", name: "Verkehrsunfall", svg: dv({ grundzeichen: "anlass" }, "VU") },
-  { id: "beschaedigt", cat: "gef", name: "Beschädigt", svg: sym("beschaedigt") },
-  { id: "zerstoert", cat: "gef", name: "Zerstört", svg: sym("zerstoert") },
-  { id: "blockiert", cat: "gef", name: "Blockiert", svg: sym("blockiert") },
-  // Personen (DV 102)
-  { id: "person", cat: "pers", name: "Person", svg: sym("person") },
-  { id: "p-verletzt", cat: "pers", name: "Verletzt", svg: sym("person-verletzt") },
-  { id: "p-vermisst", cat: "pers", name: "Vermisst", svg: sym("person-vermisst") },
-  { id: "p-eingeschl", cat: "pers", name: "Verschüttet/Eingeschlossen", svg: sym("person-verschuettet") },
-  { id: "p-tot", cat: "pers", name: "Tot", svg: sym("person-tot") },
-  { id: "p-gerettet", cat: "pers", name: "Gerettet", svg: sym("person-gerettet") },
-  { id: "p-transport", cat: "pers", name: "Zu transportieren", svg: sym("person-zu-transportieren") },
-  // Stellen & Maßnahmen
-  { id: "bereitst", cat: "stelle", name: "Bereitstellungsraum", svg: stelle({ organisation: "feuerwehr" }, "BR"), editableText: true },
-  { id: "sammel", cat: "stelle", name: "Sammelplatz Betroffene", svg: stelle({ symbol: "sammelplatz-betroffene" }) },
-  { id: "pa", cat: "stelle", name: "Patientenablage", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, "PA"), editableText: true },
-  { id: "bhp", cat: "stelle", name: "Behandlungsplatz", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "aerztliche-versorgung" }, "BHP"), editableText: true },
-  { id: "as", cat: "stelle", name: "Atemschutz-Sammelplatz", svg: stelle({ organisation: "feuerwehr" }, "AS"), editableText: true },
-  { id: "dekon", cat: "stelle", name: "Dekon-Platz", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "dekontamination" }) },
-  { id: "hydrant-ue", cat: "stelle", name: "Überflurhydrant", svg: hydrant("ÜH"), editableText: true },
-  { id: "hydrant-u", cat: "stelle", name: "Unterflurhydrant", svg: hydrant("UH"), editableText: true },
-  { id: "wasser-offen", cat: "stelle", name: "Offene Wasserentnahme", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "wasserversorgung" }) },
-  { id: "verteiler", cat: "stelle", name: "Verteiler", svg: place(ORG.fw.fill, "#fff", "V") },
-  { id: "c-rohr", cat: "stelle", name: "C-Rohr", svg: nozzle("C"), editableText: true },
-  { id: "b-rohr", cat: "stelle", name: "B-Rohr", svg: nozzle("B"), editableText: true },
-  { id: "wenderohr", cat: "stelle", name: "Wenderohr", svg: nozzle("W"), editableText: true },
-  { id: "schaum", cat: "stelle", name: "Schaumrohr", svg: nozzle("S"), editableText: true },
-  { id: "massnahme", cat: "stelle", name: "Maßnahme", svg: dv({ grundzeichen: "massnahme" }, ""), editableText: true },
-  { id: "pin-rot", cat: "stelle", name: "Markierung", svg: marker("#c8102e") },
-  { id: "pin-blau", cat: "stelle", name: "Markierung blau", svg: marker("#0057b8") },
-  // Gebäude
-  { id: "bmz", cat: "geb", name: "Brandmeldezentrale", svg: boxed("#c8102e", "#fff", "BMZ") },
-  { id: "fsd", cat: "geb", name: "Schlüsseldepot", svg: boxed("#c8102e", "#fff", "FSD") },
-  { id: "fat", cat: "geb", name: "Feuerwehr-Anzeigetableau", svg: boxed("#c8102e", "#fff", "FAT") },
-  { id: "fbf", cat: "geb", name: "Feuerwehr-Bedienfeld", svg: boxed("#c8102e", "#fff", "FBF") },
-  { id: "zugang", cat: "geb", name: "Zugang", svg: () => `<rect x="4" y="12" width="56" height="40" rx="4" fill="#009640" stroke="#111" stroke-width="2.5"/><path d="M12 32 H44 M34 22 L46 32 L34 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` },
-  { id: "treppe", cat: "geb", name: "Treppenraum", svg: stairs },
-  { id: "aufzug", cat: "geb", name: "Aufzug", svg: lift },
-  { id: "steig-tr", cat: "geb", name: "Steigleitung trocken", svg: boxed("#0057b8", "#fff", "St tr") },
-  { id: "steig-n", cat: "geb", name: "Steigleitung nass", svg: boxed("#0057b8", "#fff", "St n") },
-  { id: "wandhydrant", cat: "geb", name: "Wandhydrant", svg: boxed("#0057b8", "#fff", "WH") },
-  { id: "sprinkler", cat: "geb", name: "Sprinklerzentrale", svg: boxed("#0057b8", "#fff", "SPZ") },
-  { id: "rwa", cat: "geb", name: "RWA-Bedienstelle", svg: boxed("#ff7f00", "#111", "RWA") },
-  { id: "gas-abs", cat: "geb", name: "Gas-Absperrung", svg: boxed("#ffd500", "#111", "Gas") },
-  { id: "strom-hs", cat: "geb", name: "Strom-Hauptschalter", svg: bolt("#fff") },
-  { id: "pv", cat: "geb", name: "PV-Anlage", svg: boxed("#ffd500", "#111", "PV") },
-  { id: "gefahrstoff", cat: "geb", name: "Gefahrstofflager", svg: danger("GS") }
-];
-var byId = new Map(SYMBOLS.map((s) => [s.id, s]));
-var symbolById = (id) => byId.get(id) || byId.get("pin-rot");
 function symbolInner(id, opts = {}) {
   return symbolById(id).svg(opts);
 }
 function symbolSVG(id, opts = {}, attrs = "") {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" ${attrs}>${symbolInner(id, opts)}</svg>`;
 }
-
-// js/record.js
-init_state();
-init_util();
-var DB = "lagekarte";
-var ST = "snaps";
-var INTERVALS = [0, 5, 10, 15, 30, 60];
-if (prefs.recMin == null) prefs.recMin = 15;
-var dbp = null;
-var cache2 = { eid: null, list: [] };
-var busy3 = false;
-var recState = { onView: null };
-function db2() {
-  return dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" }).createIndex("eid", "eid");
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
-}
-async function tx(mode, fn) {
-  const d = await db2();
-  return new Promise((res, rej) => {
-    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
-    t.oncomplete = () => res(req == null ? void 0 : req.result);
-    t.onerror = t.onabort = () => rej(t.error);
-  });
-}
-async function listSnaps(eid2) {
-  if (cache2.eid === eid2) return cache2.list;
-  const list = (await tx("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
-  cache2 = { eid: eid2, list };
-  return list;
-}
-async function deleteSnaps(eid2) {
-  const list = await listSnaps(eid2).catch(() => []);
-  await tx("readwrite", (s) => {
-    for (const x of list) s.delete(x.id);
-  }).catch(() => {
-  });
-  if (cache2.eid === eid2) cache2 = { eid: null, list: [] };
-}
-async function exportSnaps(eid2) {
-  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
-}
-async function importSnaps(eid2, snaps) {
-  if (!Array.isArray(snaps) || !snaps.length) return;
-  await tx("readwrite", (s) => {
-    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
-  });
-  cache2 = { eid: null, list: [] };
-}
-function hash(str) {
-  let h = 5381;
-  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
-  return h.toString(36) + str.length;
-}
-function stats(objects, floors, forces = []) {
-  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
-  return {
-    zeichen: objects.length,
-    geschosse: floors.length,
-    waende: floors.reduce((s, f) => s + f.walls.length, 0),
-    raeume: rooms.length,
-    durchsucht: rooms.filter((r) => {
-      var _a3;
-      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
-    }).length,
-    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
-  };
-}
-async function capture(manual = false) {
-  const e = S.e;
-  if (!e || busy3) return null;
-  busy3 = true;
-  try {
-    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
-    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
-    if (!manual && last2 && last2.h === h) {
-      lastCheck[e.id] = t;
-      return null;
-    }
-    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
-    snap.stats = stats(snap.objects, snap.floors, snap.forces);
-    await tx("readwrite", (s) => s.put(snap));
-    list.push(snap);
-    lastCheck[e.id] = t;
-    return snap;
-  } catch (err) {
-    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
-    return null;
-  } finally {
-    busy3 = false;
+var ORG, STROKE, font, place, danger, boxed, smoke, nozzle, hydrant, marker, stairs, lift, bolt, tzCache, dv, KFZ, fwKfz, fwEinheit, gefahr, stelle, sym, CATEGORIES, SYMBOLS, byId, symbolById;
+var init_symbols = __esm({
+  "js/symbols.js"() {
+    init_taktisches_zeichen();
+    ORG = {
+      fw: { fill: "#c8102e", text: "#ffffff", name: "Feuerwehr" },
+      rd: { fill: "#ffffff", text: "#c8102e", name: "Rettungsdienst" },
+      thw: { fill: "#0057b8", text: "#ffffff", name: "THW" },
+      pol: { fill: "#009640", text: "#ffffff", name: "Polizei" },
+      fue: { fill: "#ffd500", text: "#111111", name: "Führung" },
+      sonst: { fill: "#ff7f00", text: "#111111", name: "Sonstige" }
+    };
+    STROKE = "#111";
+    font = 'font-family="Helvetica, Arial, sans-serif" font-weight="700"';
+    place = (fill, color, label) => (o) => `
+    <circle cx="32" cy="32" r="27" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
+    ${txt(o.text || label, 32, 33, color, 40)}`;
+    danger = (label, extra = "") => (o) => `
+    <path d="M32 4 L61 58 L3 58 Z" fill="#ffd500" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"/>
+    ${extra || txt(o.text || label, 32, 42, "#111", 28, 20)}`;
+    boxed = (fill, color, label) => (o) => `
+    <rect x="4" y="12" width="56" height="40" rx="4" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
+    ${txt(o.text || label, 32, 32, color, 50)}`;
+    smoke = () => `
+  <path d="M14 46 C6 46 6 34 14 34 C14 24 28 22 30 30 C34 20 50 22 50 34 C60 34 60 46 50 46 Z" fill="#8a8f98" stroke="#111" stroke-width="2.5"/>
+  <path d="M20 54 L44 54" stroke="#8a8f98" stroke-width="4" stroke-linecap="round"/>`;
+    nozzle = (label) => (o) => `
+  <path d="M4 26 L34 26 L60 20 L60 44 L34 38 L4 38 Z" fill="${ORG.fw.fill}" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
+  ${txt(o.text || label, 22, 32, "#fff", 26, 16)}`;
+    hydrant = (label) => (o) => `
+  <circle cx="32" cy="32" r="26" fill="#0057b8" stroke="#111" stroke-width="2.5"/>
+  <circle cx="32" cy="32" r="9" fill="#fff"/>
+  ${txt(o.text || label, 32, 52, "#fff", 30, 11)}`;
+    marker = (fill) => () => `
+  <path d="M32 60 C20 42 12 34 12 24 A20 20 0 0 1 52 24 C52 34 44 42 32 60 Z" fill="${fill}" stroke="#111" stroke-width="2.5"/>
+  <circle cx="32" cy="24" r="7" fill="#fff"/>`;
+    stairs = () => `
+  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
+  <path d="M12 52 L12 42 L22 42 L22 32 L32 32 L32 22 L42 22 L42 12 L52 12" fill="none" stroke="#111" stroke-width="3.5"/>`;
+    lift = () => `
+  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
+  <path d="M24 26 L32 12 L40 26 Z M24 38 L32 52 L40 38 Z" fill="#111"/>`;
+    bolt = (bg) => () => `
+  <path d="M32 4 L61 58 L3 58 Z" fill="${bg}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M35 20 L24 41 L32 41 L28 54 L41 32 L33 32 Z" fill="#111"/>`;
+    tzCache = /* @__PURE__ */ new Map();
+    dv = (spec, text = "") => (o) => {
+      const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
+      const key2 = JSON.stringify(spec) + "|" + (t || "");
+      let out = tzCache.get(key2);
+      if (!out) {
+        try {
+          const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
+          const img = erzeugeTaktischesZeichen({ ...sp, text: t, skipFontRegistration: true });
+          const [w, h] = img.size, sc = 60 / Math.max(w, h);
+          const uidn = tzCache.size;
+          out = img.toString().replace(/^<\?xml[^>]*>/, "").replace(/tz_([\w-]+)/g, (m, g) => `tz${uidn}_${g}`).replace("<svg ", `<svg x="${(32 - w * sc / 2).toFixed(2)}" y="${(32 - h * sc / 2).toFixed(2)}" width="${(w * sc).toFixed(2)}" height="${(h * sc).toFixed(2)}" overflow="visible" `);
+        } catch (e) {
+          out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
+        }
+        tzCache.set(key2, out);
+      }
+      return out;
+    };
+    KFZ = "kraftfahrzeug-landgebunden";
+    fwKfz = (fachaufgabe, text) => dv({ grundzeichen: KFZ, organisation: "feuerwehr", fachaufgabe }, text);
+    fwEinheit = (einheit, text, fachaufgabe = "brandbekaempfung") => dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", fachaufgabe, einheit }, text);
+    gefahr = (extra, text) => dv({ grundzeichen: "gefahr", ...extra }, text);
+    stelle = (extra, text) => dv({ grundzeichen: "stelle", ...extra }, text);
+    sym = (id) => dv({ symbol: id });
+    CATEGORIES = [
+      { id: "fzg", name: "Fahrzeuge" },
+      { id: "einh", name: "Einheiten & Führung" },
+      { id: "gef", name: "Gefahren & Schaden" },
+      { id: "pers", name: "Personen" },
+      { id: "stelle", name: "Stellen & Maßnahmen" },
+      { id: "geb", name: "Gebäude" }
+    ];
+    SYMBOLS = [
+      // Fahrzeuge Feuerwehr (DV 102: Kraftfahrzeug, Feuerwehr-Rot, Fachaufgabe)
+      { id: "fw-elw", cat: "fzg", name: "ELW", svg: fwKfz("fuehrung", "ELW"), editableText: true },
+      ...["HLF", "LF", "TLF"].map((l) => ({ id: "fw-" + l.toLowerCase(), cat: "fzg", name: l, svg: fwKfz(void 0, l), editableText: true })),
+      { id: "fw-dlk", cat: "fzg", name: "DLK", svg: dv({ grundzeichen: KFZ, organisation: "feuerwehr", symbol: "drehleiter" }, ""), editableText: true },
+      { id: "fw-rw", cat: "fzg", name: "RW", svg: fwKfz("technische-hilfeleistung", "RW"), editableText: true },
+      { id: "fw-gw", cat: "fzg", name: "GW", svg: fwKfz("logistik", "GW"), editableText: true },
+      { id: "fw-mtw", cat: "fzg", name: "MTW", svg: fwKfz("transport", "MTW"), editableText: true },
+      { id: "fw-wlf", cat: "fzg", name: "WLF", svg: dv({ grundzeichen: "wechsellader", organisation: "feuerwehr" }, "WLF"), editableText: true },
+      { id: "fw-sw", cat: "fzg", name: "SW", svg: fwKfz("wasserversorgung", "SW"), editableText: true },
+      ...["RTW", "NEF", "KTW", "NAW"].map((l) => ({ id: "rd-" + l.toLowerCase(), cat: "fzg", name: l, svg: dv({ grundzeichen: KFZ, organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, l), editableText: true })),
+      { id: "pol-fzg", cat: "fzg", name: "Polizei", svg: dv({ grundzeichen: KFZ, organisation: "polizei" }, "POL"), editableText: true },
+      { id: "thw-fzg", cat: "fzg", name: "THW", svg: dv({ grundzeichen: KFZ, organisation: "thw" }, "THW"), editableText: true },
+      { id: "sonst-fzg", cat: "fzg", name: "Fahrzeug", svg: dv({ grundzeichen: KFZ, organisation: "gefahrenabwehr" }, ""), editableText: true },
+      // Einheiten & Führung
+      { id: "el", cat: "einh", name: "Einsatzleitung", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EL"), editableText: true },
+      { id: "fw-fk", cat: "einh", name: "Führungskraft", svg: dv({ grundzeichen: "person", organisation: "feuerwehr", funktion: "fuehrungskraft" }, ""), editableText: true },
+      { id: "ea", cat: "einh", name: "Einsatzabschnitt", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EA"), editableText: true },
+      { id: "fw-trupp", cat: "einh", name: "Trupp", svg: fwEinheit("trupp", ""), editableText: true },
+      { id: "fw-staffel", cat: "einh", name: "Staffel", svg: fwEinheit("staffel", ""), editableText: true },
+      { id: "fw-gruppe", cat: "einh", name: "Gruppe", svg: fwEinheit("gruppe", ""), editableText: true },
+      { id: "fw-zug", cat: "einh", name: "Zug", svg: fwEinheit("zug", ""), editableText: true },
+      { id: "fw-verband", cat: "einh", name: "Verband", svg: fwEinheit("bereitschaft", ""), editableText: true },
+      { id: "at-trupp", cat: "einh", name: "Atemschutztrupp", svg: dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", einheit: "trupp" }, "AGT"), editableText: true },
+      { id: "rd-einheit", cat: "einh", name: "San-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "hilfsorganisation", fachaufgabe: "rettungswesen", einheit: "gruppe" }, ""), editableText: true },
+      { id: "thw-einheit", cat: "einh", name: "THW-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "thw", einheit: "zug" }, "THW"), editableText: true },
+      // Schaden & Gefahren
+      { id: "schadenstelle", cat: "gef", name: "Schadenstelle / Ereignis", svg: dv({ grundzeichen: "anlass" }, ""), editableText: true },
+      { id: "brand-entst", cat: "gef", name: "Entstehungsbrand", svg: sym("entstehungsbrand") },
+      { id: "brand", cat: "gef", name: "Fortentwickelter Brand", svg: sym("fortentwickelter-brand") },
+      { id: "brand-voll", cat: "gef", name: "Vollbrand", svg: sym("vollbrand") },
+      { id: "rauch", cat: "gef", name: "Rauch", svg: smoke },
+      { id: "gefahr", cat: "gef", name: "Gefahr", svg: gefahr({}, ""), editableText: true },
+      { id: "gefahr-verm", cat: "gef", name: "Gefahr vermutet", svg: dv({ grundzeichen: "gefahr-vermutet" }) },
+      { id: "gefahr-akut", cat: "gef", name: "Gefahr akut", svg: dv({ grundzeichen: "gefahr-akut" }) },
+      { id: "gef-a", cat: "gef", name: "Atomar (A)", svg: gefahr({}, "A") },
+      { id: "gef-b", cat: "gef", name: "Biologisch (B)", svg: gefahr({}, "B") },
+      { id: "gef-c", cat: "gef", name: "Chemisch (C)", svg: gefahr({}, "C") },
+      { id: "gef-ex", cat: "gef", name: "Explosion", svg: gefahr({}, "Ex") },
+      { id: "gef-strom", cat: "gef", name: "Elektrizität", svg: gefahr({ symbol: "elektrizitaet" }) },
+      { id: "gef-gas", cat: "gef", name: "Gas", svg: gefahr({}, "Gas") },
+      { id: "gef-einsturz", cat: "gef", name: "Einsturz", svg: gefahr({ symbol: "teilzerstoert" }) },
+      { id: "wasser", cat: "gef", name: "Wasser/Überflutung", svg: gefahr({ symbol: "wasser" }) },
+      { id: "vu", cat: "gef", name: "Verkehrsunfall", svg: dv({ grundzeichen: "anlass" }, "VU") },
+      { id: "beschaedigt", cat: "gef", name: "Beschädigt", svg: sym("beschaedigt") },
+      { id: "zerstoert", cat: "gef", name: "Zerstört", svg: sym("zerstoert") },
+      { id: "blockiert", cat: "gef", name: "Blockiert", svg: sym("blockiert") },
+      // Personen (DV 102)
+      { id: "person", cat: "pers", name: "Person", svg: sym("person") },
+      { id: "p-verletzt", cat: "pers", name: "Verletzt", svg: sym("person-verletzt") },
+      { id: "p-vermisst", cat: "pers", name: "Vermisst", svg: sym("person-vermisst") },
+      { id: "p-eingeschl", cat: "pers", name: "Verschüttet/Eingeschlossen", svg: sym("person-verschuettet") },
+      { id: "p-tot", cat: "pers", name: "Tot", svg: sym("person-tot") },
+      { id: "p-gerettet", cat: "pers", name: "Gerettet", svg: sym("person-gerettet") },
+      { id: "p-transport", cat: "pers", name: "Zu transportieren", svg: sym("person-zu-transportieren") },
+      // Stellen & Maßnahmen
+      { id: "bereitst", cat: "stelle", name: "Bereitstellungsraum", svg: stelle({ organisation: "feuerwehr" }, "BR"), editableText: true },
+      { id: "sammel", cat: "stelle", name: "Sammelplatz Betroffene", svg: stelle({ symbol: "sammelplatz-betroffene" }) },
+      { id: "pa", cat: "stelle", name: "Patientenablage", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, "PA"), editableText: true },
+      { id: "bhp", cat: "stelle", name: "Behandlungsplatz", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "aerztliche-versorgung" }, "BHP"), editableText: true },
+      { id: "as", cat: "stelle", name: "Atemschutz-Sammelplatz", svg: stelle({ organisation: "feuerwehr" }, "AS"), editableText: true },
+      { id: "dekon", cat: "stelle", name: "Dekon-Platz", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "dekontamination" }) },
+      { id: "hydrant-ue", cat: "stelle", name: "Überflurhydrant", svg: hydrant("ÜH"), editableText: true },
+      { id: "hydrant-u", cat: "stelle", name: "Unterflurhydrant", svg: hydrant("UH"), editableText: true },
+      { id: "wasser-offen", cat: "stelle", name: "Offene Wasserentnahme", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "wasserversorgung" }) },
+      { id: "verteiler", cat: "stelle", name: "Verteiler", svg: place(ORG.fw.fill, "#fff", "V") },
+      { id: "c-rohr", cat: "stelle", name: "C-Rohr", svg: nozzle("C"), editableText: true },
+      { id: "b-rohr", cat: "stelle", name: "B-Rohr", svg: nozzle("B"), editableText: true },
+      { id: "wenderohr", cat: "stelle", name: "Wenderohr", svg: nozzle("W"), editableText: true },
+      { id: "schaum", cat: "stelle", name: "Schaumrohr", svg: nozzle("S"), editableText: true },
+      { id: "massnahme", cat: "stelle", name: "Maßnahme", svg: dv({ grundzeichen: "massnahme" }, ""), editableText: true },
+      { id: "pin-rot", cat: "stelle", name: "Markierung", svg: marker("#c8102e") },
+      { id: "pin-blau", cat: "stelle", name: "Markierung blau", svg: marker("#0057b8") },
+      // Gebäude
+      { id: "bmz", cat: "geb", name: "Brandmeldezentrale", svg: boxed("#c8102e", "#fff", "BMZ") },
+      { id: "fsd", cat: "geb", name: "Schlüsseldepot", svg: boxed("#c8102e", "#fff", "FSD") },
+      { id: "fat", cat: "geb", name: "Feuerwehr-Anzeigetableau", svg: boxed("#c8102e", "#fff", "FAT") },
+      { id: "fbf", cat: "geb", name: "Feuerwehr-Bedienfeld", svg: boxed("#c8102e", "#fff", "FBF") },
+      { id: "zugang", cat: "geb", name: "Zugang", svg: () => `<rect x="4" y="12" width="56" height="40" rx="4" fill="#009640" stroke="#111" stroke-width="2.5"/><path d="M12 32 H44 M34 22 L46 32 L34 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` },
+      { id: "treppe", cat: "geb", name: "Treppenraum", svg: stairs },
+      { id: "aufzug", cat: "geb", name: "Aufzug", svg: lift },
+      { id: "steig-tr", cat: "geb", name: "Steigleitung trocken", svg: boxed("#0057b8", "#fff", "St tr") },
+      { id: "steig-n", cat: "geb", name: "Steigleitung nass", svg: boxed("#0057b8", "#fff", "St n") },
+      { id: "wandhydrant", cat: "geb", name: "Wandhydrant", svg: boxed("#0057b8", "#fff", "WH") },
+      { id: "sprinkler", cat: "geb", name: "Sprinklerzentrale", svg: boxed("#0057b8", "#fff", "SPZ") },
+      { id: "rwa", cat: "geb", name: "RWA-Bedienstelle", svg: boxed("#ff7f00", "#111", "RWA") },
+      { id: "gas-abs", cat: "geb", name: "Gas-Absperrung", svg: boxed("#ffd500", "#111", "Gas") },
+      { id: "strom-hs", cat: "geb", name: "Strom-Hauptschalter", svg: bolt("#fff") },
+      { id: "pv", cat: "geb", name: "PV-Anlage", svg: boxed("#ffd500", "#111", "PV") },
+      { id: "gefahrstoff", cat: "geb", name: "Gefahrstofflager", svg: danger("GS") }
+    ];
+    byId = new Map(SYMBOLS.map((s) => [s.id, s]));
+    symbolById = (id) => byId.get(id) || byId.get("pin-rot");
   }
-}
-var lastCheck = {};
-var slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
-async function tick() {
-  const e = S.e;
-  if (!e || !prefs.recMin || S.view) return;
-  try {
-    const list = await listSnaps(e.id);
-    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
-    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
-  } catch (e2) {
-  }
-}
-setInterval(tick, 2e4);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) tick();
 });
-function startRecording() {
-  setTimeout(tick, 1500);
-}
-var hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-function statText(s) {
-  if (!s) return "";
-  return [
-    `${s.zeichen} Zeichen`,
-    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
-    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
-    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
-    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
-  ].filter(Boolean).join(" · ");
-}
-async function recordDlg() {
-  if (!S.e) return;
-  const eid2 = S.e.id;
-  const body = document.createElement("div");
-  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
-  sh.body.append(body);
-  const draw = async () => {
-    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
-    let lastDay = "";
-    body.innerHTML = `<div class="rec-head">
-        <label>Automatisch aufzeichnen
-          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
-        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
-      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
-      <div class="list rec-list">${list.map((s) => {
-      const day = new Date(s.t).toDateString();
-      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
-      lastDay = day;
-      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
-    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
-  };
-  body.addEventListener("change", (e) => {
-    if (e.target.name !== "rec") return;
-    prefs.recMin = +e.target.value;
-    savePrefs();
-    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
-    tick();
-  });
-  body.addEventListener("click", async (e) => {
-    if (e.target.closest("[data-a=now]")) {
-      const s2 = await capture(true);
-      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
-      draw();
-      return;
-    }
-    const r = e.target.closest("[data-t]");
-    if (!r) return;
-    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
-    if (s) {
-      sh.close();
-      showSnap(s);
-    }
-  });
-  draw();
-}
-function showSnap(snap) {
-  var _a3;
-  S.view = snap;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
-}
-function leaveSnap() {
-  var _a3;
-  if (!S.view) return;
-  S.view = null;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
-}
-async function stepSnap(dir) {
-  if (!S.view || !S.e) return;
-  const list = await listSnaps(S.e.id);
-  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
-  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
-  else if (dir > 0) leaveSnap();
-}
-function viewBar() {
-  const s = S.view;
-  if (!s) return "";
-  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
-    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
-    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
-}
-function bindViewBar(el2) {
-  el2.addEventListener("click", (e) => {
-    var _a3;
-    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
-    if (!a) return;
-    if (a === "prev") stepSnap(-1);
-    if (a === "next") stepSnap(1);
-    if (a === "list") recordDlg();
-    if (a === "live") leaveSnap();
-  });
-}
 
 // js/kraefte.js
-init_state();
-init_util();
-var STATUS2 = {
-  anfahrt: { name: "Anfahrt", color: "#8a8f98" },
-  vorort: { name: "Am Einsatzort", color: "#0a84ff" },
-  einsatz: { name: "Im Einsatz", color: "#c8102e" },
-  bereit: { name: "Bereitstellung", color: "#f5a623" },
-  ab: { name: "Abgerückt", color: "#3a3d44" }
-};
-var ORDER2 = ["einsatz", "vorort", "bereit", "anfahrt", "ab"];
-var ORGS = { fw: "Feuerwehr", rd: "Rettungsdienst", thw: "THW", pol: "Polizei", sonst: "Sonstige" };
-var SEC_COLORS = ["#c8102e", "#0057b8", "#009640", "#ff7f00", "#7b2cbf", "#00a3a3", "#c2185b", "#6d4c41"];
-var TYPES = {
-  "KdoW": [1, 0, 0, 0],
-  "ELW 1": [1, 0, 2, 0],
-  "ELW 2": [1, 1, 4, 0],
-  "HLF 10": [0, 1, 8, 4],
-  "HLF 20": [0, 1, 8, 4],
-  "LF 10": [0, 1, 8, 4],
-  "LF 20": [0, 1, 8, 4],
-  "LF 20 KatS": [0, 1, 8, 4],
-  "MLF": [0, 1, 5, 2],
-  "TSF": [0, 1, 5, 2],
-  "TSF-W": [0, 1, 5, 2],
-  "StLF 10": [0, 1, 5, 2],
-  "TLF 3000": [0, 1, 2, 2],
-  "TLF 4000": [0, 1, 2, 2],
-  "DLK 23-12": [0, 1, 2, 0],
-  "RW": [0, 1, 2, 0],
-  "GW-L": [0, 1, 2, 0],
-  "GW-G": [0, 1, 2, 0],
-  "GW-A": [0, 1, 2, 0],
-  "MTW": [0, 1, 8, 0],
-  "WLF": [0, 0, 1, 0],
-  "RTW": [0, 0, 2, 0],
-  "NEF": [0, 0, 2, 0],
-  "KTW": [0, 0, 2, 0],
-  "NAW": [0, 0, 3, 0]
-};
-var E = () => S.e;
-var forcesOf = (e) => S.view && S.view.forces || e.forces || [];
-var sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
-var sum = (f) => (f.staerke || [0, 0, 0]).reduce((a, b) => a + (+b || 0), 0);
-var stText = (s) => `${s[0]}/${s[1]}/${s[2]}/${s[0] + s[1] + s[2]}`;
 function totals(e = E()) {
   const act = forcesOf(e).filter((f) => f.status !== "ab" && f.status !== "anfahrt");
   const s = [0, 1, 2].map((i2) => act.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
@@ -7764,13 +7486,6 @@ function forceSym(f) {
   const hit = SYMBOLS.filter((s) => s.cat === "fzg" && s.id.startsWith(org)).sort((a, b) => b.name.length - a.name.length).find((s) => typ.startsWith(s.name));
   return (hit == null ? void 0 : hit.id) || { fw: "sonst-fzg", rd: "rd-rtw", thw: "thw-fzg", pol: "pol-fzg" }[org] || "sonst-fzg";
 }
-var symText = (f) => (f.typ || "").replace(/\s.*$/, "") || void 0;
-var forceLabel = (f) => [f.typ, f.name].filter(Boolean).join(" · ") || "Einheit";
-var secName = (id) => {
-  var _a3;
-  return id === "el" ? "Einsatzleitung" : ((_a3 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "";
-};
-var forceInit = false;
 function renderForces() {
   if (!S.e || document.body.dataset.mode !== "forces") return;
   const v = $("#forceView");
@@ -7845,20 +7560,20 @@ function brBlock(e) {
 function renderAfsForces(v, e) {
   const vs = vehicles(), fBy = new Map((e.forces || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
   const sum2 = (a) => a.reduce((x, y) => x + y, 0);
-  const crew = (x) => {
+  const crew2 = (x) => {
     var _a3;
     return +x.staerke || sum2((((_a3 = fBy.get(x.uid)) == null ? void 0 : _a3.staerke) || []).map((z) => +z || 0));
   };
   const other = (e.forces || []).filter((f) => !f.afsUid || !vs.some((x) => x.uid === f.afsUid)).filter((f) => f.status !== "ab");
   const otherCrew = sum2(other.map((f) => sum2((f.staerke || []).map((z) => +z || 0))));
-  const total = sum2(vs.map(crew)) + otherCrew, avail = vs.filter((x) => dispFms(x) <= 2);
+  const total = sum2(vs.map(crew2)) + otherCrew, avail = vs.filter((x) => dispFms(x) <= 2);
   const job = (x) => (e.jobs || []).find((j) => j.veh === x.uid && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
   const tool3 = (k) => vs.filter((x) => (x.tools || []).includes(k));
   const card = (x) => {
     var _a3;
     const f = fBy.get(x.uid), j = job(x);
     return `<div class="fc-card" ${f ? `data-force="${f.id}"` : ""}>${symbolSVG(f ? forceSym(f) : "sonst-fzg", { text: f ? symText(f) : void 0 }, 'width="30" height="30"')}
-      <div><b>${esc(x.label)}</b><small>${esc([x.typ, crew(x) ? crew(x) + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>
+      <div><b>${esc(x.label)}</b><small>${esc([x.typ, crew2(x) ? crew2(x) + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>
       ${((_a3 = x.tools) == null ? void 0 : _a3.length) ? `<span class="fc-tools">${x.tools.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("")}</span>` : ""}
       ${swOn(x) ? `<button class="btn small sw-btn" data-sw="${esc(x.uid)}">Quittieren</button>` : ""}
       ${j ? `<small class="fc-job">ESt ${String(j.nr).padStart(3, "0")} ${esc(j.title || "")}</small>` : ""}</div></div>`;
@@ -7985,7 +7700,6 @@ function editForce(id, preset = {}) {
   }) });
   sheet({ title: id ? "Einheit bearbeiten" : "Einheit erfassen", body, buttons, wide: true });
 }
-var isVehicleObj = (o) => o.kind === "symbol" && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym));
 function reconcile(e) {
   if (!e) return;
   e.forces || (e.forces = []);
@@ -8047,10 +7761,6 @@ function matchForce(e, name) {
   });
   return same.length === 1 ? same[0] : null;
 }
-hooks.reconcile = reconcile;
-var unplacedForces = (e = S.e) => ((e == null ? void 0 : e.forces) || []).filter((f) => !f.obj && f.status !== "ab" && !brOf(e, f.sec) && !f.at);
-var ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
-var ROLE_ABBR = { kreisbrandrat: "KBR", kreisbrandinspektor: "KBI", kreisbrandmeister: "KBM", kommandant: "KDT", elrd: "ELRD", orgl: "OrgL", lna: "LNA" };
 function personRole(name) {
   const s = String(name || "");
   const m = s.match(ROLE_RX);
@@ -8062,11 +7772,6 @@ function personRole(name) {
   if (/\b(florian|fl)\b/i.test(s) && /(^|\D)\d\s*\/\s*\d{1,2}\b/.test(s) && !/\d{2}\s*\/\s*\d/.test(s)) return { typ: "" };
   return null;
 }
-var personFields = (r) => ({ person: true, sym: "fw-fk", typ: r.typ || "", staerke: [1, 0, 0], pa: 0 });
-var isLeader = (f) => !!f && (!!f.person || forceSym(f) === "fw-fk");
-var leadersOn = (e, vid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.at === vid && f.status !== "ab");
-var carrierOf = (e, f) => (f == null ? void 0 : f.at) && ((e == null ? void 0 : e.forces) || []).find((v) => v.id === f.at) || null;
-var canCarry = (f) => !!f && !isLeader(f) && f.status !== "ab";
 function followVehicle(f, v) {
   f.sec = v.sec || null;
   if (v.status === "bereit") f.status = "bereit";
@@ -8106,12 +7811,6 @@ function syncLeaders(e) {
     followVehicle(f, v);
   }
 }
-var BR_SYM = "bereitst";
-var BR_COLOR = "#f5a623";
-var brOf = (e, sec) => sec && ((e == null ? void 0 : e.sections) || []).find((s) => s.id === sec && s.br) || null;
-var brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((s) => s.br);
-var brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
-var brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
 function syncBR(e) {
   var _a3;
   e.sections || (e.sections = []);
@@ -8247,8 +7946,6 @@ function exportForcesCSV() {
   const csv = "\uFEFF" + rows.map((r) => r.map(q).join(";")).join("\r\n");
   shareOrDownload(new Blob([csv], { type: "text/csv" }), `${safeName(e.title)}_Kraefte.csv`);
 }
-var radioInit = false;
-var drag = null;
 function renderRadio() {
   if (!S.e || document.body.dataset.mode !== "radio") return;
   const v = $("#radioView");
@@ -8296,7 +7993,6 @@ function renderRadio() {
     <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
   </div>`;
 }
-var poolCount = () => S.e ? poolItems().length : 0;
 function poolItems() {
   const e = E(), ids = /* @__PURE__ */ new Set(["el", ...(e.sections || []).map((s) => s.id)]);
   const list = (e.forces || []).filter((f) => f.status !== "ab" && !ids.has(f.sec)).map((f) => {
@@ -8368,30 +8064,30 @@ function assign2(key2, target) {
     k = "force";
   }
   commit((e) => {
-    var _a3;
     const f = (e.forces || []).find((x) => x.id === id);
-    if (!f || (f.sec || null) === sec) return;
-    const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
-    if (f.at) detachLeader(e, f);
-    const prev2 = f.sec;
-    f.sec = sec;
-    if (isLeader(f)) setSectionLead(e, f, prev2, sec);
-    if (toBR) {
-      f.status = "bereit";
-      if (!f.ankunft) f.ankunft = Date.now();
-      if (f.obj) {
-        e.map.objects = e.map.objects.filter((o) => o.id !== f.obj);
-        delete f.obj;
-        delete f._sync;
-      }
-    } else if (fromBR && f.status === "bereit") f.status = "einsatz";
-    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? sec === "el" ? "Einsatzleitung (direkt)" : ((_a3 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a3.name) || "Abschnitt" : "Alarmierte Mittel (nicht zugeordnet)"}` });
+    if (f) setSec(e, f, sec);
   });
 }
-var leadName = (f) => {
-  const t = (f.typ || "").trim(), n = (f.name || "").trim();
-  return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || "Führungskraft";
-};
+function setSec(e, f, sec) {
+  var _a3, _b2;
+  if ((f.sec || null) === sec) return;
+  const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
+  if (f.at) detachLeader(e, f);
+  const prev2 = f.sec;
+  if (prev2 && prev2 === ((_a3 = waterSec(e)) == null ? void 0 : _a3.id)) dropFromRoutes(f);
+  f.sec = sec;
+  if (isLeader(f)) setSectionLead(e, f, prev2, sec);
+  if (toBR) {
+    f.status = "bereit";
+    if (!f.ankunft) f.ankunft = Date.now();
+    if (f.obj) {
+      e.map.objects = e.map.objects.filter((o) => o.id !== f.obj);
+      delete f.obj;
+      delete f._sync;
+    }
+  } else if (fromBR && f.status === "bereit") f.status = "einsatz";
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? sec === "el" ? "Einsatzleitung (direkt)" : ((_b2 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _b2.name) || "Abschnitt" : "Alarmierte Mittel (nicht zugeordnet)"}` });
+}
 function setSectionLead(e, f, from, to) {
   const box = (id) => id === "el" ? e.el || (e.el = {}) : (e.sections || []).find((s) => s.id === id);
   const old = from && box(from);
@@ -8499,21 +8195,31 @@ function editEL() {
     });
   } }] });
 }
-function editSection(id, after) {
+function editSection(id, after, name = "") {
+  var _a3;
   const e = E(), eas = (e.sections || []).filter((x) => !x.br);
   let nr = eas.length + 1;
   while (eas.some((x) => x.name === `EA ${nr}`)) nr++;
-  const s = id ? (e.sections || []).find((x) => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: `EA ${nr}` };
+  const s = id ? (e.sections || []).find((x) => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: name || `EA ${nr}` };
   if (!s) return;
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
   body.innerHTML = `
     <label>${s.br ? "Name des Bereitstellungsraums" : "Name des Abschnitts"}<input class="input" name="name" value="${esc(s.name || "")}" placeholder="${s.br ? "z. B. BR Feuerwehrhaus" : "z. B. EA 1 Brandbekämpfung Nord"}"></label>
+    ${s.br || waterSec(e) || name ? "" : `<button type="button" class="btn small" data-name>${WATER}</button>`}
     <label>${s.br ? "Leiter Bereitstellungsraum" : "Abschnittsleiter"}<input class="input" name="leiter" value="${esc(s.leiter || "")}" placeholder="Name / Funkrufname"></label>
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || "")}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || "")}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map((c) => `<label class="sw ${c === s.color ? "on" : ""}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? "checked" : ""}></label>`).join("")}</div></label>`;
+  const units = s.br ? [] : (e.forces || []).filter((f) => f.status !== "ab" && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), "de", { numeric: true }));
+  (_a3 = body.querySelector("[data-name]")) == null ? void 0 : _a3.addEventListener("click", (ev) => {
+    body.elements.name.value = WATER;
+    ev.target.hidden = true;
+  });
+  const water = isWater(s);
+  if (!s.br) body.insertAdjacentHTML(water ? "afterbegin" : "beforeend", `<div class="sec-units"><b>Fahrzeuge in diesem Abschnitt</b>${units.map((f) => `<label class="check"><input type="checkbox" name="unit" value="${esc(f.id)}" ${id && f.sec === id ? "checked" : ""}> <span>${esc(forceLabel(f))}${f.sec && f.sec !== id && secName(f.sec) ? ` <small>zurzeit ${esc(secName(f.sec))}</small>` : ""}</span></label>`).join("") || '<div class="hint">Noch keine Fahrzeuge im Einsatz erfasst.</div>'}</div>`);
+  if (water) body.firstElementChild.after(waterBox());
   body.addEventListener("change", (ev) => {
     if (ev.target.name === "color") body.querySelectorAll(".sw").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
   });
@@ -8532,6 +8238,13 @@ function editSection(id, after) {
       if (x.leiter !== was) delete x.leiterF;
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
       logLead(ev, x, false, was, x.leiter);
+      const on = new Set(d.getAll("unit"));
+      for (const u of units) {
+        const f = (ev.forces || []).find((y) => y.id === u.id), was2 = !!id && u.sec === id;
+        if (!f || on.has(u.id) === was2) continue;
+        if (!was2) setSec(ev, f, nid);
+        else if (f.sec === id) setSec(ev, f, null);
+      }
     });
     after == null ? void 0 : after(nid);
   } }];
@@ -8546,7 +8259,6 @@ function editSection(id, after) {
   } });
   sheet({ title: s.br ? "Bereitstellungsraum" : id ? "Einsatzabschnitt" : "Neuer Einsatzabschnitt", body, buttons });
 }
-var radioReportBlob = () => exportRadio(true);
 async function exportRadio(asBlob = false) {
   if (!asBlob) toast("Export wird erstellt…");
   const { svg, W, H: H2 } = radioSVG(true);
@@ -8561,18 +8273,688 @@ async function exportRadio(asBlob = false) {
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
 }
+var STATUS2, ORDER2, ORGS, SEC_COLORS, TYPES, E, forcesOf, sectionsOf, sum, stText, symText, forceLabel, secName, forceInit, isVehicleObj, unplacedForces, ROLE_RX, ROLE_ABBR, personFields, isLeader, leadersOn, carrierOf, canCarry, BR_SYM, BR_COLOR, brOf, brSections, brUnits, brForObj, radioInit, drag, poolCount, leadName, radioReportBlob;
+var init_kraefte = __esm({
+  "js/kraefte.js"() {
+    init_state();
+    init_afs();
+    init_symbols();
+    init_util();
+    init_foerder();
+    STATUS2 = {
+      anfahrt: { name: "Anfahrt", color: "#8a8f98" },
+      vorort: { name: "Am Einsatzort", color: "#0a84ff" },
+      einsatz: { name: "Im Einsatz", color: "#c8102e" },
+      bereit: { name: "Bereitstellung", color: "#f5a623" },
+      ab: { name: "Abgerückt", color: "#3a3d44" }
+    };
+    ORDER2 = ["einsatz", "vorort", "bereit", "anfahrt", "ab"];
+    ORGS = { fw: "Feuerwehr", rd: "Rettungsdienst", thw: "THW", pol: "Polizei", sonst: "Sonstige" };
+    SEC_COLORS = ["#c8102e", "#0057b8", "#009640", "#ff7f00", "#7b2cbf", "#00a3a3", "#c2185b", "#6d4c41"];
+    TYPES = {
+      "KdoW": [1, 0, 0, 0],
+      "ELW 1": [1, 0, 2, 0],
+      "ELW 2": [1, 1, 4, 0],
+      "HLF 10": [0, 1, 8, 4],
+      "HLF 20": [0, 1, 8, 4],
+      "LF 10": [0, 1, 8, 4],
+      "LF 20": [0, 1, 8, 4],
+      "LF 20 KatS": [0, 1, 8, 4],
+      "MLF": [0, 1, 5, 2],
+      "TSF": [0, 1, 5, 2],
+      "TSF-W": [0, 1, 5, 2],
+      "StLF 10": [0, 1, 5, 2],
+      "TLF 3000": [0, 1, 2, 2],
+      "TLF 4000": [0, 1, 2, 2],
+      "DLK 23-12": [0, 1, 2, 0],
+      "RW": [0, 1, 2, 0],
+      "GW-L": [0, 1, 2, 0],
+      "GW-G": [0, 1, 2, 0],
+      "GW-A": [0, 1, 2, 0],
+      "MTW": [0, 1, 8, 0],
+      "WLF": [0, 0, 1, 0],
+      "RTW": [0, 0, 2, 0],
+      "NEF": [0, 0, 2, 0],
+      "KTW": [0, 0, 2, 0],
+      "NAW": [0, 0, 3, 0]
+    };
+    E = () => S.e;
+    forcesOf = (e) => S.view && S.view.forces || e.forces || [];
+    sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
+    sum = (f) => (f.staerke || [0, 0, 0]).reduce((a, b) => a + (+b || 0), 0);
+    stText = (s) => `${s[0]}/${s[1]}/${s[2]}/${s[0] + s[1] + s[2]}`;
+    symText = (f) => (f.typ || "").replace(/\s.*$/, "") || void 0;
+    forceLabel = (f) => [f.typ, f.name].filter(Boolean).join(" · ") || "Einheit";
+    secName = (id) => {
+      var _a3;
+      return id === "el" ? "Einsatzleitung" : ((_a3 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "";
+    };
+    forceInit = false;
+    isVehicleObj = (o) => o.kind === "symbol" && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym));
+    hooks.reconcile = reconcile;
+    unplacedForces = (e = S.e) => ((e == null ? void 0 : e.forces) || []).filter((f) => !f.obj && f.status !== "ab" && !brOf(e, f.sec) && !f.at);
+    ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+    ROLE_ABBR = { kreisbrandrat: "KBR", kreisbrandinspektor: "KBI", kreisbrandmeister: "KBM", kommandant: "KDT", elrd: "ELRD", orgl: "OrgL", lna: "LNA" };
+    personFields = (r) => ({ person: true, sym: "fw-fk", typ: r.typ || "", staerke: [1, 0, 0], pa: 0 });
+    isLeader = (f) => !!f && (!!f.person || forceSym(f) === "fw-fk");
+    leadersOn = (e, vid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.at === vid && f.status !== "ab");
+    carrierOf = (e, f) => (f == null ? void 0 : f.at) && ((e == null ? void 0 : e.forces) || []).find((v) => v.id === f.at) || null;
+    canCarry = (f) => !!f && !isLeader(f) && f.status !== "ab";
+    BR_SYM = "bereitst";
+    BR_COLOR = "#f5a623";
+    brOf = (e, sec) => sec && ((e == null ? void 0 : e.sections) || []).find((s) => s.id === sec && s.br) || null;
+    brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((s) => s.br);
+    brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
+    brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
+    radioInit = false;
+    drag = null;
+    poolCount = () => S.e ? poolItems().length : 0;
+    leadName = (f) => {
+      const t = (f.typ || "").trim(), n = (f.name || "").trim();
+      return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || "Führungskraft";
+    };
+    radioReportBlob = () => exportRadio(true);
+  }
+});
+
+// foerderstrecke/js/calc.js
+function meters2(a, b) {
+  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function cumLen(pts) {
+  const c = [0];
+  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
+  return c;
+}
+function pointAt(pts, cum, m) {
+  if (m <= 0) return pts[0];
+  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
+    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
+    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
+  }
+  return pts[pts.length - 1];
+}
+function slice(pts, a, b) {
+  const c = cumLen(pts);
+  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
+}
+var HOSE, R, rad, stepLen;
+var init_calc = __esm({
+  "foerderstrecke/js/calc.js"() {
+    HOSE = 20;
+    R = 63710088e-1;
+    rad = (d) => d * Math.PI / 180;
+    stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
+  }
+});
+
+// foerderstrecke/js/norm.js
+var L2, NORM, MODULE;
+var init_norm = __esm({
+  "foerderstrecke/js/norm.js"() {
+    L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
+    NORM = {
+      "LF 10": L2(14, 0, 1),
+      "HLF 10": L2(14, 0, 1),
+      "LF 20": L2(14, 0, 1),
+      "HLF 20": L2(14, 0, 1),
+      "LF 20 KatS": L2(30, 1, 1, 3),
+      "LF KatS": L2(30, 1, 1, 3),
+      MLF: L2(10, 0, 1),
+      TSF: L2(10, 1, 1),
+      "TSF-W": L2(10, 1, 1),
+      "TSF-L": L2(10, 1, 1),
+      "GW-TS": L2(6, 1),
+      TSA: L2(8, 1),
+      "TLF 2000": L2(4),
+      "TLF 2000 St": L2(8),
+      "TLF 3000": L2(6),
+      "TLF 3000 St": L2(10),
+      "TLF 4000": L2(6)
+      // St = mit Staffelkabine
+    };
+    MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
+  }
+});
+
+// foerderstrecke/js/team.js
+function vkey(s) {
+  s = String(s || "").toLowerCase().trim();
+  const m = s.replace(/\([^)]*\)/g, " ").match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  if (!m) return s.replace(/\s+/g, " ");
+  const place2 = (m[1] || "").replace(/[.-]+$/, "");
+  return `${["fl", "florian", "flo"].includes(place2) ? "" : place2} ${+m[2]}/${+m[3]}`;
+}
+function slots(r) {
+  var _a3;
+  const c = r.calc;
+  if (!c) return [];
+  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
+  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!((_a3 = r.opt) == null ? void 0 : _a3.open) });
+  return a.map((s, i2) => {
+    var _a4, _b2;
+    return {
+      ...s,
+      prev: a[i2 - 1] || null,
+      next: a[i2 + 1] || null,
+      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
+      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a4 = r.opt) == null ? void 0 : _a4.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
+    };
+  });
+}
+function assign3(r, k, v) {
+  var _a3;
+  if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
+  r.veh || (r.veh = {});
+  if (k !== "x") drop(r, "x", v);
+  ((_a3 = r.veh)[k] || (_a3[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
+}
+function drop(r, k, v) {
+  var _a3;
+  if (!((_a3 = r.veh) == null ? void 0 : _a3[k])) return;
+  r.veh[k] = r.veh[k].filter((x) => !sameVeh(x, v));
+  if (!r.veh[k].length) delete r.veh[k];
+}
+function unassign(r, v, k = null) {
+  for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
+  if (k != null) assign3(r, "x", v);
+}
+function crewOf(r, forces = [], sections = [], routes2 = [r]) {
+  const sec = secOf(sections), list = [], free = [];
+  for (const v of allVeh(r)) {
+    if (gone(v, forces, sec)) continue;
+    const o = list.find((x) => sameVeh(x, v)) || (list.push({ id: v.id, name: v.name, typ: v.typ, ks: [] }), list[list.length - 1]);
+    if (v.k !== "x") o.ks.push(v.k);
+  }
+  if (sec) for (const f of forces) {
+    if (f.sec !== sec.id || f.person || f.status === "ab" || routes2.some((q) => allVeh(q).some((v) => findForce(forces, v) === f))) continue;
+    (r.rec || routes2.filter((q) => !q.rec).length > 1 ? free : list).push({ id: f.id, name: f.name || "", typ: f.typ || "", ks: [] });
+  }
+  return { list, free };
+}
+function progress(r, mark) {
+  const a = slots(r), on = (f) => a.filter((s) => mark(s.k)[f] && !(f === "p" && moved(s, mark(s.k)))).length;
+  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark(s.k).l).length };
+}
+var sameVeh, vehLabel, slotName, allVeh, has, secOf, findForce, gone, moved, SEC;
+var init_team = __esm({
+  "foerderstrecke/js/team.js"() {
+    init_calc();
+    init_norm();
+    sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
+    vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
+    slotName = (r, k) => {
+      var _a3;
+      return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
+    };
+    allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
+    has = (r, v, k) => {
+      var _a3;
+      return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
+    };
+    secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
+    findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
+    gone = (v, forces, sec) => {
+      const f = sec && findForce(forces, v);
+      return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
+    };
+    moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
+    SEC = "Wasserförderung";
+  }
+});
+
+// js/foerder.js
+function initFoerder(fn) {
+  redraw2 = fn;
+  fn();
+}
+function track() {
+  var _a3, _b2;
+  const e = S.e, room2 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room2) return;
+  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
+  F = e ? { eid: e.id, room: room2, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
+  load();
+}
+async function load() {
+  var _a3;
+  const f = F;
+  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
+  f.busy = true;
+  try {
+    const sb4 = await api();
+    if (F !== f) return;
+    if (!f.ch) {
+      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
+      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
+    }
+    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
+    if (error || F !== f) return;
+    let ch = false;
+    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
+    const want = heads.filter((h) => {
+      var _a4;
+      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
+    }).map((h) => h.id);
+    if (want.length) {
+      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
+      if (r.error || F !== f) return;
+      for (const x of (await openRows(r.data)).rows) if (x.data) {
+        f.list.set(x.id, { u: x.u, data: x.data });
+        ch = true;
+      }
+    }
+    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+    renderRadio();
+  } catch (e) {
+  } finally {
+    f.busy = false;
+  }
+}
+function drawFoerder(L3, layer) {
+  var _a3, _b2;
+  layer.clearLayers();
+  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
+  if (F.list.size || S.e.fs) S.e.fs = Object.fromEntries(F.list);
+  for (const r of routes()) {
+    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
+    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
+    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
+    ln("#0b63ce", two ? 8 : 5);
+    if (two) ln("#fff", 2);
+    const sl = slots(r), mark = markOf(r), st2 = (i2) => {
+      const m = sl[i2] && mark(sl[i2].k);
+      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
+    };
+    for (const s of sl) if (s.next && mark(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
+    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
+    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
+    mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
+    else mk(r.pts[0], "w", "");
+  }
+}
+function waterBox() {
+  const b = document.createElement("div"), l = routes();
+  if (!l.length) return b;
+  b.className = "sec-units";
+  b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i2) => `<button type="button" class="btn" data-r="${i2}">${esc(r.name || "Förderstrecke")}: Pumpen und Stand</button>`).join("")}`;
+  b.addEventListener("click", (e) => {
+    var _a3;
+    const i2 = (_a3 = e.target.closest("[data-r]")) == null ? void 0 : _a3.dataset.r;
+    if (i2) infoDlg(l[i2]);
+  });
+  return b;
+}
+async function writeRoute(id, fn) {
+  var _a3, _b2, _c, _d;
+  const f = F, key2 = "fs:" + id;
+  try {
+    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
+    if (q.error) throw q.error;
+    if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
+    const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
+    fn(data);
+    if (JSON.stringify(data.veh || {}) === was) return true;
+    const u = Math.max(Date.now(), x.u + 1);
+    data.updated = u;
+    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
+    if (error) throw error;
+    f.list.set(key2, { u, data });
+    (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+    });
+    if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
+      S.e.fs = Object.fromEntries(f.list);
+      saveEinsatz(S.e);
+      redraw2();
+    }
+    return true;
+  } catch (err) {
+    console.warn("Förderstrecke", err);
+    return false;
+  }
+}
+async function removeRoute(r) {
+  var _a3, _b2, _c, _d;
+  const f = F, ids = [...f.list.keys()].filter((k) => k === "fs:" + r.id || k.startsWith(`fp:${r.id}:`));
+  try {
+    const sb4 = await api(), now = Date.now();
+    const { error } = await sb4.from("lk_items").upsert(ids.map((id) => ({ unit: prefs.unit.id, room: f.room + ":fs", id, kind: id.slice(0, 2), data: null, u: Math.max(now, (f.list.get(id).u || 0) + 1), deleted: true })));
+    if (error) throw error;
+  } catch (err) {
+    console.warn("Förderstrecke", err);
+    return false;
+  }
+  for (const id of ids) f.list.delete(id);
+  (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: Date.now() } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+  });
+  if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+    renderRadio();
+  }
+  return true;
+}
+function dropFromRoutes(f) {
+  const v = { id: f.id, name: f.name };
+  if (!canWrite()) return;
+  for (const r of routes()) if (allVeh(r).some((x) => sameVeh(x, v))) patchRoute(r.id, (d) => unassign(d, v));
+}
+function pumpDlg(r, k) {
+  const l = crew(r).list, b = document.createElement("div");
+  b.innerHTML = l.map((v, i2) => `<label class="check"><input type="checkbox" value="${i2}" ${v.ks.includes(k) ? "checked" : ""}> <span>${esc(vehLabel(v))}${v.ks.filter((x) => x !== k).length ? ` <small>auch ${v.ks.filter((x) => x !== k).map((x) => slotName(r, x)).join(", ")}</small>` : ""}</span></label>`).join("") || `<p>Im Abschnitt „${SEC}“ ist noch kein Fahrzeug.</p>`;
+  b.insertAdjacentHTML("beforeend", '<div class="hint">Ein Fahrzeug darf mehrere Pumpen betreiben. Die Angabe ist freiwillig.</div>');
+  sheet({ title: `${slotName(r, k)}: betrieben von`, body: b, buttons: [{ label: "Abbrechen", onClick: () => {
+    infoDlg(r);
+  } }, { label: "Speichern", cls: "primary", onClick: async () => {
+    const on = [...b.querySelectorAll("input:checked")].map((i2) => +i2.value);
+    if (!await patchRoute(r.id, (d) => l.forEach((v, i2) => {
+      if (on.includes(i2)) assign3(d, k, v);
+      else if (v.ks.includes(k)) unassign(d, v, k);
+    }))) {
+      toast("Nicht gespeichert: keine Verbindung zum Server", 4e3);
+      return false;
+    }
+    const n = routes().find((x) => x.id === r.id);
+    if (n) infoDlg(n);
+  } }] });
+}
+function infoDlg(r) {
+  const c = r.calc, mark = markOf(r), g = c && progress(r, mark), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const l = c ? crew(r).list : [], ed = canWrite() && c;
+  const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
+    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
+    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
+      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
+    const m = mark(s2.k), mv = moved(s2, m);
+    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
+  }).join("")}</table>
+    <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
+    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
+    if (!await confirmDlg(`„${r.name || "Förderstrecke"}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, "Löschen", true)) return false;
+    if (!await removeRoute(r)) {
+      toast("Nicht gelöscht: keine Verbindung zum Server", 4e3);
+      return false;
+    }
+  } }] : [], { label: "Fahrzeuge zuordnen", cls: "primary", onClick: () => {
+    openWater();
+  } }] });
+  s.body.addEventListener("click", (e) => {
+    var _a3;
+    const k = (_a3 = e.target.closest("[data-p]")) == null ? void 0 : _a3.dataset.p;
+    if (k != null) {
+      s.close();
+      pumpDlg(r, k);
+    }
+  });
+}
+var F, redraw2, num, bar, routes, markOf, foerderCount, waterSec, isWater, WATER, openWater, crew, canWrite, chain, patchRoute;
+var init_foerder = __esm({
+  "js/foerder.js"() {
+    init_state();
+    init_util();
+    init_sync();
+    init_e2e();
+    init_kraefte();
+    init_team();
+    init_calc();
+    F = null;
+    redraw2 = () => {
+    };
+    setTimeout(() => {
+      onChange(track);
+      setInterval(() => {
+        if (document.visibilityState === "visible") load();
+      }, 3e4);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") load();
+      });
+      window.addEventListener("online", load);
+      track();
+    });
+    num = (v) => Math.round(v).toLocaleString("de-DE");
+    bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
+    routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+    markOf = (r) => (k) => {
+      var _a3;
+      return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
+    };
+    foerderCount = () => routes().length;
+    waterSec = (e) => secOf(e == null ? void 0 : e.sections);
+    isWater = (s) => !!secOf([s]);
+    WATER = SEC;
+    openWater = () => {
+      var _a3;
+      return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
+    };
+    crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
+    canWrite = () => {
+      var _a3;
+      return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
+    };
+    chain = Promise.resolve();
+    patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
+  }
+});
+
+// js/record.js
+function db2() {
+  return dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" }).createIndex("eid", "eid");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+}
+async function tx(mode, fn) {
+  const d = await db2();
+  return new Promise((res, rej) => {
+    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
+    t.oncomplete = () => res(req == null ? void 0 : req.result);
+    t.onerror = t.onabort = () => rej(t.error);
+  });
+}
+async function listSnaps(eid2) {
+  if (cache2.eid === eid2) return cache2.list;
+  const list = (await tx("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
+  cache2 = { eid: eid2, list };
+  return list;
+}
+async function deleteSnaps(eid2) {
+  const list = await listSnaps(eid2).catch(() => []);
+  await tx("readwrite", (s) => {
+    for (const x of list) s.delete(x.id);
+  }).catch(() => {
+  });
+  if (cache2.eid === eid2) cache2 = { eid: null, list: [] };
+}
+async function exportSnaps(eid2) {
+  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
+}
+async function importSnaps(eid2, snaps) {
+  if (!Array.isArray(snaps) || !snaps.length) return;
+  await tx("readwrite", (s) => {
+    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
+  });
+  cache2 = { eid: null, list: [] };
+}
+function hash(str) {
+  let h = 5381;
+  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
+  return h.toString(36) + str.length;
+}
+function stats(objects, floors, forces = []) {
+  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
+  return {
+    zeichen: objects.length,
+    geschosse: floors.length,
+    waende: floors.reduce((s, f) => s + f.walls.length, 0),
+    raeume: rooms.length,
+    durchsucht: rooms.filter((r) => {
+      var _a3;
+      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
+    }).length,
+    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
+  };
+}
+async function capture(manual = false) {
+  const e = S.e;
+  if (!e || busy3) return null;
+  busy3 = true;
+  try {
+    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
+    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
+    if (!manual && last2 && last2.h === h) {
+      lastCheck[e.id] = t;
+      return null;
+    }
+    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
+    snap.stats = stats(snap.objects, snap.floors, snap.forces);
+    await tx("readwrite", (s) => s.put(snap));
+    list.push(snap);
+    lastCheck[e.id] = t;
+    return snap;
+  } catch (err) {
+    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
+    return null;
+  } finally {
+    busy3 = false;
+  }
+}
+async function tick() {
+  const e = S.e;
+  if (!e || !prefs.recMin || S.view) return;
+  try {
+    const list = await listSnaps(e.id);
+    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
+    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
+  } catch (e2) {
+  }
+}
+function startRecording() {
+  setTimeout(tick, 1500);
+}
+function statText(s) {
+  if (!s) return "";
+  return [
+    `${s.zeichen} Zeichen`,
+    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
+    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
+    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
+    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
+  ].filter(Boolean).join(" · ");
+}
+async function recordDlg() {
+  if (!S.e) return;
+  const eid2 = S.e.id;
+  const body = document.createElement("div");
+  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
+  sh.body.append(body);
+  const draw = async () => {
+    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
+    let lastDay = "";
+    body.innerHTML = `<div class="rec-head">
+        <label>Automatisch aufzeichnen
+          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
+        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
+      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
+      <div class="list rec-list">${list.map((s) => {
+      const day = new Date(s.t).toDateString();
+      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
+      lastDay = day;
+      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
+    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
+  };
+  body.addEventListener("change", (e) => {
+    if (e.target.name !== "rec") return;
+    prefs.recMin = +e.target.value;
+    savePrefs();
+    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
+    tick();
+  });
+  body.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-a=now]")) {
+      const s2 = await capture(true);
+      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
+      draw();
+      return;
+    }
+    const r = e.target.closest("[data-t]");
+    if (!r) return;
+    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
+    if (s) {
+      sh.close();
+      showSnap(s);
+    }
+  });
+  draw();
+}
+function showSnap(snap) {
+  var _a3;
+  S.view = snap;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
+}
+function leaveSnap() {
+  var _a3;
+  if (!S.view) return;
+  S.view = null;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
+}
+async function stepSnap(dir) {
+  if (!S.view || !S.e) return;
+  const list = await listSnaps(S.e.id);
+  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
+  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
+  else if (dir > 0) leaveSnap();
+}
+function viewBar() {
+  const s = S.view;
+  if (!s) return "";
+  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
+    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
+    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
+}
+function bindViewBar(el2) {
+  el2.addEventListener("click", (e) => {
+    var _a3;
+    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
+    if (!a) return;
+    if (a === "prev") stepSnap(-1);
+    if (a === "next") stepSnap(1);
+    if (a === "list") recordDlg();
+    if (a === "live") leaveSnap();
+  });
+}
+var DB, ST, INTERVALS, dbp, cache2, busy3, recState, lastCheck, slot, hm2;
+var init_record = __esm({
+  "js/record.js"() {
+    init_state();
+    init_util();
+    DB = "lagekarte";
+    ST = "snaps";
+    INTERVALS = [0, 5, 10, 15, 30, 60];
+    if (prefs.recMin == null) prefs.recMin = 15;
+    dbp = null;
+    cache2 = { eid: null, list: [] };
+    busy3 = false;
+    recState = { onView: null };
+    lastCheck = {};
+    slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
+    setInterval(tick, 2e4);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) tick();
+    });
+    hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  }
+});
 
 // js/wetter.js
-init_state();
-init_util();
-var BS = "https://api.brightsky.dev";
-var DIRS2 = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-var dirName2 = (d) => d == null ? "–" : DIRS2[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
-var bft = (k) => k == null ? null : [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => k < x) + 1 || 12;
-var ICONS = { "clear-day": "klar", "clear-night": "klar", "partly-cloudy-day": "teils bewölkt", "partly-cloudy-night": "teils bewölkt", cloudy: "bewölkt", fog: "Nebel", wind: "windig", rain: "Regen", sleet: "Schneeregen", snow: "Schnee", hail: "Hagel", thunderstorm: "Gewitter" };
-var SEV = { minor: ["Wetterwarnung", "#ffd500"], moderate: ["Markante Wetterwarnung", "#ff9500"], severe: ["Unwetterwarnung", "#c8102e"], extreme: ["Extremes Unwetter", "#8b008b"] };
-var r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
-var r0 = (v) => v == null ? null : Math.round(v);
 async function getJSON(url) {
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), 12e3);
@@ -8680,7 +9062,6 @@ async function fetchWeather(lat, lon) {
   }
   return wx;
 }
-var loading = false;
 async function refreshWeather(manual = false) {
   var _a3, _b2;
   const e = S.e;
@@ -8716,10 +9097,6 @@ async function refreshWeather(manual = false) {
     renderWeather();
   }
 }
-setInterval(() => {
-  var _a3;
-  if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a3 = S.e.weather) == null ? void 0 : _a3.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
-}, 6e4);
 function windText(wx) {
   var _a3;
   const c = wx == null ? void 0 : wx.cur;
@@ -8741,7 +9118,6 @@ function windBadge(wx) {
   if (!c || c.wspd == null || prefs.windOnMap === false) return "";
   return `<div class="wind-badge" title="Wind – antippen für Wetter">${windArrow(46, c.wdir)}<div><b>${dirName2(c.wdir)} ${c.wspd} km/h</b><small>${c.gust ? `Böen ${c.gust} · ` : ""}${fmtTime(wx.obs || wx.t)}</small></div></div>`;
 }
-var init = false;
 function renderWeather() {
   var _a3, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
   if (!S.e || document.body.dataset.mode !== "weather") return;
@@ -8798,15 +9174,33 @@ function renderWeather() {
     <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? " · Station " + esc(wx.station) : ""} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ""}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatzverlauf vermerkt.</p>
   </div>`;
 }
-
-// js/plaene.js
-init_state();
-init_util();
+var BS, DIRS2, dirName2, bft, ICONS, SEV, r1, r0, loading, init;
+var init_wetter = __esm({
+  "js/wetter.js"() {
+    init_afspdf();
+    init_state();
+    init_util();
+    BS = "https://api.brightsky.dev";
+    DIRS2 = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    dirName2 = (d) => d == null ? "–" : DIRS2[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
+    bft = (k) => k == null ? null : [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => k < x) + 1 || 12;
+    ICONS = { "clear-day": "klar", "clear-night": "klar", "partly-cloudy-day": "teils bewölkt", "partly-cloudy-night": "teils bewölkt", cloudy: "bewölkt", fog: "Nebel", wind: "windig", rain: "Regen", sleet: "Schneeregen", snow: "Schnee", hail: "Hagel", thunderstorm: "Gewitter" };
+    SEV = { minor: ["Wetterwarnung", "#ffd500"], moderate: ["Markante Wetterwarnung", "#ff9500"], severe: ["Unwetterwarnung", "#c8102e"], extreme: ["Extremes Unwetter", "#8b008b"] };
+    r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
+    r0 = (v) => v == null ? null : Math.round(v);
+    loading = false;
+    setInterval(() => {
+      var _a3;
+      if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a3 = S.e.weather) == null ? void 0 : _a3.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
+    }, 6e4);
+    init = false;
+  }
+});
 
 // js/gestures.js
 function attachGestures(el2, h) {
   const pts = /* @__PURE__ */ new Map();
-  let mode = null, start = null, moved = false, nav0 = null, strokeId = null;
+  let mode = null, start = null, moved2 = false, nav0 = null, strokeId = null;
   const pos = (e) => {
     const r = el2.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
@@ -8846,7 +9240,7 @@ function attachGestures(el2, h) {
     mode = "stroke";
     strokeId = e.pointerId;
     start = p;
-    moved = false;
+    moved2 = false;
     (_e = h.onStrokeStart) == null ? void 0 : _e.call(h, p, e);
   });
   el2.addEventListener("pointermove", (e) => {
@@ -8858,7 +9252,7 @@ function attachGestures(el2, h) {
     const p = pos(e);
     pts.set(e.pointerId, p);
     if (mode === "stroke" && e.pointerId === strokeId) {
-      if (!moved && Math.hypot(p[0] - start[0], p[1] - start[1]) > 6) moved = true;
+      if (!moved2 && Math.hypot(p[0] - start[0], p[1] - start[1]) > 6) moved2 = true;
       const evs = ((_b2 = e.getCoalescedEvents) == null ? void 0 : _b2.call(e)) || [];
       if (evs.length > 1) for (const ce of evs) (_c = h.onStrokeMove) == null ? void 0 : _c.call(h, pos(ce), e);
       else (_d = h.onStrokeMove) == null ? void 0 : _d.call(h, p, e);
@@ -8875,7 +9269,7 @@ function attachGestures(el2, h) {
     if (mode === "stroke" && e.pointerId === strokeId) {
       mode = null;
       if (cancel) (_a3 = h.onStrokeCancel) == null ? void 0 : _a3.call(h);
-      else (_b2 = h.onStrokeEnd) == null ? void 0 : _b2.call(h, p, !moved, e);
+      else (_b2 = h.onStrokeEnd) == null ? void 0 : _b2.call(h, p, !moved2, e);
     } else if (mode === "nav") {
       (_c = h.onNavEnd) == null ? void 0 : _c.call(h);
       if (pts.size) startNav();
@@ -8891,14 +9285,12 @@ function attachGestures(el2, h) {
   }, { passive: false });
   el2.addEventListener("contextmenu", (e) => e.preventDefault());
 }
+var init_gestures = __esm({
+  "js/gestures.js"() {
+  }
+});
 
 // js/plaene.js
-var DB2 = "lagekarte-plaene";
-var ST2 = "plans";
-var NEAR_M = 300;
-var dbp2 = null;
-var cache3 = null;
-var changed = () => window.dispatchEvent(new CustomEvent("lk:plans"));
 function db3() {
   return dbp2 || (dbp2 = new Promise((res, rej) => {
     const r = indexedDB.open(DB2, 1);
@@ -8912,26 +9304,34 @@ async function tx2(mode, fn) {
   return new Promise((res, rej) => {
     const t = d.transaction(ST2, mode), req = fn(t.objectStore(ST2));
     t.oncomplete = () => res(req == null ? void 0 : req.result);
-    t.onerror = t.onabort = () => rej(t.error);
+    t.onerror = t.onabort = () => rej(t.error || new Error("Speichern auf dem Gerät fehlgeschlagen (Speicher voll?)"));
   });
 }
 async function loadPlans() {
   try {
-    cache3 = (await tx2("readonly", (s) => s.getAll()) || []).sort((a, b) => a.name.localeCompare(b.name, "de"));
+    cache3 = await tx2("readonly", (s) => s.getAll()) || [];
+    for (const p of cache3) {
+      p.name = cleanText(p.name) || p.name;
+      if (p.adresse) p.adresse = cleanText(p.adresse);
+    }
+    cache3.sort((a, b) => a.name.localeCompare(b.name, "de"));
   } catch (e) {
     cache3 = [];
   }
-  const gone = cache3.filter((p) => p.cloud && p.unit !== unitId());
-  if (gone.length) {
-    for (const p of gone) await dropLocal(p.id);
-    cache3 = cache3.filter((p) => !gone.includes(p));
+  const gone2 = cache3.filter((p) => p.cloud && p.unit !== unitId());
+  if (gone2.length) {
+    for (const p of gone2) await dropLocal(p.id);
+    cache3 = cache3.filter((p) => !gone2.includes(p));
   }
   changed();
   return cache3;
 }
-var plans = () => cache3 || [];
+async function putPlan(rec) {
+  if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || "application/pdf" }) };
+  await tx2("readwrite", (s) => s.put(rec));
+}
 async function savePlan(p) {
-  await tx2("readwrite", (s) => s.put(p));
+  await putPlan(p);
   docs.delete(p.id);
   await loadPlans();
 }
@@ -8946,43 +9346,13 @@ async function dropLocal(id) {
   }
   docs.delete(id);
 }
-loadPlans();
-var BUCKET = "lk-plans";
-var LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
-var unitId = () => {
-  var _a3;
-  return ((_a3 = prefs.unit) == null ? void 0 : _a3.id) || null;
-};
-var cloudOn = () => {
-  var _a3;
-  return !!(unitId() && configured() && ((_a3 = prefs.unit) == null ? void 0 : _a3.ek));
-};
-var rights = () => {
-  var _a3;
-  return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
-};
-var canEdit = () => !cloudOn() || !!rights().edit;
-var canAdd = () => !cloudOn() || !!rights().edit || !!rights().add;
-var planSyncInfo = () => {
-  var _a3;
-  return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
-};
-var path = (id) => `${unitId()}/${id}`;
-var metaOf = (p) => {
-  const m = {};
-  for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k];
-  return m;
-};
-var syncing = null;
-var syncErr = "";
-var again = false;
 function syncPlans() {
   if (syncing) {
     again = true;
     return syncing;
   }
   syncing = doSync().catch((err) => {
-    syncErr = (err == null ? void 0 : err.message) || String(err);
+    syncErr = errText(err);
   }).finally(() => {
     syncing = null;
     changed();
@@ -9009,7 +9379,7 @@ async function doSync() {
   if (r.edit || r.add) await pushPending(sb4);
   const { data: rows, error } = await sb4.from("lk_plans").select("id,u,deleted").eq("unit", unit3);
   if (error) {
-    syncErr = error.message;
+    syncErr = errText(error);
     return;
   }
   const local = new Map(plans().map((p) => [p.id, p])), seen = /* @__PURE__ */ new Set();
@@ -9053,7 +9423,7 @@ async function fetchPlan(sb4, id, old) {
     if (e2 || !blob) throw new Error(`Plan „${meta.name}“ konnte nicht geladen werden`);
     file = new Blob([await openBytes(new Uint8Array(await blob.arrayBuffer()))], { type: meta.type || "application/pdf" });
   }
-  await tx2("readwrite", (s) => s.put({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u }));
+  await putPlan({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u });
   docs.delete(id);
 }
 async function pushPending(sb4) {
@@ -9067,13 +9437,19 @@ async function pushPending(sb4) {
     savePrefs();
   }
   const up = plans().filter((x) => x.pending && x.pending !== "hold");
-  for (const p of up) await upload(sb4, p);
+  const bad = [];
+  for (const p of up) {
+    try {
+      await upload(sb4, p);
+      delete planErr[p.id];
+    } catch (err) {
+      planErr[p.id] = errText(err);
+      bad.push(`„${p.name}“: ${planErr[p.id]}`);
+    }
+  }
   if (up.length) await loadPlans();
+  if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join("; ")}`);
 }
-var who = () => {
-  var _a3;
-  return ((_a3 = prefs.unit) == null ? void 0 : _a3.accName) || prefs.devName || "";
-};
 async function upload(sb4, p) {
   var _a3;
   const u = Date.now(), ed = !!rights().edit;
@@ -9089,7 +9465,7 @@ async function upload(sb4, p) {
   if (error && !(!ed && error.code === "23505")) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
-  await tx2("readwrite", (s) => s.put(rec));
+  await putPlan(rec);
 }
 async function savePlanShared(p, what) {
   if (cloudOn() && p.pending === "hold") {
@@ -9119,30 +9495,13 @@ async function uploadLocal() {
   for (const p of list) {
     p.pending = "all";
     p.unit = unitId();
-    await tx2("readwrite", (s) => s.put(p));
+    await putPlan(p);
   }
   await loadPlans();
   toast(`${list.length} Plan${list.length === 1 ? " wird" : "e werden"} hochgeladen…`, 3e3);
   await syncPlans();
   toast(syncErr ? syncErr : "Pläne sind jetzt auf allen Geräten der Einheit", 5e3);
 }
-window.addEventListener("lk:unitok", () => syncPlans());
-window.addEventListener("online", () => syncPlans());
-window.addEventListener("lk:unitlost", async () => {
-  const list = plans().filter((p) => p.cloud || p.pending);
-  for (const p of list) await dropLocal(p.id);
-  if (list.length) await loadPlans();
-});
-window.addEventListener("lk:unit", async () => {
-  var _a3;
-  if (((_a3 = prefs.unitActive) == null ? void 0 : _a3.a) || rights().all) return;
-  const list = plans().filter((p) => p.cloud);
-  for (const p of list) await dropLocal(p.id);
-  if (list.length) await loadPlans();
-  syncPlans();
-});
-var shareKey = "";
-var shareT = null;
 function shareSoon() {
   clearTimeout(shareT);
   shareT = setTimeout(share, 2e3);
@@ -9151,25 +9510,22 @@ async function share() {
   var _a3, _b2;
   const e = S.e, a = (_a3 = prefs.unitActive) == null ? void 0 : _a3.a;
   if (!e || !cloudOn() || !rights().all || !a || ((_b2 = e.sync) == null ? void 0 : _b2.room) !== a.room) return;
-  const p = objPlan(e);
-  if (!(p == null ? void 0 : p.cloud)) return;
-  const key2 = a.room + "|" + p.id;
+  const ids = [objPlan(e), gasPlanFor(e)].filter((x) => x == null ? void 0 : x.cloud).map((x) => x.id);
+  if (!ids.length) return;
+  const key2 = a.room + "|" + ids.join(",");
   if (key2 === shareKey) return;
   shareKey = key2;
   try {
-    const { error } = await (await api()).rpc("lk_plan_share_set", { p_unit: unitId(), p_ids: [p.id] });
+    const { error } = await (await api()).rpc("lk_plan_share_set", { p_unit: unitId(), p_ids: ids });
     if (error) shareKey = "";
   } catch (e2) {
     shareKey = "";
   }
 }
-onChange(shareSoon);
-window.addEventListener("lk:plans", shareSoon);
-window.addEventListener("lk:unit", shareSoon);
 function distM(a, b) {
-  const R = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+  const R2 = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
+  return 2 * R2 * Math.asin(Math.sqrt(x));
 }
 function einsatzPos(e = S.e) {
   const m = e == null ? void 0 : e.map;
@@ -9184,9 +9540,8 @@ function einsatzPos(e = S.e) {
 function nearPlans(e = S.e, r = NEAR_M) {
   const at2 = einsatzPos(e);
   if (!at2) return [];
-  return plans().filter((p) => p.ll && distM(at2, p.ll) <= r).sort((a, b) => distM(at2, a.ll) - distM(at2, b.ll));
+  return plans().filter((p) => p.ll && !isGas(p) && distM(at2, p.ll) <= r).sort((a, b) => distM(at2, a.ll) - distM(at2, b.ll));
 }
-var pdfjs = null;
 async function lib4() {
   if (!pdfjs) {
     pdfjs = await import("../vendor/pdfjs/pdf.min.mjs");
@@ -9194,7 +9549,6 @@ async function lib4() {
   }
   return pdfjs;
 }
-var docs = /* @__PURE__ */ new Map();
 async function openDoc(p) {
   if (docs.has(p.id)) return docs.get(p.id);
   const d = (await lib4()).getDocument({ data: new Uint8Array(await p.file.arrayBuffer()), isEvalSupported: false }).promise;
@@ -9233,22 +9587,24 @@ async function renderPage(p, n, maxPx) {
   }
   return cv;
 }
-var PAGE_KINDS = [
-  [/objektinformation|allgemeine gebäudedaten/i, "Objektinformation"],
-  [/planersteller|tragende bauteile/i, "Objektinformation 2"],
-  [/übersichtsplan/i, "Übersichtsplan"],
-  [/geschossplan/i, "Geschossplan"],
-  [/wasserplan/i, "Wasserplan"],
-  [/umgebungsplan/i, "Umgebungsplan"],
-  [/sonderplan|detailplan/i, "Sonderplan"]
-];
-var FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+function mergeItems(raw) {
+  const its = raw.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], w: i2.width || 0, h: Math.abs(i2.transform[3]) || i2.height || 10, s: i2.str })).sort((a, b) => b.y - a.y || a.x - b.x);
+  const out = [];
+  for (const i2 of its) {
+    const prev2 = out[out.length - 1];
+    if (prev2 && Math.abs(prev2.y - i2.y) <= 1.5 && i2.x >= prev2.x && i2.x - (prev2.x + prev2.w) < Math.max(0.8, prev2.h * 0.12)) {
+      prev2.s += i2.s;
+      prev2.w = i2.x + i2.w - prev2.x;
+    } else out.push({ ...i2 });
+  }
+  return out.map((i2) => ({ x: i2.x, y: i2.y, s: cleanText(i2.s.replace(/\s+/g, " ")) || i2.s.trim() })).filter((i2) => i2.s);
+}
 async function extractMeta(p) {
   const out = { titles: [], fields: {} };
   if (p.kind !== "pdf") return out;
   const doc = await openDoc(p);
   for (let n = 1; n <= doc.numPages; n++) {
-    const items2 = (await (await doc.getPage(n)).getTextContent()).items.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], s: i2.str.trim() }));
+    const items2 = mergeItems((await (await doc.getPage(n)).getTextContent()).items);
     const text = items2.map((i2) => i2.s).join(" ");
     let title = (PAGE_KINDS.find(([rx]) => rx.test(text)) || [null, "Seite " + n])[1];
     if (title === "Geschossplan") {
@@ -9260,7 +9616,8 @@ async function extractMeta(p) {
       const l = items2.find((i2) => rx.test(i2.s));
       if (!l) return "";
       const row = items2.filter((i2) => i2 !== l && Math.abs(i2.y - l.y) <= 3 && i2.x > l.x + 30).sort((a, b) => a.x - b.x);
-      return row.map((i2) => i2.s).join(" ").replace(/\s+/g, " ").trim();
+      const inl = l.s.includes(":") ? l.s.slice(l.s.indexOf(":") + 1) : "";
+      return cleanText([inl, ...row.map((i2) => i2.s)].join(" "));
     };
     const f = out.fields;
     f.nr || (f.nr = val(/^Gebäude-?Nr/i));
@@ -9338,12 +9695,6 @@ async function geocode(q) {
   const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=${encodeURIComponent(q)}`)).json();
   return r.length ? [+(+r[0].lat).toFixed(6), +(+r[0].lon).toFixed(6)] : null;
 }
-var libSheet = null;
-var STALE_MS = 7 * 864e5;
-var planStale = () => {
-  const i2 = planSyncInfo();
-  return i2.on && plans().some((p) => p.cloud) && (!i2.at || Date.now() - i2.at > STALE_MS);
-};
 function syncLine() {
   const i2 = planSyncInfo();
   if (!i2.on) return "";
@@ -9369,7 +9720,7 @@ function planLibDlg() {
         ${ed ? "" : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
-      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? " · <em>wartet auf Upload</em>" : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
+      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ""}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
@@ -9413,7 +9764,7 @@ function planLibDlg() {
   window.addEventListener("lk:plans", draw);
 }
 function editPlan(id, after) {
-  var _a3, _b2;
+  var _a3, _b2, _c;
   const p = plans().find((x) => x.id === id);
   if (!p) return;
   if (p.cloud && !canEdit()) return toast("Pläne der Einheit ändern und löschen nur Führungskräfte und Admins", 4e3);
@@ -9423,10 +9774,12 @@ function editPlan(id, after) {
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
   body.innerHTML = `${hold ? '<div class="hint">Bitte die Objektdaten prüfen. Nach dem Hochladen können sie nur noch Führungskräfte und Admins ändern.</div>' : ""}
-    <label>Objekt<input class="input" name="name" value="${esc(p.name)}"></label>
+    <label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? "selected" : ""}>Gasschieberplan (ganzer Ort)</option></select></label>
+    <label data-gas ${isGas(p) ? "" : "hidden"}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc((_a3 = p.trig) != null ? _a3 : "Gas")}" placeholder="z. B. Gas, #T1234#"></label>
+    <label>${isGas(p) ? "Bezeichnung" : "Objekt"}<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || "")}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : "Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte."}</div>
-    ${((_b2 = (_a3 = S.e) == null ? void 0 : _a3.map) == null ? void 0 : _b2.center) ? '<button type="button" class="btn small" data-a="here">Position = aktuelle Kartenmitte</button>' : ""}
+    ${((_c = (_b2 = S.e) == null ? void 0 : _b2.map) == null ? void 0 : _c.center) ? '<button type="button" class="btn small" data-a="here">Position = aktuelle Kartenmitte</button>' : ""}
     <div class="grid2">
       <label>BMA / Meldergruppe<input class="input" name="bma" value="${esc(i2.bma || "")}"></label>
       <label>Schlüsseldepot (FSD)<input class="input" name="fsd" value="${esc(i2.fsd || "")}"></label>
@@ -9436,6 +9789,9 @@ function editPlan(id, after) {
     <label>Hinweise (Gefahren, Besonderheiten)<textarea class="input" name="notiz" rows="2">${esc(i2.notiz || "")}</textarea></label>`;
   let ll = p.ll || null;
   const pos = body.querySelector("[data-pos]");
+  body.querySelector("[name=typ]").addEventListener("change", (ev) => {
+    body.querySelector("[data-gas]").hidden = ev.target.value !== "gas";
+  });
   body.addEventListener("click", async (ev) => {
     var _a4;
     const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -9470,8 +9826,10 @@ function editPlan(id, after) {
     { label: hold ? "Speichern und hochladen" : "Speichern", cls: "primary", onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, {
-        name: d.get("name").trim() || p.name,
-        adresse: d.get("adresse").trim(),
+        typ: d.get("typ") === "gas" ? "gas" : "fwp",
+        trig: String(d.get("trig") || "").trim() || "Gas",
+        name: cleanText(d.get("name")) || p.name,
+        adresse: cleanText(d.get("adresse")),
         ll,
         info: { bma: d.get("bma").trim(), fsd: d.get("fsd").trim(), zufahrt: d.get("zufahrt").trim(), kontakt: d.get("kontakt").trim(), notiz: d.get("notiz").trim() }
       });
@@ -9520,7 +9878,7 @@ async function importBundle(f) {
     toast("Pläne-Datei konnte nicht gelesen werden: " + err.message, 4500);
   }
 }
-async function openViewer(id, pageNo = 1) {
+async function openViewer(id, pageNo = 1, opt = {}) {
   var _a3, _b2;
   const p = plans().find((x) => x.id === id);
   if (!p) return toast("Plan nicht gefunden");
@@ -9533,7 +9891,8 @@ async function openViewer(id, pageNo = 1) {
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
-      ${S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ""}</header>
+      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ""}</header>
+    ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen (Führungskraft/Admin)."}</span></div>` : ""}
     ${((_b2 = p.titles) == null ? void 0 : _b2.length) > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join("")}</div>` : ""}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join("")}</div>` : ""}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
@@ -9542,6 +9901,11 @@ async function openViewer(id, pageNo = 1) {
   let page = pageNo, T = { s: 1, x: 0, y: 0 }, base2 = null, fitS = 1;
   const apply = () => {
     cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`;
+  };
+  const focusAt = (x, y, k) => {
+    const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k);
+    T = { s, x: r.width / 2 - x * s, y: r.height / 2 - y * s };
+    apply();
   };
   const fit2 = () => {
     const r = stage.getBoundingClientRect(), w = cv.width / 2, h = cv.height / 2;
@@ -9554,13 +9918,35 @@ async function openViewer(id, pageNo = 1) {
     v.querySelectorAll(".pv-tabs [data-pg]").forEach((b) => b.classList.toggle("on", +b.dataset.pg === page));
     busy8.hidden = false;
     try {
-      const c = await renderPage(p, page, 3e3);
+      const c = await renderPage(p, page, isGas(p) ? GAS_PX : 3e3);
       cv.width = c.width;
       cv.height = c.height;
       cv.style.width = c.width / 2 + "px";
       cv.style.height = c.height / 2 + "px";
-      cv.getContext("2d").drawImage(c, 0, 0);
+      const ctx3 = cv.getContext("2d");
+      ctx3.drawImage(c, 0, 0);
       fit2();
+      const ll = opt.focus || (isGas(p) ? focusPos() : null), g = p.geo && page === p.geo.page && ll ? geoOf(p) : null;
+      if (g) {
+        const [u, vv] = g.toPage(ll);
+        if (u > -0.05 && u < 1.05 && vv > -0.05 && vv < 1.05) {
+          const X = u * cv.width, Y = vv * cv.height, r = Math.max(14, cv.width / 120);
+          ctx3.lineWidth = r / 3;
+          ctx3.strokeStyle = "#d00";
+          ctx3.fillStyle = "rgba(220,0,0,.18)";
+          ctx3.beginPath();
+          ctx3.arc(X, Y, r * 2.2, 0, 7);
+          ctx3.fill();
+          ctx3.stroke();
+          ctx3.beginPath();
+          ctx3.moveTo(X - r * 3.5, Y);
+          ctx3.lineTo(X + r * 3.5, Y);
+          ctx3.moveTo(X, Y - r * 3.5);
+          ctx3.lineTo(X, Y + r * 3.5);
+          ctx3.stroke();
+          focusAt(X / 2, Y / 2, 5);
+        } else if (opt.focus) toast("Der Einsatzort liegt außerhalb dieses Plans", 3500);
+      }
     } catch (err) {
       toast("Seite konnte nicht angezeigt werden", 3500);
     }
@@ -9582,12 +9968,69 @@ async function openViewer(id, pageNo = 1) {
       apply();
     }
   });
-  let lastTap = 0;
-  stage.addEventListener("pointerup", () => {
+  let lastTap = 0, pickCb = null, down = null;
+  stage.addEventListener("pointerdown", (e) => {
+    down = [e.clientX, e.clientY];
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (pickCb && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) {
+      const r = stage.getBoundingClientRect(), u = (e.clientX - r.left - T.x) / T.s / (cv.width / 2), vv = (e.clientY - r.top - T.y) / T.s / (cv.height / 2);
+      if (u >= 0 && u <= 1 && vv >= 0 && vv <= 1) {
+        const cb = pickCb;
+        pickCb = null;
+        cb([+u.toFixed(5), +vv.toFixed(5)]);
+      }
+      return;
+    }
     const n = Date.now();
     if (n - lastTap < 320) fit2();
     lastTap = n;
   });
+  const pickPlan = () => new Promise((res) => {
+    pickCb = res;
+  });
+  const mark = (u, vv, n) => {
+    const ctx3 = cv.getContext("2d"), X = u * cv.width, Y = vv * cv.height, r = Math.max(12, cv.width / 150);
+    ctx3.fillStyle = "#1565c0";
+    ctx3.beginPath();
+    ctx3.arc(X, Y, r, 0, 7);
+    ctx3.fill();
+    ctx3.fillStyle = "#fff";
+    ctx3.font = `bold ${r * 1.3}px sans-serif`;
+    ctx3.textAlign = "center";
+    ctx3.textBaseline = "middle";
+    ctx3.fillText(n, X, Y);
+  };
+  async function calibrate2() {
+    const bar2 = document.createElement("div");
+    bar2.className = "pv-calib";
+    v.append(bar2);
+    const pts = [];
+    try {
+      for (let n = 1; n <= 3; n++) {
+        bar2.innerHTML = `<b>Punkt ${n} von 3:</b> im Plan einen markanten Punkt antippen (z. B. Kreuzung, Gebäudeecke) – vorher zoomen. <button class="btn small" data-c="x">Abbrechen</button>`;
+        const uv = await Promise.race([pickPlan(), new Promise((_, rej) => bar2.querySelector("[data-c=x]").onclick = () => rej(new Error("abgebrochen")))]);
+        mark(uv[0], uv[1], n);
+        bar2.innerHTML = `<b>Punkt ${n} von 3:</b> jetzt denselben Punkt auf der Karte antippen.`;
+        const ll = await pickMap(n, pts.map((x) => x.ll));
+        if (!ll) throw new Error("abgebrochen");
+        pts.push({ uv, ll });
+      }
+      const g = solveGeo({ page, pts });
+      if (!g) throw new Error("Die drei Punkte liegen auf einer Linie – bitte weiter auseinanderliegende Punkte wählen");
+      p.geo = { page, pts };
+      await savePlanShared(p, "meta");
+      toast("Plan eingemessen – bei Gas-Einsätzen zeigt die App jetzt den Einsatzort im Plan", 4500);
+      bar2.remove();
+      v.remove();
+      openViewer(p.id, page);
+    } catch (err) {
+      bar2.remove();
+      pickCb = null;
+      if (err.message !== "abgebrochen") toast(err.message, 5e3);
+      show2();
+    }
+  }
   v.addEventListener("click", async (e) => {
     var _a4, _b3, _c, _d, _e, _f;
     const a = (_a4 = e.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -9598,6 +10041,12 @@ async function openViewer(id, pageNo = 1) {
       return;
     }
     if (a === "close") v.remove();
+    if (a === "geo") calibrate2();
+    if (a === "focus") {
+      opt.focus = focusPos();
+      if (p.geo && page !== p.geo.page) page = p.geo.page;
+      show2();
+    }
     if (a === "prev" && page > 1) {
       page--;
       show2();
@@ -9634,22 +10083,147 @@ async function openViewer(id, pageNo = 1) {
   window.addEventListener("resize", fit2, { once: true });
   show2();
 }
+function gasPlanFor(e = S.e) {
+  const t = e ? alarmText(e) : "";
+  if (!t) return null;
+  return plans().find((p) => isGas(p) && gasTriggers(p).some((k) => t.includes(k))) || null;
+}
+function solveGeo(geo) {
+  const pts = (geo == null ? void 0 : geo.pts) || [];
+  if (pts.length < 3) return null;
+  const o = pts[0].ll, k = mLng(o[0]);
+  const xy = (ll) => [(ll[1] - o[1]) * k, (ll[0] - o[0]) * M_LAT];
+  const P = pts.map((q) => xy(q.ll));
+  const N = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bu = [0, 0, 0], bv = [0, 0, 0];
+  P.forEach(([x, y], i2) => {
+    const r = [x, y, 1];
+    for (let m = 0; m < 3; m++) {
+      for (let n = 0; n < 3; n++) N[m][n] += r[m] * r[n];
+      bu[m] += r[m] * pts[i2].uv[0];
+      bv[m] += r[m] * pts[i2].uv[1];
+    }
+  });
+  const det = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+  const D = det(N);
+  if (Math.abs(D) < 1e-6 * Math.max(1, Math.abs(N[0][0] * N[1][1]))) return null;
+  const solve = (b2) => [0, 1, 2].map((c2) => det(N.map((row, i2) => row.map((v, j) => j === c2 ? b2[i2] : v))) / D);
+  const [a, b, c] = solve(bu), [d, e, f] = solve(bv), dd = a * e - b * d;
+  if (!isFinite(dd) || Math.abs(dd) < 1e-15) return null;
+  return {
+    toPage: (ll) => {
+      const [x, y] = xy(ll);
+      return [a * x + b * y + c, d * x + e * y + f];
+    },
+    toXY: (u, v) => [(e * (u - c) - b * (v - f)) / dd, (-d * (u - c) + a * (v - f)) / dd],
+    toLL: ([x, y]) => [o[0] + y / M_LAT, o[1] + x / k],
+    m: { a, b, c, d, e, f, dd }
+  };
+}
+function geoOf(p) {
+  const key2 = p.id + JSON.stringify(p.geo);
+  if (!geoCache.has(key2)) geoCache.set(key2, solveGeo(p.geo));
+  return geoCache.get(key2);
+}
+async function gasOverlay(p) {
+  const key2 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
+  if (ovCache.has(key2)) return ovCache.get(key2);
+  const g = geoOf(p);
+  if (!g) return null;
+  const pg = await renderPage(p, p.geo.page, 4096), W = pg.width, H2 = pg.height;
+  const C = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => g.toXY(u, v));
+  const xmin = Math.min(...C.map((q) => q[0])), xmax = Math.max(...C.map((q) => q[0])), ymin = Math.min(...C.map((q) => q[1])), ymax = Math.max(...C.map((q) => q[1]));
+  const sc = 4096 / Math.max(xmax - xmin, ymax - ymin), out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round((xmax - xmin) * sc));
+  out.height = Math.max(1, Math.round((ymax - ymin) * sc));
+  const { a, b, c, d, e, f, dd } = g.m, i11 = e / dd, i12 = -b / dd, i21 = -d / dd, i22 = a / dd;
+  const ctx3 = out.getContext("2d");
+  ctx3.setTransform(sc * i11 / W, -sc * i21 / W, sc * i12 / H2, -sc * i22 / H2, sc * (-i11 * c - i12 * f - xmin), sc * (ymax + i21 * c + i22 * f));
+  ctx3.drawImage(pg, 0, 0);
+  const blob = await new Promise((r) => out.toBlob(r, "image/png"));
+  const res = { url: URL.createObjectURL(blob), bounds: [g.toLL([xmin, ymin]), g.toLL([xmax, ymax])] };
+  ovCache.set(key2, res);
+  return res;
+}
+async function pickMap(n, prev2) {
+  const { BASES: BASES2 } = await Promise.resolve().then(() => (init_mapmode(), mapmode_exports));
+  return new Promise((res) => {
+    var _a3;
+    const body = document.createElement("div");
+    body.innerHTML = `<div class="hint">Punkt ${n}: denselben Punkt wie im Plan auf der Karte antippen (Zoomen mit zwei Fingern), dann „Übernehmen“.</div><div class="pick-map"></div>`;
+    let ll = null, mk = null, done = false;
+    const sh = sheet({ title: `Passpunkt ${n} auf der Karte`, body, wide: true, buttons: [
+      { label: "Abbrechen", onClick: () => {
+        done = true;
+        res(null);
+      } },
+      { label: "Übernehmen", cls: "primary", onClick: () => {
+        if (!ll) {
+          toast("Bitte zuerst auf der Karte tippen");
+          return false;
+        }
+        done = true;
+        res(ll);
+      } }
+    ] });
+    sh.onClose = () => {
+      if (!done) res(null);
+    };
+    const el2 = body.querySelector(".pick-map");
+    const start = prev2[prev2.length - 1] || focusPos() || ((_a3 = prefs.homeWx) == null ? void 0 : _a3.ll) || [48.3437, 12.1288];
+    const m = L.map(el2, { zoomControl: true, attributionControl: false }).setView(start, prev2.length ? 17 : 16);
+    for (const d of BASES2.hybrid.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21 }).addTo(m);
+    prev2.forEach((q, i2) => L.circleMarker(q, { radius: 7, color: "#1565c0", fillOpacity: 0.8 }).bindTooltip(String(i2 + 1), { permanent: true }).addTo(m));
+    m.on("click", (ev) => {
+      ll = [+ev.latlng.lat.toFixed(7), +ev.latlng.lng.toFixed(7)];
+      if (mk) mk.setLatLng(ll);
+      else mk = L.marker(ll).addTo(m);
+    });
+    setTimeout(() => m.invalidateSize(), 250);
+  });
+}
+function autoGas() {
+  var _a3;
+  const e = S.e;
+  if (!e || S.view || e.closed) return;
+  const p = gasPlanFor(e);
+  if (!p) return;
+  const k = e.id + ":" + p.id;
+  if (k === lastAuto || (prefs.gasShown || []).includes(k)) return;
+  lastAuto = k;
+  prefs.gasShown = [...(prefs.gasShown || []).slice(-40), k];
+  savePrefs();
+  if (!$("#planViewer")) openViewer(p.id, ((_a3 = p.geo) == null ? void 0 : _a3.page) || 1, { focus: focusPos(e) });
+}
+function setGasLayer(on, op) {
+  var _a3, _b2;
+  gasOn = on;
+  if (op != null) {
+    prefs.gasOp = op;
+    savePrefs();
+  }
+  window.dispatchEvent(new CustomEvent("lk:gaslayer", { detail: { on: gasOn, op: (_a3 = prefs.gasOp) != null ? _a3 : 0.7, plan: ((_b2 = gasPlanFor()) == null ? void 0 : _b2.id) || null } }));
+}
+function gasCardHTML(e = S.e) {
+  const p = gasPlanFor(e);
+  if (!p) return "";
+  const st2 = gasLayerState();
+  return `<div class="obj-card gas-card"><div class="oc-head"><span class="fwp gas">GAS</span><b>${esc(p.name)}</b></div>
+    <div class="oc-foot"><button class="btn small" data-a="gasopen">Plan öffnen</button>${p.geo ? `<button class="btn small ${st2.on ? "primary" : ""}" data-a="gaslayer">${st2.on ? "Ebene aus" : "Auf Karte"}</button>
+      ${st2.on ? `<input type="range" min="0.2" max="1" step="0.1" value="${st2.op}" data-a="gasop" aria-label="Deckkraft">` : ""}` : "<small>noch nicht eingemessen</small>"}</div></div>`;
+}
 function objPlan(e = S.e) {
   return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || addrPlan(e) || nearPlans(e)[0] || null;
 }
-var normStr = (s) => String(s || "").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
-var streetKey = (a) => {
-  const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
-  return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
-};
 function addrPlan(e = S.e) {
   var _a3;
   const keys = [(_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.strasse, e == null ? void 0 : e.ort].map(streetKey).filter(Boolean);
   if (!keys.length) return null;
-  return plans().find((p) => keys.includes(streetKey(p.adresse))) || null;
+  return plans().find((p) => !isGas(p) && keys.includes(streetKey(p.adresse))) || null;
 }
-var hiddenCards = /* @__PURE__ */ new Set();
 function objCardHTML(e = S.e) {
+  return objCardInner(e) + gasCardHTML(e);
+}
+function objCardInner(e) {
   const p = objPlan(e);
   if (!p) return "";
   const key2 = e.id + ":" + p.id;
@@ -9674,9 +10248,23 @@ function bindObjCard(box) {
     }
   };
   place2();
+  box.addEventListener("input", (e) => {
+    if (e.target.dataset.a === "gasop") setGasLayer(true, +e.target.value);
+  });
   box.addEventListener("click", (e) => {
-    var _a3;
-    const a = (_a3 = e.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a, p = objPlan();
+    var _a3, _b2, _c;
+    const a0 = (_a3 = e.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
+    if (a0 === "gasopen") {
+      const g = gasPlanFor();
+      if (g) openViewer(g.id, ((_b2 = g.geo) == null ? void 0 : _b2.page) || 1, { focus: focusPos() });
+      return;
+    }
+    if (a0 === "gaslayer") {
+      setGasLayer(!gasOn);
+      box.innerHTML = objCardHTML();
+      return;
+    }
+    const a = (_c = e.target.closest("[data-a]")) == null ? void 0 : _c.dataset.a, p = objPlan();
     if (!a || !p) return;
     if (a === "open") openViewer(p.id, p.overview || 1);
     if (a === "hide") hiddenCards.add(S.e.id + ":" + p.id);
@@ -9714,55 +10302,176 @@ function bindObjCard(box) {
     box.addEventListener("pointercancel", up, { once: true });
   });
 }
+var DB2, ST2, NEAR_M, dbp2, cache3, changed, plans, BUCKET, LOCAL_ONLY, unitId, cloudOn, rights, canEdit, canAdd, planSyncInfo, path, metaOf, syncing, syncErr, again, planErr, errText, who, shareKey, shareT, pdfjs, docs, PAGE_KINDS, FLOOR_RX, UML, cleanText, libSheet, STALE_MS, planStale, isGas, GAS_PX, focusPos, alarmText, gasTriggers, M_LAT, mLng, geoCache, ovCache, lastAuto, gasOn, gasLayerState, normStr, streetKey, hiddenCards;
+var init_plaene = __esm({
+  "js/plaene.js"() {
+    init_state();
+    init_util();
+    init_gestures();
+    init_sync();
+    init_e2e();
+    DB2 = "lagekarte-plaene";
+    ST2 = "plans";
+    NEAR_M = 300;
+    dbp2 = null;
+    cache3 = null;
+    changed = () => window.dispatchEvent(new CustomEvent("lk:plans"));
+    plans = () => cache3 || [];
+    loadPlans();
+    BUCKET = "lk-plans";
+    LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
+    unitId = () => {
+      var _a3;
+      return ((_a3 = prefs.unit) == null ? void 0 : _a3.id) || null;
+    };
+    cloudOn = () => {
+      var _a3;
+      return !!(unitId() && configured() && ((_a3 = prefs.unit) == null ? void 0 : _a3.ek));
+    };
+    rights = () => {
+      var _a3;
+      return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
+    };
+    canEdit = () => !cloudOn() || !!rights().edit;
+    canAdd = () => !cloudOn() || !!rights().edit || !!rights().add;
+    planSyncInfo = () => {
+      var _a3;
+      return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
+    };
+    path = (id) => `${unitId()}/${id}`;
+    metaOf = (p) => {
+      const m = {};
+      for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k];
+      return m;
+    };
+    syncing = null;
+    syncErr = "";
+    again = false;
+    planErr = {};
+    errText = (err) => !err ? "Unbekannter Fehler (keine Meldung vom Gerät)" : typeof err === "string" ? err : String(err.message || "").trim() ? (err.name && err.name !== "Error" && !String(err.message).includes(err.name) ? err.name + ": " : "") + err.message : err.name ? err.name : "Unbekannter Fehler";
+    who = () => {
+      var _a3;
+      return ((_a3 = prefs.unit) == null ? void 0 : _a3.accName) || prefs.devName || "";
+    };
+    window.addEventListener("lk:unitok", () => syncPlans());
+    window.addEventListener("online", () => syncPlans());
+    window.addEventListener("lk:unitlost", async () => {
+      const list = plans().filter((p) => p.cloud || p.pending);
+      for (const p of list) await dropLocal(p.id);
+      if (list.length) await loadPlans();
+    });
+    window.addEventListener("lk:unit", async () => {
+      var _a3;
+      if (((_a3 = prefs.unitActive) == null ? void 0 : _a3.a) || rights().all) return;
+      const list = plans().filter((p) => p.cloud);
+      for (const p of list) await dropLocal(p.id);
+      if (list.length) await loadPlans();
+      syncPlans();
+    });
+    shareKey = "";
+    shareT = null;
+    onChange(shareSoon);
+    window.addEventListener("lk:plans", shareSoon);
+    window.addEventListener("lk:unit", shareSoon);
+    pdfjs = null;
+    docs = /* @__PURE__ */ new Map();
+    PAGE_KINDS = [
+      [/objektinformation|allgemeine gebäudedaten/i, "Objektinformation"],
+      [/planersteller|tragende bauteile/i, "Objektinformation 2"],
+      [/übersichtsplan/i, "Übersichtsplan"],
+      [/geschossplan/i, "Geschossplan"],
+      [/wasserplan/i, "Wasserplan"],
+      [/umgebungsplan/i, "Umgebungsplan"],
+      [/sonderplan|detailplan/i, "Sonderplan"]
+    ];
+    FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+    UML = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
+    cleanText = (s) => String(s || "").normalize("NFC").replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v]).replace(/\u00DF\s+(?=e\b|en\b)/g, "ß").replace(/[\u00A0\s]+/g, " ").replace(/^[\s:;,.\-–]+/, "").replace(/\s*,\s*:\s*/g, ", ").trim();
+    libSheet = null;
+    STALE_MS = 7 * 864e5;
+    planStale = () => {
+      const i2 = planSyncInfo();
+      return i2.on && plans().some((p) => p.cloud) && (!i2.at || Date.now() - i2.at > STALE_MS);
+    };
+    isGas = (p) => (p == null ? void 0 : p.typ) === "gas";
+    GAS_PX = 4600;
+    focusPos = (e = S.e) => (e == null ? void 0 : e.ziel) || einsatzPos(e);
+    alarmText = (e) => {
+      var _a3, _b2;
+      return [e == null ? void 0 : e.title, e == null ? void 0 : e.stichwort, (_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.stichwort, (_b2 = e == null ? void 0 : e.alarm) == null ? void 0 : _b2.schlagwort].filter(Boolean).join(" ").toLowerCase();
+    };
+    gasTriggers = (p) => {
+      var _a3;
+      return String((_a3 = p == null ? void 0 : p.trig) != null ? _a3 : "Gas").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    };
+    M_LAT = 110540;
+    mLng = (lat) => Math.cos(lat * Math.PI / 180) * 111320;
+    geoCache = /* @__PURE__ */ new Map();
+    ovCache = /* @__PURE__ */ new Map();
+    lastAuto = "";
+    setInterval(autoGas, 3e3);
+    gasOn = false;
+    gasLayerState = () => {
+      var _a3;
+      return { on: gasOn, op: (_a3 = prefs.gasOp) != null ? _a3 : 0.7 };
+    };
+    normStr = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+    streetKey = (a) => {
+      const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
+      return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
+    };
+    hiddenCards = /* @__PURE__ */ new Set();
+  }
+});
 
 // js/icons.js
-var i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
-var ICON = {
-  hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
-  symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
-  arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
-  line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
-  barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
-  area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
-  free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
-  room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
-  compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
-  text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
-  undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
-  redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
-  share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
-  more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-  layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
-  park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
-  nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
-  locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
-  search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
-  list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
-  back: i('<path d="m15 18-6-6 6-6"/>'),
-  sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
-  wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
-  door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
-  window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
-  stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
-  eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
-  magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
-  fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-  ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
-  ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
-  rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
-  play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
-  pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
-  plus: i('<path d="M12 5v14M5 12h14"/>'),
-  trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
-  copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
-};
+var i, ICON;
+var init_icons = __esm({
+  "js/icons.js"() {
+    i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+    ICON = {
+      hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
+      symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
+      arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
+      line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
+      barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
+      area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
+      free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+      room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
+      compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
+      text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
+      undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
+      redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
+      share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
+      more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+      layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+      park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
+      nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
+      locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
+      search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+      list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+      back: i('<path d="m15 18-6-6 6-6"/>'),
+      sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
+      wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
+      door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
+      window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
+      stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
+      eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
+      magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
+      fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+      ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
+      ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
+      rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
+      play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
+      pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
+      plus: i('<path d="M12 5v14M5 12h14"/>'),
+      trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+      copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
+    };
+  }
+});
 
 // js/hydranten.js
-var KEY = "lk:hyd";
-var CELL = 0.02;
-var MAX_AGE = 30 * 864e5;
-var APIS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
-var SEL = 'node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]';
 async function query(q, ms) {
   for (const url of APIS) {
     const ac2 = new AbortController(), to = setTimeout(() => ac2.abort(), ms);
@@ -9776,8 +10485,7 @@ async function query(q, ms) {
   }
   return null;
 }
-var db4 = null;
-function load() {
+function load2() {
   if (db4) return db4;
   try {
     db4 = JSON.parse(localStorage.getItem(KEY)) || { cells: {} };
@@ -9787,20 +10495,18 @@ function load() {
   return db4;
 }
 function save() {
-  const d = load(), keys = Object.keys(d.cells);
+  const d = load2(), keys = Object.keys(d.cells);
   if (keys.length > 400) keys.sort((a, b) => d.cells[a].t - d.cells[b].t).slice(0, keys.length - 400).forEach((k) => delete d.cells[k]);
   try {
     localStorage.setItem(KEY, JSON.stringify(d));
   } catch (e) {
   }
 }
-var ck = (i2, j) => `${i2},${j}`;
 function cellsOf(s, w, n, e) {
   const out = [];
   for (let i2 = Math.floor(s / CELL); i2 <= Math.floor(n / CELL); i2++) for (let j = Math.floor(w / CELL); j <= Math.floor(e / CELL); j++) out.push([i2, j]);
   return out;
 }
-var KIND = (t) => t.emergency === "fire_hydrant" ? { underground: "uh", pillar: "ueh", wall: "wh", pipe: "rohr" }[t["fire_hydrant:type"]] || "h" : t.emergency === "suction_point" ? "saug" : t.emergency === "water_tank" ? "tank" : t.emergency === "fire_water_pond" ? "teich" : "h";
 function pack(el2) {
   const t = el2.tags || {};
   return [
@@ -9821,15 +10527,14 @@ function pack(el2) {
     ].filter(Boolean).join(" · ")
   ];
 }
-var busy4 = false;
 async function ensure(b) {
   if (busy4 || navigator.onLine === false) return false;
-  const d = load(), now = Date.now();
+  const d = load2(), now = Date.now();
   const miss = cellsOf(b.s, b.w, b.n, b.e).filter(([i2, j]) => !d.cells[ck(i2, j)] || now - d.cells[ck(i2, j)].t > MAX_AGE);
   if (!miss.length || miss.length > 64) return false;
   const s = Math.min(...miss.map((c) => c[0])) * CELL, n = (Math.max(...miss.map((c) => c[0])) + 1) * CELL;
   const w = Math.min(...miss.map((c) => c[1])) * CELL, e = (Math.max(...miss.map((c) => c[1])) + 1) * CELL;
-  const q = `[out:json][timeout:25];${SEL}(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});out body;`;
+  const q = `[out:json][timeout:25];${SEL(`(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})`)}out body;`;
   busy4 = true;
   try {
     const els = await query(q, 2e4);
@@ -9848,12 +10553,9 @@ async function ensure(b) {
     busy4 = false;
   }
 }
-var NEAR_R = 350;
-var NEAR_GRID = 2e-3;
-var nearBusy = /* @__PURE__ */ new Set();
 async function near(ll) {
   if (!ll || navigator.onLine === false) return false;
-  const d = load();
+  const d = load2();
   d.near || (d.near = {});
   ll = [Math.round(ll[0] / NEAR_GRID) * NEAR_GRID, Math.round(ll[1] / NEAR_GRID) * NEAR_GRID];
   const k = `${ll[0].toFixed(3)},${ll[1].toFixed(3)}`;
@@ -9862,7 +10564,7 @@ async function near(ll) {
   if (c && Date.now() - c.t < MAX_AGE) return false;
   nearBusy.add(k);
   try {
-    const els = await query(`[out:json][timeout:10];${SEL}(around:${NEAR_R},${ll[0].toFixed(3)},${ll[1].toFixed(3)});out body;`, 8e3);
+    const els = await query(`[out:json][timeout:10];${SEL(`(around:${NEAR_R},${ll[0].toFixed(3)},${ll[1].toFixed(3)})`)}out body;`, 8e3);
     if (!els) return false;
     d.near[k] = { t: Date.now(), h: els.filter((el2) => el2.lat != null).map(pack) };
     const ks = Object.keys(d.near);
@@ -9875,7 +10577,7 @@ async function near(ll) {
 }
 function within(b) {
   var _a3;
-  const d = load(), out = [], seen = /* @__PURE__ */ new Set();
+  const d = load2(), out = [], seen = /* @__PURE__ */ new Set();
   const add = (h) => {
     if (!seen.has(h[0]) && h[1] >= b.s && h[1] <= b.n && h[2] >= b.w && h[2] <= b.e) {
       seen.add(h[0]);
@@ -9886,7 +10588,28 @@ function within(b) {
   for (const v of Object.values(d.near || {})) v.h.forEach(add);
   return out;
 }
-var KIND_NAME = { uh: "Unterflurhydrant", ueh: "Überflurhydrant", wh: "Wandhydrant", rohr: "Steigrohr/Saugrohr", h: "Hydrant", saug: "Saugstelle", tank: "Löschwasserbehälter", teich: "Löschteich" };
+var KEY, CELL, MAX_AGE, APIS, SEL, db4, ck, KIND, busy4, NEAR_R, NEAR_GRID, nearBusy, KIND_NAME;
+var init_hydranten = __esm({
+  "js/hydranten.js"() {
+    KEY = "lk:hyd2";
+    CELL = 0.02;
+    MAX_AGE = 30 * 864e5;
+    APIS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+    SEL = (f) => `(node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]${f};node["highway"="emergency_access_point"]${f};);`;
+    try {
+      localStorage.removeItem("lk:hyd");
+    } catch (e) {
+    }
+    db4 = null;
+    ck = (i2, j) => `${i2},${j}`;
+    KIND = (t) => t.highway === "emergency_access_point" ? "rtp" : t.emergency === "fire_hydrant" ? { underground: "uh", pillar: "ueh", wall: "wh", pipe: "rohr" }[t["fire_hydrant:type"]] || "h" : t.emergency === "suction_point" ? "saug" : t.emergency === "water_tank" ? "tank" : t.emergency === "fire_water_pond" ? "teich" : "h";
+    busy4 = false;
+    NEAR_R = 350;
+    NEAR_GRID = 2e-3;
+    nearBusy = /* @__PURE__ */ new Set();
+    KIND_NAME = { uh: "Unterflurhydrant", ueh: "Überflurhydrant", wh: "Wandhydrant", rohr: "Steigrohr/Saugrohr", h: "Hydrant", saug: "Saugstelle", tank: "Löschwasserbehälter", teich: "Löschteich", rtp: "Rettungstreffpunkt" };
+  }
+});
 
 // js/detect.js
 function detectRoof(rgba, inside, w, h) {
@@ -9897,27 +10620,27 @@ function detectRoof(rgba, inside, w, h) {
   let maxD = 0;
   for (let i2 = 0; i2 < N; i2++) if (dist2[i2] > maxD) maxD = dist2[i2];
   if (maxD < 4) return null;
-  const F2 = new Float32Array(N * 3);
+  const F3 = new Float32Array(N * 3);
   for (let i2 = 0; i2 < N; i2++) {
     const r2 = rgba[i2 * 4], g = rgba[i2 * 4 + 1], b = rgba[i2 * 4 + 2];
-    F2[i2 * 3] = 0.299 * r2 + 0.587 * g + 0.114 * b;
-    F2[i2 * 3 + 1] = (r2 - g) * 1.2;
-    F2[i2 * 3 + 2] = ((r2 + g) / 2 - b) * 1.2;
+    F3[i2 * 3] = 0.299 * r2 + 0.587 * g + 0.114 * b;
+    F3[i2 * 3 + 1] = (r2 - g) * 1.2;
+    F3[i2 * 3 + 2] = ((r2 + g) / 2 - b) * 1.2;
   }
-  const F1 = F2.slice();
+  const F1 = F3.slice();
   blurFeatures(F1, w, h, 1);
-  const tex = localStd(F2, w, h, 2);
-  blurFeatures(F2, w, h, 2);
+  const tex = localStd(F3, w, h, 2);
+  blurFeatures(F3, w, h, 2);
   const K = 4, idx = [];
   for (let i2 = 0; i2 < N; i2 += 2) if (inside[i2]) idx.push(i2);
   if (idx.length < 50) return null;
   const C = [];
   let ci = 0;
   for (let i2 = 0; i2 < N; i2++) if (dist2[i2] > dist2[ci]) ci = i2;
-  C.push([F2[ci * 3], F2[ci * 3 + 1], F2[ci * 3 + 2]]);
+  C.push([F3[ci * 3], F3[ci * 3 + 1], F3[ci * 3 + 2]]);
   for (let k = 1; k < K; k++) {
     const j = idx[Math.floor(k / K * idx.length)];
-    C.push([F2[j * 3], F2[j * 3 + 1], F2[j * 3 + 2]]);
+    C.push([F3[j * 3], F3[j * 3 + 1], F3[j * 3 + 2]]);
   }
   const lab = new Int8Array(N).fill(-1);
   for (let it = 0; it < 10; it++) {
@@ -9925,7 +10648,7 @@ function detectRoof(rgba, inside, w, h) {
     for (const i2 of idx) {
       let bk = 0, bd = Infinity;
       for (let k = 0; k < K; k++) {
-        const d = (F2[i2 * 3] - C[k][0]) ** 2 + (F2[i2 * 3 + 1] - C[k][1]) ** 2 + (F2[i2 * 3 + 2] - C[k][2]) ** 2;
+        const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
         if (d < bd) {
           bd = d;
           bk = k;
@@ -9933,9 +10656,9 @@ function detectRoof(rgba, inside, w, h) {
       }
       lab[i2] = bk;
       const s = S2[bk];
-      s[0] += F2[i2 * 3];
-      s[1] += F2[i2 * 3 + 1];
-      s[2] += F2[i2 * 3 + 2];
+      s[0] += F3[i2 * 3];
+      s[1] += F3[i2 * 3 + 1];
+      s[2] += F3[i2 * 3 + 2];
       s[3]++;
     }
     for (let k = 0; k < K; k++) if (S2[k][3]) C[k] = [S2[k][0] / S2[k][3], S2[k][1] / S2[k][3], S2[k][2] / S2[k][3]];
@@ -9944,7 +10667,7 @@ function detectRoof(rgba, inside, w, h) {
     if (!inside[i2]) continue;
     let bk = 0, bd = Infinity;
     for (let k = 0; k < K; k++) {
-      const d = (F2[i2 * 3] - C[k][0]) ** 2 + (F2[i2 * 3 + 1] - C[k][1]) ** 2 + (F2[i2 * 3 + 2] - C[k][2]) ** 2;
+      const d = (F3[i2 * 3] - C[k][0]) ** 2 + (F3[i2 * 3 + 1] - C[k][1]) ** 2 + (F3[i2 * 3 + 2] - C[k][2]) ** 2;
       if (d < bd) {
         bd = d;
         bk = k;
@@ -9975,11 +10698,11 @@ function detectRoof(rgba, inside, w, h) {
     const d = Math.hypot(C[k][1] - C[roof][1], C[k][2] - C[roof][2]);
     if (d < 18 && core[k] > rim[k] * 1.5 || core[k] / coreTot > 0.12 && core[k] > rim[k] * 1.2) use[k] = 1;
   }
-  const far = (i2, c) => (F2[i2 * 3] - c[0]) ** 2 + (F2[i2 * 3 + 1] - c[1]) ** 2 + (F2[i2 * 3 + 2] - c[2]) ** 2 > 32 * 32;
+  const far = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2 > 32 * 32;
   for (let k = 0; k < K; k++) if (k !== roof && C[k][0] < 70 && !(C[roof][0] < 95 && C[roof][0] - C[k][0] < 30) && !sameHue(C[k], C[roof])) use[k] = 0;
   for (let i2 = 0; i2 < N; i2++) B[i2] = lab[i2] >= 0 && use[lab[i2]] && !far(i2, C[lab[i2]]) ? 1 : 0;
   let pv = new Uint8Array(N);
-  for (let i2 = 0; i2 < N; i2++) if (inside[i2] && (isPV(F2, i2) || F2[i2 * 3] < 70 && Math.abs(F2[i2 * 3 + 1]) < 12 && F2[i2 * 3 + 2] < 8 && F2[i2 * 3 + 2] > -14 && tex[i2] > 14)) pv[i2] = 1;
+  for (let i2 = 0; i2 < N; i2++) if (inside[i2] && (isPV(F3, i2) || F3[i2 * 3] < 70 && Math.abs(F3[i2 * 3 + 1]) < 12 && F3[i2 * 3 + 2] < 8 && F3[i2 * 3 + 2] > -14 && tex[i2] > 14)) pv[i2] = 1;
   pv = dilate(erode(pv, w, h, 2), w, h, 2);
   if (!isPVc(C[roof])) {
     for (let i2 = 0; i2 < N; i2++) if (pv[i2]) B[i2] = 1;
@@ -10097,14 +10820,14 @@ function keepLargest(M, w, h) {
   const best = size.indexOf(Math.max(...size));
   for (let i2 = 0; i2 < N; i2++) if (M[i2] && comp[i2] !== best) M[i2] = 0;
 }
-function localStd(F2, w, h, r) {
+function localStd(F3, w, h, r) {
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0, q = 0, n = 0;
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const xx = x + dx, yy = y + dy;
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-      const v = F2[(yy * w + xx) * 3];
+      const v = F3[(yy * w + xx) * 3];
       s += v;
       q += v * v;
       n++;
@@ -10120,26 +10843,24 @@ function sameHue(a, b) {
   if (d > Math.PI) d = 2 * Math.PI - d;
   return d < 0.6;
 }
-var isPVc = (c) => c[0] < 95 && c[2] < -14;
-var isPV = (F2, i2) => F2[i2 * 3] < 95 && F2[i2 * 3 + 2] < -14;
-function refineEdge(M, F2, inside, w, h, pv, extraBg = []) {
+function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
   const N = w * h, inner = erode(M, w, h, 4), outer = dilate(M, w, h, 4);
   const mi = [0, 0, 0, 0], mo = [0, 0, 0, 0];
   for (let i2 = 0; i2 < N; i2++) {
     const t = inner[i2] ? mi : !outer[i2] && inside[i2] ? mo : null;
     if (t) {
-      t[0] += F2[i2 * 3];
-      t[1] += F2[i2 * 3 + 1];
-      t[2] += F2[i2 * 3 + 2];
+      t[0] += F3[i2 * 3];
+      t[1] += F3[i2 * 3 + 1];
+      t[2] += F3[i2 * 3 + 2];
       t[3]++;
     }
   }
   if (mi[3] < 20 || mo[3] < 20) return;
   const band = dilate(M, w, h, 7), mb = [0, 0, 0, 0];
   for (let i2 = 0; i2 < N; i2++) if (band[i2] && !outer[i2] && inside[i2]) {
-    mb[0] += F2[i2 * 3];
-    mb[1] += F2[i2 * 3 + 1];
-    mb[2] += F2[i2 * 3 + 2];
+    mb[0] += F3[i2 * 3];
+    mb[1] += F3[i2 * 3 + 1];
+    mb[2] += F3[i2 * 3 + 2];
     mb[3]++;
   }
   const ci = mi.slice(0, 3).map((v) => v / mi[3]);
@@ -10147,26 +10868,26 @@ function refineEdge(M, F2, inside, w, h, pv, extraBg = []) {
   if (mb[3] > 20) bgs.push(mb.slice(0, 3).map((v) => v / mb[3]));
   const minL = Math.min(ci[0], ...bgs.map((c) => c[0])) - 20;
   bgs.push(...extraBg.filter((c) => c[0] < minL));
-  const d2 = (i2, c) => (F2[i2 * 3] - c[0]) ** 2 + (F2[i2 * 3 + 1] - c[1]) ** 2 + (F2[i2 * 3 + 2] - c[2]) ** 2;
-  const R = new Uint8Array(N);
+  const d2 = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2;
+  const R2 = new Uint8Array(N);
   for (let i2 = 0; i2 < N; i2++) {
     if (inner[i2]) {
-      R[i2] = 1;
+      R2[i2] = 1;
       continue;
     }
     if (!outer[i2] || !inside[i2]) continue;
     const dr = d2(i2, ci), db5 = Math.min(...bgs.map((c) => d2(i2, c)));
-    R[i2] = dr < db5 || pv && pv[i2] ? 1 : 0;
+    R2[i2] = dr < db5 || pv && pv[i2] ? 1 : 0;
   }
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i2 = y * w + x;
     if (inner[i2] || !outer[i2]) {
-      M[i2] = R[i2];
+      M[i2] = R2[i2];
       continue;
     }
     let s = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += R[i2 + dy * w + dx];
-    M[i2] = s >= 5 || M[i2] && F2[i2 * 3] < 75 ? 1 : 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += R2[i2 + dy * w + dx];
+    M[i2] = s >= 5 || M[i2] && F3[i2 * 3] < 75 ? 1 : 0;
   }
 }
 function chamfer(d, w, h) {
@@ -10197,10 +10918,10 @@ function chamfer(d, w, h) {
     d[i2] = v;
   }
 }
-function blurFeatures(F2, w, h, r) {
-  const tmp = new Float32Array(F2.length);
+function blurFeatures(F3, w, h, r) {
+  const tmp = new Float32Array(F3.length);
   for (let pass = 0; pass < 2; pass++) {
-    const src = pass ? tmp : F2, dst = pass ? F2 : tmp;
+    const src = pass ? tmp : F3, dst = pass ? F3 : tmp;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       for (let c = 0; c < 3; c++) {
         let s = 0, n = 0;
@@ -10243,8 +10964,6 @@ function morph(B, w, h, r, isDilate) {
   }
   return O;
 }
-var dilate = (B, w, h, r) => morph(B, w, h, r, true);
-var erode = (B, w, h, r) => morph(B, w, h, r, false);
 function trace(M, w, h) {
   let s = -1;
   for (let i2 = 0; i2 < M.length; i2++) if (M[i2]) {
@@ -10273,13 +10992,17 @@ function trace(M, w, h) {
   }
   return pts;
 }
-
-// js/floormode.js
-init_state();
+var isPVc, isPV, dilate, erode;
+var init_detect = __esm({
+  "js/detect.js"() {
+    isPVc = (c) => c[0] < 95 && c[2] < -14;
+    isPV = (F3, i2) => F3[i2 * 3] < 95 && F3[i2 * 3 + 2] < -14;
+    dilate = (B, w, h, r) => morph(B, w, h, r, true);
+    erode = (B, w, h, r) => morph(B, w, h, r, false);
+  }
+});
 
 // js/planrooms.js
-init_util();
-var cache4 = /* @__PURE__ */ new Map();
 async function raster(bg) {
   if (cache4.has(bg.src)) return cache4.get(bg.src);
   const img = await loadImage(bg.src);
@@ -10325,7 +11048,6 @@ function dilate2(src, W, H2, r) {
   }
   return out;
 }
-var D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 function trace2(M, W, H2, s) {
   const inM = (x2, y2) => x2 >= 0 && y2 >= 0 && x2 < W && y2 < H2 && M[y2 * W + x2];
   const sx = s % W, sy = s / W | 0, pts = [[sx, sy]];
@@ -10351,22 +11073,22 @@ function trace2(M, W, H2, s) {
   return pts;
 }
 async function detectRoom(bg, wx, wy) {
-  const R = await raster(bg), { W, H: H2 } = R;
+  const R2 = await raster(bg), { W, H: H2 } = R2;
   const pxm = W / bg.w;
   const px = Math.round((wx - bg.x) * pxm), py = Math.round((wy - bg.y) * H2 / bg.h);
   if (px < 0 || py < 0 || px >= W || py >= H2) return { error: "Außerhalb des Plans" };
   const r = Math.max(1, Math.min(6, Math.round(0.18 * pxm)));
-  let bar = R.grown.get(r);
-  if (!bar) {
-    bar = dilate2(R.dark, W, H2, r);
-    R.grown.set(r, bar);
+  let bar2 = R2.grown.get(r);
+  if (!bar2) {
+    bar2 = dilate2(R2.dark, W, H2, r);
+    R2.grown.set(r, bar2);
   }
   let s = py * W + px;
-  if (bar[s]) {
+  if (bar2[s]) {
     s = -1;
     for (let k = 1; k < 4 * r && s < 0; k++) for (const [dx, dy] of D8) {
       const x = px + dx * k, y = py + dy * k;
-      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar[y * W + x]) {
+      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar2[y * W + x]) {
         s = y * W + x;
         break;
       }
@@ -10382,7 +11104,7 @@ async function detectRoom(bg, wx, wy) {
     const i2 = q[qh++], x = i2 % W;
     n++;
     if (x === 0 || x === W - 1 || i2 < W || i2 >= W * (H2 - 1) || n > limit) return { error: "Raum ist nicht geschlossen (Linien im Plan haben Lücken) – Rechteck über den Raum ziehen" };
-    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar[j] && !seen[j]) {
+    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar2[j] && !seen[j]) {
       seen[j] = 1;
       q[qt++] = j;
     }
@@ -10399,6 +11121,14 @@ async function detectRoom(bg, wx, wy) {
   const poly = outline.map(([x, y]) => [+(bg.x + x / pxm).toFixed(3), +(bg.y + y * bg.h / H2).toFixed(3)]);
   return { poly };
 }
+var cache4, D8;
+var init_planrooms = __esm({
+  "js/planrooms.js"() {
+    init_util();
+    cache4 = /* @__PURE__ */ new Map();
+    D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  }
+});
 
 // js/rooms.js
 function floorLevel(e, fl) {
@@ -10420,7 +11150,6 @@ function nextRoomNr(e, fl) {
   }
   return `${lv}.${String(max + 1).padStart(2, "0")}`;
 }
-var roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
 function listRooms(e, areaFn) {
   var _a3, _b2;
   const out = [];
@@ -10452,9 +11181,6 @@ function resolveRoomVars(text, e, areaFn) {
     return { name: r.name, nr: r.nr, geschoss: r.floor, flaeche: r.area != null ? r.area.toFixed(1).replace(".", ",") + " m²" : "", label: r.label, status: ["nicht durchsucht", "1× durchsucht", "2× durchsucht"][r.search] }[field];
   });
 }
-var RES = 0.1;
-var EXTRA = 0.15;
-var cache5 = /* @__PURE__ */ new WeakMap();
 function grid(fl, wallW = 0.24) {
   const sig = JSON.stringify(fl.walls.map((w) => [w.a, w.b]));
   const c = cache5.get(fl);
@@ -10467,7 +11193,7 @@ function grid(fl, wallW = 0.24) {
   const G = new Uint8Array(W * H2);
   const r = Math.round((wallW / 2 + EXTRA) / RES);
   for (const w of fl.walls) {
-    const L2 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), n = Math.max(1, Math.ceil(L2 / (RES / 2)));
+    const L3 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), n = Math.max(1, Math.ceil(L3 / (RES / 2)));
     for (let k = 0; k <= n; k++) {
       const cx = Math.round((w.a[0] + (w.b[0] - w.a[0]) * k / n - x0) / RES), cy = Math.round((w.a[1] + (w.b[1] - w.a[1]) * k / n - y0) / RES);
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
@@ -10504,21 +11230,17 @@ function grid(fl, wallW = 0.24) {
   cache5.set(fl, res);
   return res;
 }
-var cell = (g, x, y) => {
-  const cx = Math.round((x - g.x0) / RES), cy = Math.round((y - g.y0) / RES);
-  return cx >= 0 && cy >= 0 && cx < g.W && cy < g.H ? cy * g.W + cx : -1;
-};
 function outerWallIds(fl) {
   const g = grid(fl);
   if (!g) return /* @__PURE__ */ new Set();
   const ids = /* @__PURE__ */ new Set();
   for (const w of fl.walls) {
-    const L2 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
-    if (L2 < 0.05) continue;
-    const u = [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2], n = [-u[1], u[0]];
+    const L3 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+    if (L3 < 0.05) continue;
+    const u = [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3], n = [-u[1], u[0]];
     let hits = 0, tot = 0;
     for (let t = 0.1; t <= 0.9; t += 0.1) {
-      const p = [w.a[0] + u[0] * L2 * t, w.a[1] + u[1] * L2 * t];
+      const p = [w.a[0] + u[0] * L3 * t, w.a[1] + u[1] * L3 * t];
       for (const s of [1, -1]) {
         const i2 = cell(g, p[0] + n[0] * s * 0.5, p[1] + n[1] * s * 0.5);
         tot++;
@@ -10532,14 +11254,6 @@ function outerWallIds(fl) {
   }
   return ids;
 }
-var inPoly = (x, y, P) => {
-  let c = false;
-  for (let i2 = 0, j = P.length - 1; i2 < P.length; j = i2++) {
-    const [xi, yi] = P[i2], [xj, yj] = P[j];
-    if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-};
 function polyRegion(it) {
   const P = it.poly;
   let a = 0;
@@ -10618,10 +11332,6 @@ function roomRegion(fl, it) {
   g.areas.set(k, res);
   return res;
 }
-var roomArea = (fl, it) => {
-  var _a3, _b2;
-  return (_b2 = (_a3 = roomRegion(fl, it)) == null ? void 0 : _a3.area) != null ? _b2 : null;
-};
 function roomAt(fl, x, y) {
   var _a3;
   for (const it of fl.items) if (it.type === "room" && ((_a3 = it.poly) == null ? void 0 : _a3.length) > 2 && inPoly(x, y, it.poly)) return it;
@@ -10635,64 +11345,48 @@ function roomAt(fl, x, y) {
   }
   return null;
 }
-var SEARCH = [
-  { n: 0, name: "nicht durchsucht", short: "offen", fill: "#c8102e", op: 0.1, mark: "" },
-  { n: 1, name: "1× durchsucht", short: "1×", fill: "#f59e0b", op: 0.22, mark: "/" },
-  { n: 2, name: "2× durchsucht", short: "2×", fill: "#16a34a", op: 0.22, mark: "X" }
-];
+var roomLabel, RES, EXTRA, cache5, cell, inPoly, roomArea, SEARCH;
+var init_rooms = __esm({
+  "js/rooms.js"() {
+    roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
+    RES = 0.1;
+    EXTRA = 0.15;
+    cache5 = /* @__PURE__ */ new WeakMap();
+    cell = (g, x, y) => {
+      const cx = Math.round((x - g.x0) / RES), cy = Math.round((y - g.y0) / RES);
+      return cx >= 0 && cy >= 0 && cx < g.W && cy < g.H ? cy * g.W + cx : -1;
+    };
+    inPoly = (x, y, P) => {
+      let c = false;
+      for (let i2 = 0, j = P.length - 1; i2 < P.length; j = i2++) {
+        const [xi, yi] = P[i2], [xj, yj] = P[j];
+        if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    roomArea = (fl, it) => {
+      var _a3, _b2;
+      return (_b2 = (_a3 = roomRegion(fl, it)) == null ? void 0 : _a3.area) != null ? _b2 : null;
+    };
+    SEARCH = [
+      { n: 0, name: "nicht durchsucht", short: "offen", fill: "#c8102e", op: 0.1, mark: "" },
+      { n: 1, name: "1× durchsucht", short: "1×", fill: "#f59e0b", op: 0.22, mark: "/" },
+      { n: 2, name: "2× durchsucht", short: "2×", fill: "#16a34a", op: 0.22, mark: "X" }
+    ];
+  }
+});
 
 // js/floormode.js
-init_util();
-var WALL = 0.24;
-var GRID = 0.25;
-var TOOLS3 = [
-  { id: "hand", icon: "hand", label: "Bewegen" },
-  { id: "sketch", icon: "sketch", label: "Skizze" },
-  { id: "wall", icon: "wall", label: "Wand" },
-  { id: "door", icon: "door", label: "Tür" },
-  { id: "window", icon: "window", label: "Fenster" },
-  { id: "stairs", icon: "stairs", label: "Treppe" },
-  { id: "room", icon: "room", label: "Raum" },
-  { id: "search", icon: "search", label: "Durchsucht" },
-  { id: "text", icon: "text", label: "Text" },
-  { id: "symbol", icon: "symbol", label: "Zeichen" },
-  { id: "eraser", icon: "eraser", label: "Radierer" }
-];
-var OPEN_NAME = { door: "Tür", window: "Fenster", gate: "Tor", opening: "Öffnung" };
-var inited = false;
-var tool = "wall";
-var placingSym = null;
-var floorId = null;
-var V2 = { s: 40, ox: 0, oy: 0 };
-var drag2 = null;
-var preview = null;
-var FL = () => {
-  var _a3;
-  return ((_a3 = S.view) == null ? void 0 : _a3.floors) || S.e.floors;
-};
-var NORTH = () => {
-  var _a3;
-  return (S.view ? S.view.north : (_a3 = S.e) == null ? void 0 : _a3.north) || 0;
-};
-var F = () => FL().find((f) => f.id === floorId) || FL()[0];
-var BG = (fl) => {
-  var _a3, _b2;
-  return ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.floorBg) == null ? void 0 : _b2[fl.id]) || null;
-};
-var PT_M = 0.0254 / 72;
-var toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
-var snapG = (v) => Math.round(v / GRID) * GRID;
 function openFloor() {
   if (!inited) init2();
   if (!S.e.floors.length) S.e.floors.push(blankFloor("EG"));
   if (!FL().some((f) => f.id === floorId)) floorId = (FL().find((f) => f.name === "EG") || FL()[0]).id;
-  setTool(F().walls.length ? "hand" : "wall");
+  setTool(F2().walls.length ? "hand" : "wall");
   requestAnimationFrame(() => {
     fit();
     render();
   });
 }
-var presenting = () => document.body.dataset.mode === "present";
 function init2() {
   inited = true;
   const tb = $("#floorTools");
@@ -10804,7 +11498,7 @@ function fit() {
   const svg = $("#floorSvg");
   const r = svg.getBoundingClientRect();
   if (!r.width) return;
-  const b = contentBounds(F()) || [0, 0, 20, 14];
+  const b = contentBounds(F2()) || [0, 0, 20, 14];
   const pad = Math.max(2, 0.1 * Math.max(b[2] - b[0], b[3] - b[1])), w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
   V2.s = clamp(Math.min(r.width / w, r.height / h), 2, 200);
   V2.ox = r.width / 2 - (b[0] + b[2]) / 2 * V2.s;
@@ -10822,7 +11516,7 @@ function render() {
   const svg = $("#floorSvg");
   const r = svg.getBoundingClientRect();
   if (!r.width || !r.height) return;
-  const fl = F();
+  const fl = F2();
   const idx = FL().indexOf(fl);
   const below = idx > 0 ? FL()[idx - 1] : null;
   const x0 = -V2.ox / V2.s, y0 = -V2.oy / V2.s, x1 = x0 + r.width / V2.s, y1 = y0 + r.height / V2.s;
@@ -10857,7 +11551,6 @@ function render() {
   $("#floorTools [data-act=convert]").classList.toggle("pulse", fl.sketch.length > 0);
   $("#floorTools [data-act=convert]").disabled = !fl.sketch.length;
 }
-var LABK = 1;
 function renderPresFloors() {
   const box = $("#presFloors");
   if (!box) return;
@@ -10871,10 +11564,10 @@ function renderPresFloors() {
   LABK = 1.35;
   const bb = fls.map(contentBounds), pad = 0.6;
   const gw = Math.max(...bb.map((b) => b[2] - b[0])) + pad * 2, gh = Math.max(...bb.map((b) => b[3] - b[1])) + pad * 2 + 0.9;
-  const R = box.getBoundingClientRect(), n = fls.length;
+  const R2 = box.getBoundingClientRect(), n = fls.length;
   let best = 1, bs = 0;
   for (let c = 1; c <= n; c++) {
-    const rows = Math.ceil(n / c), k = Math.min((R.width - 8 * (c + 1)) / c / gw, (R.height - 8 * (rows + 1)) / rows / gh);
+    const rows = Math.ceil(n / c), k = Math.min((R2.width - 8 * (c + 1)) / c / gw, (R2.height - 8 * (rows + 1)) / rows / gh);
     if (k > bs) {
       bs = k;
       best = c;
@@ -10901,12 +11594,10 @@ function renderTabs() {
   $("#floorTabs").innerHTML = `<button class="ftab add" data-act="addfloor">${ICON.plus}<span>Geschoss</span></button>${tabs}`;
 }
 function wallInfo(w) {
-  const L2 = dist(w.a, w.b) || 1e-9;
-  const u = [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2];
-  return { L: L2, u, n: [-u[1], u[0]], deg: Math.atan2(u[1], u[0]) * 180 / Math.PI };
+  const L3 = dist(w.a, w.b) || 1e-9;
+  const u = [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
+  return { L: L3, u, n: [-u[1], u[0]], deg: Math.atan2(u[1], u[0]) * 180 / Math.PI };
 }
-var at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
-var f3 = (v) => +v.toFixed(3);
 function wallsSVG(fl, { ghost = false, sel } = {}) {
   let out = "";
   const col = ghost ? "#3d7bd9" : "#1b1d21";
@@ -11034,7 +11725,7 @@ function floorSVG(fl, { dims = false, sel } = {}) {
   return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
 }
 function hitTest(w) {
-  const fl = F(), tol = Math.max(0.25, 14 / V2.s);
+  const fl = F2(), tol = Math.max(0.25, 14 / V2.s);
   for (const it of [...fl.items].reverse()) {
     if (it.type === "symbol") {
       const s = (it.size || 1.2) / 2 + 0.1;
@@ -11076,7 +11767,7 @@ function hitTest(w) {
 function endpointAt(w) {
   const tol = Math.max(0.3, 18 / V2.s);
   let best = null, bd = tol;
-  for (const wall of F().walls) for (const p of [wall.a, wall.b]) {
+  for (const wall of F2().walls) for (const p of [wall.a, wall.b]) {
     const d = dist(w, p);
     if (d < bd) {
       bd = d;
@@ -11125,7 +11816,7 @@ function bindGestures() {
         return;
       }
       if (tool === "bgmove") {
-        const bg = BG(F());
+        const bg = BG(F2());
         if (bg) drag2 = { kind: "bg", start: w, orig: [bg.x, bg.y], snap: false };
         return;
       }
@@ -11149,7 +11840,7 @@ function bindGestures() {
           snapshot();
           drag2.snap = true;
         }
-        const fl = F();
+        const fl = F2();
         if (drag2.kind === "vertex") {
           let np = [snapG(w[0]), snapG(w[1])];
           for (const wall of fl.walls) for (const k of ["a", "b"]) if (dist(wall[k], drag2.p) < 1e-6) wall[k] = np.slice();
@@ -11217,7 +11908,7 @@ function bindGestures() {
         const d = drag2;
         drag2 = null;
         if (d.snap) {
-          cleanupWalls(F());
+          cleanupWalls(F2());
           persist();
           emit();
           return;
@@ -11248,29 +11939,29 @@ function bindGestures() {
         preview = null;
         $("#fPreview").innerHTML = "";
         if (isTap || pathLen(pts) < 0.3) return;
-        if (tool === "sketch") return commit(() => F().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V2.s).map((q) => q.map(f3)) }));
-        const probe = strokeToWalls(pts, F().walls);
-        if (probe.length) commit(() => addStrokeToFloor(F(), pts));
+        if (tool === "sketch") return commit(() => F2().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V2.s).map((q) => q.map(f3)) }));
+        const probe = strokeToWalls(pts, F2().walls);
+        if (probe.length) commit(() => addStrokeToFloor(F2(), pts));
         return;
       }
       if (!isTap) return;
       if (tool === "door" || tool === "window") return addOpening(w, tool);
-      if (tool === "stairs") return commit(() => F().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+      if (tool === "stairs") return commit(() => F2().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
       if (tool === "search") {
-        const rm = roomAt(F(), w[0], w[1]) || (((_b2 = (_a3 = hitTest(w)) == null ? void 0 : _a3.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
+        const rm = roomAt(F2(), w[0], w[1]) || (((_b2 = (_a3 = hitTest(w)) == null ? void 0 : _a3.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
         if (rm) return setSearch(rm, ((((_c = rm.search) == null ? void 0 : _c.n) || 0) + 1) % 3);
-        if (!BG(F())) return toast("Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen");
+        if (!BG(F2())) return toast("Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen");
         return planRoomAt(w, true).then((poly) => {
           if (!poly) return;
-          const it = { id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: nextRoomNr(S.e, F()), name: "", size: roomSize(poly), poly };
-          commit(() => F().items.push(it));
-          setSearch(F().items.find((x) => x.id === it.id), 1);
+          const it = { id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: nextRoomNr(S.e, F2()), name: "", size: roomSize(poly), poly };
+          commit(() => F2().items.push(it));
+          setSearch(F2().items.find((x) => x.id === it.id), 1);
         });
       }
       if (tool === "text") return promptDlg("Text", "", "z. B. Whg. Müller, Gasabsperrung").then((t) => {
-        if (t) commit(() => F().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
+        if (t) commit(() => F2().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
       });
-      if (tool === "symbol" && placingSym) return commit(() => F().items.push({ id: uid(), type: "symbol", sym: placingSym, x: w[0], y: w[1], size: 1.2, label: "" }));
+      if (tool === "symbol" && placingSym) return commit(() => F2().items.push({ id: uid(), type: "symbol", sym: placingSym, x: w[0], y: w[1], size: 1.2, label: "" }));
     }
   });
 }
@@ -11281,7 +11972,7 @@ function eraseAt(w) {
     snapshot();
     drag2.snap = true;
   }
-  const fl = F();
+  const fl = F2();
   if (hit.type === "wall") {
     fl.walls = fl.walls.filter((x) => x.id !== hit.id);
     fl.openings = fl.openings.filter((o) => o.wall !== hit.id);
@@ -11292,7 +11983,7 @@ function eraseAt(w) {
   render();
 }
 function addOpening(w, type) {
-  const fl = F();
+  const fl = F2();
   let best = null, bd = Math.max(0.6, 24 / V2.s);
   for (const wall of fl.walls) {
     const d = segDist(w, wall.a, wall.b);
@@ -11308,7 +11999,7 @@ function addOpening(w, type) {
   const pr = segProj(w, best.a, best.b);
   const pos = clamp(Math.round(pr.tc * inf.L / 0.05) * 0.05, width / 2, inf.L - width / 2);
   const side = (w[0] - pr.pt[0]) * inf.n[0] + (w[1] - pr.pt[1]) * inf.n[1] >= 0 ? 1 : -1;
-  commit(() => F().openings.push({ id: uid(), wall: best.id, pos, w: width, type, side, flip: false }));
+  commit(() => F2().openings.push({ id: uid(), wall: best.id, pos, w: width, type, side, flip: false }));
 }
 function snapAngle(a) {
   const q = Math.PI / 2, e = Math.PI / 4;
@@ -11344,12 +12035,12 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   if (closed) simp[simp.length - 1] = simp[0];
   let segs = [];
   for (let i2 = 1; i2 < simp.length; i2++) {
-    const a = simp[i2 - 1], b = simp[i2], L2 = dist(a, b);
-    if (L2 < 1e-6) continue;
+    const a = simp[i2 - 1], b = simp[i2], L3 = dist(a, b);
+    if (L3 < 1e-6) continue;
     const raw = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const k90 = Math.round(raw / (Math.PI / 2)) * (Math.PI / 2);
     const ang = opt.ortho ? opt.strict || Math.abs(raw - k90) < 22 * Math.PI / 180 ? k90 : raw : snapAngle(raw);
-    segs.push({ a, b, L: L2, ang, mx: (a[0] + b[0]) / 2 * L2, my: (a[1] + b[1]) / 2 * L2 });
+    segs.push({ a, b, L: L3, ang, mx: (a[0] + b[0]) / 2 * L3, my: (a[1] + b[1]) / 2 * L3 });
   }
   const minL = (_b2 = opt.minL) != null ? _b2 : Math.max(0.2, Math.min(total * 0.04, 0.7));
   if (segs.length > 1) segs = segs.filter((s) => s.L >= minL);
@@ -11503,10 +12194,10 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   return out;
 }
 function convertSketch() {
-  const fl = F();
+  const fl = F2();
   if (!fl.sketch.length) return toast("Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen");
   commit(() => {
-    const f = F();
+    const f = F2();
     for (const s of f.sketch) addStrokeToFloor(f, s.pts);
     f.sketch = [];
   });
@@ -11519,11 +12210,6 @@ function addStrokeToFloor(fl, pts, scale = V2.s) {
   cleanupWalls(fl);
   return walls.length;
 }
-var unit2 = (w) => {
-  const L2 = dist(w.a, w.b) || 1e-9;
-  return [(w.b[0] - w.a[0]) / L2, (w.b[1] - w.a[1]) / L2];
-};
-var cross = (u, v) => u[0] * v[1] - u[1] * v[0];
 function raySeg(p, u, a, b) {
   const d = [b[0] - a[0], b[1] - a[1]], den = cross(u, d);
   if (Math.abs(den) < 1e-9) return null;
@@ -11532,7 +12218,7 @@ function raySeg(p, u, a, b) {
   return t >= -0.03 && t <= 1.03 ? s : null;
 }
 function integrate(existing, walls, scale) {
-  const R = Math.max(0.9, 30 / scale);
+  const R2 = Math.max(0.9, 30 / scale);
   const shared2 = (p) => walls.filter((w) => dist(w.a, p) < 1e-6 || dist(w.b, p) < 1e-6).length > 1;
   for (const w of walls) {
     for (const k of ["a", "b"]) {
@@ -11544,7 +12230,7 @@ function integrate(existing, walls, scale) {
         if (x === w) continue;
         if (Math.abs(cross(u, unit2(x))) < 0.2) continue;
         const sHit = raySeg(e, u, x.a, x.b);
-        if (sHit == null || Math.abs(sHit) > R) continue;
+        if (sHit == null || Math.abs(sHit) > R2) continue;
         if (dist(other, [e[0] + u[0] * sHit, e[1] + u[1] * sHit]) < 0.3) continue;
         if (!best || Math.abs(sHit) < Math.abs(best)) best = sHit;
       }
@@ -11553,8 +12239,8 @@ function integrate(existing, walls, scale) {
   }
   const out = [];
   for (const w of walls) {
-    const u = unit2(w), L2 = dist(w.a, w.b);
-    let parts = [[0, L2]];
+    const u = unit2(w), L3 = dist(w.a, w.b);
+    let parts = [[0, L3]];
     for (const x of existing) {
       if (Math.abs(cross(u, unit2(x))) > 0.03) continue;
       if (segDist(x.a, w.a, w.b) > 0.2 && segDist(x.b, w.a, w.b) > 0.2 && segDist(w.a, x.a, x.b) > 0.2) continue;
@@ -11566,7 +12252,7 @@ function integrate(existing, walls, scale) {
     }
     for (const [p0, p1] of parts) {
       const a = p0 < 0.01 ? w.a : [f3(w.a[0] + u[0] * p0), f3(w.a[1] + u[1] * p0)];
-      const b = p1 > L2 - 0.01 ? w.b : [f3(w.a[0] + u[0] * p1), f3(w.a[1] + u[1] * p1)];
+      const b = p1 > L3 - 0.01 ? w.b : [f3(w.a[0] + u[0] * p1), f3(w.a[1] + u[1] * p1)];
       out.push({ id: parts.length === 1 ? w.id : uid(), a, b });
     }
   }
@@ -11604,7 +12290,7 @@ function cleanupWalls(fl) {
   fl.openings = fl.openings.filter((o) => ids.has(o.wall));
 }
 function outlineTarget() {
-  return S.e.floors.find((f) => f.name === "EG") || F();
+  return S.e.floors.find((f) => f.name === "EG") || F2();
 }
 function importOutline(walls, replace, north = null) {
   const fl = outlineTarget();
@@ -11621,12 +12307,12 @@ function importOutline(walls, replace, north = null) {
 }
 function editHit(hit) {
   var _a3;
-  const fl = F();
+  const fl = F2();
   if (hit.type === "wall") {
     const wall = fl.walls.find((w) => w.id === hit.id);
     if (!wall) return;
-    const L2 = wallInfo(wall).L;
-    const body = `<form class="form"><label>Länge (m)<input class="input" name="len" type="number" step="0.05" min="0.2" value="${L2.toFixed(2)}"></label>
+    const L3 = wallInfo(wall).L;
+    const body = `<form class="form"><label>Länge (m)<input class="input" name="len" type="number" step="0.05" min="0.2" value="${L3.toFixed(2)}"></label>
       <label class="check"><input type="checkbox" name="scaleAll"> Ganzen Grundriss maßstäblich anpassen <small>(z. B. nach Übernahme aus dem Luftbild)</small></label>
       <div class="hint">Ohne Haken wird nur diese Wand vom Startpunkt aus verlängert/verkürzt.</div></form>`;
     return sheet({
@@ -11634,18 +12320,18 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.walls = f.walls.filter((w) => w.id !== hit.id);
           f.openings = f.openings.filter((o) => o.wall !== hit.id);
         }) },
-        { label: "Tür einfügen", onClick: () => addOpening(at(wall, wallInfo(wall), L2 / 2), "door") },
+        { label: "Tür einfügen", onClick: () => addOpening(at(wall, wallInfo(wall), L3 / 2), "door") },
         { label: "Fertig", cls: "primary", onClick: (api2) => {
           const nl = parseFloat(api2.body.querySelector("[name=len]").value.replace(",", "."));
-          if (!(nl > 0.1) || Math.abs(nl - L2) < 5e-3) return;
+          if (!(nl > 0.1) || Math.abs(nl - L3) < 5e-3) return;
           if (api2.body.querySelector("[name=scaleAll]").checked) {
-            const k = nl / L2;
+            const k = nl / L3;
             return commit(() => {
-              const f = F(), sc = (p) => [f3(p[0] * k), f3(p[1] * k)];
+              const f = F2(), sc = (p) => [f3(p[0] * k), f3(p[1] * k)];
               f.walls.forEach((x) => {
                 x.a = sc(x.a);
                 x.b = sc(x.b);
@@ -11663,7 +12349,7 @@ function editHit(hit) {
             });
           }
           commit(() => {
-            const f = F(), w = f.walls.find((x) => x.id === hit.id), inf = wallInfo(w);
+            const f = F2(), w = f.walls.find((x) => x.id === hit.id), inf = wallInfo(w);
             const old = w.b.slice(), nb = [f3(w.a[0] + inf.u[0] * nl), f3(w.a[1] + inf.u[1] * nl)];
             for (const x of f.walls) for (const k of ["a", "b"]) if (dist(x[k], old) < 1e-6) x[k] = nb.slice();
           });
@@ -11688,7 +12374,7 @@ function editHit(hit) {
       if (a === "flip") st2.flip = !st2.flip;
       if (a === "side") st2.side = -(st2.side || 1);
       if (a) commit(() => {
-        const x = F().openings.find((y) => y.id === o.id);
+        const x = F2().openings.find((y) => y.id === o.id);
         x.flip = st2.flip;
         x.side = st2.side;
       });
@@ -11698,18 +12384,18 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.openings = f.openings.filter((x) => x.id !== o.id);
         }) },
         { label: "Fertig", cls: "primary", onClick: () => {
           const f = new FormData(body);
           commit(() => {
-            const x = F().openings.find((y) => y.id === o.id);
+            const x = F2().openings.find((y) => y.id === o.id);
             if (!x) return;
-            const wall = F().walls.find((w) => w.id === x.wall), L2 = wallInfo(wall).L;
+            const wall = F2().walls.find((w) => w.id === x.wall), L3 = wallInfo(wall).L;
             x.type = f.get("type");
-            x.w = clamp(parseFloat(String(f.get("w")).replace(",", ".")) || x.w, 0.3, L2);
-            x.pos = clamp(x.pos, x.w / 2, L2 - x.w / 2);
+            x.w = clamp(parseFloat(String(f.get("w")).replace(",", ".")) || x.w, 0.3, L3);
+            x.pos = clamp(x.pos, x.w / 2, L3 - x.w / 2);
           });
         } }
       ]
@@ -11733,7 +12419,7 @@ function editHit(hit) {
       <button type="button" class="btn" data-act="rot">⟳ Um 90° drehen</button>`;
     wireRadios(body);
     (_a3 = body.querySelector("[data-act=rot]")) == null ? void 0 : _a3.addEventListener("click", () => commit(() => {
-      const x = F().items.find((y) => y.id === it.id);
+      const x = F2().items.find((y) => y.id === it.id);
       x.rot = ((x.rot || 0) + 90) % 360;
     }));
     return sheet({
@@ -11741,13 +12427,13 @@ function editHit(hit) {
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
-          const f = F();
+          const f = F2();
           f.items = f.items.filter((x) => x.id !== it.id);
         }) },
         { label: "Fertig", cls: "primary", onClick: () => {
           const f = new FormData(body);
           commit(() => {
-            const x = F().items.find((y) => y.id === it.id);
+            const x = F2().items.find((y) => y.id === it.id);
             if (!x) return;
             if (f.has("text")) x.text = f.get("text").trim() || x.text;
             if (f.has("stext")) x.text = f.get("stext").trim();
@@ -11779,7 +12465,7 @@ function suggestName(name, dir) {
   return name + " -1";
 }
 function addFloorDlg() {
-  const cur = F();
+  const cur = F2();
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
@@ -11829,7 +12515,7 @@ function addFloorDlg() {
   });
 }
 function floorMenu() {
-  const cur = F();
+  const cur = F2();
   const i2 = S.e.floors.indexOf(cur);
   const body = `<div class="list">
     <button class="list-btn" data-act="rename">Umbenennen</button>
@@ -11849,7 +12535,7 @@ function floorMenu() {
     if (a === "rename") {
       const n = await promptDlg("Geschoss umbenennen", cur.name);
       if (n) commit(() => {
-        F().name = n;
+        F2().name = n;
       });
     }
     if (a === "dup") {
@@ -11881,7 +12567,7 @@ function floorMenu() {
       [ev.floors[i2], ev.floors[j]] = [ev.floors[j], ev.floors[i2]];
     });
     if (a === "clear" && await confirmDlg(`Inhalt von ${cur.name} wirklich leeren?`, "Leeren", true)) commit(() => {
-      const f = F();
+      const f = F2();
       f.walls = [];
       f.openings = [];
       f.items = [];
@@ -11901,7 +12587,7 @@ function exportFloorDlg() {
   const sh = sheet({
     title: "Grundriss exportieren",
     body: `<div class="list">
-      <button class="list-btn" data-act="cur">Aktuelles Geschoss (${esc(F().name)})</button>
+      <button class="list-btn" data-act="cur">Aktuelles Geschoss (${esc(F2().name)})</button>
       <button class="list-btn" data-act="all">Alle Geschosse in einem Bild</button></div>`
   });
   sh.body.addEventListener("click", (e) => {
@@ -11909,7 +12595,7 @@ function exportFloorDlg() {
     const a = (_a3 = e.target.closest("[data-act]")) == null ? void 0 : _a3.dataset.act;
     if (!a) return;
     sh.close();
-    exportFloors(a === "all" ? FL().slice().reverse() : [F()]);
+    exportFloors(a === "all" ? FL().slice().reverse() : [F2()]);
   });
 }
 function floorsReportBlob() {
@@ -11995,55 +12681,9 @@ function compassDlg() {
     e.north = +inp.value;
   }) }] });
 }
-var ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
-window.addEventListener("lk:floorbg", (ev) => {
-  var _a3;
-  const d = ev.detail;
-  if (!S.e) return;
-  const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
-  const body = document.createElement("form");
-  body.className = "form";
-  body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
-    var _a4;
-    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
-  }).join("")}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
-    <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
-    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
-  body.addEventListener("change", (e) => {
-    if (e.target.name === "fl") body.querySelector(".newfl").hidden = e.target.value !== "new";
-  });
-  sheet({ title: "Auf Grundriss legen", body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => {
-    const f = new FormData(body), sc = Math.max(10, +f.get("sc") || 200);
-    let fid = f.get("fl"), nf = null;
-    if (fid === "new") {
-      nf = blankFloor(String(f.get("nn")).trim() || "Geschoss");
-      fid = nf.id;
-    }
-    const tgt = nf || fls.find((x2) => x2.id === fid), cb = contentBounds(tgt);
-    const w = d.wPt * PT_M * sc, h = d.hPt * PT_M * sc;
-    const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
-    commit((e) => {
-      if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
-        var _a4;
-        return z.id === ((_a4 = F()) == null ? void 0 : _a4.id);
-      })) + 1, 0, nf);
-      e.floorBg || (e.floorBg = {});
-      e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
-      e.objPlan = d.plan;
-    });
-    floorId = fid;
-    window.dispatchEvent(new CustomEvent("lk:mode", { detail: "floor" }));
-    setTimeout(() => {
-      fit();
-      render();
-    }, 80);
-    toast("Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
-  } }] });
-});
 function bgDlg() {
   var _a3;
-  const fl = F(), bg = BG(fl);
+  const fl = F2(), bg = BG(fl);
   if (!bg) return;
   const body = document.createElement("form");
   body.className = "form";
@@ -12061,7 +12701,7 @@ function bgDlg() {
       snapshot();
       snap = true;
     }
-    BG(F()).op = +e.target.value;
+    BG(F2()).op = +e.target.value;
     render();
   });
   const sh = sheet({ title: "Feuerwehrplan anpassen", body, buttons: [{ label: "Fertig", cls: "primary", onClick: () => {
@@ -12093,24 +12733,20 @@ function bgDlg() {
   });
 }
 async function calibrate(a, b) {
-  const L2 = dist(a, b);
-  const v = await promptDlg(`Gezogene Strecke: ${L2.toFixed(2).replace(".", ",")} m im aktuellen Maßstab. Wie lang ist sie wirklich (m)?`, "", "z. B. 42,5");
+  const L3 = dist(a, b);
+  const v = await promptDlg(`Gezogene Strecke: ${L3.toFixed(2).replace(".", ",")} m im aktuellen Maßstab. Wie lang ist sie wirklich (m)?`, "", "z. B. 42,5");
   const real = parseFloat(String(v || "").replace(",", "."));
   setTool("hand");
   if (!(real > 0)) return;
-  const k = real / L2;
+  const k = real / L3;
   commit((e) => {
-    const bg = e.floorBg[F().id];
+    const bg = e.floorBg[F2().id];
     Object.assign(bg, { x: f3(a[0] + (bg.x - a[0]) * k), y: f3(a[1] + (bg.y - a[1]) * k), w: f3(bg.w * k), h: f3(bg.h * k), scale: +(bg.scale * k).toFixed(1) });
   });
-  toast(`Plan eingemessen (Maßstab ca. 1:${Math.round(BG(F()).scale)})`);
+  toast(`Plan eingemessen (Maßstab ca. 1:${Math.round(BG(F2()).scale)})`);
 }
-var roomSize = (poly) => {
-  const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
-  return f3(clamp(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 7, 0.45, 4));
-};
 async function planRoomAt(w, loud = false) {
-  const fl = F(), bg = BG(fl);
+  const fl = F2(), bg = BG(fl);
   if (!bg) return null;
   if (fl.walls.length && roomArea(fl, { x: w[0], y: w[1] })) return null;
   const r = await detectRoom(bg, w[0], w[1]).catch((err) => ({ error: err.message }));
@@ -12121,7 +12757,7 @@ async function planRoomAt(w, loud = false) {
   return r.poly;
 }
 function roomDlg(it, w, poly) {
-  const fl = F();
+  const fl = F2();
   const nr = it ? it.nr : nextRoomNr(S.e, fl);
   const body = document.createElement("form");
   body.className = "form";
@@ -12145,13 +12781,13 @@ function roomDlg(it, w, poly) {
     const f = new FormData(body), n = String(f.get("nr")).trim() || nr, name = String(f.get("name")).trim();
     if (it && f.has("search") && +f.get("search") !== (((_a3 = it.search) == null ? void 0 : _a3.n) || 0)) {
       commit(() => {
-        const x = F().items.find((y) => y.id === it.id);
+        const x = F2().items.find((y) => y.id === it.id);
         if (x) {
           x.nr = n;
           x.name = name;
         }
       });
-      setSearch(F().items.find((y) => y.id === it.id), +f.get("search"));
+      setSearch(F2().items.find((y) => y.id === it.id), +f.get("search"));
       return;
     }
     if (fl.items.some((x) => x.type === "room" && x.nr === n && x.id !== (it == null ? void 0 : it.id))) {
@@ -12160,17 +12796,17 @@ function roomDlg(it, w, poly) {
     }
     commit(() => {
       if (it) {
-        const x = F().items.find((y) => y.id === it.id);
+        const x = F2().items.find((y) => y.id === it.id);
         if (x) {
           x.nr = n;
           x.name = name;
         }
-      } else F().items.push({ id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...poly ? { poly } : {} });
+      } else F2().items.push({ id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...poly ? { poly } : {} });
     });
   };
   sheet({ title: it ? `Raum ${it.nr}` : "Neuer Raum", body, onOpen: (api2) => setTimeout(() => api2.body.querySelector("[name=name]").focus(), 60), buttons: [
     ...it ? [{ label: "Löschen", cls: "danger", onClick: () => commit(() => {
-      const f = F();
+      const f = F2();
       f.items = f.items.filter((x) => x.id !== it.id);
     }) }] : [{ label: "Abbrechen" }],
     { label: it ? "Fertig" : "Anlegen", cls: "primary", onClick: save2 }
@@ -12195,7 +12831,7 @@ function roomListDlg() {
       floorId = tr.dataset.floor;
       fit();
       render();
-      const it = F().items.find((x) => x.id === tr.dataset.id);
+      const it = F2().items.find((x) => x.id === tr.dataset.id);
       if (it) roomDlg(it);
       return;
     }
@@ -12214,10 +12850,10 @@ function roomListDlg() {
   });
 }
 function setSearch(rm, n) {
-  const fl = F(), label = roomLabel(rm) || "Raum";
+  const fl = F2(), label = roomLabel(rm) || "Raum";
   commit((e) => {
     var _a3;
-    const x = F().items.find((y) => y.id === rm.id);
+    const x = F2().items.find((y) => y.id === rm.id);
     if (!x) return;
     const t = (((_a3 = x.search) == null ? void 0 : _a3.t) || []).slice(0, n);
     while (t.length < n) t.push(Date.now());
@@ -12227,67 +12863,138 @@ function setSearch(rm, n) {
   });
   toast(`${label}: ${SEARCH[n].name}`);
 }
+var WALL, GRID, TOOLS3, OPEN_NAME, inited, tool, placingSym, floorId, V2, drag2, preview, FL, NORTH, F2, BG, PT_M, toW, snapG, presenting, LABK, at, f3, unit2, cross, ROOM_NAMES, roomSize;
+var init_floormode = __esm({
+  "js/floormode.js"() {
+    init_state();
+    init_symbols();
+    init_icons();
+    init_gestures();
+    init_mapmode();
+    init_planrooms();
+    init_rooms();
+    init_util();
+    WALL = 0.24;
+    GRID = 0.25;
+    TOOLS3 = [
+      { id: "hand", icon: "hand", label: "Bewegen" },
+      { id: "sketch", icon: "sketch", label: "Skizze" },
+      { id: "wall", icon: "wall", label: "Wand" },
+      { id: "door", icon: "door", label: "Tür" },
+      { id: "window", icon: "window", label: "Fenster" },
+      { id: "stairs", icon: "stairs", label: "Treppe" },
+      { id: "room", icon: "room", label: "Raum" },
+      { id: "search", icon: "search", label: "Durchsucht" },
+      { id: "text", icon: "text", label: "Text" },
+      { id: "symbol", icon: "symbol", label: "Zeichen" },
+      { id: "eraser", icon: "eraser", label: "Radierer" }
+    ];
+    OPEN_NAME = { door: "Tür", window: "Fenster", gate: "Tor", opening: "Öffnung" };
+    inited = false;
+    tool = "wall";
+    placingSym = null;
+    floorId = null;
+    V2 = { s: 40, ox: 0, oy: 0 };
+    drag2 = null;
+    preview = null;
+    FL = () => {
+      var _a3;
+      return ((_a3 = S.view) == null ? void 0 : _a3.floors) || S.e.floors;
+    };
+    NORTH = () => {
+      var _a3;
+      return (S.view ? S.view.north : (_a3 = S.e) == null ? void 0 : _a3.north) || 0;
+    };
+    F2 = () => FL().find((f) => f.id === floorId) || FL()[0];
+    BG = (fl) => {
+      var _a3, _b2;
+      return ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.floorBg) == null ? void 0 : _b2[fl.id]) || null;
+    };
+    PT_M = 0.0254 / 72;
+    toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
+    snapG = (v) => Math.round(v / GRID) * GRID;
+    presenting = () => document.body.dataset.mode === "present";
+    LABK = 1;
+    at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
+    f3 = (v) => +v.toFixed(3);
+    unit2 = (w) => {
+      const L3 = dist(w.a, w.b) || 1e-9;
+      return [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
+    };
+    cross = (u, v) => u[0] * v[1] - u[1] * v[0];
+    ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
+    window.addEventListener("lk:floorbg", (ev) => {
+      var _a3;
+      const d = ev.detail;
+      if (!S.e) return;
+      const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
+      const body = document.createElement("form");
+      body.className = "form";
+      body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
+        var _a4;
+        return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F2()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
+      }).join("")}<option value="new">Neues Geschoss…</option></select></label>
+    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F2()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
+    <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
+    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
+      body.addEventListener("change", (e) => {
+        if (e.target.name === "fl") body.querySelector(".newfl").hidden = e.target.value !== "new";
+      });
+      sheet({ title: "Auf Grundriss legen", body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => {
+        const f = new FormData(body), sc = Math.max(10, +f.get("sc") || 200);
+        let fid = f.get("fl"), nf = null;
+        if (fid === "new") {
+          nf = blankFloor(String(f.get("nn")).trim() || "Geschoss");
+          fid = nf.id;
+        }
+        const tgt = nf || fls.find((x2) => x2.id === fid), cb = contentBounds(tgt);
+        const w = d.wPt * PT_M * sc, h = d.hPt * PT_M * sc;
+        const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
+        commit((e) => {
+          if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
+            var _a4;
+            return z.id === ((_a4 = F2()) == null ? void 0 : _a4.id);
+          })) + 1, 0, nf);
+          e.floorBg || (e.floorBg = {});
+          e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
+          e.objPlan = d.plan;
+        });
+        floorId = fid;
+        window.dispatchEvent(new CustomEvent("lk:mode", { detail: "floor" }));
+        setTimeout(() => {
+          fit();
+          render();
+        }, 80);
+        toast("Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
+      } }] });
+    });
+    roomSize = (poly) => {
+      const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
+      return f3(clamp(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 7, 0.45, 4));
+    };
+  }
+});
 
 // js/mapmode.js
-init_util();
-var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
-var BASES = {
-  hybrid: {
-    name: "Satellit + Straßen",
-    layers: [
-      { url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" },
-      { url: ESRI + "/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" },
-      { url: ESRI + "/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" }
-    ]
-  },
-  sat: { name: "Satellit", layers: [{ url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" }] },
-  osm: { name: "Straßenkarte (OSM)", layers: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxNativeZoom: 19, cors: true, attr: "© OpenStreetMap-Mitwirkende" }] },
-  none: { name: "Ohne Kartenhintergrund", layers: [] },
-  basemap: { name: "basemap.de (amtlich)", layers: [{ url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", maxNativeZoom: 18, cors: false, attr: "© basemap.de / BKG" }] }
-};
-var COLORS = [
-  ["#c8102e", "Rot"],
-  ["#0057b8", "Blau"],
-  ["#ffd500", "Gelb"],
-  ["#009640", "Grün"],
-  ["#ff7f00", "Orange"],
-  ["#7a1fa2", "Violett"],
-  ["#111111", "Schwarz"],
-  ["#ffffff", "Weiß"]
-];
-var TOOLS4 = [
-  { id: "select", icon: "hand", label: "Bewegen" },
-  { id: "symbol", icon: "symbol", label: "Zeichen" },
-  { id: "arrow", icon: "arrow", label: "Pfeil" },
-  { id: "line", icon: "line", label: "Linie" },
-  { id: "barrier", icon: "barrier", label: "Absperrung" },
-  { id: "area", icon: "area", label: "Bereich" },
-  { id: "free", icon: "free", label: "Freihand" },
-  { id: "building", icon: "wall", label: "Gebäude" },
-  { id: "text", icon: "text", label: "Text" }
-];
-var KIND_NAME2 = { arrow: "Pfeil", line: "Linie", barrier: "Absperrung", area: "Bereich", free: "Skizze", text: "Text" };
-var WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
-var SYM_PX = { s: 34, m: 46, l: 64 };
-var map;
-var objLayer;
-var baseLayers = [];
-var locLayer;
-var planLayer;
-var hydLayer;
-var afsLayer;
-var imgLayer = null;
-var inited2 = false;
-var tool2 = "select";
-var placingSym2 = null;
-var placingForce = null;
-var placeQueue = [];
-var stroke = null;
-var find = (id) => S.e.map.objects.find((o) => o.id === id);
-var OBJ = () => {
-  var _a3;
-  return ((_a3 = S.view) == null ? void 0 : _a3.objects) || S.e.map.objects;
-};
+var mapmode_exports = {};
+__export(mapmode_exports, {
+  BASES: () => BASES,
+  COLORS: () => COLORS,
+  exportMap: () => exportMap,
+  geocode: () => geocode2,
+  hydIcon: () => hydIcon,
+  locateEinsatz: () => locateEinsatz,
+  mapReportBlob: () => mapReportBlob,
+  navDlg: () => navDlg,
+  openMap: () => openMap,
+  openPalette: () => openPalette,
+  preloadHyd: () => preloadHyd,
+  render: () => render2,
+  resizeMap: () => resizeMap,
+  timelineEntries: () => timelineEntries,
+  vehicleDlg: () => vehicleDlg,
+  wireRadios: () => wireRadios
+});
 function eff(o) {
   if (o.kind !== "area" || !o.sec) return o;
   const s = sectionsOf(S.e).find((x) => x.id === o.sec);
@@ -12332,14 +13039,13 @@ function openMap() {
     map.removeLayer(imgLayer);
     imgLayer = null;
   }
+  drawGas();
   setTool2("select");
   setTimeout(() => map.invalidateSize(), 50);
   render2();
   preloadHyd(S.e.ziel || (S.e.map.center && ((_a3 = S.e.map.zoom) != null ? _a3 : 0) >= 15 ? S.e.map.center : null));
   hydSoon();
 }
-var defaultView = false;
-var locTried = /* @__PURE__ */ new Set();
 function ensurePlace() {
   if (!defaultView || !S.e || S.view || document.body.dataset.mode !== "map" || S.e.map.center) return;
   const m = S.e.map;
@@ -12380,6 +13086,10 @@ function init3() {
   planLayer = L.layerGroup().addTo(map);
   map.createPane("hyd").style.zIndex = 380;
   hydLayer = L.layerGroup().addTo(map);
+  foerderLayer = L.layerGroup().addTo(map);
+  initFoerder(() => {
+    if (inited2 && !S.view) drawFoerder(L, foerderLayer);
+  });
   afsLayer = L.layerGroup().addTo(map);
   window.addEventListener("lk:afs", () => {
     if (inited2) drawAfs(L, afsLayer);
@@ -12388,6 +13098,7 @@ function init3() {
   window.addEventListener("lk:plans", () => {
     if (S.e) render2();
   });
+  window.addEventListener("lk:gaslayer", () => drawGas());
   bindObjCard($("#planHint"));
   bindBRPanel();
   $("#placeBox").addEventListener("click", () => {
@@ -12406,8 +13117,6 @@ function init3() {
   bindOverlay();
   buildLog();
 }
-var tileErrors = 0;
-var tileNoticeShown = false;
 function tileFail() {
   if (++tileErrors < 6 || tileNoticeShown) return;
   tileNoticeShown = true;
@@ -12588,8 +13297,6 @@ function setTool2(t) {
   });
   render2();
 }
-var FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
-var FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
 function openPalette(onPick, opt = {}) {
   var _a3, _b2;
   const live = () => opt.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
@@ -12970,7 +13677,6 @@ function takeBuilding(pts, auto = false) {
     buttons: [{ label: "Abbrechen" }, { label: "Ersetzen", cls: "danger", onClick: () => finish2(true) }, { label: "Hinzufügen", cls: "primary", onClick: () => finish2(false) }]
   });
 }
-var llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
 function addObj(o) {
   o.id = uid();
   o.t = Date.now();
@@ -12985,9 +13691,11 @@ function render2() {
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
   for (const o of objs) drawObj(eff(o));
+  if (S.view) foerderLayer.clearLayers();
+  else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
   planLayer.clearLayers();
-  for (const p of plans()) if (p.ll) {
+  for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: "fwp-icon", iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 }).on("click", () => openViewer(p.id)).addTo(planLayer);
   }
   $("#planHint").innerHTML = objCardHTML();
@@ -12998,6 +13706,33 @@ function render2() {
   renderBRPanel();
   renderLog();
   ensurePlace();
+}
+async function drawGas() {
+  if (!inited2) return;
+  const st2 = gasLayerState(), p = st2.on && S.e ? gasPlanFor(S.e) : null;
+  if (!(p == null ? void 0 : p.geo)) {
+    if (gasLayer) {
+      map.removeLayer(gasLayer);
+      gasLayer = null;
+      gasKey = "";
+    }
+    return;
+  }
+  const key2 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
+  if (gasLayer && gasKey === key2) {
+    gasLayer.setOpacity(st2.op);
+    return;
+  }
+  toast("Gasschieberplan wird auf die Karte gelegt…");
+  try {
+    const ov = await gasOverlay(p);
+    if (!ov) return;
+    if (gasLayer) map.removeLayer(gasLayer);
+    gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: "bgimg", opacity: st2.op, interactive: false }).addTo(map);
+    gasKey = key2;
+  } catch (err) {
+    toast("Plan konnte nicht auf die Karte gelegt werden: " + ((err == null ? void 0 : err.message) || err), 5e3);
+  }
 }
 function renderBRPanel() {
   const el2 = $("#brPanel");
@@ -13195,9 +13930,6 @@ function arrowAngle(pts) {
   const a = P[i2];
   return Math.atan2(end.y - a.y, end.x - a.x) * 180 / Math.PI;
 }
-var presenting2 = () => document.body.dataset.mode === "present";
-var brMarkers = /* @__PURE__ */ new Map();
-var vehMarkers = /* @__PURE__ */ new Map();
 function vehTargetAt(latlng, exceptFid) {
   var _a3;
   const p = map.latLngToContainerPoint(latlng);
@@ -13455,7 +14187,7 @@ function buildControls() {
 function layerDlg() {
   var _a3;
   const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("") + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div><h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>` + (S.e.map.image ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
-         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a3 = S.e.map.image.opacity) != null ? _a3 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten aus OpenStreetMap anzeigen</label><div class="hint">Hydranten erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
+         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a3 = S.e.map.image.opacity) != null ? _a3 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label><div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
   const sh = sheet({ title: "Kartenansicht", body });
   sh.body.addEventListener("click", (e) => {
     var _a4, _b2;
@@ -13478,6 +14210,7 @@ function layerDlg() {
   sh.body.addEventListener("change", (e) => {
     if (e.target.name === "labels") prefs.showLabels = e.target.checked;
     if (e.target.name === "times") prefs.showTimes = e.target.checked;
+    if (e.target.name === "foerder") prefs.foerder = e.target.checked;
     if (e.target.name === "hydrants") {
       prefs.hydrants = e.target.checked;
       savePrefs();
@@ -13494,15 +14227,12 @@ function layerDlg() {
     render2();
   });
 }
-var skipSave = false;
-var HYD_MINZ = 15;
-var HYD_SYM = { uh: "UH", ueh: "ÜH", wh: "WH", rohr: "SR", h: "H", saug: "S", tank: "LB", teich: "LT" };
 function hydIcon(kind, sz) {
+  if (kind === "rtp") return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}"><rect x="4" y="4" width="56" height="56" rx="8" fill="#008a3e" stroke="#fff" stroke-width="5"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#fff"/></svg>`;
   const lab = HYD_SYM[kind] || "H", round = !["wh", "saug", "tank", "teich"].includes(kind), fs = lab.length > 1 ? 25 : 32;
   const shape = round ? '<circle cx="32" cy="32" r="28" fill="#0057b8" stroke="#fff" stroke-width="5"/>' : `<rect x="5" y="5" width="54" height="54" rx="${kind === "wh" ? 4 : 14}" fill="${kind === "wh" ? "#0057b8" : "#2a9fd8"}" stroke="#fff" stroke-width="5"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}">${shape}<text x="32" y="${32 + fs * 0.36}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#fff">${lab}</text></svg>`;
 }
-var hydTimer = 0;
 function preloadHyd(ll) {
   if (!ll || prefs.hydrants === false) return;
   near(ll).then((ok) => {
@@ -13535,12 +14265,12 @@ async function drawHyd(fetchMissing = true) {
         className: "hyd-icon",
         iconSize: [sz, sz],
         iconAnchor: [sz / 2, sz / 2],
-        html: `${hydIcon(kind, sz)}${dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ""}`
+        html: `${hydIcon(kind, sz)}${kind === "rtp" ? ref ? `<span class="hyd-dn rtp">${esc(ref)}</span>` : "" : dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ""}`
       })
     }).on("click", () => sheet({ title: KIND_NAME[kind] || "Hydrant", body: `<div class="list">
         ${dn ? `<div class="kv"><b>Nennweite</b> DN ${esc(dnTxt)}</div>` : ""}${ref ? `<div class="kv"><b>Nummer</b> ${esc(ref)}</div>` : ""}
         ${info ? `<div class="kv">${esc(info)}</div>` : ""}<div class="kv"><b>Lage</b> ${lat.toFixed(5)}, ${lon.toFixed(5)}</div></div>
-        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` })).addTo(hydLayer);
+        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten und Rettungstreffpunkte können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` })).addTo(hydLayer);
   }
   if (fetchMissing && await ensure(b)) drawHyd(false);
 }
@@ -14187,6 +14917,251 @@ function drawSide(ctx3, W, top, SW, H2, stand) {
     y += l.out.length * 17 + 6;
   }
 }
+var ESRI, BASES, COLORS, TOOLS4, KIND_NAME2, WEIGHT, SYM_PX, map, objLayer, baseLayers, locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer, inited2, tool2, placingSym2, placingForce, placeQueue, stroke, find, OBJ, defaultView, locTried, tileErrors, tileNoticeShown, FAVS, FAV_NAME, llArr, gasLayer, gasKey, presenting2, brMarkers, vehMarkers, skipSave, HYD_MINZ, HYD_SYM, hydTimer;
+var init_mapmode = __esm({
+  "js/mapmode.js"() {
+    init_afs();
+    init_foerder();
+    init_state();
+    init_symbols();
+    init_record();
+    init_kraefte();
+    init_wetter();
+    init_plaene();
+    init_icons();
+    init_gestures();
+    init_hydranten();
+    init_detect();
+    init_floormode();
+    init_util();
+    ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+    BASES = {
+      hybrid: {
+        name: "Satellit + Straßen",
+        layers: [
+          { url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" },
+          { url: ESRI + "/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" },
+          { url: ESRI + "/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" }
+        ]
+      },
+      sat: { name: "Satellit", layers: [{ url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" }] },
+      osm: { name: "Straßenkarte (OSM)", layers: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxNativeZoom: 19, cors: true, attr: "© OpenStreetMap-Mitwirkende" }] },
+      none: { name: "Ohne Kartenhintergrund", layers: [] },
+      basemap: { name: "basemap.de (amtlich)", layers: [{ url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", maxNativeZoom: 18, cors: false, attr: "© basemap.de / BKG" }] }
+    };
+    COLORS = [
+      ["#c8102e", "Rot"],
+      ["#0057b8", "Blau"],
+      ["#ffd500", "Gelb"],
+      ["#009640", "Grün"],
+      ["#ff7f00", "Orange"],
+      ["#7a1fa2", "Violett"],
+      ["#111111", "Schwarz"],
+      ["#ffffff", "Weiß"]
+    ];
+    TOOLS4 = [
+      { id: "select", icon: "hand", label: "Bewegen" },
+      { id: "symbol", icon: "symbol", label: "Zeichen" },
+      { id: "arrow", icon: "arrow", label: "Pfeil" },
+      { id: "line", icon: "line", label: "Linie" },
+      { id: "barrier", icon: "barrier", label: "Absperrung" },
+      { id: "area", icon: "area", label: "Bereich" },
+      { id: "free", icon: "free", label: "Freihand" },
+      { id: "building", icon: "wall", label: "Gebäude" },
+      { id: "text", icon: "text", label: "Text" }
+    ];
+    KIND_NAME2 = { arrow: "Pfeil", line: "Linie", barrier: "Absperrung", area: "Bereich", free: "Skizze", text: "Text" };
+    WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
+    SYM_PX = { s: 34, m: 46, l: 64 };
+    baseLayers = [];
+    imgLayer = null;
+    inited2 = false;
+    tool2 = "select";
+    placingSym2 = null;
+    placingForce = null;
+    placeQueue = [];
+    stroke = null;
+    find = (id) => S.e.map.objects.find((o) => o.id === id);
+    OBJ = () => {
+      var _a3;
+      return ((_a3 = S.view) == null ? void 0 : _a3.objects) || S.e.map.objects;
+    };
+    defaultView = false;
+    locTried = /* @__PURE__ */ new Set();
+    tileErrors = 0;
+    tileNoticeShown = false;
+    FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
+    FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
+    llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
+    gasLayer = null;
+    gasKey = "";
+    presenting2 = () => document.body.dataset.mode === "present";
+    brMarkers = /* @__PURE__ */ new Map();
+    vehMarkers = /* @__PURE__ */ new Map();
+    skipSave = false;
+    HYD_MINZ = 15;
+    HYD_SYM = { uh: "UH", ueh: "ÜH", wh: "WH", rohr: "SR", h: "H", saug: "S", tank: "LB", teich: "LT" };
+    hydTimer = 0;
+  }
+});
+
+// doku/js/fax.js
+var require_fax = __commonJS({
+  "doku/js/fax.js"(exports, module) {
+    (function(root) {
+      const SECTIONS2 = [
+        ["ende", /ENDE\s*FAX/i],
+        ["mitteiler", /MITTEILER/i],
+        ["ort", /EINSATZ\s*ORT/i],
+        ["grund", /EINSATZ\s*GRUND/i],
+        ["mittel", /EINSATZ\s*MITTEL/i],
+        ["bemerkung", /BEMERKUNG/i],
+        ["fax", /(^|[-–—\s])FAX([-–—\s]|$)/i]
+      ];
+      const LABELS2 = [
+        ["absender", /^absender/i],
+        ["faxnr", /^fax\b/i],
+        ["nr", /^einsatz\s*-?\s*n[ur]m+er|^einsatz\s*nr/i],
+        ["name", /^name\b/i],
+        ["ruf", /^ruf\s*-?\s*nu?m+er|^telefon/i],
+        ["strasse", /^stra(ß|ss|b)e/i],
+        ["abschnitt", /^abschnitt/i],
+        ["ortname", /^ort\b/i],
+        ["plan", /^einsatz\s*plan/i],
+        ["station", /^station/i],
+        ["schlagwort", /^schlag\s*wort/i],
+        ["stichwort", /^stich\s*wort/i],
+        ["geraete", /^gef\.?\s*ger/i]
+      ];
+      const clean3 = (s) => s.replace(/\s+/g, " ").trim();
+      function sectionOf2(line) {
+        const dashy = /[-–—_]{3,}/.test(line);
+        const bare = line.replace(/[-–—_\s]/g, "");
+        for (const [k, re] of SECTIONS2) {
+          if (!re.test(line)) continue;
+          if (dashy || bare.length <= 14) return k;
+        }
+        return null;
+      }
+      function parseFax(text) {
+        const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
+        const sec = {};
+        let cur = "fax";
+        for (let raw of String(text || "").split(/\r?\n/)) {
+          const line = clean3(raw);
+          if (!line) continue;
+          const s = sectionOf2(line);
+          if (s) {
+            cur = s;
+            continue;
+          }
+          if (/^[-–—_=\s]+$/.test(line)) continue;
+          (sec[cur] = sec[cur] || []).push(line);
+        }
+        function fields(lines) {
+          const got = [], values = [];
+          for (const line of lines || []) {
+            let hit = null;
+            let m = null;
+            for (const [k, re] of LABELS2) {
+              m = line.match(re);
+              if (m) {
+                hit = k;
+                break;
+              }
+            }
+            if (hit) {
+              const rest = line.slice(m[0].length).replace(/^\S*?[.:]+|^[^\s:.]*/, "").replace(/^[\s.:]+/, "");
+              got.push([hit, clean3(rest)]);
+            } else values.push(line);
+          }
+          return { got, values };
+        }
+        const take = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
+        {
+          const { got, values } = fields(sec.fax);
+          out.nr = take(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
+        }
+        {
+          const { got, values } = fields(sec.mitteiler);
+          let name = take(got, "name")[0] || "", ruf = take(got, "ruf")[0] || "";
+          for (const v of values) {
+            if (!ruf && /^[+\d][\d\s/()-]{5,}$/.test(v)) ruf = v;
+            else if (!name) name = v;
+          }
+          out.mitteiler = [name, ruf].filter(Boolean).join(", ");
+        }
+        {
+          const { got, values } = fields(sec.ort);
+          let str = take(got, "strasse")[0] || "", ort = take(got, "ortname")[0] || "";
+          const extra = [...take(got, "abschnitt"), ...take(got, "plan").map((v) => "Plan " + v), ...take(got, "station").map((v) => "Station " + v)];
+          for (const v of values) {
+            if (!ort && /^\d{5}\b/.test(v)) ort = v;
+            else if (!str) str = v;
+            else extra.push(v);
+          }
+          out.strasse = str;
+          out.ort = ort;
+          out.objekt = extra.join(", ");
+        }
+        {
+          const { got, values } = fields(sec.grund);
+          let sw = take(got, "schlagwort")[0] || "", st2 = take(got, "stichwort")[0] || "";
+          for (const v of values) {
+            if (!st2 && /^[A-Z]{1,4}\s?\d{1,2}\b.{0,12}$/.test(v) && !v.includes("#")) st2 = v;
+            else if (!sw) sw = v;
+          }
+          out.schlagwort = sw;
+          out.stichwort = st2;
+        }
+        {
+          const { got, values } = fields(sec.mittel);
+          const names2 = take(got, "name");
+          for (const v of values) if (/\d+\/\d+(\/\d+)?/.test(v) && !/gruppe|staffel|trupp|dispo/i.test(v)) names2.push(v);
+          out.einsatzmittel = [...new Set(names2)].join(", ");
+        }
+        out.bemerkung = (sec.bemerkung || []).join(" ");
+        return out;
+      }
+      root.parseFax = parseFax;
+      if (typeof module !== "undefined") module.exports = parseFax;
+    })(typeof window !== "undefined" ? window : globalThis);
+  }
+});
+
+// tools/legacy-polyfills.js
+if (!Object.fromEntries) Object.fromEntries = function(it) {
+  var o = {};
+  for (var p of it) o[p[0]] = p[1];
+  return o;
+};
+if (!Array.prototype.flat) Object.defineProperty(Array.prototype, "flat", { configurable: true, writable: true, value: function(d) {
+  d = d === void 0 ? 1 : +d;
+  return d < 1 ? this.slice() : this.reduce(function(a, v) {
+    return a.concat(Array.isArray(v) ? v.flat(d - 1) : v);
+  }, []);
+} });
+if (!Array.prototype.flatMap) Object.defineProperty(Array.prototype, "flatMap", { configurable: true, writable: true, value: function(f, t) {
+  return this.map(f, t).flat(1);
+} });
+if (!Promise.allSettled) Promise.allSettled = function(ps) {
+  return Promise.all(Array.from(ps, function(p) {
+    return Promise.resolve(p).then(function(value) {
+      return { status: "fulfilled", value };
+    }, function(reason) {
+      return { status: "rejected", reason };
+    });
+  }));
+};
+if (!String.prototype.replaceAll) Object.defineProperty(String.prototype, "replaceAll", { configurable: true, writable: true, value: function(s, r) {
+  return s instanceof RegExp ? this.replace(s, r) : this.split(s).join(r);
+} });
+if (typeof globalThis === "undefined") window.globalThis = window;
+
+// js/app.js
+init_state();
+init_mapmode();
+init_floormode();
 
 // js/sound.js
 init_state();
@@ -14255,9 +15230,22 @@ function einsatzOpened(id) {
   playFiveTone();
 }
 
+// js/app.js
+init_kraefte();
+init_wetter();
+init_plaene();
+init_record();
+init_icons();
+init_rooms();
+init_afs();
+
 // js/freemap.js
 init_state();
 init_util();
+init_mapmode();
+init_hydranten();
+init_icons();
+init_plaene();
 var HYD_MINZ2 = 15;
 var START = { c: [48.3445, 12.13], z: 14 };
 var map2;
@@ -14361,7 +15349,7 @@ function baseDlg() {
   var _a3;
   const cur = ((_a3 = prefs.freeMap) == null ? void 0 : _a3.base) || "hybrid";
   const sh = sheet({ title: "Kartenart", body: `<div class="list">${Object.entries(BASES).filter(([k]) => k !== "none").map(([k, b]) => `<button class="list-btn ${k === cur ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("")}</div>
-    <label class="check"><input type="checkbox" name="hyd" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten aus OpenStreetMap anzeigen</label>` });
+    <label class="check"><input type="checkbox" name="hyd" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>` });
   sh.body.addEventListener("click", (e) => {
     var _a4;
     const k = (_a4 = e.target.closest("[data-k]")) == null ? void 0 : _a4.dataset.k;
@@ -14419,7 +15407,7 @@ async function drawHyd2(fetchMissing = true) {
         className: "hyd-icon",
         iconSize: [sz, sz],
         iconAnchor: [sz / 2, sz / 2],
-        html: `${hydIcon(kind, sz)}${dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ""}`
+        html: `${hydIcon(kind, sz)}${kind === "rtp" ? ref ? `<span class="hyd-dn rtp">${esc(ref)}</span>` : "" : dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ""}`
       })
     }).on("click", () => sheet({ title: KIND_NAME[kind] || "Hydrant", body: `<div class="list">
         ${dn ? `<div class="kv"><b>Nennweite</b> DN ${esc(dnTxt)}</div>` : ""}${ref ? `<div class="kv"><b>Nummer</b> ${esc(ref)}</div>` : ""}
@@ -14431,7 +15419,7 @@ async function drawHyd2(fetchMissing = true) {
 function drawPlans(layer, click) {
   if (!layer) return;
   layer.clearLayers();
-  for (const p of plans()) if (p.ll) {
+  for (const p of plans()) if (p.ll && !isGas(p)) {
     const m = L.marker(p.ll, { icon: L.divIcon({ className: "fwp-icon", iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, interactive: click });
     if (click) m.bindTooltip(esc(p.name), { direction: "top", offset: [0, -10] }).on("click", () => openViewer(p.id));
     m.addTo(layer);
@@ -14445,6 +15433,7 @@ window.addEventListener("lk:plans", () => {
 // js/homeinfo.js
 init_state();
 init_util();
+init_wetter();
 var HOME = [48.3445, 12.13];
 var SEV_COL = { minor: "#ffd500", moderate: "#ff9500", severe: "#c8102e", extreme: "#8b008b" };
 var isHome = () => document.body.dataset.screen === "home";
@@ -14494,13 +15483,13 @@ function renderWx() {
     el2.innerHTML = `<span class="hi-muted">${loading2 ? "Wetter wird geladen…" : "Wetter nicht verfügbar – antippen zum Laden"}</span>`;
     return;
   }
-  const num2 = (v) => String(v).replace(".", ",");
+  const num3 = (v) => String(v).replace(".", ",");
   const al = (_a3 = wx.alerts) == null ? void 0 : _a3[0];
   const next = (wx.hours || []).find((h) => h.t > Date.now() + 2 * 36e5);
   el2.innerHTML = `${windArrow(52, c.wdir)}
-    <div class="hi-wx-main"><b>${c.temp != null ? num2(c.temp) + " °C" : "–"}${c.cond ? ` <small>${esc(c.cond)}</small>` : ""}</b>
+    <div class="hi-wx-main"><b>${c.temp != null ? num3(c.temp) + " °C" : "–"}${c.cond ? ` <small>${esc(c.cond)}</small>` : ""}</b>
       <span>Wind aus ${dirName2(c.wdir)} ${(_b2 = c.wspd) != null ? _b2 : "–"} km/h (Bft ${(_c = bft(c.wspd)) != null ? _c : "–"})${c.gust ? `, Böen ${c.gust}` : ""}</span>
-      <span class="hi-muted">${c.hum != null ? `Feuchte ${c.hum} % · ` : ""}${next ? `um ${fmtTime(next.t)} ${next.temp != null ? num2(next.temp) + " °C" : ""}${next.pp ? `, Regen ${next.pp} %` : ""} · ` : ""}Stand ${fmtTime(wx.obs || wx.t)}${loading2 ? " · lädt…" : ""}</span>
+      <span class="hi-muted">${c.hum != null ? `Feuchte ${c.hum} % · ` : ""}${next ? `um ${fmtTime(next.t)} ${next.temp != null ? num3(next.temp) + " °C" : ""}${next.pp ? `, Regen ${next.pp} %` : ""} · ` : ""}Stand ${fmtTime(wx.obs || wx.t)}${loading2 ? " · lädt…" : ""}</span>
       ${al ? `<span class="hi-alert" style="--c:${SEV_COL[al.sev] || "#ff9500"}">⚠ ${esc(al.ev)}${wx.alerts.length > 1 ? ` (+${wx.alerts.length - 1})` : ""}</span>` : ""}</div>`;
 }
 
@@ -14593,10 +15582,19 @@ function render3() {
 // js/unit.js
 init_state();
 init_util();
+init_sync();
+init_symbols();
+init_kraefte();
+init_e2e();
+init_qr();
+init_afs();
 
 // js/fe2.js
 init_state();
 init_util();
+init_kraefte();
+init_sync();
+init_e2e();
 
 // js/faxocr.js
 var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -14704,7 +15702,7 @@ function parseAlarmFax(text) {
       schlagwort: !phone(t)
     }[k]) != null ? _a3 : true;
   };
-  function assign3(k, v) {
+  function assign4(k, v) {
     if (k === "koord") {
       koord.push(v);
       kNext = true;
@@ -14789,7 +15787,7 @@ function parseAlarmFax(text) {
       if (pending.length && t && !junk(line) && !/^[:;]/.test(t) && !onlyLabel(t)) {
         const i2 = pending.findIndex((k2) => fits(k2, t));
         if (i2 >= 0) {
-          assign3(pending.splice(i2, 1)[0], t);
+          assign4(pending.splice(i2, 1)[0], t);
           continue;
         }
       }
@@ -14803,7 +15801,7 @@ function parseAlarmFax(text) {
       if (!["alarmiert", "abschnitt", "station"].includes(k)) pending.push(k);
       continue;
     }
-    assign3(k, v);
+    assign4(k, v);
   }
   if (!out.stichwort) {
     const m = out.schlagwort.match(/^([A-Z]{1,4}\s?\d{1,2})\b/);
@@ -14839,7 +15837,7 @@ function dhdnToWgs([lat, lon]) {
   const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p);
   const s = 1 + 67e-7, as = RAD / 3600, rx = 0.202 * as, ry = 0.045 * as, rz = -2.455 * as;
   const X2 = 598.1 + s * (X - rz * Y + ry * Z), Y2 = 73.7 + s * (rz * X + Y - rx * Z), Z2 = 418.2 + s * (-ry * X + rx * Y + Z);
-  const A2 = 6378137, F2 = 1 / 298.257223563, E2 = F2 * (2 - F2), P = Math.hypot(X2, Y2);
+  const A2 = 6378137, F3 = 1 / 298.257223563, E2 = F3 * (2 - F3), P = Math.hypot(X2, Y2);
   let la = Math.atan2(Z2, P * (1 - E2));
   for (let i2 = 0; i2 < 6; i2++) {
     const n = A2 / Math.sqrt(1 - E2 * Math.sin(la) ** 2);
@@ -14848,7 +15846,7 @@ function dhdnToWgs([lat, lon]) {
   return [la / RAD, Math.atan2(Y2, X2) / RAD];
 }
 var inDE = ([la, lo]) => la > 47 && la < 55.2 && lo > 5.5 && lo < 15.5;
-function num(s) {
+function num2(s) {
   s = s.replace(/[oO]/g, "0").replace(/[lI|]/g, "1").replace(/\s/g, "");
   if (/^\d{1,3}([.,]\d{3}){2,}([.,]\d{1,3})?$/.test(s)) {
     const m = s.match(/^(.*?)([.,]\d{1,3})?$/);
@@ -14859,7 +15857,7 @@ function num(s) {
 }
 function parseKoord(text) {
   const t = String(text || "");
-  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num).filter((n) => isFinite(n));
+  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num2).filter((n) => isFinite(n));
   const dec = nums.filter((n) => n % 1 !== 0 && n > 5 && n < 56);
   if (dec.length >= 2) {
     let [a, b] = dec;
@@ -14885,7 +15883,7 @@ function parseKoord(text) {
 }
 var worker = null;
 var base = new URL("../vendor/tesseract/", import.meta.url).href;
-async function getWorker(progress) {
+async function getWorker(progress2) {
   if (worker) return worker;
   const T = (await import("../vendor/tesseract/tesseract.esm.min.js")).default;
   worker = await T.createWorker("deu", 1, {
@@ -14894,7 +15892,7 @@ async function getWorker(progress) {
     langPath: base + "lang/",
     gzip: true,
     workerBlobURL: false,
-    logger: (m) => progress == null ? void 0 : progress(m)
+    logger: (m) => progress2 == null ? void 0 : progress2(m)
   });
   await worker.setParameters({ preserve_interword_spaces: "1" });
   return worker;
@@ -14907,15 +15905,15 @@ function findPaper(full) {
   const x = c.getContext("2d", { willReadFrequently: true });
   x.imageSmoothingQuality = "high";
   x.drawImage(full, 0, 0, gw, gh);
-  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L2 = new Float32Array(n), Sa = new Float32Array(n);
+  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L3 = new Float32Array(n), Sa = new Float32Array(n);
   for (let i2 = 0; i2 < n; i2++) {
     const r = d[i2 * 4], g = d[i2 * 4 + 1], b = d[i2 * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    L2[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
+    L3[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
     Sa[i2] = mx ? (mx - mn) / mx : 0;
   }
-  const sorted = Float32Array.from(L2).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
+  const sorted = Float32Array.from(L3).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
   const ok = new Uint8Array(n);
-  for (let i2 = 0; i2 < n; i2++) ok[i2] = L2[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
+  for (let i2 = 0; i2 < n; i2++) ok[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
   const lab = new Int32Array(n).fill(-1);
   let best = -1, bestN = 0, id = 0;
   for (let s0 = 0; s0 < n; s0++) {
@@ -14952,15 +15950,15 @@ function findPaper(full) {
   }
   if ((x1 - x0) * (y1 - y0) > n * 0.92) return null;
   const sc = full.width / gw, m = 1;
-  const R = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
-  R.w = Math.min(full.width, (x1 + 1 + m) * sc) - R.x;
-  R.h = Math.min(full.height, (y1 + 1 + m) * sc) - R.y;
-  R.inside = (fx, fy) => {
+  const R2 = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
+  R2.w = Math.min(full.width, (x1 + 1 + m) * sc) - R2.x;
+  R2.h = Math.min(full.height, (y1 + 1 + m) * sc) - R2.y;
+  R2.inside = (fx, fy) => {
     const py = Math.min(gh - 1, Math.max(0, fy / sc | 0)), px = fx / sc;
     for (let j = Math.max(0, py - 1); j <= Math.min(gh - 1, py + 1); j++) if (R0[j] >= 0 && px >= L0[j] - 1 && px <= R0[j] + 2) return true;
     return false;
   };
-  return R;
+  return R2;
 }
 async function prepare(file, soft = false, rot = 0) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(async () => {
@@ -14987,14 +15985,14 @@ async function prepare(file, soft = false, rot = 0) {
   const dw = side ? full.height : full.width, dh = side ? full.width : full.height;
   fx.drawImage(bmp, -dw / 2, -dh / 2, dw, dh);
   fx.setTransform(1, 0, 0, 1, 0, 0);
-  const pap = findPaper(full), R = pap || { x: 0, y: 0, w: full.width, h: full.height };
-  const k = Math.min(3, (soft ? 1500 : 2200) / R.w);
+  const pap = findPaper(full), R2 = pap || { x: 0, y: 0, w: full.width, h: full.height };
+  const k = Math.min(3, (soft ? 1500 : 2200) / R2.w);
   const cv = document.createElement("canvas");
-  cv.width = Math.round(R.w * k);
-  cv.height = Math.round(R.h * k);
+  cv.width = Math.round(R2.w * k);
+  cv.height = Math.round(R2.h * k);
   const cx = cv.getContext("2d", { willReadFrequently: true });
   cx.imageSmoothingQuality = "high";
-  cx.drawImage(full, R.x, R.y, R.w, R.h, 0, 0, cv.width, cv.height);
+  cx.drawImage(full, R2.x, R2.y, R2.w, R2.h, 0, 0, cv.width, cv.height);
   const bw = Math.max(8, Math.round(cv.width / 40)), bh = Math.max(8, Math.round(cv.height / 40));
   const sm = document.createElement("canvas");
   sm.width = bw;
@@ -15002,12 +16000,12 @@ async function prepare(file, soft = false, rot = 0) {
   const sx = sm.getContext("2d", { willReadFrequently: true });
   sx.imageSmoothingQuality = "high";
   sx.drawImage(cv, 0, 0, bw, bh);
-  const sd = sx.getImageData(0, 0, bw, bh).data, L2 = new Float32Array(bw * bh);
-  for (let i2 = 0; i2 < L2.length; i2++) L2[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
-  const P = new Float32Array(L2.length);
+  const sd = sx.getImageData(0, 0, bw, bh).data, L3 = new Float32Array(bw * bh);
+  for (let i2 = 0; i2 < L3.length; i2++) L3[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
+  const P = new Float32Array(L3.length);
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     let mx = 0;
-    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L2[j * bw + i2]);
+    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L3[j * bw + i2]);
     P[y * bw + x] = Math.max(40, mx);
   }
   const id = cx.getImageData(0, 0, cv.width, cv.height), d = id.data, W = cv.width, H2 = cv.height;
@@ -15017,7 +16015,7 @@ async function prepare(file, soft = false, rot = 0) {
       const fx2 = Math.min(bw - 1.001, Math.max(0, (x + 0.5) * bw / W - 0.5)), x0 = fx2 | 0, tx3 = fx2 - x0, o = y0 * bw + x0;
       const bg = (P[o] * (1 - tx3) + P[o + 1] * tx3) * (1 - ty) + (P[o + bw] * (1 - tx3) + P[o + bw + 1] * tx3) * ty;
       const i2 = (y * W + x) * 4, l = 0.299 * d[i2] + 0.587 * d[i2 + 1] + 0.114 * d[i2 + 2];
-      if (pap && !pap.inside(x / W * R.w + R.x, y / H2 * R.h + R.y)) {
+      if (pap && !pap.inside(x / W * R2.w + R2.x, y / H2 * R2.h + R2.y)) {
         d[i2] = d[i2 + 1] = d[i2 + 2] = 255;
         continue;
       }
@@ -15028,15 +16026,15 @@ async function prepare(file, soft = false, rot = 0) {
   cx.putImageData(id, 0, 0);
   return cv;
 }
-async function readFaxImage(file, progress) {
+async function readFaxImage(file, progress2) {
   busy6 = true;
   try {
-    const [w, cv] = await Promise.all([getWorker(progress), prepare(file)]);
+    const [w, cv] = await Promise.all([getWorker(progress2), prepare(file)]);
     let best = (await w.recognize(cv)).data.text, bq = faxQuality(best);
     if (faxReadable(bq)) return best;
     const tries = [[false, 90], [false, 270], [true, 0], [false, 180]];
     for (let i2 = 0; i2 < tries.length; i2++) {
-      progress == null ? void 0 : progress({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
+      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
       const t = (await w.recognize(await prepare(file, ...tries[i2]))).data.text, q = faxQuality(t);
       if (q.labels > bq.labels || q.labels === bq.labels && q.junk < bq.junk) {
         best = t;
@@ -15110,7 +16108,7 @@ var hhmm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", mi
 var sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 var FIELDS = [
   ["stichwort", "Stichwort", "stichwort, keyword, kw"],
-  ["schlagwort", "Schlagwort / Meldebild", "schlagwort, keyword_description, keyword_misc, meldebild, beschreibung"],
+  ["schlagwort", "Schlagwort / Meldebild", "schlagwort, abek, keyword_description, keyword_misc, meldebild, beschreibung"],
   ["strasse", "Straße", "strasse, straße, street, str"],
   ["hausnr", "Hausnummer", "hausnr, hausnummer, house, housenumber, hnr"],
   ["plz", "Postleitzahl", "plz, postalcode, zip"],
@@ -15357,7 +16355,7 @@ var FMS_NAME = {
   9: "Sonstiges"
 };
 var FUNK_TYP = [[/^10$/, "KdoW"], [/^11$/, "ELW 1"], [/^12$/, "ELW 2"], [/^14$/, "MTW"], [/^2\d$/, "TLF 3000"], [/^3\d$/, "DLK 23-12"], [/^4\d$/, "LF 20"], [/^61$/, "RW"]];
-function findForce(e, name) {
+function findForce2(e, name) {
   const n = norm2(name), list = (e.forces || []).filter((f) => !f.person);
   const ex = (e.forces || []).find((f) => norm2(f.fe2) === n || norm2(f.name) === n);
   if (ex) return ex;
@@ -15385,7 +16383,7 @@ function applyUpdate(e, { kind, u, at: at2 }) {
   const t = Math.min(at2 || Date.now(), Date.now());
   if (kind === "book") {
     for (const name of u.fz) {
-      const f = findForce(e, name);
+      const f = findForce2(e, name);
       if (f && f.status !== "ab") {
         f.fe2 || (f.fe2 = name);
         continue;
@@ -15403,7 +16401,7 @@ function applyUpdate(e, { kind, u, at: at2 }) {
   const s = +u.status;
   if (!(s in FMS_NAME)) return;
   for (const name of u.fz) {
-    let f = findForce(e, name);
+    let f = findForce2(e, name);
     if (!f) {
       if (![3, 4].includes(s)) continue;
       f = newForce(e, name, s === 4 ? "vorort" : "anfahrt", t);
@@ -15430,12 +16428,12 @@ function renderWaiting() {
   if (waiting.length) window.dispatchEvent(new Event("lk:alarm"));
   let box = document.getElementById("fe2Bar");
   if (!box) {
-    const bar = document.getElementById("unitBar");
-    if (!bar) return;
+    const bar2 = document.getElementById("unitBar");
+    if (!bar2) return;
     box = document.createElement("div");
     box.id = "fe2Bar";
     box.className = "fe2-bar";
-    bar.after(box);
+    bar2.after(box);
     box.addEventListener("click", onWaitingClick);
   }
   box.innerHTML = waiting.map((w) => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm2(w.at)}</span>
@@ -15738,7 +16736,7 @@ async function connectUnit() {
       uerr = "";
       retryN = 0;
       clearTimeout(retryT);
-      track();
+      track2();
       render4();
     } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT") fail(s === "TIMED_OUT" ? "Live-Verbindung: Zeitüberschreitung" : "Live-Verbindung: " + ((err == null ? void 0 : err.message) ? sbError(err) : "getrennt"));
   });
@@ -15865,7 +16863,7 @@ function lostAccess() {
     app.home();
   }
 }
-function track() {
+function track2() {
   var _a3, _b2;
   if (!chU || ustate !== "ok") return;
   chU.track({ uid: myUid(), name: myName(), role: U().role, room: ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
@@ -15903,7 +16901,7 @@ function setActive(a, u) {
   prefs.unitActive = { a, u };
   savePrefs();
   render4();
-  track();
+  track2();
   window.dispatchEvent(new Event("lk:unit"));
   if (!a && vehicleActive()) {
     stopVehicle(`Die AFS-Lage „${(prev2 == null ? void 0 : prev2.title) || ""}“ wurde beendet`);
@@ -16018,7 +17016,7 @@ async function announceName() {
   if (sb3 && ((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() }).then(() => {
   }, () => {
   });
-  track();
+  track2();
   notifyMembers();
   pushAccPrefs();
 }
@@ -16191,7 +17189,7 @@ async function endForAll() {
   await beforeEnd(room2);
   if (await writeActive(null)) {
     if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U().id });
-    await sb3.from("lk_items").delete().eq("unit", U().id).eq("room", room2);
+    await sb3.from("lk_items").delete().eq("unit", U().id).in("room", [room2, room2 + ":fs"]);
     notifyMembers();
     toast(`Einsatz „${t}“ beendet`);
     app.home();
@@ -16286,7 +17284,7 @@ function nameDlg() {
     prefs.devName = v;
     savePrefs();
     if (sb3 && U()) await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() });
-    track();
+    track2();
     notifyMembers();
     unitDlg();
   });
@@ -16849,7 +17847,7 @@ function loginDlg(force = false) {
 }
 function render4() {
   var _a3, _b2, _c, _d, _e, _f;
-  const bar = $("#unitBar"), tag = $("#hostTag");
+  const bar2 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
   if (chip) {
@@ -16858,9 +17856,9 @@ function render4() {
     const sub = [vsub, ((_b2 = U()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U().name)} · ${label}` : label].filter(Boolean).join(" · ");
     chip.innerHTML = `<div class="unit-show">${((_c = U()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
-  if (bar) {
-    bar.innerHTML = ((_d = U()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
-    bar.hidden = !bar.innerHTML;
+  if (bar2) {
+    bar2.innerHTML = ((_d = U()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
+    bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
     const inUnit = active && ((_f = (_e = S.e) == null ? void 0 : _e.sync) == null ? void 0 : _f.room) === active.room;
@@ -16877,6 +17875,8 @@ document.addEventListener("click", (e) => {
 // js/feedback.js
 init_state();
 init_util();
+init_sync();
+init_e2e();
 var QKEY = "lk:fbq";
 var KINDS = { bug: "🐞 Fehler", idea: "💡 Verbesserungsvorschlag", other: "💬 Sonstiges" };
 var AREAS = {
@@ -17156,7 +18156,7 @@ async function feedbackList() {
   if (!st.reader) return toast("Rückmeldungen sind nur auf den Empfänger-Geräten sichtbar");
   let rows = [], show2 = "open", bad = 0;
   const sh = sheet({ title: "Rückmeldungen", wide: true, body: '<div class="hint">Wird geladen…</div>' });
-  async function load2() {
+  async function load3() {
     try {
       const sb4 = await api();
       const { data, error } = await sb4.rpc("lk_fb_list", { p_unit: unitId2() });
@@ -17220,7 +18220,7 @@ async function feedbackList() {
       toast(sbError(err), 5e3);
     }
   });
-  load2();
+  load3();
 }
 function initFeedback(ver) {
   version = ver;
@@ -17236,6 +18236,7 @@ function initFeedback(ver) {
 }
 
 // js/app.js
+init_sync();
 var import_fax = __toESM(require_fax());
 init_util();
 document.addEventListener("submit", (e) => e.preventDefault(), true);
@@ -17248,7 +18249,7 @@ function showHome() {
   S.e = null;
   S.view = null;
   document.body.classList.remove("afs");
-  track();
+  track2();
   render4();
   refreshPreview();
   const list = listEinsaetze();
@@ -17461,7 +18462,7 @@ function openEinsatz(id, fresh = false) {
   document.body.classList.toggle("afs", !!e.afs);
   if (e.afs) startAfs(e);
   startRecording();
-  track();
+  track2();
   render4();
   autoSearch = !!e.ort;
 }
@@ -17903,14 +18904,14 @@ function presLayout(e, v, forces, secs) {
 }
 function renderPresAfs(rows) {
   var _a3, _b2;
-  const e = S.e, c = jobCounts(e), vs = vehicles(), crew = crewTotal(e);
+  const e = S.e, c = jobCounts(e), vs = vehicles(), crew2 = crewTotal(e);
   const open2 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
   $("#presRadio").innerHTML = `<h3>Einsatzstellen</h3>
     <div class="pp-nums"><div><b style="color:#c8102e">${c.open}</b><span>nicht bearbeitet</span></div><div><b style="color:#f08c00">${c.run}</b><span>laufend</span></div><div><b style="color:#2e9e4f">${c.done}</b><span>abgeschlossen</span></div></div>
     <div class="pp-scroll">${open2.map((j) => `<div class="pp-job"><i style="background:${PRIO2[prioOf2(j)].c}"></i><b>${String(j.nr).padStart(3, "0")}</b><span>${esc(j.title || "")}<small>${esc(j.adr || "")}</small></span><em>${j.status === "offen" ? "offen" : esc(j.vehName || "")}</em></div>`).join("") || '<p class="muted">Keine offenen Einsatzstellen.</p>'}</div>`;
   const byF = (n) => vs.filter((v) => dispFms(v) === n).length;
   $("#presForces").innerHTML = `<h3>Kräfte</h3>
-    <div class="pp-big"><b>${crew}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
+    <div class="pp-big"><b>${crew2}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
     <div class="pp-fms">${Object.keys(FMS).map((n) => `<div style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b><span>${FMS[n].name}</span><em>${byF(+n)}</em></div>`).join("")}</div>`;
   const wx = e.weather, cu = wx == null ? void 0 : wx.cur, hrs = ((wx == null ? void 0 : wx.hours) || []).filter((h) => h.t >= Date.now() - 30 * 6e4).slice(0, 8);
   $("#presSide").innerHTML = `<h3>Wetter</h3>${cu ? `<div class="pp-wx">${windArrow(86, cu.wdir)}<div><b>${dirName2(cu.wdir)} ${(_a3 = cu.wspd) != null ? _a3 : "–"} km/h</b><span>Böen ${(_b2 = cu.gust) != null ? _b2 : "–"} km/h${cu.temp != null ? " · " + String(cu.temp).replace(".", ",") + " °C" : ""}${cu.cond ? " · " + esc(cu.cond) : ""}</span><small>Stand ${hhmm4(wx.obs || wx.t)}</small></div></div>
@@ -18140,7 +19141,7 @@ function privacy() {
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
     <li><b>Adresssuche</b> (Nominatim/OpenStreetMap): die eingegebene Adresse bzw. die Objektadresse eines Feuerwehrplans.</li>
-    <li><b>Hydranten</b> (Overpass-API/OpenStreetMap, ersatzweise overpass.private.coffee): IP-Adresse und Kartenausschnitt (ca. 2 × 2 km) bzw. Einsatzort auf ca. 200 m gerundet.</li>
+    <li><b>Hydranten und Rettungstreffpunkte</b> (Overpass-API/OpenStreetMap, ersatzweise overpass.private.coffee): IP-Adresse und Kartenausschnitt (ca. 2 × 2 km) bzw. Einsatzort auf ca. 200 m gerundet.</li>
     <li><b>Navigation</b>: Erst beim Antippen von Apple Karten bzw. Google Maps erhält der jeweilige Anbieter das Ziel.</li>
     <li><b>Wetter</b> (Bright Sky/DWD, Open-Meteo): Position auf ca. 1 km gerundet.</li>
     <li><b>AFS-Lage</b>: Fahrzeuggeräte senden ihren Standort (Ende-zu-Ende-verschlüsselt, nur an die AFS, bei Bewegung über 50 m bzw. spätestens jede Minute), solange sie angemeldet sind – erkennbar am 📍-Symbol. Die Ortung endet beim Ausbuchen oder Lageende. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert; Kurzberichte und Fotos liegen danach nur bei der AFS.</li>
@@ -18215,7 +19216,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "101";
+var APP_VERSION = "116";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;

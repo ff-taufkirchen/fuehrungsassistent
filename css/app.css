@@ -587,6 +587,7 @@ body[data-mode=present] .leaflet-control-attribution { font-size: 8px; opacity: 
 .hyd-icon { background: none; border: 0; }
 .hyd-icon svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
 .hyd-dn { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 1px; background: #0057b8; color: #fff; font: 700 10px/13px Helvetica, Arial, sans-serif; padding: 0 3px; border-radius: 3px; white-space: nowrap; }
+.hyd-dn.rtp { background: #008a3e; }
 .kv { padding: 6px 0; border-bottom: 1px solid var(--line, #ddd); }
 
 /* Hinweis auf wartendes Update (nur im Einsatz sichtbar) */
@@ -931,6 +932,19 @@ body[data-mode=present] .br-panel { display: none; }
 .boot-fix small { color: #888; font-size: 12px; word-break: break-word; }
 /* Ältere Browser ohne Flex-„gap“ (js/boot.js setzt .no-flexgap): wenigstens Knöpfe nicht aneinanderkleben */
 .no-flexgap .btn + .btn, .no-flexgap .btn + button, .no-flexgap .home-actions > * + * { margin-left: 8px; }
+/* Gasschieberplan */
+.fwp.gas { color: #b45309; border-color: #b45309; width: auto; padding: 0 5px; }
+.gas-card { margin-top: 8px; }
+.gas-card .oc-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px 10px; }
+.gas-card input[type=range] { flex: 1; min-width: 90px; }
+.pv-calib { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #fff; color: #111; border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); max-width: calc(100vw - 32px); font-size: 14px; display: flex; gap: 10px; align-items: center; z-index: 5; }
+.pick-map { height: min(60vh, 520px); border-radius: 10px; margin-top: 8px; }
+/* Förderstrecken auf der Lagekarte */
+.fs-pin span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #c8102e; border: 3px solid #fff; color: #fff; font: 800 13px/1 sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.fs-pin span.w { background: #0b63ce; } .fs-pin span.bad { background: #ffd500; color: #111; border-color: #c8102e; } .fs-pin span.e { background: #fff; border: 7px solid #c8102e; }
+.sec-units { display: grid; gap: 8px; margin-top: 14px; } .sec-units .check { min-height: 44px; } .sec-units small { color: var(--muted, #5b6472); font-weight: 400; }
+.fs-pin span.ok { background: #1f9d55; } .fs-pin span.e.ok { background: #fff; border-color: #1f9d55; } .fs-pin span.wm { box-shadow: 0 0 0 4px #39b8ff, 0 1px 4px rgba(0,0,0,.45); }
+.fs-tab { width: 100%; border-collapse: collapse; margin: 6px 0 14px; } .fs-tab td, .fs-tab th { text-align: left; padding: 7px 6px 7px 0; border-bottom: 1px solid var(--line, #d8dce2); }
 
 /* Bereich einem Einsatzabschnitt zuordnen */
 .area-sec .hint { margin: 0 0 12px; }

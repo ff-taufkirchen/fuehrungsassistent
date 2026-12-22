@@ -5,7 +5,7 @@ name: Kompatibilitäts-Paket bauen
 on:
   push:
     branches: [main]
-    paths: ['js/**', 'doku/js/**', 'vendor/taktische-zeichen/**', 'vendor/qr/**', 'vendor/supabase/supabase.js', 'tools/**']
+    paths: ['js/**', 'doku/js/**', 'vendor/taktische-zeichen/**', 'vendor/qr/**', 'vendor/supabase/supabase.js', 'tools/**', 'foerderstrecke/js/team.js', 'foerderstrecke/js/norm.js', 'foerderstrecke/js/calc.js']
   workflow_dispatch:
 permissions:
   contents: write

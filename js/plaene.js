@@ -28,11 +28,16 @@ async function tx(mode, fn) {
   return new Promise((res, rej) => {
     const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
     t.oncomplete = () => res(req?.result);
-    t.onerror = t.onabort = () => rej(t.error);
+    t.onerror = t.onabort = () => rej(t.error || new Error('Speichern auf dem Gerät fehlgeschlagen (Speicher voll?)'));
   });
 }
 export async function loadPlans() {
-  try { cache = ((await tx('readonly', s => s.getAll())) || []).sort((a, b) => a.name.localeCompare(b.name, 'de')); }
+  try {
+    cache = ((await tx('readonly', s => s.getAll())) || []);
+    // ältere Einträge: Doppelpunkte/getrennte Umlaute aus dem PDF in der Anzeige bereinigen (gespeichert wird beim nächsten „Daten“ › Speichern)
+    for (const p of cache) { p.name = cleanText(p.name) || p.name; if (p.adresse) p.adresse = cleanText(p.adresse); }
+    cache.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
   catch { cache = []; }
   // Pläne einer Einheit, mit der dieses Gerät nicht (mehr) verbunden ist, sofort löschen
   const gone = cache.filter(p => p.cloud && p.unit !== unitId());
@@ -41,7 +46,13 @@ export async function loadPlans() {
   return cache;
 }
 export const plans = () => cache || [];
-async function savePlan(p) { await tx('readwrite', s => s.put(p)); docs.delete(p.id); await loadPlans(); }
+// iOS/Safari kann eine Datei (Blob), die aus IndexedDB gelesen wurde, nicht erneut speichern (Transaktion bricht ohne
+// Fehlertext ab). Deshalb vor jedem Speichern eine frische Kopie der Datei anlegen.
+async function putPlan(rec) {
+  if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || 'application/pdf' }) };
+  await tx('readwrite', s => s.put(rec));
+}
+async function savePlan(p) { await putPlan(p); docs.delete(p.id); await loadPlans(); }
 async function deletePlan(id) { await tx('readwrite', s => s.delete(id)); await loadPlans(); }
 async function dropLocal(id) { try { await tx('readwrite', s => s.delete(id)); } catch {} docs.delete(id); }
 loadPlans();
@@ -61,10 +72,14 @@ export const planSyncInfo = () => ({ on: cloudOn(), ...rights(), at: prefs.planS
 const path = id => `${unitId()}/${id}`;
 const metaOf = p => { const m = {}; for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k]; return m; };
 let syncing = null, syncErr = '', again = false;
+const planErr = {};   // letzter Upload-Fehler je Plan (wird am Plan angezeigt)
+const errText = err => !err ? 'Unbekannter Fehler (keine Meldung vom Gerät)' : typeof err === 'string' ? err
+  : String(err.message || '').trim() ? (err.name && err.name !== 'Error' && !String(err.message).includes(err.name) ? err.name + ': ' : '') + err.message
+  : err.name ? err.name : 'Unbekannter Fehler';
 
 export function syncPlans() {
   if (syncing) { again = true; return syncing; }
-  syncing = doSync().catch(err => { syncErr = err?.message || String(err); }).finally(() => {
+  syncing = doSync().catch(err => { syncErr = errText(err); }).finally(() => {
     syncing = null; changed();
     if (again) { again = false; syncPlans(); }
   });
@@ -80,7 +95,7 @@ async function doSync() {
   prefs.planRights = { unit, edit: !!r.edit, add: !!r.add, all: !!r.all }; savePrefs();
   if (r.edit || r.add) await pushPending(sb);
   const { data: rows, error } = await sb.from('lk_plans').select('id,u,deleted').eq('unit', unit);
-  if (error) { syncErr = error.message; return; }
+  if (error) { syncErr = errText(error); return; }
   const local = new Map(plans().map(p => [p.id, p])), seen = new Set();
   let n = 0;
   for (const row of rows) {
@@ -107,7 +122,7 @@ async function fetchPlan(sb, id, old) {
     if (e2 || !blob) throw new Error(`Plan „${meta.name}“ konnte nicht geladen werden`);
     file = new Blob([await E2E.openBytes(new Uint8Array(await blob.arrayBuffer()))], { type: meta.type || 'application/pdf' });
   }
-  await tx('readwrite', s => s.put({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u }));
+  await putPlan({ ...meta, id, file, cloud: true, unit: unitId(), u: data[0].u });
   docs.delete(id);
 }
 // Eigene neue/geänderte Pläne hochladen (auch nachträglich, wenn das Gerät beim Speichern offline war)
@@ -120,8 +135,14 @@ async function pushPending(sb) {
     prefs.planDel = (prefs.planDel || []).filter(x => x.id !== d.id); savePrefs();
   }
   const up = plans().filter(x => x.pending && x.pending !== 'hold');   // 'hold': Tablet hat die Objektdaten noch nicht bestätigt
-  for (const p of up) await upload(sb, p);
-  if (up.length) await loadPlans();   // Zwischenspeicher auf den hochgeladenen Stand bringen
+  // jeden Plan einzeln: ein fehlerhafter Plan hält die anderen nicht auf
+  const bad = [];
+  for (const p of up) {
+    try { await upload(sb, p); delete planErr[p.id]; }
+    catch (err) { planErr[p.id] = errText(err); bad.push(`„${p.name}“: ${planErr[p.id]}`); }
+  }
+  if (up.length) await loadPlans();
+  if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join('; ')}`);   // Zwischenspeicher auf den hochgeladenen Stand bringen
 }
 const who = () => prefs.unit?.accName || prefs.devName || '';
 async function upload(sb, p) {
@@ -139,7 +160,7 @@ async function upload(sb, p) {
   if (error && !(!ed && error.code === '23505')) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
-  await tx('readwrite', s => s.put(rec));
+  await putPlan(rec);
 }
 // Änderung merken und hochladen (offline: beim nächsten Abgleich)
 async function savePlanShared(p, what) {
@@ -156,7 +177,7 @@ async function deletePlanShared(p) {
 // Bisher nur auf diesem Gerät gespeicherte Pläne für die ganze Einheit hochladen
 async function uploadLocal() {
   const list = plans().filter(p => !p.cloud && !p.pending);
-  for (const p of list) { p.pending = 'all'; p.unit = unitId(); await tx('readwrite', s => s.put(p)); }
+  for (const p of list) { p.pending = 'all'; p.unit = unitId(); await putPlan(p); }
   await loadPlans();
   toast(`${list.length} Plan${list.length === 1 ? ' wird' : 'e werden'} hochgeladen…`, 3000);
   await syncPlans();
@@ -186,11 +207,11 @@ function shareSoon() { clearTimeout(shareT); shareT = setTimeout(share, 2000); }
 async function share() {
   const e = S.e, a = prefs.unitActive?.a;
   if (!e || !cloudOn() || !rights().all || !a || e.sync?.room !== a.room) return;
-  const p = objPlan(e); if (!p?.cloud) return;
-  const key = a.room + '|' + p.id; if (key === shareKey) return;
+  const ids = [objPlan(e), gasPlanFor(e)].filter(x => x?.cloud).map(x => x.id); if (!ids.length) return;
+  const key = a.room + '|' + ids.join(','); if (key === shareKey) return;
   shareKey = key;
   try {
-    const { error } = await (await api()).rpc('lk_plan_share_set', { p_unit: unitId(), p_ids: [p.id] });
+    const { error } = await (await api()).rpc('lk_plan_share_set', { p_unit: unitId(), p_ids: ids });
     if (error) shareKey = '';
   } catch { shareKey = ''; }
 }
@@ -212,7 +233,7 @@ function einsatzPos(e = S.e) {
 }
 export function nearPlans(e = S.e, r = NEAR_M) {
   const at = einsatzPos(e); if (!at) return [];
-  return plans().filter(p => p.ll && distM(at, p.ll) <= r).sort((a, b) => distM(at, a.ll) - distM(at, b.ll));
+  return plans().filter(p => p.ll && !isGas(p) && distM(at, p.ll) <= r).sort((a, b) => distM(at, a.ll) - distM(at, b.ll));
 }
 
 // ---------------------------------------------------------------- PDF
@@ -258,12 +279,31 @@ const PAGE_KINDS = [[/objektinformation|allgemeine gebäudedaten/i, 'Objektinfor
   [/übersichtsplan/i, 'Übersichtsplan'], [/geschossplan/i, 'Geschossplan'], [/wasserplan/i, 'Wasserplan'],
   [/umgebungsplan/i, 'Umgebungsplan'], [/sonderplan|detailplan/i, 'Sonderplan']];
 const FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+// Text aus PDFs säubern: Umlaute als getrenntes Trema („u¨“ oder „¨u“) zusammensetzen, Unicode vereinheitlichen,
+// führende Doppelpunkte (Spalte „:“ im Formular) entfernen
+const UML = { a: 'ä', o: 'ö', u: 'ü', A: 'Ä', O: 'Ö', U: 'Ü' };
+export const cleanText = s => String(s || '').normalize('NFC')
+  .replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v])
+  .replace(/\u00DF\s+(?=e\b|en\b)/g, 'ß').replace(/[\u00A0\s]+/g, ' ').replace(/^[\s:;,.\-–]+/, '').replace(/\s*,\s*:\s*/g, ', ').trim();
+// pdf.js liefert Wörter oft in Stücken („Stra“ + „ße“): direkt aneinanderstoßende Stücke einer Zeile zusammenfügen
+function mergeItems(raw) {
+  const its = raw.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], w: i.width || 0, h: Math.abs(i.transform[3]) || i.height || 10, s: i.str }))
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+  const out = [];
+  for (const i of its) {
+    const prev = out[out.length - 1];
+    if (prev && Math.abs(prev.y - i.y) <= 1.5 && i.x >= prev.x && i.x - (prev.x + prev.w) < Math.max(0.8, prev.h * 0.12)) {
+      prev.s += i.s; prev.w = i.x + i.w - prev.x;
+    } else out.push({ ...i });
+  }
+  return out.map(i => ({ x: i.x, y: i.y, s: cleanText(i.s.replace(/\s+/g, ' ')) || i.s.trim() })).filter(i => i.s);
+}
 async function extractMeta(p) {
   const out = { titles: [], fields: {} };
   if (p.kind !== 'pdf') return out;
   const doc = await openDoc(p);
   for (let n = 1; n <= doc.numPages; n++) {
-    const items = (await (await doc.getPage(n)).getTextContent()).items.filter(i => i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], s: i.str.trim() }));
+    const items = mergeItems((await (await doc.getPage(n)).getTextContent()).items);
     const text = items.map(i => i.s).join(' ');
     let title = (PAGE_KINDS.find(([rx]) => rx.test(text)) || [null, 'Seite ' + n])[1];
     if (title === 'Geschossplan') { const f = text.match(FLOOR_RX); if (f) title = 'Geschossplan ' + f[1]; }
@@ -272,7 +312,9 @@ async function extractMeta(p) {
     const val = rx => {
       const l = items.find(i => rx.test(i.s)); if (!l) return '';
       const row = items.filter(i => i !== l && Math.abs(i.y - l.y) <= 3 && i.x > l.x + 30).sort((a, b) => a.x - b.x);
-      return row.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+      // Wert steht im selben Textstück hinter einem Doppelpunkt („Straße: Hauptstraße 5“)
+      const inl = l.s.includes(':') ? l.s.slice(l.s.indexOf(':') + 1) : '';
+      return cleanText([inl, ...row.map(i => i.s)].join(' '));
     };
     const f = out.fields;
     f.nr ||= val(/^Gebäude-?Nr/i); f.name ||= val(/^Bezeichnung/i); f.str ||= val(/^Straße/i); f.ort ||= val(/^Postleitzahl/i);
@@ -359,7 +401,7 @@ export function planLibDlg() {
         ${ed ? '' : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ''}
       <div class="plan-list">${list.map(p => {
         const d = at && p.ll ? distM(at, p.ll) : null;
-        const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>Daten prüfen, dann hochladen</em>' : p.pending ? ' · <em>wartet auf Upload</em>' : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
+        const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>Daten prüfen, dann hochladen</em>' : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ''}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
         return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ''}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
@@ -392,7 +434,9 @@ function editPlan(id, after) {
   const i = p.info || {};
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `${hold ? '<div class="hint">Bitte die Objektdaten prüfen. Nach dem Hochladen können sie nur noch Führungskräfte und Admins ändern.</div>' : ''}
-    <label>Objekt<input class="input" name="name" value="${esc(p.name)}"></label>
+    <label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? 'selected' : ''}>Gasschieberplan (ganzer Ort)</option></select></label>
+    <label data-gas ${isGas(p) ? '' : 'hidden'}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc(p.trig ?? 'Gas')}" placeholder="z. B. Gas, #T1234#"></label>
+    <label>${isGas(p) ? 'Bezeichnung' : 'Objekt'}<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || '')}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : 'Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte.'}</div>
     ${S.e?.map?.center ? '<button type="button" class="btn small" data-a="here">Position = aktuelle Kartenmitte</button>' : ''}
@@ -405,6 +449,7 @@ function editPlan(id, after) {
     <label>Hinweise (Gefahren, Besonderheiten)<textarea class="input" name="notiz" rows="2">${esc(i.notiz || '')}</textarea></label>`;
   let ll = p.ll || null;
   const pos = body.querySelector('[data-pos]');
+  body.querySelector('[name=typ]').addEventListener('change', ev => { body.querySelector('[data-gas]').hidden = ev.target.value !== 'gas'; });
   body.addEventListener('click', async ev => {
     const a = ev.target.closest('[data-a]')?.dataset.a;
     if (a === 'here') { ll = S.e.map.center.map(v => +v.toFixed(6)); pos.textContent = `Position: ${ll[0].toFixed(5)}, ${ll[1].toFixed(5)} (Kartenmitte)`; }
@@ -423,7 +468,8 @@ function editPlan(id, after) {
     { label: hold ? 'Verwerfen' : 'Löschen', cls: 'danger', onClick: async () => { if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, 'Löschen', true)) { await deletePlanShared(p); after?.(); } } },
     { label: hold ? 'Speichern und hochladen' : 'Speichern', cls: 'primary', onClick: async () => {
       const d = new FormData(body);
-      Object.assign(p, { name: d.get('name').trim() || p.name, adresse: d.get('adresse').trim(), ll,
+      Object.assign(p, { typ: d.get('typ') === 'gas' ? 'gas' : 'fwp', trig: String(d.get('trig') || '').trim() || 'Gas',
+        name: cleanText(d.get('name')) || p.name, adresse: cleanText(d.get('adresse')), ll,
         info: { bma: d.get('bma').trim(), fsd: d.get('fsd').trim(), zufahrt: d.get('zufahrt').trim(), kontakt: d.get('kontakt').trim(), notiz: d.get('notiz').trim() } });
       if (p.cloud || p.pending) await savePlanShared(p, 'meta'); else await savePlan(p);
       after?.();
@@ -463,7 +509,7 @@ async function importBundle(f) {
 }
 
 // ---------------------------------------------------------------- Betrachter
-export async function openViewer(id, pageNo = 1) {
+export async function openViewer(id, pageNo = 1, opt = {}) {
   const p = plans().find(x => x.id === id); if (!p) return toast('Plan nicht gefunden');
   $('#planViewer')?.remove();
   const v = document.createElement('div'); v.id = 'planViewer'; v.className = 'plan-viewer';
@@ -472,7 +518,9 @@ export async function openViewer(id, pageNo = 1) {
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
-      ${S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ''}</header>
+      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
+        : S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ''}</header>
+    ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? 'Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan.' : 'Noch nicht eingemessen (Führungskraft/Admin).'}</span></div>` : ''}
     ${p.titles?.length > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join('')}</div>` : ''}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
@@ -480,6 +528,10 @@ export async function openViewer(id, pageNo = 1) {
   const stage = v.querySelector('.pv-stage'), cv = v.querySelector('canvas'), busy = v.querySelector('.pv-busy');
   let page = pageNo, T = { s: 1, x: 0, y: 0 }, base = null, fitS = 1;
   const apply = () => { cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`; };
+  const focusAt = (x, y, k) => {   // x/y in CSS-Pixeln des Canvas
+    const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k);
+    T = { s, x: r.width / 2 - x * s, y: r.height / 2 - y * s }; apply();
+  };
   const fit = () => {
     const r = stage.getBoundingClientRect(), w = cv.width / 2, h = cv.height / 2;   // Canvas mit doppelter Auflösung
     fitS = Math.min(r.width / w, r.height / h);
@@ -490,9 +542,21 @@ export async function openViewer(id, pageNo = 1) {
     v.querySelectorAll('.pv-tabs [data-pg]').forEach(b => b.classList.toggle('on', +b.dataset.pg === page));
     busy.hidden = false;
     try {
-      const c = await renderPage(p, page, 3000);
+      const c = await renderPage(p, page, isGas(p) ? GAS_PX : 3000);
       cv.width = c.width; cv.height = c.height; cv.style.width = c.width / 2 + 'px'; cv.style.height = c.height / 2 + 'px';
-      cv.getContext('2d').drawImage(c, 0, 0); fit();
+      const ctx = cv.getContext('2d'); ctx.drawImage(c, 0, 0); fit();
+      // Gasschieberplan: Einsatzort markieren und heranzoomen
+      const ll = opt.focus || (isGas(p) ? focusPos() : null), g = p.geo && page === p.geo.page && ll ? geoOf(p) : null;
+      if (g) {
+        const [u, vv] = g.toPage(ll);
+        if (u > -0.05 && u < 1.05 && vv > -0.05 && vv < 1.05) {
+          const X = u * cv.width, Y = vv * cv.height, r = Math.max(14, cv.width / 120);
+          ctx.lineWidth = r / 3; ctx.strokeStyle = '#d00'; ctx.fillStyle = 'rgba(220,0,0,.18)';
+          ctx.beginPath(); ctx.arc(X, Y, r * 2.2, 0, 7); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(X - r * 3.5, Y); ctx.lineTo(X + r * 3.5, Y); ctx.moveTo(X, Y - r * 3.5); ctx.lineTo(X, Y + r * 3.5); ctx.stroke();
+          focusAt(X / 2, Y / 2, 5);
+        } else if (opt.focus) toast('Der Einsatzort liegt außerhalb dieses Plans', 3500);
+      }
     } catch (err) { toast('Seite konnte nicht angezeigt werden', 3500); }
     busy.hidden = true;
   };
@@ -505,12 +569,48 @@ export async function openViewer(id, pageNo = 1) {
     },
     onWheel: (p0, e) => { const k = Math.exp(-e.deltaY / 300), s = Math.max(fitS * 0.5, Math.min(fitS * 12, T.s * k)), kk = s / T.s; T = { s, x: p0[0] - (p0[0] - T.x) * kk, y: p0[1] - (p0[1] - T.y) * kk }; apply(); },
   });
-  let lastTap = 0;
-  stage.addEventListener('pointerup', () => { const n = Date.now(); if (n - lastTap < 320) fit(); lastTap = n; });
+  let lastTap = 0, pickCb = null, down = null;
+  stage.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  stage.addEventListener('pointerup', e => {
+    // Einmessen: einfacher Tipp wählt den Punkt im Plan
+    if (pickCb && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) {
+      const r = stage.getBoundingClientRect(), u = (e.clientX - r.left - T.x) / T.s / (cv.width / 2), vv = (e.clientY - r.top - T.y) / T.s / (cv.height / 2);
+      if (u >= 0 && u <= 1 && vv >= 0 && vv <= 1) { const cb = pickCb; pickCb = null; cb([+u.toFixed(5), +vv.toFixed(5)]); }
+      return;
+    }
+    const n = Date.now(); if (n - lastTap < 320) fit(); lastTap = n;
+  });
+  // Einmessen: dreimal Punkt im Plan antippen, dann denselben Punkt auf der Karte
+  const pickPlan = () => new Promise(res => { pickCb = res; });
+  const mark = (u, vv, n) => { const ctx = cv.getContext('2d'), X = u * cv.width, Y = vv * cv.height, r = Math.max(12, cv.width / 150);
+    ctx.fillStyle = '#1565c0'; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = `bold ${r * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(n, X, Y); };
+  async function calibrate() {
+    const bar = document.createElement('div'); bar.className = 'pv-calib'; v.append(bar);
+    const pts = [];
+    try {
+      for (let n = 1; n <= 3; n++) {
+        bar.innerHTML = `<b>Punkt ${n} von 3:</b> im Plan einen markanten Punkt antippen (z. B. Kreuzung, Gebäudeecke) – vorher zoomen. <button class="btn small" data-c="x">Abbrechen</button>`;
+        const uv = await Promise.race([pickPlan(), new Promise((_, rej) => bar.querySelector('[data-c=x]').onclick = () => rej(new Error('abgebrochen')))]);
+        mark(uv[0], uv[1], n);
+        bar.innerHTML = `<b>Punkt ${n} von 3:</b> jetzt denselben Punkt auf der Karte antippen.`;
+        const ll = await pickMap(n, pts.map(x => x.ll));
+        if (!ll) throw new Error('abgebrochen');
+        pts.push({ uv, ll });
+      }
+      const g = solveGeo({ page, pts });
+      if (!g) throw new Error('Die drei Punkte liegen auf einer Linie – bitte weiter auseinanderliegende Punkte wählen');
+      p.geo = { page, pts };
+      await savePlanShared(p, 'meta');
+      toast('Plan eingemessen – bei Gas-Einsätzen zeigt die App jetzt den Einsatzort im Plan', 4500);
+      bar.remove(); v.remove(); openViewer(p.id, page);
+    } catch (err) { bar.remove(); pickCb = null; if (err.message !== 'abgebrochen') toast(err.message, 5000); show(); }
+  }
   v.addEventListener('click', async e => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     const pg = e.target.closest('.pv-tabs [data-pg]')?.dataset.pg; if (pg) { page = +pg; show(); return; }
     if (a === 'close') v.remove();
+    if (a === 'geo') calibrate();
+    if (a === 'focus') { opt.focus = focusPos(); if (p.geo && page !== p.geo.page) page = p.geo.page; show(); }
     if (a === 'prev' && page > 1) { page--; show(); }
     if (a === 'next' && page < p.pages) { page++; show(); }
     if (a === 'floor') {
@@ -533,20 +633,124 @@ export async function openViewer(id, pageNo = 1) {
   show();
 }
 
+// ---------------------------------------------------------------- Gasschieberplan
+// Ein Plan für den ganzen Ortsbereich (Art 'gas'). Er wird einmal mit drei Passpunkten eingemessen (p.geo) und öffnet sich
+// bei Einsätzen, deren Stichwort/ABEK-Text eines der Auslöse-Wörter (p.trig, Standard „Gas“) enthält, direkt am Einsatzort.
+export const isGas = p => p?.typ === 'gas';
+const GAS_PX = 4600;   // längste Seite beim Anzeigen (iOS erlaubt höchstens ca. 16 Mio. Pixel je Canvas)
+const focusPos = (e = S.e) => e?.ziel || einsatzPos(e);
+const alarmText = e => [e?.title, e?.stichwort, e?.alarm?.stichwort, e?.alarm?.schlagwort].filter(Boolean).join(' ').toLowerCase();
+export const gasTriggers = p => String(p?.trig ?? 'Gas').split(/[,;\n]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+export function gasPlanFor(e = S.e) {
+  const t = e ? alarmText(e) : ''; if (!t) return null;
+  return plans().find(p => isGas(p) && gasTriggers(p).some(k => t.includes(k))) || null;
+}
+// Passpunkte → affine Abbildung zwischen Karte (lokale Meter) und Planseite (0…1); ab 3 Punkten, mehr = Ausgleich
+const M_LAT = 110540, mLng = lat => Math.cos(lat * Math.PI / 180) * 111320;
+function solveGeo(geo) {
+  const pts = geo?.pts || []; if (pts.length < 3) return null;
+  const o = pts[0].ll, k = mLng(o[0]);
+  const xy = ll => [(ll[1] - o[1]) * k, (ll[0] - o[0]) * M_LAT];
+  const P = pts.map(q => xy(q.ll));
+  // Normalgleichungen (3×3) für u = a·x + b·y + c und v = d·x + e·y + f
+  const N = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bu = [0, 0, 0], bv = [0, 0, 0];
+  P.forEach(([x, y], i) => { const r = [x, y, 1]; for (let m = 0; m < 3; m++) { for (let n = 0; n < 3; n++) N[m][n] += r[m] * r[n]; bu[m] += r[m] * pts[i].uv[0]; bv[m] += r[m] * pts[i].uv[1]; } });
+  const det = M => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+  const D = det(N); if (Math.abs(D) < 1e-6 * Math.max(1, Math.abs(N[0][0] * N[1][1]))) return null;
+  const solve = b => [0, 1, 2].map(c => det(N.map((row, i) => row.map((v, j) => j === c ? b[i] : v))) / D);
+  const [a, b, c] = solve(bu), [d, e, f] = solve(bv), dd = a * e - b * d;
+  if (!isFinite(dd) || Math.abs(dd) < 1e-15) return null;
+  return {
+    toPage: ll => { const [x, y] = xy(ll); return [a * x + b * y + c, d * x + e * y + f]; },
+    toXY: (u, v) => [(e * (u - c) - b * (v - f)) / dd, (-d * (u - c) + a * (v - f)) / dd],
+    toLL: ([x, y]) => [o[0] + y / M_LAT, o[1] + x / k],
+    m: { a, b, c, d, e, f, dd },
+  };
+}
+const geoCache = new Map();
+function geoOf(p) { const key = p.id + JSON.stringify(p.geo); if (!geoCache.has(key)) geoCache.set(key, solveGeo(p.geo)); return geoCache.get(key); }
+// Plan als nordausgerichtetes, transparentes Bild für die Lagekarte (Leaflet imageOverlay)
+const ovCache = new Map();
+export async function gasOverlay(p) {
+  const key = p.id + ':' + (p.fv || p.u) + ':' + JSON.stringify(p.geo);
+  if (ovCache.has(key)) return ovCache.get(key);
+  const g = geoOf(p); if (!g) return null;
+  const pg = await renderPage(p, p.geo.page, 4096), W = pg.width, H = pg.height;
+  const C = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => g.toXY(u, v));
+  const xmin = Math.min(...C.map(q => q[0])), xmax = Math.max(...C.map(q => q[0])), ymin = Math.min(...C.map(q => q[1])), ymax = Math.max(...C.map(q => q[1]));
+  const sc = 4096 / Math.max(xmax - xmin, ymax - ymin), out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round((xmax - xmin) * sc)); out.height = Math.max(1, Math.round((ymax - ymin) * sc));
+  const { a, b, c, d, e, f, dd } = g.m, i11 = e / dd, i12 = -b / dd, i21 = -d / dd, i22 = a / dd;
+  const ctx = out.getContext('2d');
+  // Planpixel → (u,v) → Meter → Bildpixel (Norden oben)
+  ctx.setTransform(sc * i11 / W, -sc * i21 / W, sc * i12 / H, -sc * i22 / H, sc * (-i11 * c - i12 * f - xmin), sc * (ymax + i21 * c + i22 * f));
+  ctx.drawImage(pg, 0, 0);
+  const blob = await new Promise(r => out.toBlob(r, 'image/png'));
+  const res = { url: URL.createObjectURL(blob), bounds: [g.toLL([xmin, ymin]), g.toLL([xmax, ymax])] };
+  ovCache.set(key, res);
+  return res;
+}
+// Karte zum Antippen des Passpunkts
+async function pickMap(n, prev) {
+  const { BASES } = await import('./mapmode.js');
+  return new Promise(res => {
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="hint">Punkt ${n}: denselben Punkt wie im Plan auf der Karte antippen (Zoomen mit zwei Fingern), dann „Übernehmen“.</div><div class="pick-map"></div>`;
+    let ll = null, mk = null, done = false;
+    const sh = sheet({ title: `Passpunkt ${n} auf der Karte`, body, wide: true, buttons: [
+      { label: 'Abbrechen', onClick: () => { done = true; res(null); } },
+      { label: 'Übernehmen', cls: 'primary', onClick: () => { if (!ll) { toast('Bitte zuerst auf der Karte tippen'); return false; } done = true; res(ll); } },
+    ] });
+    sh.onClose = () => { if (!done) res(null); };
+    const el = body.querySelector('.pick-map');
+    const start = prev[prev.length - 1] || focusPos() || prefs.homeWx?.ll || [48.3437, 12.1288];
+    const m = L.map(el, { zoomControl: true, attributionControl: false }).setView(start, prev.length ? 17 : 16);
+    for (const d of BASES.hybrid.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21 }).addTo(m);
+    prev.forEach((q, i) => L.circleMarker(q, { radius: 7, color: '#1565c0', fillOpacity: .8 }).bindTooltip(String(i + 1), { permanent: true }).addTo(m));
+    m.on('click', ev => { ll = [+ev.latlng.lat.toFixed(7), +ev.latlng.lng.toFixed(7)]; if (mk) mk.setLatLng(ll); else mk = L.marker(ll).addTo(m); });
+    setTimeout(() => m.invalidateSize(), 250);
+  });
+}
+// Einmal je Einsatz und Gerät automatisch öffnen, wenn das Stichwort passt
+let lastAuto = '';
+function autoGas() {
+  const e = S.e; if (!e || S.view || e.closed) return;
+  const p = gasPlanFor(e); if (!p) return;
+  const k = e.id + ':' + p.id; if (k === lastAuto || (prefs.gasShown || []).includes(k)) return;
+  lastAuto = k; prefs.gasShown = [...(prefs.gasShown || []).slice(-40), k]; savePrefs();
+  if (!$('#planViewer')) openViewer(p.id, p.geo?.page || 1, { focus: focusPos(e) });
+}
+setInterval(autoGas, 3000);
+// Kartenebene ein/aus (Lagekarte zeichnet sie, siehe mapmode.js 'lk:gaslayer')
+let gasOn = false;
+export const gasLayerState = () => ({ on: gasOn, op: prefs.gasOp ?? 0.7 });
+function setGasLayer(on, op) {
+  gasOn = on; if (op != null) { prefs.gasOp = op; savePrefs(); }
+  window.dispatchEvent(new CustomEvent('lk:gaslayer', { detail: { on: gasOn, op: prefs.gasOp ?? 0.7, plan: gasPlanFor()?.id || null } }));
+}
+function gasCardHTML(e = S.e) {
+  const p = gasPlanFor(e); if (!p) return '';
+  const st = gasLayerState();
+  return `<div class="obj-card gas-card"><div class="oc-head"><span class="fwp gas">GAS</span><b>${esc(p.name)}</b></div>
+    <div class="oc-foot"><button class="btn small" data-a="gasopen">Plan öffnen</button>${p.geo ? `<button class="btn small ${st.on ? 'primary' : ''}" data-a="gaslayer">${st.on ? 'Ebene aus' : 'Auf Karte'}</button>
+      ${st.on ? `<input type="range" min="0.2" max="1" step="0.1" value="${st.op}" data-a="gasop" aria-label="Deckkraft">` : ''}` : '<small>noch nicht eingemessen</small>'}</div></div>`;
+}
+
 // ---------------------------------------------------------------- Hinweise für Karte und Startmenü
 // Objektinfo-Karte auf der Lagekarte: verknüpfter Plan (e.objPlan) oder nächster Plan im Umkreis
 export function objPlan(e = S.e) {
   return (e?.objPlan && plans().find(p => p.id === e.objPlan)) || addrPlan(e) || nearPlans(e)[0] || null;
 }
 // Zuordnung über die Adresse aus Fax/FE2: Straße + Hausnummer gleich (Schreibweisen wie „Str.“/„Straße“ egal)
-const normStr = s => String(s || '').toLowerCase().replace(/ß/g, 'ss').replace(/strasse\b|str\.?(?=\s|\d|$)/g, 'str').replace(/[^a-z0-9äöü]+/g, '');
+const normStr = s => String(s || '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/strasse\b|str\.?(?=\s|\d|$)/g, 'str').replace(/[^a-z0-9äöü]+/g, '');
 const streetKey = a => { const m = String(a || '').split(',')[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i); return m ? normStr(m[1]) + '|' + normStr(m[2]) : ''; };
 export function addrPlan(e = S.e) {
   const keys = [e?.alarm?.strasse, e?.ort].map(streetKey).filter(Boolean); if (!keys.length) return null;
-  return plans().find(p => keys.includes(streetKey(p.adresse))) || null;
+  return plans().find(p => !isGas(p) && keys.includes(streetKey(p.adresse))) || null;
 }
 const hiddenCards = new Set();
-export function objCardHTML(e = S.e) {
+export function objCardHTML(e = S.e) { return objCardInner(e) + gasCardHTML(e); }
+function objCardInner(e) {
   const p = objPlan(e); if (!p) return '';
   const key = e.id + ':' + p.id;
   if (hiddenCards.has(key)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
@@ -563,7 +767,11 @@ export function objCardHTML(e = S.e) {
 export function bindObjCard(box) {
   const place = () => { const c = prefs.objCard; if (c) { box.style.left = c.x + 'px'; box.style.top = c.y + 'px'; box.classList.add('placed'); } };
   place();
+  box.addEventListener('input', e => { if (e.target.dataset.a === 'gasop') setGasLayer(true, +e.target.value); });
   box.addEventListener('click', e => {
+    const a0 = e.target.closest('[data-a]')?.dataset.a;
+    if (a0 === 'gasopen') { const g = gasPlanFor(); if (g) openViewer(g.id, g.geo?.page || 1, { focus: focusPos() }); return; }
+    if (a0 === 'gaslayer') { setGasLayer(!gasOn); box.innerHTML = objCardHTML(); return; }
     const a = e.target.closest('[data-a]')?.dataset.a, p = objPlan(); if (!a || !p) return;
     if (a === 'open') openViewer(p.id, p.overview || 1);
     if (a === 'hide') hiddenCards.add(S.e.id + ':' + p.id);

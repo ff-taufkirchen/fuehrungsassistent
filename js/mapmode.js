@@ -1,12 +1,13 @@
 /* global L */
 import { drawAfs } from './afs.js';
+import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { recordDlg } from './record.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
 import { windBadge } from './wetter.js';
-import { plans, objCardHTML, bindObjCard, openViewer } from './plaene.js';
+import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOverlay, gasLayerState } from './plaene.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
@@ -51,7 +52,7 @@ const KIND_NAME = { arrow: 'Pfeil', line: 'Linie', barrier: 'Absperrung', area: 
 const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
-let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, imgLayer = null;
+let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer = null;
 let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
 let stroke = null;
 
@@ -90,6 +91,7 @@ export function openMap() {
   else { map.setView([51.16, 10.45], 6, { animate: false }); defaultView = true; }
   setBase(m.base || 'hybrid');
   if (imgLayer) { map.removeLayer(imgLayer); imgLayer = null; }
+  drawGas();
   setTool('select');
   setTimeout(() => map.invalidateSize(), 50);
   render();
@@ -123,10 +125,13 @@ function init() {
   planLayer = L.layerGroup().addTo(map);
   map.createPane('hyd').style.zIndex = 380;   // unter den eigenen Zeichen (markerPane 600)
   hydLayer = L.layerGroup().addTo(map);
+  foerderLayer = L.layerGroup().addTo(map);
+  initFoerder(() => { if (inited && !S.view) drawFoerder(L, foerderLayer); });
   afsLayer = L.layerGroup().addTo(map);
   window.addEventListener('lk:afs', () => { if (inited) drawAfs(L, afsLayer); });
   map.on('moveend', hydSoon);
   window.addEventListener('lk:plans', () => { if (S.e) render(); });
+  window.addEventListener('lk:gaslayer', () => drawGas());
   bindObjCard($('#planHint'));
   bindBRPanel();
   $('#placeBox').addEventListener('click', () => { if (unplacedForces().length) openMapPalette('kr'); });
@@ -606,9 +611,10 @@ export function render() {
   const order = { area: 0, free: 1, line: 1, barrier: 1, arrow: 2, text: 3, symbol: 4 };
   const objs = OBJ().slice().sort((a, b) => order[a.kind] - order[b.kind]);
   for (const o of objs) drawObj(eff(o));
+  if (S.view) foerderLayer.clearLayers(); else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
   planLayer.clearLayers();
-  for (const p of plans()) if (p.ll) {
+  for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 })
       .on('click', () => openViewer(p.id)).addTo(planLayer);
   }
@@ -620,6 +626,22 @@ export function render() {
   renderBRPanel();
   renderLog();
   ensurePlace();
+}
+
+// ---------------------------------------------------------------- Gasschieberplan als Kartenebene (unter den Zeichen)
+let gasLayer = null, gasKey = '';
+async function drawGas() {
+  if (!inited) return;
+  const st = gasLayerState(), p = st.on && S.e ? gasPlanFor(S.e) : null;
+  if (!p?.geo) { if (gasLayer) { map.removeLayer(gasLayer); gasLayer = null; gasKey = ''; } return; }
+  const key = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
+  if (gasLayer && gasKey === key) { gasLayer.setOpacity(st.op); return; }
+  toast('Gasschieberplan wird auf die Karte gelegt…');
+  try {
+    const ov = await gasOverlay(p); if (!ov) return;
+    if (gasLayer) map.removeLayer(gasLayer);
+    gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: 'bgimg', opacity: st.op, interactive: false }).addTo(map); gasKey = key;
+  } catch (err) { toast('Plan konnte nicht auf die Karte gelegt werden: ' + (err?.message || err), 5000); }
 }
 
 // ---------------------------------------------------------------- Seitenleiste Bereitstellungsraum
@@ -979,8 +1001,9 @@ function layerDlg() {
       : `<button class="btn primary" data-img="load">Bild laden…</button>`)
     + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? 'checked' : ''}> Beschriftungen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? 'checked' : ''}> Uhrzeiten an Zeichen anzeigen</label>`
-    + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten aus OpenStreetMap anzeigen</label>`
-    + `<div class="hint">Hydranten erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`;
+    + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>`
+    + `<div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>`
+    + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? 'checked' : ''}> Förderstrecken anzeigen</label>` : '');
   const sh = sheet({ title: 'Kartenansicht', body });
   sh.body.addEventListener('click', e => {
     const k = e.target.closest('[data-k]')?.dataset.k;
@@ -994,6 +1017,7 @@ function layerDlg() {
   sh.body.addEventListener('change', e => {
     if (e.target.name === 'labels') prefs.showLabels = e.target.checked;
     if (e.target.name === 'times') prefs.showTimes = e.target.checked;
+    if (e.target.name === 'foerder') prefs.foerder = e.target.checked;
     if (e.target.name === 'hydrants') { prefs.hydrants = e.target.checked; savePrefs(); drawHyd(); return; }
     if (e.target.name === 'opacity') { commit(ev => { ev.map.image.opacity = +e.target.value; }); return; }
     savePrefs(); render();
@@ -1006,6 +1030,7 @@ const HYD_MINZ = 15;
 const HYD_SYM = { uh: 'UH', ueh: 'ÜH', wh: 'WH', rohr: 'SR', h: 'H', saug: 'S', tank: 'LB', teich: 'LT' };
 // kompaktes eigenes Zeichen: Hydranten rund, Wandhydrant und offene Entnahmestellen eckig (an DIN 14034 angelehnt)
 export function hydIcon(kind, sz) {
+  if (kind === 'rtp') return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}"><rect x="4" y="4" width="56" height="56" rx="8" fill="#008a3e" stroke="#fff" stroke-width="5"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#fff"/></svg>`;
   const lab = HYD_SYM[kind] || 'H', round = !['wh', 'saug', 'tank', 'teich'].includes(kind), fs = lab.length > 1 ? 25 : 32;
   const shape = round ? '<circle cx="32" cy="32" r="28" fill="#0057b8" stroke="#fff" stroke-width="5"/>'
     : `<rect x="5" y="5" width="54" height="54" rx="${kind === 'wh' ? 4 : 14}" fill="${kind === 'wh' ? '#0057b8' : '#2a9fd8'}" stroke="#fff" stroke-width="5"/>`;
@@ -1036,11 +1061,11 @@ async function drawHyd(fetchMissing = true) {
     L.marker([lat, lon], {
       pane: 'hyd', keyboard: false,
       icon: L.divIcon({ className: 'hyd-icon', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2],
-        html: `${hydIcon(kind, sz)}${dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
+        html: `${hydIcon(kind, sz)}${kind === 'rtp' ? (ref ? `<span class="hyd-dn rtp">${esc(ref)}</span>` : '') : dnTxt && z >= 17 ? `<span class="hyd-dn">${esc(dnTxt)}</span>` : ''}` }),
     }).on('click', () => sheet({ title: HYD.KIND_NAME[kind] || 'Hydrant', body: `<div class="list">
         ${dn ? `<div class="kv"><b>Nennweite</b> DN ${esc(dnTxt)}</div>` : ''}${ref ? `<div class="kv"><b>Nummer</b> ${esc(ref)}</div>` : ''}
         ${info ? `<div class="kv">${esc(info)}</div>` : ''}<div class="kv"><b>Lage</b> ${lat.toFixed(5)}, ${lon.toFixed(5)}</div></div>
-        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` }))
+        <div class="hint">Daten: © OpenStreetMap-Mitwirkende, ohne Gewähr. Vor Ort prüfen – fehlende oder falsche Hydranten und Rettungstreffpunkte können auf openstreetmap.org ergänzt werden (Objekt-Nr. ${id}).</div>` }))
       .addTo(hydLayer);
   }
   if (fetchMissing && await HYD.ensure(b)) drawHyd(false);

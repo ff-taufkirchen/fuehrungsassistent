@@ -4,6 +4,7 @@ import { S, commit, hooks } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
+import { waterSec, isWater, waterBox, dropFromRoutes, WATER } from './foerder.js';
 
 export const STATUS = {
   anfahrt: { name: 'Anfahrt', color: '#8a8f98' },
@@ -401,6 +402,7 @@ const secNameOf = (e, id) => id === 'el' ? 'Einsatzleitung' : ((e.sections || []
 export function secFromArea(e, f, ll, log = true) {
   const sec = areaSecAt(e, ll);
   if (!sec || sec === f.sec || !(unassigned(e, f) || isLeader(f))) return false;
+  if (f.sec && f.sec === waterSec(e)?.id) dropFromRoutes(f);   // betreibt keine Pumpe der Förderstrecke mehr
   f.sec = sec;
   if (log) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
   return true;
@@ -416,9 +418,7 @@ export function othersInArea(e, oid) {
 }
 // Einheit nach Rückfrage in einen anderen Abschnitt verschieben (innerhalb von commit)
 export function moveToSection(e, f, sec) {
-  if (!f || f.sec === sec) return;
-  const from = f.sec; f.sec = sec;
-  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)}: ${secNameOf(e, from)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
+  if (f) setSec(e, f, sec);   // inkl. Förderstrecke verlassen und Eintrag im Einsatzverlauf
 }
 // Bereich einem Abschnitt zuordnen oder Zuordnung lösen (innerhalb von commit). Liefert die Zahl der mitgenommenen Einheiten.
 export function setAreaSection(e, oid, sec) {
@@ -589,16 +589,21 @@ function assign(key, target) {
   const sec = t === 'pool' ? null : t === 'el' ? 'el' : tid;
   if (k === 'map') { if (!sec) return; id = importOne(id); k = 'force'; }
   commit(e => {
-    const f = (e.forces || []).find(x => x.id === id); if (!f || (f.sec || null) === sec) return;
-    const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
-    if (f.at) detachLeader(e, f);
-    const prev = f.sec;
-    f.sec = sec;
-    if (isLeader(f)) setSectionLead(e, f, prev, sec);
-    if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
-    else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
-    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
+    const f = (e.forces || []).find(x => x.id === id); if (f) setSec(e, f, sec);
   });
+}
+// Einheit einem Abschnitt zuordnen (sec = null: zurück zu „Alarmierte Mittel“)
+function setSec(e, f, sec) {
+  if ((f.sec || null) === sec) return;
+  const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
+  if (f.at) detachLeader(e, f);
+  const prev = f.sec;
+  if (prev && prev === waterSec(e)?.id) dropFromRoutes(f);   // betreibt auch keine Pumpe mehr
+  f.sec = sec;
+  if (isLeader(f)) setSectionLead(e, f, prev, sec);
+  if (toBR) { f.status = 'bereit'; if (!f.ankunft) f.ankunft = Date.now(); if (f.obj) { e.map.objects = e.map.objects.filter(o => o.id !== f.obj); delete f.obj; delete f._sync; } }
+  else if (fromBR && f.status === 'bereit') f.status = 'einsatz';
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? (sec === 'el' ? 'Einsatzleitung (direkt)' : (e.sections.find(s => s.id === sec)?.name || 'Abschnitt')) : 'Alarmierte Mittel (nicht zugeordnet)'}` });
 }
 
 // Funkskizze: Führungskraft auf einen Abschnitt (bzw. die Einsatzleitung) gezogen → leitet ihn.
@@ -706,18 +711,25 @@ function editEL() {
   } }] });
 }
 
-export function editSection(id, after) {
+export function editSection(id, after, name = '') {
   const e = E(), eas = (e.sections || []).filter(x => !x.br);   // Bereitstellungsräume zählen nicht mit: erster Abschnitt = EA 1
   let nr = eas.length + 1; while (eas.some(x => x.name === `EA ${nr}`)) nr++;
-  const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: `EA ${nr}` };
+  const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: name || `EA ${nr}` };
   if (!s) return;
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
   body.innerHTML = `
     <label>${s.br ? 'Name des Bereitstellungsraums' : 'Name des Abschnitts'}<input class="input" name="name" value="${esc(s.name || '')}" placeholder="${s.br ? 'z. B. BR Feuerwehrhaus' : 'z. B. EA 1 Brandbekämpfung Nord'}"></label>
+    ${s.br || waterSec(e) || name ? '' : `<button type="button" class="btn small" data-name>${WATER}</button>`}
     <label>${s.br ? 'Leiter Bereitstellungsraum' : 'Abschnittsleiter'}<input class="input" name="leiter" value="${esc(s.leiter || '')}" placeholder="Name / Funkrufname"></label>
     <label>Funkkanal im Abschnitt<input class="input" name="funk" value="${esc(s.funk || '')}" placeholder="z. B. DMO 307"></label>
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || '')}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map(c => `<label class="sw ${c === s.color ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? 'checked' : ''}></label>`).join('')}</div></label>`;
+  // Fahrzeuge direkt im Abschnitt zuordnen (Bereitstellungsräume laufen über die Karte)
+  const units = s.br ? [] : (e.forces || []).filter(f => f.status !== 'ab' && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), 'de', { numeric: true }));
+  body.querySelector('[data-name]')?.addEventListener('click', ev => { body.elements.name.value = WATER; ev.target.hidden = true; });   // Vorschlag für das Namensfeld
+  const water = isWater(s);      // dort geht es vor allem um die Fahrzeuge: oben anzeigen
+  if (!s.br) body.insertAdjacentHTML(water ? 'afterbegin' : 'beforeend', `<div class="sec-units"><b>Fahrzeuge in diesem Abschnitt</b>${units.map(f => `<label class="check"><input type="checkbox" name="unit" value="${esc(f.id)}" ${id && f.sec === id ? 'checked' : ''}> <span>${esc(forceLabel(f))}${f.sec && f.sec !== id && secName(f.sec) ? ` <small>zurzeit ${esc(secName(f.sec))}</small>` : ''}</span></label>`).join('') || '<div class="hint">Noch keine Fahrzeuge im Einsatz erfasst.</div>'}</div>`);
+  if (water) body.firstElementChild.after(waterBox());
   body.addEventListener('change', ev => { if (ev.target.name === 'color') body.querySelectorAll('.sw').forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); });
   const buttons = [{ label: 'Abbrechen' }, { label: id ? 'Speichern' : 'Anlegen', cls: 'primary', onClick: () => {
     const d = new FormData(body);
@@ -731,6 +743,11 @@ export function editSection(id, after) {
       if (x.leiter !== was) delete x.leiterF;   // von Hand geändert
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
       logLead(ev, x, false, was, x.leiter);
+      const on = new Set(d.getAll('unit'));
+      for (const u of units) {
+        const f = (ev.forces || []).find(y => y.id === u.id), was = !!id && u.sec === id; if (!f || on.has(u.id) === was) continue;   // nur, was hier geändert wurde
+        if (!was) setSec(ev, f, nid); else if (f.sec === id) setSec(ev, f, null);
+      }
     });
     after?.(nid);
   } }];
