@@ -945,3 +945,10 @@ body[data-mode=present] .br-panel { display: none; }
 .sec-units { display: grid; gap: 8px; margin-top: 14px; } .sec-units .check { min-height: 44px; } .sec-units small { color: var(--muted, #5b6472); font-weight: 400; }
 .fs-pin span.ok { background: #1f9d55; } .fs-pin span.e.ok { background: #fff; border-color: #1f9d55; } .fs-pin span.wm { box-shadow: 0 0 0 4px #39b8ff, 0 1px 4px rgba(0,0,0,.45); }
 .fs-tab { width: 100%; border-collapse: collapse; margin: 6px 0 14px; } .fs-tab td, .fs-tab th { text-align: left; padding: 7px 6px 7px 0; border-bottom: 1px solid var(--line, #d8dce2); }
+
+/* Bereich einem Einsatzabschnitt zuordnen */
+.area-sec .hint { margin: 0 0 12px; }
+.area-sec-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.area-sec-btn { display: flex; align-items: center; gap: 10px; justify-content: flex-start; min-height: 48px; font-weight: 700; text-align: left; border-left: 6px solid var(--c, #8a8f98); }
+.area-sec-btn i { width: 18px; height: 18px; border-radius: 4px; background: var(--c); opacity: .35; border: 2px dashed var(--c); flex: none; }
+.area-sec-btn.new { border-left-color: transparent; color: var(--blue, #0057b8); }
