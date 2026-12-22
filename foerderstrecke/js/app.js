@@ -10,8 +10,9 @@ import * as cloud from './cloud.js';
 import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
+import * as free from './freeview.js';
 
-export const APP_VERSION = '9';
+export const APP_VERSION = '10';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -51,7 +52,7 @@ async function delRoute(r) {
 function renderHome() {
   const vm = cloud.vehicleMode(); document.body.classList.toggle('veh', vm);
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
-  if (vm) { const h = crew.vehicleHTML(); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
+  if (vm) { const h = crew.vehicleHTML(free.freeHTML()); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
   renderHome.h = null;
   const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
   const guest = cloud.unit()?.role === 'guest';
@@ -62,6 +63,7 @@ function renderHome() {
     ${a ? `<div class="live"><div class="lh"><span>Laufender Einsatz</span><b>${esc(a.title)}</b>${a.ort ? `<small>${esc(a.ort)}</small>` : ''}</div>
       ${inA.map(item).join('')}${guest ? (inA.length ? '' : '<p class="empty">Für diesen Einsatz ist noch keine Strecke geplant.</p>') : '<button class="btn primary" data-new="einsatz">+ Strecke für diesen Einsatz</button>'}
       <p class="fine">Die Strecke erscheint bei allen Geräten im Einsatz auf der Lagekarte.</p></div>` : ''}
+    ${free.freeHTML()}
     <h2>${a ? 'Weitere Strecken' : 'Gespeicherte Strecken'}</h2>
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
@@ -71,6 +73,7 @@ function renderHome() {
     <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
+  if (e.target.closest('[data-free]')) return free.startFree();
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
@@ -451,6 +454,8 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
-lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
+const addBase = m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); };
+free.initFree({ addBase, home, ui, saveUi });
+lay.initLay({ addBase, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

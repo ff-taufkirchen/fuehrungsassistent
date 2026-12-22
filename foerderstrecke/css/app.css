@@ -121,7 +121,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 /* Fahrzeugtablet */
 .vh { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; } .vh span { flex: 1; min-width: 0; } .vh small, .vh b { display: block; overflow-wrap: anywhere; } .vh b { font-size: 24px; } .vh small { color: var(--muted); }
 .job { background: var(--dark); color: #fff; border-radius: 16px; border-left: 6px solid var(--red); padding: 18px; margin-bottom: 16px; } .job small, .job b, .job span { display: block; } .job b { font-size: 26px; line-height: 1.2; margin: 4px 0; } .job span { font-size: 17px; } .job .btn { width: 100%; min-height: 64px; margin: 14px 0 0 !important; font-size: 18px; } .job .btn:not(.primary) { color: var(--dark); }
-.veh .lead { margin-top: 28px; } .btn.start { width: 100%; min-height: 72px; font-size: 19px; margin: 18px 0 0; }
+.veh .lead { margin-top: 28px; } .btn.free { width: 100%; text-align: left; margin: 16px 0 0; padding: 14px 16px; border-left: 6px solid var(--red); } .btn.free small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); margin-top: 2px; } .btn.start { width: 100%; min-height: 72px; font-size: 19px; margin: 18px 0 0; }
 
 /* Tablet mit Handschuhen: Tippflächen ab 64 px (etwa 12 mm), beim Verlegen ab 84 px, mehr Abstand dazwischen */
 @media (min-width: 700px) and (min-height: 600px) and (pointer: coarse) {
