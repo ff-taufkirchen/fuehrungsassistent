@@ -11,7 +11,7 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 
-export const APP_VERSION = '8';
+export const APP_VERSION = '9';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -356,7 +356,7 @@ function sumHTML() {
 }
 function renderSide() {
   if (!R) return;
-  const pp = $('#profPane'), mp = $('#matPane'); $('#teamPane').innerHTML = crew.teamHTML() || (document.body.dataset.tab === 'team' ? '<p class="empty">Zeichne zuerst auf der Karte die Strecke ein.</p>' : '');
+  const pp = $('#profPane'), mp = $('#matPane'); $('#teamPane').innerHTML = crew.teamHTML(K?.mat) || (document.body.dataset.tab === 'team' ? '<p class="empty">Zeichne zuerst auf der Karte die Strecke ein.</p>' : '');
   if (!K?.res || !K.mat) { const t = `<p class="empty">${R.pts.length < 2 ? 'Zeichne zuerst auf der Karte die Strecke ein.' : !K ? 'Wird berechnet…' : esc(problem() || 'Keine Höhendaten verfügbar. Trage den Höhenunterschied unter „Ändern“ ein.')}</p>`; pp.innerHTML = t; mp.innerHTML = t; return; }
   const W = Math.max(300, pp.clientWidth - 20); if (cur != null && cur >= K.m.length) cur = null;
   pp.innerHTML = `<h3>Höhen- und Druckverlauf</h3><div id="svgBox">${profileSVG(K, W, cur)}</div>
@@ -439,7 +439,7 @@ $('#menuBtn').addEventListener('click', () => {
   s.body.onclick = async e => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
     if (m === 'name') rename();
-    if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; delete R.lay; reroute(); }
+    if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; delete R.lay; cloud.clearHands(R); reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
     if (m === 'copy') { const { name, pts, way, veh, lay: ord, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); const n = cloud.create({ name, pts, way, veh, lay: ord, opt, fixed, dz, calc, ea: 1, room: a.room, einsatz: a.title }); crew.queueForces(n); openRoute(n); toast('In den Einsatz übernommen'); }
@@ -451,6 +451,6 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
-lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle });
+lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

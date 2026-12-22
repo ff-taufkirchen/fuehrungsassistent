@@ -45,6 +45,7 @@ export function setMark(r, k, patch) {
   const id = r.id + ':' + k, x = routes.find(y => y.id === id && kindOf(y) === 'fp');
   if (x) { delete x.del; Object.assign(x, patch); save(x); } else create({ id, kind: 'fp', room: r.room, ...patch });
 }
+export function clearHands(r) { for (const m of list('fp').filter(x => x.id.startsWith(r.id + ':@'))) drop(m); store(); schedule(); }     // gemeldete Übergabestellen
 export function clearMarks(r) { for (const m of list('fp').filter(x => x.id.startsWith(r.id + ':'))) drop(m); store(); schedule(); }
 
 // ---------------------------------------------------------------- Anmeldung

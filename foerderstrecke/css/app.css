@@ -115,6 +115,9 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 .numf { display: flex; gap: 6px; } .numf .input { flex: 1; min-width: 0; margin: 0; text-align: center; font-weight: 700; } .numf button { flex: none; width: 52px; min-height: 52px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #eef3fa; font-size: 17px; font-weight: 700; }
 .zoom { display: none !important; }
 
+/* Schlauch reicht nicht */
+.warn { color: var(--red); } .numf.hand { align-items: center; margin-bottom: 12px; } .numf.hand b { flex: 1; text-align: center; font-size: 20px; } .tick[data-h] { grid-column: 1 / -1; width: 100%; } .hand i { background: #e08600 !important; } .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; } .acts .btn { margin: 0 !important; } .job .note { color: #111; font-size: 16px; margin: 12px 0 0; }
+
 /* Fahrzeugtablet */
 .vh { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; } .vh span { flex: 1; min-width: 0; } .vh small, .vh b { display: block; overflow-wrap: anywhere; } .vh b { font-size: 24px; } .vh small { color: var(--muted); }
 .job { background: var(--dark); color: #fff; border-radius: 16px; border-left: 6px solid var(--red); padding: 18px; margin-bottom: 16px; } .job small, .job b, .job span { display: block; } .job b { font-size: 26px; line-height: 1.2; margin: 4px 0; } .job span { font-size: 17px; } .job .btn { width: 100%; min-height: 64px; margin: 14px 0 0 !important; font-size: 18px; } .job .btn:not(.primary) { color: var(--dark); }

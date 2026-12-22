@@ -11,7 +11,7 @@ let V = null, X = null;    // V: { id, dir, k, m, fix, d, acc, err, stop, soon, 
 export function initLay(ctx) { X = ctx; }
 // Fahrzeugtablet mit Verlegeauftrag: nur dessen Abschnitt, die Richtung steht damit fest
 const stops = r => X.order(r)?.stops || T.slots(r);
-const osig = r => { const o = X.order(r); return o ? o.a.k + '>' + o.b.k : ''; };
+const osig = r => { const o = X.order(r); return o ? [o.a, o.b].map(s => s.k + (s.h ? '/' + Math.round(s.m) : '')).join('>') : ''; };
 
 export function startLay(r) {
   if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
@@ -91,6 +91,18 @@ function next(r) {
   hush(); lock(); V.stop = V.soon = false; V.k = n.k; check(r); render();
 }
 
+// Welche Leitung liegt mit diesem Halt? An einer Übergabe ist sie noch nicht fertig, nach einer Übergabe zählt der Abschnitt der Pumpe davor
+function lineAt(r, sl, s) {
+  if (s.h) return null; const k = Y.lineOf(sl, s.k, V.dir); if (!T.handover(k)) return k;
+  return T.slots(r).filter(x => x.m < s.m - 1).pop()?.k ?? null;
+}
+// Schlauch zu Ende: Übergabestelle an die Leitung melden. An der geplanten Stelle gilt deren Standort
+const spot = s => (s?.h && (V.m == null || Math.abs(V.m - s.m) <= 25) ? s.m : V.m);
+function handOver(r) {
+  if (spot(null) == null || V.pre) return toast('Der Standort auf der Strecke ist noch nicht bekannt');
+  const m = V.m, dir = V.dir, id = V.id;
+  sheet({ title: 'Schlauch zu Ende?', body: `<p>Übergabe hier bei ${num(m)} m melden. Ab dieser Stelle verlegt ein anderes Fahrzeug weiter.</p>`, buttons: [{ label: 'Abbrechen' }, { label: 'Übergabe melden', cls: 'primary', onClick: () => { if (V?.id !== id) return; X.report(r, m, dir); toast('Übergabe gemeldet', 4000); end(); X.back(); } }] });
+}
 export function render() {
   const r = route(); if (!V) return; if (!r) { end(); return X.home(); }
   newOrder(r); const sl = stops(r); if (!sl.length) return;      // wird gerade neu berechnet
@@ -107,13 +119,14 @@ export function render() {
   if (warn) $('#layTop').insertAdjacentHTML('beforeend', `<div class="note bad">${esc(warn)}</div>`);
   drawCount(r, sl);
   // Am Halt einzeln zu melden: Pumpe an diesem Standort, Leitung des Abschnitts, der hier endet
-  const lk = s ? Y.lineOf(sl, s.k, V.dir) : null, mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk) ? mk.p : null, laid = lk != null && cloud.mark(r.id, lk).l || null;
-  const bot = $('#layBot'), sig = JSON.stringify([V.id, s?.name, V.stop, V.done, V.k, V.dir, can, !!V.snd, set, laid, lk, V.os, sl.map(x => x.m)]);
+  const lk = s ? lineAt(r, sl, s) : null, mk = s ? cloud.mark(r.id, s.k) : {}, set = mk.p && !T.moved(s, mk) ? mk.p : null, laid = lk != null && cloud.mark(r.id, lk).l || null;
+  const bot = $('#layBot'), sig = JSON.stringify([V.id, s?.name, V.stop, V.done, V.k, V.dir, can, !!V.snd, set, laid, lk, V.os, !!X.isReported(r), !!V.pre, sl.map(x => x.m)]);
   if (sig !== V.sig) {                                           // nur bei Änderung neu, sonst geht ein Tipp beim Neuzeichnen verloren
-    V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : `zu ${x.name}`);
+    V.sig = sig; const n = s && Y.after(sl, s.k, V.dir), name = x => (x.k === 'e' ? 'zur Einsatzstelle' : x.h ? 'zur Übergabe' : `zu ${x.name}`);
     const tick = (f, k, t, on) => `<button class="btn tick ${on ? 'on' : ''}" data-m="${f}" data-mk="${k}" aria-pressed="${!!on}">${t}${on ? `<small>${fmtTime(on)} Uhr</small>` : ''}</button>`;
-    bot.innerHTML = V.stop ? `${can ? `${tick('p', s.k, 'Pumpe gesetzt', set)}${lk == null ? '' : tick('l', lk, 'Leitung liegt', laid)}` : ''}<button class="btn go" data-n>${n ? `Weiter ${name(n)}` : 'Fertig'}</button>${V.snd ? '<button class="btn quiet" data-q>Ton aus</button>' : ''}`
-      : `<div class="row2">${s ? `<button class="btn" data-stops>Halt: ${s.name}</button>` : ''}${V.os ? '' : '<button class="btn" data-turn>Richtung wechseln</button>'}</div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
+    const mineH = s?.h && !V.pre && !n, rep = X.isReported(r)?.h;
+    bot.innerHTML = V.stop ? `${mineH && can ? `<button class="btn tick ${rep ? 'on' : ''}" data-h aria-pressed="${!!rep}">Leitung liegt bis hier, Übergabe melden${rep ? `<small>${fmtTime(rep)} Uhr</small>` : ''}</button>` : ''}${can ? `${s.h ? '' : tick('p', s.k, 'Pumpe gesetzt', set)}${lk == null ? '' : tick('l', lk, 'Leitung liegt', laid)}` : ''}<button class="btn go" data-n>${n ? `Weiter ${name(n)}` : 'Fertig'}</button>${V.snd ? '<button class="btn quiet" data-q>Ton aus</button>' : ''}`
+      : `<div class="row2">${s ? `<button class="btn" data-stops>Halt: ${s.name}</button>` : ''}${V.os ? '' : '<button class="btn" data-turn>Richtung wechseln</button>'}${can && cloud.own() && s && !V.pre ? '<button class="btn" data-zu>Schlauch zu Ende</button>' : ''}</div><p class="fine">App offen und Bildschirm an lassen, sonst kommt keine Stopp-Meldung. <span id="layAttr"></span></p>`;
   }
   drawMap(r, sl, cum);
 }
@@ -158,15 +171,17 @@ function drawMap(r, sl, cum) {
   const sig = here.join() + V.dir; if (sig !== V.pos) { const first = !V.pos; V.pos = sig; if (first) map.setView(here, 17.5, { animate: false }); else map.panTo(here, { animate: true, duration: 0.8, easeLinearity: 1 }); }
   if (V.m != null) { const d = ((-Y.heading(r.pts, cum, V.m, heads(sl.find(x => x.k === V.k))) - rot + 540) % 360 + 360) % 360 - 180; rot += d; el.style.transform = `rotate(${rot}deg)`; el.style.setProperty('--back', `${-rot}deg`); }
   $('#layMe').toggleAttribute('hidden', !V.ll);     // SVG kennt .hidden nicht
-  const ls = JSON.stringify([r.updated, V.k, sl.map(s => cloud.mark(r.id, s.k).l || 0)]); if (ls === V.ls) return; V.ls = ls;
+  const ls = JSON.stringify([r.updated, V.k, sl.map(s => [s.m, cloud.mark(r.id, s.k).l || 0])]); if (ls === V.ls) return; V.ls = ls;
   lines.clearLayers(); const ln = (p, color, weight) => L.polyline(p, { color, weight, interactive: false }).addTo(lines);
   ln(r.pts, '#fff', 13); ln(r.pts, '#0b63ce', 8);
   for (const s of sl) if (s.next && cloud.mark(r.id, s.k).l) ln(C.slice(r.pts, s.m, s.next.m), '#1f9d55', 8);
-  for (const s of sl) L.marker(s.ll, { interactive: false, keyboard: false, zIndexOffset: s.k === V.k ? 900 : 0, icon: icon((s.k === 'e' ? 'pe' : s.k === '0' ? 'p0' : 'pu') + (s.k === V.k ? ' tg' : ''), `<i>${s.k === 'e' ? '' : +s.k + 1}</i>`) }).addTo(lines);
+  for (const s of sl) L.marker(s.ll, { interactive: false, keyboard: false, zIndexOffset: s.k === V.k ? 900 : 0, icon: icon((s.k === 'e' ? 'pe' : s.k === '0' ? 'p0' : 'pu') + (s.h ? ' hand' : '') + (s.k === V.k ? ' tg' : ''), `<i>${s.k === 'e' ? '' : s.h ? 'Ü' : +s.k + 1}</i>`) }).addTo(lines);
 }
 $('#layBot').addEventListener('click', e => {
   const r = route(), t = e.target.closest('[data-m]')?.dataset; if (!r || Date.now() < V.lock) return;
   if (e.target.closest('[data-n]')) return next(r);
+  if (e.target.closest('[data-zu]')) return handOver(r);
+  if (e.target.closest('[data-h]')) { hush(); const s = stops(r).find(x => x.k === V.k); if (X.isReported(r)) X.unreport(r); else X.report(r, spot(s) ?? s.m, V.dir); V.os = osig(r); return render(); }
   if (t) { hush(); render(); return X.toggle(r, t.mk, t.m, V.at).then(() => V && render()); }
   if (e.target.closest('[data-q]')) { hush(); render(); }
   if (e.target.closest('[data-stops]')) return pickStop(r);
