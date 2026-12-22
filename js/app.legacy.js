@@ -442,7 +442,174 @@ var init_state = __esm({
   }
 });
 
+// doku/js/fax.js
+var require_fax = __commonJS({
+  "doku/js/fax.js"(exports, module) {
+    (function(root) {
+      const SECTIONS2 = [
+        ["ende", /ENDE\s*FAX/i],
+        ["mitteiler", /MITTEILER/i],
+        ["ort", /EINSATZ\s*ORT/i],
+        ["grund", /EINSATZ\s*GRUND/i],
+        ["mittel", /EINSATZ\s*MITTEL/i],
+        ["bemerkung", /BEMERKUNG/i],
+        ["fax", /(^|[-–—\s])FAX([-–—\s]|$)/i]
+      ];
+      const LABELS2 = [
+        ["absender", /^absender/i],
+        ["faxnr", /^fax\b/i],
+        ["nr", /^einsatz\s*-?\s*n[ur]m+er|^einsatz\s*nr/i],
+        ["name", /^name\b/i],
+        ["ruf", /^ruf\s*-?\s*nu?m+er|^telefon/i],
+        ["strasse", /^stra(ß|ss|b)e/i],
+        ["abschnitt", /^abschnitt/i],
+        ["ortname", /^ort\b/i],
+        ["plan", /^einsatz\s*plan/i],
+        ["station", /^station/i],
+        ["schlagwort", /^schlag\s*wort/i],
+        ["stichwort", /^stich\s*wort/i],
+        ["geraete", /^gef\.?\s*ger/i]
+      ];
+      const clean3 = (s) => s.replace(/\s+/g, " ").trim();
+      function sectionOf2(line) {
+        const dashy = /[-–—_]{3,}/.test(line);
+        const bare = line.replace(/[-–—_\s]/g, "");
+        for (const [k, re] of SECTIONS2) {
+          if (!re.test(line)) continue;
+          if (dashy || bare.length <= 14) return k;
+        }
+        return null;
+      }
+      function parseFax(text) {
+        const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
+        const sec = {};
+        let cur = "fax";
+        for (let raw of String(text || "").split(/\r?\n/)) {
+          const line = clean3(raw);
+          if (!line) continue;
+          const s = sectionOf2(line);
+          if (s) {
+            cur = s;
+            continue;
+          }
+          if (/^[-–—_=\s]+$/.test(line)) continue;
+          (sec[cur] = sec[cur] || []).push(line);
+        }
+        function fields(lines) {
+          const got = [], values = [];
+          for (const line of lines || []) {
+            let hit = null;
+            let m = null;
+            for (const [k, re] of LABELS2) {
+              m = line.match(re);
+              if (m) {
+                hit = k;
+                break;
+              }
+            }
+            if (hit) {
+              const rest = line.slice(m[0].length).replace(/^\S*?[.:]+|^[^\s:.]*/, "").replace(/^[\s.:]+/, "");
+              got.push([hit, clean3(rest)]);
+            } else values.push(line);
+          }
+          return { got, values };
+        }
+        const take2 = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
+        {
+          const { got, values } = fields(sec.fax);
+          out.nr = take2(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
+        }
+        {
+          const { got, values } = fields(sec.mitteiler);
+          let name = take2(got, "name")[0] || "", ruf = take2(got, "ruf")[0] || "";
+          for (const v of values) {
+            if (!ruf && /^[+\d][\d\s/()-]{5,}$/.test(v)) ruf = v;
+            else if (!name) name = v;
+          }
+          out.mitteiler = [name, ruf].filter(Boolean).join(", ");
+        }
+        {
+          const { got, values } = fields(sec.ort);
+          let str = take2(got, "strasse")[0] || "", ort = take2(got, "ortname")[0] || "";
+          const extra = [...take2(got, "abschnitt"), ...take2(got, "plan").map((v) => "Plan " + v), ...take2(got, "station").map((v) => "Station " + v)];
+          for (const v of values) {
+            if (!ort && /^\d{5}\b/.test(v)) ort = v;
+            else if (!str) str = v;
+            else extra.push(v);
+          }
+          out.strasse = str;
+          out.ort = ort;
+          out.objekt = extra.join(", ");
+        }
+        {
+          const { got, values } = fields(sec.grund);
+          let sw = take2(got, "schlagwort")[0] || "", st = take2(got, "stichwort")[0] || "";
+          for (const v of values) {
+            if (!st && /^[A-Z]{1,4}\s?\d{1,2}\b.{0,12}$/.test(v) && !v.includes("#")) st = v;
+            else if (!sw) sw = v;
+          }
+          out.schlagwort = sw;
+          out.stichwort = st;
+        }
+        {
+          const { got, values } = fields(sec.mittel);
+          const names2 = take2(got, "name");
+          for (const v of values) if (/\d+\/\d+(\/\d+)?/.test(v) && !/gruppe|staffel|trupp|dispo/i.test(v)) names2.push(v);
+          out.einsatzmittel = [...new Set(names2)].join(", ");
+        }
+        out.bemerkung = (sec.bemerkung || []).join(" ");
+        return out;
+      }
+      root.parseFax = parseFax;
+      if (typeof module !== "undefined") module.exports = parseFax;
+    })(typeof window !== "undefined" ? window : globalThis);
+  }
+});
+
+// tools/legacy-polyfills.js
+if (!Object.fromEntries) Object.fromEntries = function(it) {
+  var o = {};
+  for (var p of it) o[p[0]] = p[1];
+  return o;
+};
+if (!Array.prototype.flat) Object.defineProperty(Array.prototype, "flat", { configurable: true, writable: true, value: function(d) {
+  d = d === void 0 ? 1 : +d;
+  return d < 1 ? this.slice() : this.reduce(function(a, v) {
+    return a.concat(Array.isArray(v) ? v.flat(d - 1) : v);
+  }, []);
+} });
+if (!Array.prototype.flatMap) Object.defineProperty(Array.prototype, "flatMap", { configurable: true, writable: true, value: function(f, t) {
+  return this.map(f, t).flat(1);
+} });
+if (!Promise.allSettled) Promise.allSettled = function(ps) {
+  return Promise.all(Array.from(ps, function(p) {
+    return Promise.resolve(p).then(function(value) {
+      return { status: "fulfilled", value };
+    }, function(reason) {
+      return { status: "rejected", reason };
+    });
+  }));
+};
+if (!String.prototype.replaceAll) Object.defineProperty(String.prototype, "replaceAll", { configurable: true, writable: true, value: function(s, r) {
+  return s instanceof RegExp ? this.replace(s, r) : this.split(s).join(r);
+} });
+if (typeof globalThis === "undefined") window.globalThis = window;
+
+// js/app.js
+init_state();
+
+// js/afs.js
+init_state();
+init_util();
+
 // js/afspdf.js
+init_state();
+init_util();
+var hooks2 = {};
+var initAfsPdf = (h) => {
+  hooks2 = h;
+};
+var libP = null;
 function lib() {
   if (window.PDFLib) return Promise.resolve(window.PDFLib);
   return libP || (libP = new Promise((res, rej) => {
@@ -456,6 +623,20 @@ function lib() {
     document.head.append(s);
   }));
 }
+var WIN = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+var safe = (s) => String(s != null ? s : "").replace(/[\u2028\u2029\t\r]/g, " ").replace(/./gsu, (ch) => {
+  const c = ch.codePointAt(0);
+  return c === 10 || c >= 32 && c < 127 || c >= 160 && c <= 255 || WIN.includes(ch) ? ch : ch === "→" ? "->" : "";
+});
+var nr3 = (n) => String(n || 0).padStart(3, "0");
+var hm = (t) => t ? fmtTime(t) : "–";
+var dt = (t) => t ? fmtDateTime(t) : "–";
+var PRIO = { 1: "Sofort", 2: "Dringend", 3: "Normal" };
+var prioOf = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
+var TOOLS = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
+var STAT = { offen: "offen", zugewiesen: "zugewiesen", uebernommen: "übernommen", vorort: "an Einsatzstelle", erledigt: "erledigt" };
+var DIRS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+var dirName = (d) => d == null ? "–" : DIRS[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
 async function makeDoc(title, { landscape = false } = {}) {
   const { PDFDocument, StandardFonts, rgb } = await lib();
   const doc = await PDFDocument.create();
@@ -578,6 +759,11 @@ async function makeDoc(title, { landscape = false } = {}) {
   D.newPage();
   return D;
 }
+var jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
+var gfOf = (j) => {
+  var _a3;
+  return ((_a3 = j.report) == null ? void 0 : _a3.gf) || j.gf || "";
+};
 function unitsOf(e) {
   var _a3;
   const m = /* @__PURE__ */ new Map();
@@ -595,6 +781,11 @@ function unitsOf(e) {
   }
   return [...m.values()].sort((a, b) => String(a.label).localeCompare(String(b.label), "de"));
 }
+var jobRow = (j) => {
+  var _a3, _b2, _c, _d;
+  return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
+};
+var JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
 async function reportPages(D, j) {
   var _a3, _b2, _c, _d;
   const r = j.report || {};
@@ -753,6 +944,7 @@ function signDlg() {
     };
   });
 }
+var fileBase = (e) => safeName(e.title || "AFS");
 async function busy(label, fn) {
   toast(label + " …", 2500);
   try {
@@ -765,6 +957,8 @@ async function exportTotal() {
   if (!await signDlg()) return;
   await busy("Gesamtbericht wird erstellt", async () => shareOrDownload(await totalPdf(), fileBase(S.e) + "_Gesamtbericht.pdf"));
 }
+var exportList = () => busy("Einsatzliste wird erstellt", async () => shareOrDownload(await listPdf(), fileBase(S.e) + "_Einsatzliste.pdf"));
+var exportReport = (j) => busy("Kurzbericht wird erstellt", async () => shareOrDownload(await reportPdf(j), `${fileBase(S.e)}_ESt_${nr3(j.nr)}_Kurzbericht.pdf`));
 async function exportFolder() {
   const e = S.e;
   if (!e.afsSign && !await signDlg()) return;
@@ -786,6 +980,20 @@ function logWeather(ev, wx) {
   const h = (wx.hours || [])[0];
   ev.wxlog.push({ t: now, wdir: c.wdir, wspd: c.wspd, gust: c.gust, temp: c.temp, prec: (_b2 = (_a3 = c.prec) != null ? _a3 : h == null ? void 0 : h.prec) != null ? _b2 : null, cond: c.cond || "", alerts: (wx.alerts || []).map((a) => a.head || a.ev).filter(Boolean) });
 }
+var CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+var crc32 = (u8) => {
+  let c = 4294967295;
+  for (let i2 = 0; i2 < u8.length; i2++) c = CRC[(c ^ u8[i2]) & 255] ^ c >>> 8;
+  return (c ^ 4294967295) >>> 0;
+};
 async function zip(files) {
   const parts = [], central = [];
   let off = 0;
@@ -826,70 +1034,15 @@ async function zip(files) {
   end.setUint32(16, off, true);
   return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
 }
-var hooks2, initAfsPdf, libP, WIN, safe, nr3, hm, dt, PRIO, prioOf, TOOLS, STAT, DIRS, dirName, jobsOf, gfOf, jobRow, JOB_COLS, fileBase, exportList, exportReport, CRC, crc32;
-var init_afspdf = __esm({
-  "js/afspdf.js"() {
-    init_state();
-    init_util();
-    hooks2 = {};
-    initAfsPdf = (h) => {
-      hooks2 = h;
-    };
-    libP = null;
-    WIN = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
-    safe = (s) => String(s != null ? s : "").replace(/[\u2028\u2029\t\r]/g, " ").replace(/./gsu, (ch) => {
-      const c = ch.codePointAt(0);
-      return c === 10 || c >= 32 && c < 127 || c >= 160 && c <= 255 || WIN.includes(ch) ? ch : ch === "→" ? "->" : "";
-    });
-    nr3 = (n) => String(n || 0).padStart(3, "0");
-    hm = (t) => t ? fmtTime(t) : "–";
-    dt = (t) => t ? fmtDateTime(t) : "–";
-    PRIO = { 1: "Sofort", 2: "Dringend", 3: "Normal" };
-    prioOf = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
-    TOOLS = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
-    STAT = { offen: "offen", zugewiesen: "zugewiesen", uebernommen: "übernommen", vorort: "an Einsatzstelle", erledigt: "erledigt" };
-    DIRS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-    dirName = (d) => d == null ? "–" : DIRS[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
-    jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
-    gfOf = (j) => {
-      var _a3;
-      return ((_a3 = j.report) == null ? void 0 : _a3.gf) || j.gf || "";
-    };
-    jobRow = (j) => {
-      var _a3, _b2, _c, _d;
-      return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
-    };
-    JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
-    fileBase = (e) => safeName(e.title || "AFS");
-    exportList = () => busy("Einsatzliste wird erstellt", async () => shareOrDownload(await listPdf(), fileBase(S.e) + "_Einsatzliste.pdf"));
-    exportReport = (j) => busy("Kurzbericht wird erstellt", async () => shareOrDownload(await reportPdf(j), `${fileBase(S.e)}_ESt_${nr3(j.nr)}_Kurzbericht.pdf`));
-    CRC = (() => {
-      const t = new Uint32Array(256);
-      for (let n = 0; n < 256; n++) {
-        let c = n;
-        for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-        t[n] = c >>> 0;
-      }
-      return t;
-    })();
-    crc32 = (u8) => {
-      let c = 4294967295;
-      for (let i2 = 0; i2 < u8.length; i2++) c = CRC[(c ^ u8[i2]) & 255] ^ c >>> 8;
-      return (c ^ 4294967295) >>> 0;
-    };
-  }
-});
 
 // js/config.js
-var SB_DEFAULT;
-var init_config = __esm({
-  "js/config.js"() {
-    SB_DEFAULT = {
-      url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
-      key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
-    };
-  }
-});
+var SB_DEFAULT = {
+  url: "https://eyzmrlascnpiccwxgvrg.supabase.co",
+  key: "sb_publishable_UGhinkG9pGptMAoYhgVR7w_P7RtOREC"
+};
+
+// js/sync.js
+init_state();
 
 // js/merge.js
 function cyrb(str) {
@@ -903,6 +1056,12 @@ function cyrb(str) {
   h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
   return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
+var H = (d) => cyrb(JSON.stringify(d));
+var WHOLE = /* @__PURE__ */ new Set(["img", "fbg", "wx", "log"]);
+var mergeable = (kind) => !WHOLE.has(kind);
+var isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && x.id != null);
+var mark = (v) => isList(v) ? { l: Object.fromEntries(v.map((x) => [x.id, H(x)])) } : H(v);
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function fieldMarks(data) {
   const out = {};
   for (const [k, v] of Object.entries(data || {})) if (v !== void 0) out[k] = mark(v);
@@ -952,19 +1111,19 @@ function mergeList(base2, local, remote, conflict) {
   }
   return out;
 }
-var H, WHOLE, mergeable, isList, mark, same;
-var init_merge = __esm({
-  "js/merge.js"() {
-    H = (d) => cyrb(JSON.stringify(d));
-    WHOLE = /* @__PURE__ */ new Set(["img", "fbg", "wx", "log"]);
-    mergeable = (kind) => !WHOLE.has(kind);
-    isList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && x.id != null);
-    mark = (v) => isList(v) ? { l: Object.fromEntries(v.map((x) => [x.id, H(x)])) } : H(v);
-    same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  }
-});
+
+// js/sync.js
+init_util();
 
 // js/e2e.js
+init_state();
+var b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+var cache = { raw: null, key: null };
+var hasKey = () => {
+  var _a3;
+  return !!((_a3 = prefs.unit) == null ? void 0 : _a3.ek);
+};
 async function key() {
   var _a3;
   const raw = (_a3 = prefs.unit) == null ? void 0 : _a3.ek;
@@ -972,6 +1131,12 @@ async function key() {
   if (cache.raw !== raw) cache = { raw, key: await crypto.subtle.importKey("raw", unb64(raw), "AES-GCM", false, ["encrypt", "decrypt"]) };
   return cache.key;
 }
+var toB64 = (u8) => {
+  let s = "";
+  for (let i2 = 0; i2 < u8.length; i2 += 32768) s += String.fromCharCode(...u8.subarray(i2, i2 + 32768));
+  return btoa(s);
+};
+var fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function seal(data) {
   if (data == null) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -999,6 +1164,7 @@ async function openRows(rows) {
   }
   return { rows: out, bad };
 }
+var accLogin = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
 async function accKeys(name, pw) {
   const enc2 = new TextEncoder();
   const base2 = await crypto.subtle.importKey("raw", enc2.encode(String(pw)), "PBKDF2", false, ["deriveBits"]);
@@ -1025,1746 +1191,39 @@ async function sealBytes(u8) {
 async function openBytes(u8) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u8.subarray(0, 12) }, await key(), u8.subarray(12)));
 }
-var b64, unb64, cache, newKey, hasKey, toB64, fromB64, accLogin;
-var init_e2e = __esm({
-  "js/e2e.js"() {
-    init_state();
-    b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-    cache = { raw: null, key: null };
-    newKey = () => b64(crypto.getRandomValues(new Uint8Array(32)));
-    hasKey = () => {
-      var _a3;
-      return !!((_a3 = prefs.unit) == null ? void 0 : _a3.ek);
-    };
-    toB64 = (u8) => {
-      let s = "";
-      for (let i2 = 0; i2 < u8.length; i2 += 32768) s += String.fromCharCode(...u8.subarray(i2, i2 + 32768));
-      return btoa(s);
-    };
-    fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-    accLogin = (name) => String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
-  }
-});
-
-// vendor/qr/qrcode.mjs
-var qrcode, QRMode, QRErrorCorrectionLevel, QRMaskPattern, QRUtil, QRMath, qrPolynomial, QRRSBlock, qrBitBuffer, qrNumber, qrAlphaNum, qr8BitByte, qrKanji, byteArrayOutputStream, base64EncodeOutputStream, base64DecodeInputStream, gifImage, createDataURL, qrcode_default, stringToBytes;
-var init_qrcode = __esm({
-  "vendor/qr/qrcode.mjs"() {
-    qrcode = function(typeNumber, errorCorrectionLevel) {
-      const PAD0 = 236;
-      const PAD1 = 17;
-      let _typeNumber = typeNumber;
-      const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
-      let _modules = null;
-      let _moduleCount = 0;
-      let _dataCache = null;
-      const _dataList = [];
-      const _this = {};
-      const makeImpl = function(test, maskPattern) {
-        _moduleCount = _typeNumber * 4 + 17;
-        _modules = function(moduleCount) {
-          const modules = new Array(moduleCount);
-          for (let row = 0; row < moduleCount; row += 1) {
-            modules[row] = new Array(moduleCount);
-            for (let col = 0; col < moduleCount; col += 1) {
-              modules[row][col] = null;
-            }
-          }
-          return modules;
-        }(_moduleCount);
-        setupPositionProbePattern(0, 0);
-        setupPositionProbePattern(_moduleCount - 7, 0);
-        setupPositionProbePattern(0, _moduleCount - 7);
-        setupPositionAdjustPattern();
-        setupTimingPattern();
-        setupTypeInfo(test, maskPattern);
-        if (_typeNumber >= 7) {
-          setupTypeNumber(test);
-        }
-        if (_dataCache == null) {
-          _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
-        }
-        mapData(_dataCache, maskPattern);
-      };
-      const setupPositionProbePattern = function(row, col) {
-        for (let r = -1; r <= 7; r += 1) {
-          if (row + r <= -1 || _moduleCount <= row + r) continue;
-          for (let c = -1; c <= 7; c += 1) {
-            if (col + c <= -1 || _moduleCount <= col + c) continue;
-            if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
-              _modules[row + r][col + c] = true;
-            } else {
-              _modules[row + r][col + c] = false;
-            }
-          }
-        }
-      };
-      const getBestMaskPattern = function() {
-        let minLostPoint = 0;
-        let pattern = 0;
-        for (let i2 = 0; i2 < 8; i2 += 1) {
-          makeImpl(true, i2);
-          const lostPoint = QRUtil.getLostPoint(_this);
-          if (i2 == 0 || minLostPoint > lostPoint) {
-            minLostPoint = lostPoint;
-            pattern = i2;
-          }
-        }
-        return pattern;
-      };
-      const setupTimingPattern = function() {
-        for (let r = 8; r < _moduleCount - 8; r += 1) {
-          if (_modules[r][6] != null) {
-            continue;
-          }
-          _modules[r][6] = r % 2 == 0;
-        }
-        for (let c = 8; c < _moduleCount - 8; c += 1) {
-          if (_modules[6][c] != null) {
-            continue;
-          }
-          _modules[6][c] = c % 2 == 0;
-        }
-      };
-      const setupPositionAdjustPattern = function() {
-        const pos = QRUtil.getPatternPosition(_typeNumber);
-        for (let i2 = 0; i2 < pos.length; i2 += 1) {
-          for (let j = 0; j < pos.length; j += 1) {
-            const row = pos[i2];
-            const col = pos[j];
-            if (_modules[row][col] != null) {
-              continue;
-            }
-            for (let r = -2; r <= 2; r += 1) {
-              for (let c = -2; c <= 2; c += 1) {
-                if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
-                  _modules[row + r][col + c] = true;
-                } else {
-                  _modules[row + r][col + c] = false;
-                }
-              }
-            }
-          }
-        }
-      };
-      const setupTypeNumber = function(test) {
-        const bits = QRUtil.getBCHTypeNumber(_typeNumber);
-        for (let i2 = 0; i2 < 18; i2 += 1) {
-          const mod = !test && (bits >> i2 & 1) == 1;
-          _modules[Math.floor(i2 / 3)][i2 % 3 + _moduleCount - 8 - 3] = mod;
-        }
-        for (let i2 = 0; i2 < 18; i2 += 1) {
-          const mod = !test && (bits >> i2 & 1) == 1;
-          _modules[i2 % 3 + _moduleCount - 8 - 3][Math.floor(i2 / 3)] = mod;
-        }
-      };
-      const setupTypeInfo = function(test, maskPattern) {
-        const data = _errorCorrectionLevel << 3 | maskPattern;
-        const bits = QRUtil.getBCHTypeInfo(data);
-        for (let i2 = 0; i2 < 15; i2 += 1) {
-          const mod = !test && (bits >> i2 & 1) == 1;
-          if (i2 < 6) {
-            _modules[i2][8] = mod;
-          } else if (i2 < 8) {
-            _modules[i2 + 1][8] = mod;
-          } else {
-            _modules[_moduleCount - 15 + i2][8] = mod;
-          }
-        }
-        for (let i2 = 0; i2 < 15; i2 += 1) {
-          const mod = !test && (bits >> i2 & 1) == 1;
-          if (i2 < 8) {
-            _modules[8][_moduleCount - i2 - 1] = mod;
-          } else if (i2 < 9) {
-            _modules[8][15 - i2 - 1 + 1] = mod;
-          } else {
-            _modules[8][15 - i2 - 1] = mod;
-          }
-        }
-        _modules[_moduleCount - 8][8] = !test;
-      };
-      const mapData = function(data, maskPattern) {
-        let inc = -1;
-        let row = _moduleCount - 1;
-        let bitIndex = 7;
-        let byteIndex = 0;
-        const maskFunc = QRUtil.getMaskFunction(maskPattern);
-        for (let col = _moduleCount - 1; col > 0; col -= 2) {
-          if (col == 6) col -= 1;
-          while (true) {
-            for (let c = 0; c < 2; c += 1) {
-              if (_modules[row][col - c] == null) {
-                let dark = false;
-                if (byteIndex < data.length) {
-                  dark = (data[byteIndex] >>> bitIndex & 1) == 1;
-                }
-                const mask = maskFunc(row, col - c);
-                if (mask) {
-                  dark = !dark;
-                }
-                _modules[row][col - c] = dark;
-                bitIndex -= 1;
-                if (bitIndex == -1) {
-                  byteIndex += 1;
-                  bitIndex = 7;
-                }
-              }
-            }
-            row += inc;
-            if (row < 0 || _moduleCount <= row) {
-              row -= inc;
-              inc = -inc;
-              break;
-            }
-          }
-        }
-      };
-      const createBytes = function(buffer, rsBlocks) {
-        let offset = 0;
-        let maxDcCount = 0;
-        let maxEcCount = 0;
-        const dcdata = new Array(rsBlocks.length);
-        const ecdata = new Array(rsBlocks.length);
-        for (let r = 0; r < rsBlocks.length; r += 1) {
-          const dcCount = rsBlocks[r].dataCount;
-          const ecCount = rsBlocks[r].totalCount - dcCount;
-          maxDcCount = Math.max(maxDcCount, dcCount);
-          maxEcCount = Math.max(maxEcCount, ecCount);
-          dcdata[r] = new Array(dcCount);
-          for (let i2 = 0; i2 < dcdata[r].length; i2 += 1) {
-            dcdata[r][i2] = 255 & buffer.getBuffer()[i2 + offset];
-          }
-          offset += dcCount;
-          const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
-          const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
-          const modPoly = rawPoly.mod(rsPoly);
-          ecdata[r] = new Array(rsPoly.getLength() - 1);
-          for (let i2 = 0; i2 < ecdata[r].length; i2 += 1) {
-            const modIndex = i2 + modPoly.getLength() - ecdata[r].length;
-            ecdata[r][i2] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
-          }
-        }
-        let totalCodeCount = 0;
-        for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
-          totalCodeCount += rsBlocks[i2].totalCount;
-        }
-        const data = new Array(totalCodeCount);
-        let index = 0;
-        for (let i2 = 0; i2 < maxDcCount; i2 += 1) {
-          for (let r = 0; r < rsBlocks.length; r += 1) {
-            if (i2 < dcdata[r].length) {
-              data[index] = dcdata[r][i2];
-              index += 1;
-            }
-          }
-        }
-        for (let i2 = 0; i2 < maxEcCount; i2 += 1) {
-          for (let r = 0; r < rsBlocks.length; r += 1) {
-            if (i2 < ecdata[r].length) {
-              data[index] = ecdata[r][i2];
-              index += 1;
-            }
-          }
-        }
-        return data;
-      };
-      const createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
-        const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
-        const buffer = qrBitBuffer();
-        for (let i2 = 0; i2 < dataList.length; i2 += 1) {
-          const data = dataList[i2];
-          buffer.put(data.getMode(), 4);
-          buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
-          data.write(buffer);
-        }
-        let totalDataCount = 0;
-        for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
-          totalDataCount += rsBlocks[i2].dataCount;
-        }
-        if (buffer.getLengthInBits() > totalDataCount * 8) {
-          throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
-        }
-        if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
-          buffer.put(0, 4);
-        }
-        while (buffer.getLengthInBits() % 8 != 0) {
-          buffer.putBit(false);
-        }
-        while (true) {
-          if (buffer.getLengthInBits() >= totalDataCount * 8) {
-            break;
-          }
-          buffer.put(PAD0, 8);
-          if (buffer.getLengthInBits() >= totalDataCount * 8) {
-            break;
-          }
-          buffer.put(PAD1, 8);
-        }
-        return createBytes(buffer, rsBlocks);
-      };
-      _this.addData = function(data, mode) {
-        mode = mode || "Byte";
-        let newData = null;
-        switch (mode) {
-          case "Numeric":
-            newData = qrNumber(data);
-            break;
-          case "Alphanumeric":
-            newData = qrAlphaNum(data);
-            break;
-          case "Byte":
-            newData = qr8BitByte(data);
-            break;
-          case "Kanji":
-            newData = qrKanji(data);
-            break;
-          default:
-            throw "mode:" + mode;
-        }
-        _dataList.push(newData);
-        _dataCache = null;
-      };
-      _this.isDark = function(row, col) {
-        if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
-          throw row + "," + col;
-        }
-        return _modules[row][col];
-      };
-      _this.getModuleCount = function() {
-        return _moduleCount;
-      };
-      _this.make = function() {
-        if (_typeNumber < 1) {
-          let typeNumber2 = 1;
-          for (; typeNumber2 < 40; typeNumber2++) {
-            const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
-            const buffer = qrBitBuffer();
-            for (let i2 = 0; i2 < _dataList.length; i2++) {
-              const data = _dataList[i2];
-              buffer.put(data.getMode(), 4);
-              buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
-              data.write(buffer);
-            }
-            let totalDataCount = 0;
-            for (let i2 = 0; i2 < rsBlocks.length; i2++) {
-              totalDataCount += rsBlocks[i2].dataCount;
-            }
-            if (buffer.getLengthInBits() <= totalDataCount * 8) {
-              break;
-            }
-          }
-          _typeNumber = typeNumber2;
-        }
-        makeImpl(false, getBestMaskPattern());
-      };
-      _this.createTableTag = function(cellSize, margin) {
-        cellSize = cellSize || 2;
-        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-        let qrHtml = "";
-        qrHtml += '<table style="';
-        qrHtml += " border-width: 0px; border-style: none;";
-        qrHtml += " border-collapse: collapse;";
-        qrHtml += " padding: 0px; margin: " + margin + "px;";
-        qrHtml += '">';
-        qrHtml += "<tbody>";
-        for (let r = 0; r < _this.getModuleCount(); r += 1) {
-          qrHtml += "<tr>";
-          for (let c = 0; c < _this.getModuleCount(); c += 1) {
-            qrHtml += '<td style="';
-            qrHtml += " border-width: 0px; border-style: none;";
-            qrHtml += " border-collapse: collapse;";
-            qrHtml += " padding: 0px; margin: 0px;";
-            qrHtml += " width: " + cellSize + "px;";
-            qrHtml += " height: " + cellSize + "px;";
-            qrHtml += " background-color: ";
-            qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
-            qrHtml += ";";
-            qrHtml += '"/>';
-          }
-          qrHtml += "</tr>";
-        }
-        qrHtml += "</tbody>";
-        qrHtml += "</table>";
-        return qrHtml;
-      };
-      _this.createSvgTag = function(cellSize, margin, alt, title) {
-        let opts = {};
-        if (typeof arguments[0] == "object") {
-          opts = arguments[0];
-          cellSize = opts.cellSize;
-          margin = opts.margin;
-          alt = opts.alt;
-          title = opts.title;
-        }
-        cellSize = cellSize || 2;
-        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-        alt = typeof alt === "string" ? { text: alt } : alt || {};
-        alt.text = alt.text || null;
-        alt.id = alt.text ? alt.id || "qrcode-description" : null;
-        title = typeof title === "string" ? { text: title } : title || {};
-        title.text = title.text || null;
-        title.id = title.text ? title.id || "qrcode-title" : null;
-        const size = _this.getModuleCount() * cellSize + margin * 2;
-        let c, mc, r, mr, qrSvg = "", rect;
-        rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
-        qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
-        qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
-        qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
-        qrSvg += ' preserveAspectRatio="xMinYMin meet"';
-        qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
-        qrSvg += ">";
-        qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
-        qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
-        qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
-        qrSvg += '<path d="';
-        for (r = 0; r < _this.getModuleCount(); r += 1) {
-          mr = r * cellSize + margin;
-          for (c = 0; c < _this.getModuleCount(); c += 1) {
-            if (_this.isDark(r, c)) {
-              mc = c * cellSize + margin;
-              qrSvg += "M" + mc + "," + mr + rect;
-            }
-          }
-        }
-        qrSvg += '" stroke="transparent" fill="black"/>';
-        qrSvg += "</svg>";
-        return qrSvg;
-      };
-      _this.createDataURL = function(cellSize, margin) {
-        cellSize = cellSize || 2;
-        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-        const size = _this.getModuleCount() * cellSize + margin * 2;
-        const min = margin;
-        const max = size - margin;
-        return createDataURL(size, size, function(x, y) {
-          if (min <= x && x < max && min <= y && y < max) {
-            const c = Math.floor((x - min) / cellSize);
-            const r = Math.floor((y - min) / cellSize);
-            return _this.isDark(r, c) ? 0 : 1;
-          } else {
-            return 1;
-          }
-        });
-      };
-      _this.createImgTag = function(cellSize, margin, alt) {
-        cellSize = cellSize || 2;
-        margin = typeof margin == "undefined" ? cellSize * 4 : margin;
-        const size = _this.getModuleCount() * cellSize + margin * 2;
-        let img = "";
-        img += "<img";
-        img += ' src="';
-        img += _this.createDataURL(cellSize, margin);
-        img += '"';
-        img += ' width="';
-        img += size;
-        img += '"';
-        img += ' height="';
-        img += size;
-        img += '"';
-        if (alt) {
-          img += ' alt="';
-          img += escapeXml(alt);
-          img += '"';
-        }
-        img += "/>";
-        return img;
-      };
-      const escapeXml = function(s) {
-        let escaped = "";
-        for (let i2 = 0; i2 < s.length; i2 += 1) {
-          const c = s.charAt(i2);
-          switch (c) {
-            case "<":
-              escaped += "&lt;";
-              break;
-            case ">":
-              escaped += "&gt;";
-              break;
-            case "&":
-              escaped += "&amp;";
-              break;
-            case '"':
-              escaped += "&quot;";
-              break;
-            default:
-              escaped += c;
-              break;
-          }
-        }
-        return escaped;
-      };
-      const _createHalfASCII = function(margin) {
-        const cellSize = 1;
-        margin = typeof margin == "undefined" ? cellSize * 2 : margin;
-        const size = _this.getModuleCount() * cellSize + margin * 2;
-        const min = margin;
-        const max = size - margin;
-        let y, x, r12, r2, p;
-        const blocks = {
-          "██": "█",
-          "█ ": "▀",
-          " █": "▄",
-          "  ": " "
-        };
-        const blocksLastLineNoMargin = {
-          "██": "▀",
-          "█ ": "▀",
-          " █": " ",
-          "  ": " "
-        };
-        let ascii = "";
-        for (y = 0; y < size; y += 2) {
-          r12 = Math.floor((y - min) / cellSize);
-          r2 = Math.floor((y + 1 - min) / cellSize);
-          for (x = 0; x < size; x += 1) {
-            p = "█";
-            if (min <= x && x < max && min <= y && y < max && _this.isDark(r12, Math.floor((x - min) / cellSize))) {
-              p = " ";
-            }
-            if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
-              p += " ";
-            } else {
-              p += "█";
-            }
-            ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
-          }
-          ascii += "\n";
-        }
-        if (size % 2 && margin > 0) {
-          return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("▀");
-        }
-        return ascii.substring(0, ascii.length - 1);
-      };
-      _this.createASCII = function(cellSize, margin) {
-        cellSize = cellSize || 1;
-        if (cellSize < 2) {
-          return _createHalfASCII(margin);
-        }
-        cellSize -= 1;
-        margin = typeof margin == "undefined" ? cellSize * 2 : margin;
-        const size = _this.getModuleCount() * cellSize + margin * 2;
-        const min = margin;
-        const max = size - margin;
-        let y, x, r, p;
-        const white = Array(cellSize + 1).join("██");
-        const black = Array(cellSize + 1).join("  ");
-        let ascii = "";
-        let line = "";
-        for (y = 0; y < size; y += 1) {
-          r = Math.floor((y - min) / cellSize);
-          line = "";
-          for (x = 0; x < size; x += 1) {
-            p = 1;
-            if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
-              p = 0;
-            }
-            line += p ? white : black;
-          }
-          for (r = 0; r < cellSize; r += 1) {
-            ascii += line + "\n";
-          }
-        }
-        return ascii.substring(0, ascii.length - 1);
-      };
-      _this.renderTo2dContext = function(context, cellSize) {
-        cellSize = cellSize || 2;
-        const length = _this.getModuleCount();
-        for (let row = 0; row < length; row++) {
-          for (let col = 0; col < length; col++) {
-            context.fillStyle = _this.isDark(row, col) ? "black" : "white";
-            context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
-          }
-        }
-      };
-      return _this;
-    };
-    qrcode.stringToBytes = function(s) {
-      const bytes = [];
-      for (let i2 = 0; i2 < s.length; i2 += 1) {
-        const c = s.charCodeAt(i2);
-        bytes.push(c & 255);
-      }
-      return bytes;
-    };
-    qrcode.createStringToBytes = function(unicodeData, numChars) {
-      const unicodeMap = function() {
-        const bin = base64DecodeInputStream(unicodeData);
-        const read = function() {
-          const b = bin.read();
-          if (b == -1) throw "eof";
-          return b;
-        };
-        let count = 0;
-        const unicodeMap2 = {};
-        while (true) {
-          const b0 = bin.read();
-          if (b0 == -1) break;
-          const b1 = read();
-          const b2 = read();
-          const b3 = read();
-          const k = String.fromCharCode(b0 << 8 | b1);
-          const v = b2 << 8 | b3;
-          unicodeMap2[k] = v;
-          count += 1;
-        }
-        if (count != numChars) {
-          throw count + " != " + numChars;
-        }
-        return unicodeMap2;
-      }();
-      const unknownChar = "?".charCodeAt(0);
-      return function(s) {
-        const bytes = [];
-        for (let i2 = 0; i2 < s.length; i2 += 1) {
-          const c = s.charCodeAt(i2);
-          if (c < 128) {
-            bytes.push(c);
-          } else {
-            const b = unicodeMap[s.charAt(i2)];
-            if (typeof b == "number") {
-              if ((b & 255) == b) {
-                bytes.push(b);
-              } else {
-                bytes.push(b >>> 8);
-                bytes.push(b & 255);
-              }
-            } else {
-              bytes.push(unknownChar);
-            }
-          }
-        }
-        return bytes;
-      };
-    };
-    QRMode = {
-      MODE_NUMBER: 1 << 0,
-      MODE_ALPHA_NUM: 1 << 1,
-      MODE_8BIT_BYTE: 1 << 2,
-      MODE_KANJI: 1 << 3
-    };
-    QRErrorCorrectionLevel = {
-      L: 1,
-      M: 0,
-      Q: 3,
-      H: 2
-    };
-    QRMaskPattern = {
-      PATTERN000: 0,
-      PATTERN001: 1,
-      PATTERN010: 2,
-      PATTERN011: 3,
-      PATTERN100: 4,
-      PATTERN101: 5,
-      PATTERN110: 6,
-      PATTERN111: 7
-    };
-    QRUtil = function() {
-      const PATTERN_POSITION_TABLE = [
-        [],
-        [6, 18],
-        [6, 22],
-        [6, 26],
-        [6, 30],
-        [6, 34],
-        [6, 22, 38],
-        [6, 24, 42],
-        [6, 26, 46],
-        [6, 28, 50],
-        [6, 30, 54],
-        [6, 32, 58],
-        [6, 34, 62],
-        [6, 26, 46, 66],
-        [6, 26, 48, 70],
-        [6, 26, 50, 74],
-        [6, 30, 54, 78],
-        [6, 30, 56, 82],
-        [6, 30, 58, 86],
-        [6, 34, 62, 90],
-        [6, 28, 50, 72, 94],
-        [6, 26, 50, 74, 98],
-        [6, 30, 54, 78, 102],
-        [6, 28, 54, 80, 106],
-        [6, 32, 58, 84, 110],
-        [6, 30, 58, 86, 114],
-        [6, 34, 62, 90, 118],
-        [6, 26, 50, 74, 98, 122],
-        [6, 30, 54, 78, 102, 126],
-        [6, 26, 52, 78, 104, 130],
-        [6, 30, 56, 82, 108, 134],
-        [6, 34, 60, 86, 112, 138],
-        [6, 30, 58, 86, 114, 142],
-        [6, 34, 62, 90, 118, 146],
-        [6, 30, 54, 78, 102, 126, 150],
-        [6, 24, 50, 76, 102, 128, 154],
-        [6, 28, 54, 80, 106, 132, 158],
-        [6, 32, 58, 84, 110, 136, 162],
-        [6, 26, 54, 82, 110, 138, 166],
-        [6, 30, 58, 86, 114, 142, 170]
-      ];
-      const G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
-      const G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
-      const G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
-      const _this = {};
-      const getBCHDigit = function(data) {
-        let digit = 0;
-        while (data != 0) {
-          digit += 1;
-          data >>>= 1;
-        }
-        return digit;
-      };
-      _this.getBCHTypeInfo = function(data) {
-        let d = data << 10;
-        while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
-          d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
-        }
-        return (data << 10 | d) ^ G15_MASK;
-      };
-      _this.getBCHTypeNumber = function(data) {
-        let d = data << 12;
-        while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
-          d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
-        }
-        return data << 12 | d;
-      };
-      _this.getPatternPosition = function(typeNumber) {
-        return PATTERN_POSITION_TABLE[typeNumber - 1];
-      };
-      _this.getMaskFunction = function(maskPattern) {
-        switch (maskPattern) {
-          case QRMaskPattern.PATTERN000:
-            return function(i2, j) {
-              return (i2 + j) % 2 == 0;
-            };
-          case QRMaskPattern.PATTERN001:
-            return function(i2, j) {
-              return i2 % 2 == 0;
-            };
-          case QRMaskPattern.PATTERN010:
-            return function(i2, j) {
-              return j % 3 == 0;
-            };
-          case QRMaskPattern.PATTERN011:
-            return function(i2, j) {
-              return (i2 + j) % 3 == 0;
-            };
-          case QRMaskPattern.PATTERN100:
-            return function(i2, j) {
-              return (Math.floor(i2 / 2) + Math.floor(j / 3)) % 2 == 0;
-            };
-          case QRMaskPattern.PATTERN101:
-            return function(i2, j) {
-              return i2 * j % 2 + i2 * j % 3 == 0;
-            };
-          case QRMaskPattern.PATTERN110:
-            return function(i2, j) {
-              return (i2 * j % 2 + i2 * j % 3) % 2 == 0;
-            };
-          case QRMaskPattern.PATTERN111:
-            return function(i2, j) {
-              return (i2 * j % 3 + (i2 + j) % 2) % 2 == 0;
-            };
-          default:
-            throw "bad maskPattern:" + maskPattern;
-        }
-      };
-      _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
-        let a = qrPolynomial([1], 0);
-        for (let i2 = 0; i2 < errorCorrectLength; i2 += 1) {
-          a = a.multiply(qrPolynomial([1, QRMath.gexp(i2)], 0));
-        }
-        return a;
-      };
-      _this.getLengthInBits = function(mode, type) {
-        if (1 <= type && type < 10) {
-          switch (mode) {
-            case QRMode.MODE_NUMBER:
-              return 10;
-            case QRMode.MODE_ALPHA_NUM:
-              return 9;
-            case QRMode.MODE_8BIT_BYTE:
-              return 8;
-            case QRMode.MODE_KANJI:
-              return 8;
-            default:
-              throw "mode:" + mode;
-          }
-        } else if (type < 27) {
-          switch (mode) {
-            case QRMode.MODE_NUMBER:
-              return 12;
-            case QRMode.MODE_ALPHA_NUM:
-              return 11;
-            case QRMode.MODE_8BIT_BYTE:
-              return 16;
-            case QRMode.MODE_KANJI:
-              return 10;
-            default:
-              throw "mode:" + mode;
-          }
-        } else if (type < 41) {
-          switch (mode) {
-            case QRMode.MODE_NUMBER:
-              return 14;
-            case QRMode.MODE_ALPHA_NUM:
-              return 13;
-            case QRMode.MODE_8BIT_BYTE:
-              return 16;
-            case QRMode.MODE_KANJI:
-              return 12;
-            default:
-              throw "mode:" + mode;
-          }
-        } else {
-          throw "type:" + type;
-        }
-      };
-      _this.getLostPoint = function(qrcode2) {
-        const moduleCount = qrcode2.getModuleCount();
-        let lostPoint = 0;
-        for (let row = 0; row < moduleCount; row += 1) {
-          for (let col = 0; col < moduleCount; col += 1) {
-            let sameCount = 0;
-            const dark = qrcode2.isDark(row, col);
-            for (let r = -1; r <= 1; r += 1) {
-              if (row + r < 0 || moduleCount <= row + r) {
-                continue;
-              }
-              for (let c = -1; c <= 1; c += 1) {
-                if (col + c < 0 || moduleCount <= col + c) {
-                  continue;
-                }
-                if (r == 0 && c == 0) {
-                  continue;
-                }
-                if (dark == qrcode2.isDark(row + r, col + c)) {
-                  sameCount += 1;
-                }
-              }
-            }
-            if (sameCount > 5) {
-              lostPoint += 3 + sameCount - 5;
-            }
-          }
-        }
-        ;
-        for (let row = 0; row < moduleCount - 1; row += 1) {
-          for (let col = 0; col < moduleCount - 1; col += 1) {
-            let count = 0;
-            if (qrcode2.isDark(row, col)) count += 1;
-            if (qrcode2.isDark(row + 1, col)) count += 1;
-            if (qrcode2.isDark(row, col + 1)) count += 1;
-            if (qrcode2.isDark(row + 1, col + 1)) count += 1;
-            if (count == 0 || count == 4) {
-              lostPoint += 3;
-            }
-          }
-        }
-        for (let row = 0; row < moduleCount; row += 1) {
-          for (let col = 0; col < moduleCount - 6; col += 1) {
-            if (qrcode2.isDark(row, col) && !qrcode2.isDark(row, col + 1) && qrcode2.isDark(row, col + 2) && qrcode2.isDark(row, col + 3) && qrcode2.isDark(row, col + 4) && !qrcode2.isDark(row, col + 5) && qrcode2.isDark(row, col + 6)) {
-              lostPoint += 40;
-            }
-          }
-        }
-        for (let col = 0; col < moduleCount; col += 1) {
-          for (let row = 0; row < moduleCount - 6; row += 1) {
-            if (qrcode2.isDark(row, col) && !qrcode2.isDark(row + 1, col) && qrcode2.isDark(row + 2, col) && qrcode2.isDark(row + 3, col) && qrcode2.isDark(row + 4, col) && !qrcode2.isDark(row + 5, col) && qrcode2.isDark(row + 6, col)) {
-              lostPoint += 40;
-            }
-          }
-        }
-        let darkCount = 0;
-        for (let col = 0; col < moduleCount; col += 1) {
-          for (let row = 0; row < moduleCount; row += 1) {
-            if (qrcode2.isDark(row, col)) {
-              darkCount += 1;
-            }
-          }
-        }
-        const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
-        lostPoint += ratio * 10;
-        return lostPoint;
-      };
-      return _this;
-    }();
-    QRMath = function() {
-      const EXP_TABLE = new Array(256);
-      const LOG_TABLE = new Array(256);
-      for (let i2 = 0; i2 < 8; i2 += 1) {
-        EXP_TABLE[i2] = 1 << i2;
-      }
-      for (let i2 = 8; i2 < 256; i2 += 1) {
-        EXP_TABLE[i2] = EXP_TABLE[i2 - 4] ^ EXP_TABLE[i2 - 5] ^ EXP_TABLE[i2 - 6] ^ EXP_TABLE[i2 - 8];
-      }
-      for (let i2 = 0; i2 < 255; i2 += 1) {
-        LOG_TABLE[EXP_TABLE[i2]] = i2;
-      }
-      const _this = {};
-      _this.glog = function(n) {
-        if (n < 1) {
-          throw "glog(" + n + ")";
-        }
-        return LOG_TABLE[n];
-      };
-      _this.gexp = function(n) {
-        while (n < 0) {
-          n += 255;
-        }
-        while (n >= 256) {
-          n -= 255;
-        }
-        return EXP_TABLE[n];
-      };
-      return _this;
-    }();
-    qrPolynomial = function(num3, shift) {
-      if (typeof num3.length == "undefined") {
-        throw num3.length + "/" + shift;
-      }
-      const _num = function() {
-        let offset = 0;
-        while (offset < num3.length && num3[offset] == 0) {
-          offset += 1;
-        }
-        const _num2 = new Array(num3.length - offset + shift);
-        for (let i2 = 0; i2 < num3.length - offset; i2 += 1) {
-          _num2[i2] = num3[i2 + offset];
-        }
-        return _num2;
-      }();
-      const _this = {};
-      _this.getAt = function(index) {
-        return _num[index];
-      };
-      _this.getLength = function() {
-        return _num.length;
-      };
-      _this.multiply = function(e) {
-        const num4 = new Array(_this.getLength() + e.getLength() - 1);
-        for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
-          for (let j = 0; j < e.getLength(); j += 1) {
-            num4[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
-          }
-        }
-        return qrPolynomial(num4, 0);
-      };
-      _this.mod = function(e) {
-        if (_this.getLength() - e.getLength() < 0) {
-          return _this;
-        }
-        const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
-        const num4 = new Array(_this.getLength());
-        for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
-          num4[i2] = _this.getAt(i2);
-        }
-        for (let i2 = 0; i2 < e.getLength(); i2 += 1) {
-          num4[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
-        }
-        return qrPolynomial(num4, 0).mod(e);
-      };
-      return _this;
-    };
-    QRRSBlock = function() {
-      const RS_BLOCK_TABLE = [
-        // L
-        // M
-        // Q
-        // H
-        // 1
-        [1, 26, 19],
-        [1, 26, 16],
-        [1, 26, 13],
-        [1, 26, 9],
-        // 2
-        [1, 44, 34],
-        [1, 44, 28],
-        [1, 44, 22],
-        [1, 44, 16],
-        // 3
-        [1, 70, 55],
-        [1, 70, 44],
-        [2, 35, 17],
-        [2, 35, 13],
-        // 4
-        [1, 100, 80],
-        [2, 50, 32],
-        [2, 50, 24],
-        [4, 25, 9],
-        // 5
-        [1, 134, 108],
-        [2, 67, 43],
-        [2, 33, 15, 2, 34, 16],
-        [2, 33, 11, 2, 34, 12],
-        // 6
-        [2, 86, 68],
-        [4, 43, 27],
-        [4, 43, 19],
-        [4, 43, 15],
-        // 7
-        [2, 98, 78],
-        [4, 49, 31],
-        [2, 32, 14, 4, 33, 15],
-        [4, 39, 13, 1, 40, 14],
-        // 8
-        [2, 121, 97],
-        [2, 60, 38, 2, 61, 39],
-        [4, 40, 18, 2, 41, 19],
-        [4, 40, 14, 2, 41, 15],
-        // 9
-        [2, 146, 116],
-        [3, 58, 36, 2, 59, 37],
-        [4, 36, 16, 4, 37, 17],
-        [4, 36, 12, 4, 37, 13],
-        // 10
-        [2, 86, 68, 2, 87, 69],
-        [4, 69, 43, 1, 70, 44],
-        [6, 43, 19, 2, 44, 20],
-        [6, 43, 15, 2, 44, 16],
-        // 11
-        [4, 101, 81],
-        [1, 80, 50, 4, 81, 51],
-        [4, 50, 22, 4, 51, 23],
-        [3, 36, 12, 8, 37, 13],
-        // 12
-        [2, 116, 92, 2, 117, 93],
-        [6, 58, 36, 2, 59, 37],
-        [4, 46, 20, 6, 47, 21],
-        [7, 42, 14, 4, 43, 15],
-        // 13
-        [4, 133, 107],
-        [8, 59, 37, 1, 60, 38],
-        [8, 44, 20, 4, 45, 21],
-        [12, 33, 11, 4, 34, 12],
-        // 14
-        [3, 145, 115, 1, 146, 116],
-        [4, 64, 40, 5, 65, 41],
-        [11, 36, 16, 5, 37, 17],
-        [11, 36, 12, 5, 37, 13],
-        // 15
-        [5, 109, 87, 1, 110, 88],
-        [5, 65, 41, 5, 66, 42],
-        [5, 54, 24, 7, 55, 25],
-        [11, 36, 12, 7, 37, 13],
-        // 16
-        [5, 122, 98, 1, 123, 99],
-        [7, 73, 45, 3, 74, 46],
-        [15, 43, 19, 2, 44, 20],
-        [3, 45, 15, 13, 46, 16],
-        // 17
-        [1, 135, 107, 5, 136, 108],
-        [10, 74, 46, 1, 75, 47],
-        [1, 50, 22, 15, 51, 23],
-        [2, 42, 14, 17, 43, 15],
-        // 18
-        [5, 150, 120, 1, 151, 121],
-        [9, 69, 43, 4, 70, 44],
-        [17, 50, 22, 1, 51, 23],
-        [2, 42, 14, 19, 43, 15],
-        // 19
-        [3, 141, 113, 4, 142, 114],
-        [3, 70, 44, 11, 71, 45],
-        [17, 47, 21, 4, 48, 22],
-        [9, 39, 13, 16, 40, 14],
-        // 20
-        [3, 135, 107, 5, 136, 108],
-        [3, 67, 41, 13, 68, 42],
-        [15, 54, 24, 5, 55, 25],
-        [15, 43, 15, 10, 44, 16],
-        // 21
-        [4, 144, 116, 4, 145, 117],
-        [17, 68, 42],
-        [17, 50, 22, 6, 51, 23],
-        [19, 46, 16, 6, 47, 17],
-        // 22
-        [2, 139, 111, 7, 140, 112],
-        [17, 74, 46],
-        [7, 54, 24, 16, 55, 25],
-        [34, 37, 13],
-        // 23
-        [4, 151, 121, 5, 152, 122],
-        [4, 75, 47, 14, 76, 48],
-        [11, 54, 24, 14, 55, 25],
-        [16, 45, 15, 14, 46, 16],
-        // 24
-        [6, 147, 117, 4, 148, 118],
-        [6, 73, 45, 14, 74, 46],
-        [11, 54, 24, 16, 55, 25],
-        [30, 46, 16, 2, 47, 17],
-        // 25
-        [8, 132, 106, 4, 133, 107],
-        [8, 75, 47, 13, 76, 48],
-        [7, 54, 24, 22, 55, 25],
-        [22, 45, 15, 13, 46, 16],
-        // 26
-        [10, 142, 114, 2, 143, 115],
-        [19, 74, 46, 4, 75, 47],
-        [28, 50, 22, 6, 51, 23],
-        [33, 46, 16, 4, 47, 17],
-        // 27
-        [8, 152, 122, 4, 153, 123],
-        [22, 73, 45, 3, 74, 46],
-        [8, 53, 23, 26, 54, 24],
-        [12, 45, 15, 28, 46, 16],
-        // 28
-        [3, 147, 117, 10, 148, 118],
-        [3, 73, 45, 23, 74, 46],
-        [4, 54, 24, 31, 55, 25],
-        [11, 45, 15, 31, 46, 16],
-        // 29
-        [7, 146, 116, 7, 147, 117],
-        [21, 73, 45, 7, 74, 46],
-        [1, 53, 23, 37, 54, 24],
-        [19, 45, 15, 26, 46, 16],
-        // 30
-        [5, 145, 115, 10, 146, 116],
-        [19, 75, 47, 10, 76, 48],
-        [15, 54, 24, 25, 55, 25],
-        [23, 45, 15, 25, 46, 16],
-        // 31
-        [13, 145, 115, 3, 146, 116],
-        [2, 74, 46, 29, 75, 47],
-        [42, 54, 24, 1, 55, 25],
-        [23, 45, 15, 28, 46, 16],
-        // 32
-        [17, 145, 115],
-        [10, 74, 46, 23, 75, 47],
-        [10, 54, 24, 35, 55, 25],
-        [19, 45, 15, 35, 46, 16],
-        // 33
-        [17, 145, 115, 1, 146, 116],
-        [14, 74, 46, 21, 75, 47],
-        [29, 54, 24, 19, 55, 25],
-        [11, 45, 15, 46, 46, 16],
-        // 34
-        [13, 145, 115, 6, 146, 116],
-        [14, 74, 46, 23, 75, 47],
-        [44, 54, 24, 7, 55, 25],
-        [59, 46, 16, 1, 47, 17],
-        // 35
-        [12, 151, 121, 7, 152, 122],
-        [12, 75, 47, 26, 76, 48],
-        [39, 54, 24, 14, 55, 25],
-        [22, 45, 15, 41, 46, 16],
-        // 36
-        [6, 151, 121, 14, 152, 122],
-        [6, 75, 47, 34, 76, 48],
-        [46, 54, 24, 10, 55, 25],
-        [2, 45, 15, 64, 46, 16],
-        // 37
-        [17, 152, 122, 4, 153, 123],
-        [29, 74, 46, 14, 75, 47],
-        [49, 54, 24, 10, 55, 25],
-        [24, 45, 15, 46, 46, 16],
-        // 38
-        [4, 152, 122, 18, 153, 123],
-        [13, 74, 46, 32, 75, 47],
-        [48, 54, 24, 14, 55, 25],
-        [42, 45, 15, 32, 46, 16],
-        // 39
-        [20, 147, 117, 4, 148, 118],
-        [40, 75, 47, 7, 76, 48],
-        [43, 54, 24, 22, 55, 25],
-        [10, 45, 15, 67, 46, 16],
-        // 40
-        [19, 148, 118, 6, 149, 119],
-        [18, 75, 47, 31, 76, 48],
-        [34, 54, 24, 34, 55, 25],
-        [20, 45, 15, 61, 46, 16]
-      ];
-      const qrRSBlock = function(totalCount, dataCount) {
-        const _this2 = {};
-        _this2.totalCount = totalCount;
-        _this2.dataCount = dataCount;
-        return _this2;
-      };
-      const _this = {};
-      const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
-        switch (errorCorrectionLevel) {
-          case QRErrorCorrectionLevel.L:
-            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
-          case QRErrorCorrectionLevel.M:
-            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
-          case QRErrorCorrectionLevel.Q:
-            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
-          case QRErrorCorrectionLevel.H:
-            return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
-          default:
-            return void 0;
-        }
-      };
-      _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
-        const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
-        if (typeof rsBlock == "undefined") {
-          throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
-        }
-        const length = rsBlock.length / 3;
-        const list = [];
-        for (let i2 = 0; i2 < length; i2 += 1) {
-          const count = rsBlock[i2 * 3 + 0];
-          const totalCount = rsBlock[i2 * 3 + 1];
-          const dataCount = rsBlock[i2 * 3 + 2];
-          for (let j = 0; j < count; j += 1) {
-            list.push(qrRSBlock(totalCount, dataCount));
-          }
-        }
-        return list;
-      };
-      return _this;
-    }();
-    qrBitBuffer = function() {
-      const _buffer = [];
-      let _length = 0;
-      const _this = {};
-      _this.getBuffer = function() {
-        return _buffer;
-      };
-      _this.getAt = function(index) {
-        const bufIndex = Math.floor(index / 8);
-        return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
-      };
-      _this.put = function(num3, length) {
-        for (let i2 = 0; i2 < length; i2 += 1) {
-          _this.putBit((num3 >>> length - i2 - 1 & 1) == 1);
-        }
-      };
-      _this.getLengthInBits = function() {
-        return _length;
-      };
-      _this.putBit = function(bit) {
-        const bufIndex = Math.floor(_length / 8);
-        if (_buffer.length <= bufIndex) {
-          _buffer.push(0);
-        }
-        if (bit) {
-          _buffer[bufIndex] |= 128 >>> _length % 8;
-        }
-        _length += 1;
-      };
-      return _this;
-    };
-    qrNumber = function(data) {
-      const _mode = QRMode.MODE_NUMBER;
-      const _data = data;
-      const _this = {};
-      _this.getMode = function() {
-        return _mode;
-      };
-      _this.getLength = function(buffer) {
-        return _data.length;
-      };
-      _this.write = function(buffer) {
-        const data2 = _data;
-        let i2 = 0;
-        while (i2 + 2 < data2.length) {
-          buffer.put(strToNum(data2.substring(i2, i2 + 3)), 10);
-          i2 += 3;
-        }
-        if (i2 < data2.length) {
-          if (data2.length - i2 == 1) {
-            buffer.put(strToNum(data2.substring(i2, i2 + 1)), 4);
-          } else if (data2.length - i2 == 2) {
-            buffer.put(strToNum(data2.substring(i2, i2 + 2)), 7);
-          }
-        }
-      };
-      const strToNum = function(s) {
-        let num3 = 0;
-        for (let i2 = 0; i2 < s.length; i2 += 1) {
-          num3 = num3 * 10 + chatToNum(s.charAt(i2));
-        }
-        return num3;
-      };
-      const chatToNum = function(c) {
-        if ("0" <= c && c <= "9") {
-          return c.charCodeAt(0) - "0".charCodeAt(0);
-        }
-        throw "illegal char :" + c;
-      };
-      return _this;
-    };
-    qrAlphaNum = function(data) {
-      const _mode = QRMode.MODE_ALPHA_NUM;
-      const _data = data;
-      const _this = {};
-      _this.getMode = function() {
-        return _mode;
-      };
-      _this.getLength = function(buffer) {
-        return _data.length;
-      };
-      _this.write = function(buffer) {
-        const s = _data;
-        let i2 = 0;
-        while (i2 + 1 < s.length) {
-          buffer.put(
-            getCode(s.charAt(i2)) * 45 + getCode(s.charAt(i2 + 1)),
-            11
-          );
-          i2 += 2;
-        }
-        if (i2 < s.length) {
-          buffer.put(getCode(s.charAt(i2)), 6);
-        }
-      };
-      const getCode = function(c) {
-        if ("0" <= c && c <= "9") {
-          return c.charCodeAt(0) - "0".charCodeAt(0);
-        } else if ("A" <= c && c <= "Z") {
-          return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
-        } else {
-          switch (c) {
-            case " ":
-              return 36;
-            case "$":
-              return 37;
-            case "%":
-              return 38;
-            case "*":
-              return 39;
-            case "+":
-              return 40;
-            case "-":
-              return 41;
-            case ".":
-              return 42;
-            case "/":
-              return 43;
-            case ":":
-              return 44;
-            default:
-              throw "illegal char :" + c;
-          }
-        }
-      };
-      return _this;
-    };
-    qr8BitByte = function(data) {
-      const _mode = QRMode.MODE_8BIT_BYTE;
-      const _data = data;
-      const _bytes = qrcode.stringToBytes(data);
-      const _this = {};
-      _this.getMode = function() {
-        return _mode;
-      };
-      _this.getLength = function(buffer) {
-        return _bytes.length;
-      };
-      _this.write = function(buffer) {
-        for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
-          buffer.put(_bytes[i2], 8);
-        }
-      };
-      return _this;
-    };
-    qrKanji = function(data) {
-      const _mode = QRMode.MODE_KANJI;
-      const _data = data;
-      const stringToBytes2 = qrcode.stringToBytes;
-      !function(c, code) {
-        const test = stringToBytes2(c);
-        if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
-          throw "sjis not supported.";
-        }
-      }("友", 38726);
-      const _bytes = stringToBytes2(data);
-      const _this = {};
-      _this.getMode = function() {
-        return _mode;
-      };
-      _this.getLength = function(buffer) {
-        return ~~(_bytes.length / 2);
-      };
-      _this.write = function(buffer) {
-        const data2 = _bytes;
-        let i2 = 0;
-        while (i2 + 1 < data2.length) {
-          let c = (255 & data2[i2]) << 8 | 255 & data2[i2 + 1];
-          if (33088 <= c && c <= 40956) {
-            c -= 33088;
-          } else if (57408 <= c && c <= 60351) {
-            c -= 49472;
-          } else {
-            throw "illegal char at " + (i2 + 1) + "/" + c;
-          }
-          c = (c >>> 8 & 255) * 192 + (c & 255);
-          buffer.put(c, 13);
-          i2 += 2;
-        }
-        if (i2 < data2.length) {
-          throw "illegal char at " + (i2 + 1);
-        }
-      };
-      return _this;
-    };
-    byteArrayOutputStream = function() {
-      const _bytes = [];
-      const _this = {};
-      _this.writeByte = function(b) {
-        _bytes.push(b & 255);
-      };
-      _this.writeShort = function(i2) {
-        _this.writeByte(i2);
-        _this.writeByte(i2 >>> 8);
-      };
-      _this.writeBytes = function(b, off, len) {
-        off = off || 0;
-        len = len || b.length;
-        for (let i2 = 0; i2 < len; i2 += 1) {
-          _this.writeByte(b[i2 + off]);
-        }
-      };
-      _this.writeString = function(s) {
-        for (let i2 = 0; i2 < s.length; i2 += 1) {
-          _this.writeByte(s.charCodeAt(i2));
-        }
-      };
-      _this.toByteArray = function() {
-        return _bytes;
-      };
-      _this.toString = function() {
-        let s = "";
-        s += "[";
-        for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
-          if (i2 > 0) {
-            s += ",";
-          }
-          s += _bytes[i2];
-        }
-        s += "]";
-        return s;
-      };
-      return _this;
-    };
-    base64EncodeOutputStream = function() {
-      let _buffer = 0;
-      let _buflen = 0;
-      let _length = 0;
-      let _base64 = "";
-      const _this = {};
-      const writeEncoded = function(b) {
-        _base64 += String.fromCharCode(encode(b & 63));
-      };
-      const encode = function(n) {
-        if (n < 0) {
-          throw "n:" + n;
-        } else if (n < 26) {
-          return 65 + n;
-        } else if (n < 52) {
-          return 97 + (n - 26);
-        } else if (n < 62) {
-          return 48 + (n - 52);
-        } else if (n == 62) {
-          return 43;
-        } else if (n == 63) {
-          return 47;
-        } else {
-          throw "n:" + n;
-        }
-      };
-      _this.writeByte = function(n) {
-        _buffer = _buffer << 8 | n & 255;
-        _buflen += 8;
-        _length += 1;
-        while (_buflen >= 6) {
-          writeEncoded(_buffer >>> _buflen - 6);
-          _buflen -= 6;
-        }
-      };
-      _this.flush = function() {
-        if (_buflen > 0) {
-          writeEncoded(_buffer << 6 - _buflen);
-          _buffer = 0;
-          _buflen = 0;
-        }
-        if (_length % 3 != 0) {
-          const padlen = 3 - _length % 3;
-          for (let i2 = 0; i2 < padlen; i2 += 1) {
-            _base64 += "=";
-          }
-        }
-      };
-      _this.toString = function() {
-        return _base64;
-      };
-      return _this;
-    };
-    base64DecodeInputStream = function(str) {
-      const _str = str;
-      let _pos = 0;
-      let _buffer = 0;
-      let _buflen = 0;
-      const _this = {};
-      _this.read = function() {
-        while (_buflen < 8) {
-          if (_pos >= _str.length) {
-            if (_buflen == 0) {
-              return -1;
-            }
-            throw "unexpected end of file./" + _buflen;
-          }
-          const c = _str.charAt(_pos);
-          _pos += 1;
-          if (c == "=") {
-            _buflen = 0;
-            return -1;
-          } else if (c.match(/^\s$/)) {
-            continue;
-          }
-          _buffer = _buffer << 6 | decode(c.charCodeAt(0));
-          _buflen += 6;
-        }
-        const n = _buffer >>> _buflen - 8 & 255;
-        _buflen -= 8;
-        return n;
-      };
-      const decode = function(c) {
-        if (65 <= c && c <= 90) {
-          return c - 65;
-        } else if (97 <= c && c <= 122) {
-          return c - 97 + 26;
-        } else if (48 <= c && c <= 57) {
-          return c - 48 + 52;
-        } else if (c == 43) {
-          return 62;
-        } else if (c == 47) {
-          return 63;
-        } else {
-          throw "c:" + c;
-        }
-      };
-      return _this;
-    };
-    gifImage = function(width, height) {
-      const _width = width;
-      const _height = height;
-      const _data = new Array(width * height);
-      const _this = {};
-      _this.setPixel = function(x, y, pixel) {
-        _data[y * _width + x] = pixel;
-      };
-      _this.write = function(out) {
-        out.writeString("GIF87a");
-        out.writeShort(_width);
-        out.writeShort(_height);
-        out.writeByte(128);
-        out.writeByte(0);
-        out.writeByte(0);
-        out.writeByte(0);
-        out.writeByte(0);
-        out.writeByte(0);
-        out.writeByte(255);
-        out.writeByte(255);
-        out.writeByte(255);
-        out.writeString(",");
-        out.writeShort(0);
-        out.writeShort(0);
-        out.writeShort(_width);
-        out.writeShort(_height);
-        out.writeByte(0);
-        const lzwMinCodeSize = 2;
-        const raster2 = getLZWRaster(lzwMinCodeSize);
-        out.writeByte(lzwMinCodeSize);
-        let offset = 0;
-        while (raster2.length - offset > 255) {
-          out.writeByte(255);
-          out.writeBytes(raster2, offset, 255);
-          offset += 255;
-        }
-        out.writeByte(raster2.length - offset);
-        out.writeBytes(raster2, offset, raster2.length - offset);
-        out.writeByte(0);
-        out.writeString(";");
-      };
-      const bitOutputStream = function(out) {
-        const _out = out;
-        let _bitLength = 0;
-        let _bitBuffer = 0;
-        const _this2 = {};
-        _this2.write = function(data, length) {
-          if (data >>> length != 0) {
-            throw "length over";
-          }
-          while (_bitLength + length >= 8) {
-            _out.writeByte(255 & (data << _bitLength | _bitBuffer));
-            length -= 8 - _bitLength;
-            data >>>= 8 - _bitLength;
-            _bitBuffer = 0;
-            _bitLength = 0;
-          }
-          _bitBuffer = data << _bitLength | _bitBuffer;
-          _bitLength = _bitLength + length;
-        };
-        _this2.flush = function() {
-          if (_bitLength > 0) {
-            _out.writeByte(_bitBuffer);
-          }
-        };
-        return _this2;
-      };
-      const getLZWRaster = function(lzwMinCodeSize) {
-        const clearCode = 1 << lzwMinCodeSize;
-        const endCode = (1 << lzwMinCodeSize) + 1;
-        let bitLength = lzwMinCodeSize + 1;
-        const table = lzwTable();
-        for (let i2 = 0; i2 < clearCode; i2 += 1) {
-          table.add(String.fromCharCode(i2));
-        }
-        table.add(String.fromCharCode(clearCode));
-        table.add(String.fromCharCode(endCode));
-        const byteOut = byteArrayOutputStream();
-        const bitOut = bitOutputStream(byteOut);
-        bitOut.write(clearCode, bitLength);
-        let dataIndex = 0;
-        let s = String.fromCharCode(_data[dataIndex]);
-        dataIndex += 1;
-        while (dataIndex < _data.length) {
-          const c = String.fromCharCode(_data[dataIndex]);
-          dataIndex += 1;
-          if (table.contains(s + c)) {
-            s = s + c;
-          } else {
-            bitOut.write(table.indexOf(s), bitLength);
-            if (table.size() < 4095) {
-              if (table.size() == 1 << bitLength) {
-                bitLength += 1;
-              }
-              table.add(s + c);
-            }
-            s = c;
-          }
-        }
-        bitOut.write(table.indexOf(s), bitLength);
-        bitOut.write(endCode, bitLength);
-        bitOut.flush();
-        return byteOut.toByteArray();
-      };
-      const lzwTable = function() {
-        const _map = {};
-        let _size = 0;
-        const _this2 = {};
-        _this2.add = function(key2) {
-          if (_this2.contains(key2)) {
-            throw "dup key:" + key2;
-          }
-          _map[key2] = _size;
-          _size += 1;
-        };
-        _this2.size = function() {
-          return _size;
-        };
-        _this2.indexOf = function(key2) {
-          return _map[key2];
-        };
-        _this2.contains = function(key2) {
-          return typeof _map[key2] != "undefined";
-        };
-        return _this2;
-      };
-      return _this;
-    };
-    createDataURL = function(width, height, getPixel) {
-      const gif = gifImage(width, height);
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          gif.setPixel(x, y, getPixel(x, y));
-        }
-      }
-      const b = byteArrayOutputStream();
-      gif.write(b);
-      const base64 = base64EncodeOutputStream();
-      const bytes = b.toByteArray();
-      for (let i2 = 0; i2 < bytes.length; i2 += 1) {
-        base64.writeByte(bytes[i2]);
-      }
-      base64.flush();
-      return "data:image/gif;base64," + base64;
-    };
-    qrcode_default = qrcode;
-    stringToBytes = qrcode.stringToBytes;
-  }
-});
-
-// js/qr.js
-function qrSVG(text) {
-  const q = qrcode_default(0, "M");
-  q.addData(text, "Byte");
-  q.make();
-  return q.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
-}
-function showQR(title, text, hint = "", buttons) {
-  return sheet({ title, body: `<div class="qr-box">${qrSVG(text)}</div>${hint ? `<div class="hint">${hint}</div>` : ""}`, buttons });
-}
-function scanQR(title = "QR-Code scannen", match = () => true) {
-  return new Promise(async (resolve) => {
-    let stream = null, done = false, raf = 0;
-    const sh = sheet({
-      title,
-      body: `<div class="qr-scan"><video playsinline muted autoplay></video><div class="qr-frame"></div></div><div class="hint">Den QR-Code vom anderen Gerät in den Rahmen halten.</div>`,
-      buttons: [{ label: "Abbrechen", onClick: () => finish2(null) }]
-    });
-    const finish2 = (v) => {
-      if (done) return;
-      done = true;
-      cancelAnimationFrame(raf);
-      stream == null ? void 0 : stream.getTracks().forEach((t) => t.stop());
-      sh.close();
-      resolve(v);
-    };
-    sh.onClose = () => finish2(null);
-    try {
-      const [jsQR, s] = await Promise.all([lib2(), navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false })]);
-      stream = s;
-      if (done) return finish2(null);
-      const v = sh.el.querySelector("video");
-      v.srcObject = s;
-      await v.play().catch(() => {
-      });
-      const c = document.createElement("canvas"), ctx3 = c.getContext("2d", { willReadFrequently: true });
-      const tick3 = () => {
-        if (done) return;
-        if (v.readyState >= 2 && v.videoWidth) {
-          const k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
-          c.width = Math.round(v.videoWidth * k);
-          c.height = Math.round(v.videoHeight * k);
-          ctx3.drawImage(v, 0, 0, c.width, c.height);
-          const r = jsQR(ctx3.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: "dontInvert" });
-          if (r == null ? void 0 : r.data) {
-            if (match(r.data)) return finish2(r.data);
-            toast("Das ist nicht der passende QR-Code", 2500);
-          }
-        }
-        raf = requestAnimationFrame(tick3);
-      };
-      tick3();
-    } catch (err) {
-      toast((err == null ? void 0 : err.name) === "NotAllowedError" ? "Kamerazugriff nicht erlaubt – bitte in den Einstellungen erlauben" : "Kamera nicht verfügbar", 5e3);
-      finish2(null);
-    }
-  });
-}
-var libP2, lib2;
-var init_qr = __esm({
-  "js/qr.js"() {
-    init_qrcode();
-    init_util();
-    libP2 = null;
-    lib2 = () => libP2 || (libP2 = new Promise((res, rej) => {
-      if (window.jsQR) return res(window.jsQR);
-      const s = document.createElement("script");
-      s.src = "vendor/qr/jsQR.js";
-      s.onload = () => res(window.jsQR);
-      s.onerror = (e) => {
-        libP2 = null;
-        rej(e);
-      };
-      document.head.append(s);
-    }));
-  }
-});
 
 // js/sync.js
+var BROADCAST_MAX = 12e4;
+var sb = null;
+var chan = null;
+var room = null;
+var unit = null;
+var eid = null;
+var hashes = {};
+var timer = null;
+var retry = null;
+var peers = 0;
+var state = "off";
+var gen = 0;
+var sending = /* @__PURE__ */ new Map();
+var PAGE = 500;
+var loadHashes = (id) => {
+  try {
+    return JSON.parse(localStorage.getItem("lk:sync:" + id)) || {};
+  } catch (e) {
+    return {};
+  }
+};
+var saveHashes = () => {
+  if (!eid || unsaved.has(eid)) return;
+  try {
+    localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
+  } catch (e) {
+    setState("err", FULL);
+  }
+};
+var FULL = "Speicher voll – bitte alte Einsätze exportieren und löschen";
+var entry = (kind, data, u, h = H(data)) => mergeable(kind) ? [h, u, fieldMarks(data)] : [h, u];
 async function allRows(query2) {
   const out = [];
   for (; ; ) {
@@ -2776,7 +1235,11 @@ async function allRows(query2) {
     if (data.length < PAGE) return { data: out, error: null };
   }
 }
-async function lib3() {
+var configured = () => {
+  if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
+  return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
+};
+async function lib2() {
   var _a3;
   if ((_a3 = window.supabase) == null ? void 0 : _a3.createClient) return window.supabase;
   await new Promise((res, rej) => {
@@ -2788,13 +1251,15 @@ async function lib3() {
   });
   return window.supabase;
 }
+var shared = null;
+var authP = null;
 function sbError(err) {
   const m = String((err == null ? void 0 : err.message) || err || "");
   if (/anonymous sign-ins are disabled/i.test(m)) return "Anonyme Anmeldungen sind in Supabase aus (Authentication › Sign In / Providers › „Allow anonymous sign-ins“ einschalten und speichern).";
   if (/invalid api key|no api key|apikey|jwt|401/i.test(m)) return "Der Key passt nicht – bitte den „publishable“ Key (sb_publishable_…) neu kopieren.";
   if (/load failed|failed to fetch|networkerror|network request failed|content security/i.test(m) || !m)
     return navigator.onLine === false ? "Keine Internetverbindung." : "Supabase nicht erreichbar – bitte die Project URL prüfen (Form https://xxxx.supabase.co).";
-  if (/permissions to (read|write)|unauthorized/i.test(m)) return "Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Einstellungen › Supabase-Verbindung einrichten).";
+  if (/permissions to (read|write)|unauthorized/i.test(m)) return "Keine Berechtigung für den Live-Kanal – das SQL der App im Supabase SQL Editor erneut ausführen (Verwaltung › Technik).";
   if (/rate limit|too many/i.test(m)) return "Zu viele Anmeldungen in kurzer Zeit – bitte in einer Stunde erneut versuchen.";
   return m;
 }
@@ -2816,7 +1281,7 @@ function parseSetup(text) {
   }
 }
 async function api() {
-  await lib3();
+  await lib2();
   const cfg2 = prefs.sb.url + "|" + prefs.sb.key;
   if (!shared || shared._cfg !== cfg2) {
     shared = window.supabase.createClient(prefs.sb.url, prefs.sb.key, {
@@ -2964,8 +1429,8 @@ async function connect(e) {
   });
   const ch = chan;
   let first = true;
-  chan.subscribe((st2) => {
-    if (st2 !== "SUBSCRIBED" || ch !== chan) return;
+  chan.subscribe((st) => {
+    if (st !== "SUBSCRIBED" || ch !== chan) return;
     chan.track({ t: Date.now() }).catch(() => {
     });
     if (first) first = false;
@@ -2973,6 +1438,7 @@ async function connect(e) {
   });
   if (await pull()) await push();
 }
+var checking = false;
 async function catchUp() {
   if (!sb || !S.e || S.e.id !== eid || checking) return;
   checking = true;
@@ -2987,6 +1453,12 @@ async function catchUp() {
     checking = false;
   }
 }
+setInterval(() => {
+  if (document.visibilityState === "visible") catchUp();
+}, 3e4);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") catchUp();
+});
 function disconnect() {
   gen++;
   sending = /* @__PURE__ */ new Map();
@@ -3072,6 +1544,23 @@ function receive(rows, fromDb = false) {
   if (lost.length) lostHint(lost);
   if (merged) schedule();
 }
+var FIELD_NAMES = {
+  name: "Name",
+  status: "Status",
+  auftrag: "Auftrag",
+  funk: "Funk",
+  sec: "Abschnitt",
+  staerke: "Stärke",
+  pa: "PA",
+  leiter: "Leiter",
+  walls: "Wände",
+  openings: "Türen/Fenster",
+  items: "Zeichen",
+  title: "Titel",
+  ort: "Ort",
+  label: "Beschriftung",
+  text: "Text"
+};
 function lostHint(list) {
   const parts = list.map(([it, fields]) => {
     var _a3, _b2, _c;
@@ -3128,6 +1617,11 @@ function scheduleRetry() {
     pull().then((ok) => ok && push());
   }, 15e3);
 }
+window.addEventListener("online", () => {
+  if (sb) catchUp();
+});
+hooks.afterPersist = schedule;
+var stateMsg = "";
 function setState(s, msg = "") {
   state = s;
   stateMsg = msg;
@@ -3140,69 +1634,6 @@ function badge() {
   b.dataset.state = state;
   b.innerHTML = `<span class="sdot"></span>${peers > 1 ? peers : ""}`;
   b.title = { ok: "Synchronisiert", busy: "Wird übertragen…", err: "Fehler: " + stateMsg, offline: "Offline – wird nachgeholt" }[state] || "";
-}
-function setupDlg(after) {
-  var _a3, _b2;
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `
-    <div class="hint">Einmalig, nur auf dem ersten Tablet – alle weiteren bekommen die Verbindung mit dem Einladungslink.<br>
-      1. Supabase-Projekt anlegen (Region Frankfurt).<br>
-      2. <b>Authentication › Sign In / Providers</b>: „Allow anonymous sign-ins“ einschalten.<br>
-      3. <b>Realtime › Settings</b>: „Allow public access“ ausschalten.<br>
-      4. Das SQL unten im <b>SQL Editor</b> ausführen.<br>
-      5. Unter <b>Project Settings › API</b> Project URL und „anon“/„publishable“ Key hier eintragen.</div>
-    <label>Project URL<input class="input" name="url" placeholder="https://xxxx.supabase.co" value="${esc(((_a3 = prefs.sb) == null ? void 0 : _a3.url) || "")}" autocomplete="off"></label>
-    <label>Anon / Publishable Key<input class="input" name="key" placeholder="eyJ… oder sb_publishable_…" value="${esc(((_b2 = prefs.sb) == null ? void 0 : _b2.key) || "")}" autocomplete="off"></label>
-    <label>Tabelle anlegen (einmalig im SQL Editor ausführen)<textarea class="input mono" rows="7" readonly>${esc(SQL)}</textarea></label>
-    <button type="button" class="btn" data-copy>SQL kopieren</button>`;
-  body.insertAdjacentHTML("afterbegin", `<div class="row qr-row"><button type="button" class="btn primary" data-scan>📷 Zugangsdaten per QR-Code übernehmen</button><button type="button" class="btn" data-show>QR-Code zeigen</button></div>
-    <div class="hint">Hat ein anderes Gerät die Zugangsdaten schon, dort „QR-Code zeigen“ antippen und hier scannen – kein Abtippen nötig.</div>`);
-  body.querySelector("[data-scan]").onclick = async () => {
-    const t = await scanQR("Zugangsdaten scannen", (x) => !!parseSetup(x));
-    const d = parseSetup(t);
-    if (!d) return;
-    body.querySelector("[name=url]").value = d.url;
-    body.querySelector("[name=key]").value = d.key;
-    toast("Zugangsdaten übernommen – jetzt „Speichern“");
-  };
-  body.querySelector("[data-show]").onclick = () => {
-    const url = normUrl(body.querySelector("[name=url]").value), key2 = body.querySelector("[name=key]").value.trim().replace(/\s+/g, "");
-    if (!url || key2.length < 20 || /^sb_secret_/.test(key2)) return toast("Erst Project URL und publishable Key eintragen", 4e3);
-    showQR("Zugangsdaten", setupLink(url, key2), "Auf dem anderen Gerät unter „Einheit einrichten“ → „Zugangsdaten per QR-Code übernehmen“ scannen. Enthält nur Project URL und publishable Key, keinen Zugang zu Einsatzdaten.");
-  };
-  body.querySelector("[data-copy]").onclick = () => {
-    var _a4;
-    return (_a4 = navigator.clipboard) == null ? void 0 : _a4.writeText(SQL).then(() => toast("SQL kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
-  };
-  sheet({
-    title: "Supabase verbinden",
-    body,
-    wide: true,
-    buttons: [
-      { label: "Abbrechen" },
-      { label: "Speichern", cls: "primary", onClick: () => {
-        const f = new FormData(body), url = normUrl(f.get("url")), key2 = f.get("key").trim().replace(/\s+/g, "");
-        if (!url) {
-          toast("Project URL nicht erkannt – Form https://xxxx.supabase.co (Project Settings › Data API)", 6e3);
-          return false;
-        }
-        if (/^sb_secret_/.test(key2)) {
-          toast("Das ist der geheime Key – bitte den „publishable“ Key (sb_publishable_…) verwenden", 6e3);
-          return false;
-        }
-        if (key2.length < 20) {
-          toast("Key zu kurz – bitte vollständig kopieren", 4e3);
-          return false;
-        }
-        prefs.sb = { url, key: key2 };
-        savePrefs();
-        toast("Supabase gespeichert");
-        after == null ? void 0 : after();
-      } }
-    ]
-  });
 }
 async function join(code, unitId3, openFn) {
   var _a3;
@@ -3245,695 +1676,53 @@ async function join(code, unitId3, openFn) {
   localStorage.setItem("lk:sync:" + e.id, JSON.stringify(hs));
   openFn(e.id);
 }
-var SQL, BROADCAST_MAX, sb, chan, room, unit, eid, hashes, timer, retry, peers, state, gen, sending, PAGE, loadHashes, saveHashes, FULL, entry, configured, shared, authP, setupLink, checking, FIELD_NAMES, stateMsg;
-var init_sync = __esm({
-  "js/sync.js"() {
-    init_afspdf();
-    init_config();
-    init_state();
-    init_merge();
-    init_util();
-    init_e2e();
-    init_qr();
-    SQL = `-- Lagekarte: einmalig im Supabase SQL Editor ausführen
--- Geräte melden sich anonym an; Zugriff nur für freigegebene Geräte einer Einheit.
-create table if not exists public.lk_units (
-  id text primary key, name text not null,
-  fixed_key text not null, guest_key text not null,
-  created timestamptz not null default now());
-create table if not exists public.lk_members (
-  unit text not null references public.lk_units(id) on delete cascade,
-  uid uuid not null, name text not null default '',
-  role text not null default 'guest' check (role in ('fixed', 'guest')),
-  status text not null default 'pending' check (status in ('pending', 'ok', 'blocked')),
-  updated timestamptz not null default now(),
-  primary key (unit, uid));
-create table if not exists public.lk_items (
-  unit text not null references public.lk_units(id) on delete cascade,
-  room text not null, id text not null, kind text not null, data jsonb,
-  u bigint not null, deleted boolean not null default false,
-  primary key (unit, room, id));
-create index if not exists lk_items_unit on public.lk_items(unit);
-
--- Benutzerkonten (v97): Personen- und Gerätekonten mit Rolle 'admin' oder 'lead' (Führungskraft).
--- lk_members.role: 'admin'/'lead' = mit Konto angemeldet, 'fixed' = alter Stammgerät-Link (nur Übergang), 'guest' = Gast-Link.
--- In lk_accounts liegen nur: Prüfwert des Passworts (PBKDF2 auf dem Gerät, hier nochmals SHA-256), der auf dem Gerät mit dem
--- Passwort verschlüsselte Einheitsschlüssel und bei Gerätekonten die mit dem Einheitsschlüssel verschlüsselten Einstellungen.
-alter table public.lk_members add column if not exists acc text;
-alter table public.lk_members drop constraint if exists lk_members_role_check;
-alter table public.lk_members add constraint lk_members_role_check check (role in ('fixed', 'guest', 'admin', 'lead'));
-alter table public.lk_units add column if not exists links_off boolean not null default false;
-create table if not exists public.lk_accounts (
-  login text primary key, unit text not null references public.lk_units(id) on delete cascade,
-  name text not null, proof text not null, blob jsonb not null,
-  fails int not null default 0, locked_until timestamptz,
-  created timestamptz not null default now(), last_login timestamptz);
-alter table public.lk_accounts add column if not exists role text not null default 'lead';
-alter table public.lk_accounts add column if not exists kind text not null default 'device';
-alter table public.lk_accounts add column if not exists disabled boolean not null default false;
-alter table public.lk_accounts add column if not exists prefs jsonb;
--- v98: Startpasswort vom Admin – beim ersten Anmelden muss ein eigenes Passwort festgelegt werden
-alter table public.lk_accounts add column if not exists must_change boolean not null default false;
-alter table public.lk_accounts drop constraint if exists lk_accounts_role_check;
-alter table public.lk_accounts add constraint lk_accounts_role_check check (role in ('admin', 'lead'));
-alter table public.lk_accounts drop constraint if exists lk_accounts_kind_check;
-alter table public.lk_accounts add constraint lk_accounts_kind_check check (kind in ('person', 'device'));
-alter table public.lk_accounts enable row level security;
-revoke all on public.lk_accounts from anon, authenticated;
--- Geräte, die mit einem Zugangskonto aus v96 angemeldet sind, bekommen die Rolle ihres Kontos
-update public.lk_members m set role = a.role from public.lk_accounts a where m.acc = a.login and m.role = 'fixed';
-alter table public.lk_units enable row level security;
-alter table public.lk_members enable row level security;
-alter table public.lk_items enable row level security;
-
--- Wirksame Rolle dieses Geräts in der Einheit (null = kein Zugriff): freigegeben, Konto nicht gesperrt,
--- alte Stammgerät-Links nur, solange der Admin sie nicht abgeschaltet hat
-create or replace function public.lk_role(p_unit text) returns text
-language sql stable security definer set search_path = public as $$
-  select m.role from lk_members m join lk_units u on u.id = m.unit
-  where m.unit = p_unit and m.uid = auth.uid() and m.status = 'ok'
-    and not (m.role = 'fixed' and u.links_off)
-    and (m.acc is null or exists (select 1 from lk_accounts a where a.login = m.acc and not a.disabled and not a.must_change)) $$;
-create or replace function public.lk_ok(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.lk_role(p_unit) is not null $$;
--- Mitglied der Einheit (kein Gast): Admin, Führungskraft oder altes Stammgerät
-create or replace function public.lk_fixed(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(public.lk_role(p_unit) in ('admin', 'lead', 'fixed'), false) $$;
--- Admin: Konten, Rollen, FE2, Links. Alte Stammgeräte behalten diese Rechte bis zum Abschalten der Links (Einrichtung des ersten Admins).
-create or replace function public.lk_admin(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false) $$;
-create or replace function public.lk_key() returns text language sql volatile as $$
-  select replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '') $$;
-
-drop policy if exists "lk items" on public.lk_items;
-create policy "lk items" on public.lk_items for all to authenticated
-  using (public.lk_ok(unit)) with check (public.lk_ok(unit));
-drop policy if exists "lk members" on public.lk_members;
-create policy "lk members" on public.lk_members for select to authenticated
-  using (uid = auth.uid() or public.lk_ok(unit));
-
-create or replace function public.lk_create_unit(p_name text, p_dev text) returns json
-language plpgsql security definer set search_path = public as $$
-declare v_id text := substr(lk_key(), 1, 12); v_f text := lk_key(); v_g text := lk_key();
-begin
-  if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
-  -- Nur die erste Einheit darf jeder anlegen, weitere nur ein Stammgerät (verhindert Missbrauch des Projekts)
-  if exists (select 1 from lk_units) and not exists (select 1 from lk_members where uid = auth.uid() and role in ('fixed', 'admin') and status = 'ok')
-    then raise exception 'Neue Einheiten kann nur ein Admin anlegen'; end if;
-  insert into lk_units (id, name, fixed_key, guest_key) values (v_id, p_name, v_f, v_g);
-  insert into lk_members (unit, uid, name, role, status) values (v_id, auth.uid(), p_dev, 'fixed', 'ok');
-  return json_build_object('id', v_id, 'name', p_name, 'fixed_key', v_f, 'guest_key', v_g);
-end $$;
-
-create or replace function public.lk_join(p_unit text, p_key text, p_dev text) returns json
-language plpgsql security definer set search_path = public as $$
-declare un lk_units; m lk_members; v_role text;
-begin
-  if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
-  select * into un from lk_units where id = p_unit;
-  if not found then raise exception 'Einheit unbekannt'; end if;
-  select * into m from lk_members where unit = p_unit and uid = auth.uid();
-  if p_key = un.fixed_key then
-    if un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
-    v_role := 'fixed';
-  elsif p_key = un.guest_key then
-    -- Gast-Links gelten nur, solange ein Einsatz läuft (und werden beim Einsatzende erneuert)
-    if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
-      then raise exception 'Gast-Link ungültig: kein laufender Einsatz'; end if;
-    v_role := 'guest';
-  elsif found and m.status = 'ok' then   -- schon freigegeben (auch per Konto): erneuerte Links trennen das Gerät nicht
-    if m.role = 'fixed' and un.links_off then raise exception 'Stammgerät-Links sind abgeschaltet – bitte mit Benutzerkonto anmelden'; end if;
-    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and disabled) then raise exception 'Konto gesperrt – bitte an einen Admin wenden'; end if;
-    if m.acc is not null and exists (select 1 from lk_accounts where login = m.acc and must_change) then raise exception 'Bitte neu anmelden und ein eigenes Passwort festlegen'; end if;
-    v_role := m.role;
-  else raise exception 'Link ungültig oder erneuert'; end if;
-  if not found then
-    insert into lk_members (unit, uid, name, role, status)
-    values (p_unit, auth.uid(), p_dev, v_role, case when v_role = 'fixed' then 'ok' else 'pending' end);
-  elsif m.status <> 'blocked' then
-    update lk_members set name = p_dev, updated = now(),
-      role = case when v_role = 'fixed' and role = 'guest' then 'fixed' else role end,
-      status = case when v_role = 'fixed' then 'ok' else status end
-    where unit = p_unit and uid = auth.uid();
-  end if;
-  select * into m from lk_members where unit = p_unit and uid = auth.uid();
-  return json_build_object('name', un.name, 'role', m.role, 'status', m.status);
-end $$;
-
-create or replace function public.lk_set_member(p_unit text, p_uid uuid, p_status text) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Führungskräfte dürfen freigeben'; end if;
-  if p_status not in ('ok', 'pending', 'blocked') then raise exception 'Status ungültig'; end if;
-  if p_uid = auth.uid() then raise exception 'Eigenes Gerät nicht änderbar'; end if;
-  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
-    then raise exception 'Geräte der Einheit kann nur ein Admin sperren'; end if;
-  -- Admin-Geräte nie über die Geräteliste sperren (nur über Benutzerkonten), damit der Admin nicht verloren geht
-  if p_status <> 'ok' and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
-    then raise exception 'Admin-Geräte können hier nicht gesperrt werden (unter Benutzerkonten verwalten)'; end if;
-  update lk_members set status = p_status, updated = now() where unit = p_unit and uid = p_uid;
-end $$;
-
-create or replace function public.lk_end_guests(p_unit text) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  -- Gäste gehören nur zu einem Einsatz: komplett aus der Einheit entfernen und Gast-Link erneuern
-  delete from lk_members where unit = p_unit and role = 'guest';
-  update lk_units set guest_key = lk_key() where id = p_unit;
-  -- Feuerwehrpläne, die für diesen Einsatz an Gäste freigegeben waren, wieder sperren
-  delete from lk_plan_share where unit = p_unit;
-end $$;
-
-create or replace function public.lk_remove_member(p_unit text, p_uid uuid) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
-  if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
-    then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
-  if exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
-    then raise exception 'Admin-Geräte können hier nicht entfernt werden (unter Benutzerkonten verwalten)'; end if;
-  delete from lk_members where unit = p_unit and uid = p_uid;
-end $$;
-
--- Eigenes Gerät abmelden (Einheit verlassen)
-create or replace function public.lk_leave(p_unit text) returns void
-language sql security definer set search_path = public as $$
-  delete from lk_members where unit = p_unit and uid = auth.uid() and status <> 'blocked' $$;
-
-create or replace function public.lk_keys(p_unit text, p_renew boolean default false) returns json
-language plpgsql security definer set search_path = public as $$
-declare un lk_units;
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
-  if p_renew and not lk_admin(p_unit) then raise exception 'Links erneuern darf nur ein Admin'; end if;
-  if p_renew then update lk_units set fixed_key = lk_key(), guest_key = lk_key() where id = p_unit; end if;
-  select * into un from lk_units where id = p_unit;
-  -- Stammgerät-Link nur für Admins und nur, solange die alten Links nicht abgeschaltet sind
-  return json_build_object('fixed_key', case when lk_admin(p_unit) and not un.links_off then un.fixed_key end, 'guest_key', un.guest_key);
-end $$;
-
-revoke all on public.lk_units, public.lk_members, public.lk_items from anon;
-grant select, insert, update, delete on public.lk_items to authenticated;
-grant select on public.lk_members to authenticated;
-revoke execute on function public.lk_create_unit(text, text), public.lk_join(text, text, text),
-  public.lk_set_member(text, uuid, text), public.lk_end_guests(text), public.lk_keys(text, boolean),
-  public.lk_remove_member(text, uuid), public.lk_leave(text) from public, anon;
-grant execute on function public.lk_create_unit(text, text), public.lk_join(text, text, text),
-  public.lk_set_member(text, uuid, text), public.lk_end_guests(text), public.lk_keys(text, boolean),
-  public.lk_remove_member(text, uuid), public.lk_leave(text) to authenticated;
-
--- FE2-Alarmierung (Alamos): FE2 ruft die Funktion „fe2-alarm“ auf, die den Alarm sofort mit dem
--- öffentlichen Schlüssel der Einheit verschlüsselt. Hier liegen nur: Prüfsumme des Zugangsschlüssels,
--- öffentlicher Schlüssel und die (mit dem Einheitsschlüssel verschlüsselten) Einstellungen der Stammgeräte.
-create table if not exists public.lk_fe2 (
-  unit text primary key references public.lk_units(id) on delete cascade,
-  hash text not null unique, pub jsonb not null, cfg jsonb,
-  updated timestamptz not null default now());
-alter table public.lk_fe2 enable row level security;
-revoke all on public.lk_fe2 from anon, authenticated;
-
-create or replace function public.lk_fe2_setup(p_unit text, p_hash text, p_pub jsonb, p_cfg jsonb) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  if p_hash is null then
-    delete from lk_fe2 where unit = p_unit;
-    delete from lk_items where unit = p_unit and room = p_unit || ':fe2';
-    return; end if;
-  if length(p_hash) <> 64 or p_pub is null then raise exception 'Schlüssel ungültig'; end if;
-  insert into lk_fe2 (unit, hash, pub, cfg) values (p_unit, p_hash, p_pub, p_cfg)
-    on conflict (unit) do update set hash = excluded.hash, pub = excluded.pub, cfg = excluded.cfg, updated = now();
-end $$;
-
--- Einstellungen nur für Stammgeräte (Gäste bekommen den privaten Schlüssel nie)
-create or replace function public.lk_fe2_get(p_unit text) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Stammgeräte'; end if;
-  return (select cfg from lk_fe2 where unit = p_unit);
-end $$;
-
--- Für die Funktion „fe2-alarm“: nur mit gültigem Zugangsschlüssel (als Prüfsumme)
-create or replace function public.lk_fe2_pub(p_hash text) returns json
-language sql stable security definer set search_path = public as $$
-  select json_build_object('unit', unit, 'pub', pub) from lk_fe2 where hash = p_hash $$;
-
--- p_kind: 'fe2' = Alarm, 'fe2u' = Statusmeldung / nachgebuchtes Fahrzeug (häufig, kurzlebig)
-drop function if exists public.lk_fe2_push(text, jsonb);
-create or replace function public.lk_fe2_push(p_hash text, p_data jsonb, p_kind text default 'fe2') returns void
-language plpgsql security definer set search_path = public as $$
-declare v_unit text; v_now bigint := (extract(epoch from now()) * 1000)::bigint; v_kind text := case when p_kind = 'fe2u' then 'fe2u' else 'fe2' end;
-  v_max int := case when p_kind = 'fe2u' then 300 else 50 end;
-begin
-  select unit into v_unit from lk_fe2 where hash = p_hash;
-  if v_unit is null then raise exception 'Schlüssel ungültig'; end if;
-  if coalesce(p_data->>'e2e', '') <> '2' or octet_length(p_data::text) > 40000 then raise exception 'Daten ungültig'; end if;
-  -- nicht abgeholte Alarme nach 24 Stunden, Statusmeldungen nach 30 Minuten löschen; Obergrenzen gegen Missbrauch
-  delete from lk_items where unit = v_unit and room = v_unit || ':fe2'
-    and ((kind = 'fe2' and u < v_now - 86400000) or (kind = 'fe2u' and u < v_now - 1800000));
-  if (select count(*) from lk_items where unit = v_unit and room = v_unit || ':fe2' and kind = v_kind) >= v_max
-    then raise exception 'Zu viele offene Meldungen'; end if;
-  insert into lk_items (unit, room, id, kind, data, u)
-  values (v_unit, v_unit || ':fe2', replace(gen_random_uuid()::text, '-', ''), v_kind, p_data, v_now);
-  -- Tablets sofort wecken (Hinweis ohne Inhalt; s = Statusmeldung, nur für Tablets im Einsatz)
-  begin perform realtime.send(jsonb_build_object('type', 'fe2', 's', v_kind = 'fe2u'), 'unit', 'lk:' || v_unit || ':u', true);
-  exception when others then null; end;
-end $$;
-revoke execute on function public.lk_fe2_setup(text, text, jsonb, jsonb), public.lk_fe2_get(text),
-  public.lk_fe2_pub(text), public.lk_fe2_push(text, jsonb, text) from public, anon;
-grant execute on function public.lk_fe2_setup(text, text, jsonb, jsonb), public.lk_fe2_get(text) to authenticated;
-grant execute on function public.lk_fe2_pub(text), public.lk_fe2_push(text, jsonb, text) to anon, authenticated, service_role;
-
--- Live-Kanäle (Kanalname lk:<Einheit>:<…>) nur für freigegebene Geräte
-drop policy if exists "lk rt read" on realtime.messages;
-create policy "lk rt read" on realtime.messages for select to authenticated
-  using (realtime.messages.extension in ('broadcast', 'presence') and public.lk_ok(split_part(realtime.topic(), ':', 2)));
-drop policy if exists "lk rt write" on realtime.messages;
-create policy "lk rt write" on realtime.messages for insert to authenticated
-  with check (realtime.messages.extension in ('broadcast', 'presence') and public.lk_ok(split_part(realtime.topic(), ':', 2)));
-
--- Rückmeldungen (Fehler / Verbesserungsvorschläge) aus der App: Inhalt Ende-zu-Ende-verschlüsselt.
--- Melden darf jedes freigegebene Gerät der Einheit. Lesen und bearbeiten nur die Empfänger-Geräte
--- (lk_fb_readers): das erste Stammgerät, das „Rückmeldungen hier empfangen“ wählt, weitere nur auf dessen Freigabe.
-create table if not exists public.lk_feedback (
-  id uuid primary key default gen_random_uuid(),
-  unit text not null references public.lk_units(id) on delete cascade,
-  uid uuid not null, status text not null default 'open' check (status in ('open', 'done')),
-  data jsonb not null, created timestamptz not null default now());
-create index if not exists lk_feedback_unit on public.lk_feedback(unit, created desc);
-alter table public.lk_feedback enable row level security;
-revoke all on public.lk_feedback from anon, authenticated;
-
-create table if not exists public.lk_fb_readers (
-  unit text not null references public.lk_units(id) on delete cascade,
-  uid uuid not null, name text not null default '', primary key (unit, uid));
-alter table public.lk_fb_readers add column if not exists acc text;   -- v97: Empfänger bleibt es auch nach Neuinstallation (gleiches Konto)
-alter table public.lk_fb_readers enable row level security;
-revoke all on public.lk_fb_readers from anon, authenticated;
-create or replace function public.lk_fb_reader(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select lk_fixed(p_unit) and exists (select 1 from lk_fb_readers r where r.unit = p_unit and (r.uid = auth.uid()
-    or (r.acc is not null and r.acc = (select m.acc from lk_members m where m.unit = p_unit and m.uid = auth.uid())))) $$;
-
--- Stand für dieses Gerät: Empfänger? Gibt es schon einen? (nur Stammgeräte)
-create or replace function public.lk_fb_status(p_unit text) returns json
-language plpgsql stable security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then return json_build_object('reader', false, 'any', true); end if;
-  return json_build_object('reader', lk_fb_reader(p_unit), 'any', exists (select 1 from lk_fb_readers where unit = p_unit),
-    'open', case when lk_fb_reader(p_unit) then (select count(*) from lk_feedback where unit = p_unit and status = 'open') else 0 end);
-end $$;
--- Empfänger festlegen: das eigene Gerät, solange es noch keinen gibt; sonst gibt ein Empfänger weitere Stammgeräte frei
-create or replace function public.lk_fb_grant(p_unit text, p_uid uuid, p_on boolean default true) returns void
-language plpgsql security definer set search_path = public as $$
-declare v_name text; v_acc text;
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
-  if exists (select 1 from lk_fb_readers where unit = p_unit) and not lk_fb_reader(p_unit)
-    then raise exception 'Rückmeldungen empfängt bereits ein anderes Gerät'; end if;
-  if not exists (select 1 from lk_fb_readers where unit = p_unit) and p_uid <> auth.uid()
-    then raise exception 'Zuerst das eigene Gerät als Empfänger festlegen'; end if;
-  if not p_on then
-    if p_uid = auth.uid() and (select count(*) from lk_fb_readers where unit = p_unit) = 1
-      then raise exception 'Mindestens ein Empfänger-Gerät muss bleiben'; end if;
-    delete from lk_fb_readers where unit = p_unit and uid = p_uid; return; end if;
-  select name, acc into v_name, v_acc from lk_members where unit = p_unit and uid = p_uid and role in ('fixed', 'admin', 'lead') and status = 'ok';
-  if not found then raise exception 'Nur freigegebene Geräte der Einheit'; end if;
-  insert into lk_fb_readers (unit, uid, name, acc) values (p_unit, p_uid, v_name, v_acc)
-    on conflict (unit, uid) do update set name = excluded.name, acc = excluded.acc;
-end $$;
-create or replace function public.lk_fb_readers_list(p_unit text) returns setof public.lk_fb_readers
-language plpgsql stable security definer set search_path = public as $$
-begin
-  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
-  return query select * from lk_fb_readers where unit = p_unit;
-end $$;
-
-create or replace function public.lk_fb_add(p_unit text, p_data jsonb) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_ok(p_unit) then raise exception 'Nur freigegebene Geräte der Einheit'; end if;
-  if coalesce(p_data->>'e2e', '') <> '1' or octet_length(p_data::text) > 900000 then raise exception 'Meldung ungültig oder zu groß'; end if;
-  -- Schutz vor Missbrauch: höchstens 30 Meldungen je Gerät und Tag, 500 je Einheit
-  if (select count(*) from lk_feedback where unit = p_unit and uid = auth.uid() and created > now() - interval '1 day') >= 30
-    then raise exception 'Zu viele Meldungen heute – bitte morgen erneut senden'; end if;
-  if (select count(*) from lk_feedback where unit = p_unit) >= 500
-    then raise exception 'Speicher für Meldungen voll – bitte erledigte Meldungen löschen'; end if;
-  insert into lk_feedback (unit, uid, data) values (p_unit, auth.uid(), p_data);
-end $$;
-
-create or replace function public.lk_fb_list(p_unit text) returns setof public.lk_feedback
-language plpgsql stable security definer set search_path = public as $$
-begin
-  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
-  return query select * from lk_feedback where unit = p_unit order by created desc;
-end $$;
-
--- p_status: 'open', 'done' oder 'delete'
-create or replace function public.lk_fb_set(p_unit text, p_id uuid, p_status text) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fb_reader(p_unit) then raise exception 'Nur Empfänger-Geräte'; end if;
-  if p_status = 'delete' then delete from lk_feedback where unit = p_unit and id = p_id;
-  elsif p_status in ('open', 'done') then update lk_feedback set status = p_status where unit = p_unit and id = p_id;
-  else raise exception 'Status ungültig'; end if;
-end $$;
-revoke execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
-  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text), public.lk_fb_reader(text) from public, anon;
-grant execute on function public.lk_fb_add(text, jsonb), public.lk_fb_list(text), public.lk_fb_set(text, uuid, text),
-  public.lk_fb_status(text), public.lk_fb_grant(text, uuid, boolean), public.lk_fb_readers_list(text) to authenticated;
-
--- Benutzerkonten (v97): Admins legen Konten an. Nach 5 falschen Passwörtern wird das Konto gesperrt (15 min, dann länger).
-drop function if exists public.lk_acc_create(text, text, text, text, jsonb);
-drop function if exists public.lk_acc_create(text, text, text, text, jsonb, text, text);
--- p_temp: Startpasswort, beim ersten Anmelden muss ein eigenes festgelegt werden
-create or replace function public.lk_acc_create(p_unit text, p_login text, p_name text, p_proof text, p_blob jsonb, p_role text, p_kind text, p_temp boolean default false) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Konten anlegen darf nur ein Admin'; end if;
-  if length(coalesce(p_login, '')) < 3 or length(coalesce(p_proof, '')) < 40 then raise exception 'Angaben ungültig'; end if;
-  if p_role not in ('admin', 'lead') or p_kind not in ('person', 'device') then raise exception 'Rolle oder Kontoart ungültig'; end if;
-  if exists (select 1 from lk_accounts where login = p_login) then raise exception 'Kontoname schon vergeben'; end if;
-  insert into lk_accounts (login, unit, name, proof, blob, role, kind, must_change)
-  values (p_login, p_unit, p_name, encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), p_blob, p_role, p_kind, coalesce(p_temp, false));
-end $$;
-
-create or replace function public.lk_acc_list(p_unit text) returns json
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  return coalesce((select json_agg(json_build_object('login', a.login, 'name', a.name, 'role', a.role, 'kind', a.kind,
-    'disabled', a.disabled, 'must_change', a.must_change, 'plans_offline', a.plans_offline, 'created', a.created, 'last_login', a.last_login, 'locked', a.locked_until > now(),
-    'mine', exists (select 1 from lk_members m where m.unit = p_unit and m.uid = auth.uid() and m.acc = a.login),
-    'devices', (select count(*) from lk_members m where m.unit = p_unit and m.acc = a.login)) order by a.kind desc, a.name)
-    from lk_accounts a where a.unit = p_unit), '[]'::json);
-end $$;
-
--- Es muss immer ein aktiver Admin bleiben
-create or replace function public.lk_acc_last_admin(p_unit text, p_login text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from lk_accounts where unit = p_unit and login = p_login and role = 'admin' and not disabled)
-    and (select count(*) from lk_accounts where unit = p_unit and role = 'admin' and not disabled) = 1 $$;
-
--- Konto löschen: alle damit angemeldeten Geräte verlieren sofort den Zugriff
-create or replace function public.lk_acc_delete(p_unit text, p_login text) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  if exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gelöscht werden'; end if;
-  if lk_acc_last_admin(p_unit, p_login) then raise exception 'Der letzte Admin kann nicht gelöscht werden'; end if;
-  delete from lk_members where unit = p_unit and acc = p_login;
-  delete from lk_accounts where unit = p_unit and login = p_login;
-end $$;
-
--- Rolle ändern oder Konto sperren/entsperren (wirkt sofort auf allen Geräten des Kontos)
-create or replace function public.lk_acc_update(p_unit text, p_login text, p_role text, p_disabled boolean) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  if p_role not in ('admin', 'lead') then raise exception 'Rolle ungültig'; end if;
-  if not exists (select 1 from lk_accounts where unit = p_unit and login = p_login) then raise exception 'Konto unbekannt'; end if;
-  if (p_role <> 'admin' or p_disabled) and lk_acc_last_admin(p_unit, p_login) then raise exception 'Es muss mindestens ein aktiver Admin bleiben'; end if;
-  if p_role <> 'admin' and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login)
-    then raise exception 'Das eigene Konto kann nicht herabgestuft werden'; end if;
-  if p_disabled and exists (select 1 from lk_members where unit = p_unit and uid = auth.uid() and acc = p_login) then raise exception 'Das eigene Konto kann nicht gesperrt werden'; end if;
-  update lk_accounts set role = p_role, disabled = p_disabled where unit = p_unit and login = p_login;
-  update lk_members set role = p_role, updated = now() where unit = p_unit and acc = p_login and role <> 'guest';
-end $$;
-
--- Admin vergibt ein neues Passwort (Passwort vergessen). p_logout: alle Geräte des Kontos abmelden.
-drop function if exists public.lk_acc_reset(text, text, text, jsonb, boolean);
-create or replace function public.lk_acc_reset(p_unit text, p_login text, p_proof text, p_blob jsonb, p_logout boolean default false, p_temp boolean default false) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, fails = 0, locked_until = null,
-    must_change = coalesce(p_temp, false)
-  where unit = p_unit and login = p_login;
-  if not found then raise exception 'Konto unbekannt'; end if;
-  if p_logout then delete from lk_members where unit = p_unit and acc = p_login and uid <> auth.uid(); end if;
-end $$;
-
--- Eigenes Passwort ändern (nur auf einem Gerät, das mit diesem Konto angemeldet ist, und mit dem alten Passwort)
-create or replace function public.lk_acc_passwd(p_login text, p_old text, p_proof text, p_blob jsonb) returns void
-language plpgsql security definer set search_path = public as $$
-declare a lk_accounts;
-begin
-  select * into a from lk_accounts where login = p_login for update;
-  if not found or a.disabled or not exists (select 1 from lk_members where unit = a.unit and uid = auth.uid() and acc = p_login and status = 'ok')
-    then raise exception 'Nur auf einem mit diesem Konto angemeldeten Gerät'; end if;
-  if a.proof <> encode(sha256(convert_to(p_old, 'UTF8')), 'hex') then perform pg_sleep(0.5); raise exception 'Bisheriges Passwort falsch'; end if;
-  if length(coalesce(p_proof, '')) < 40 or p_blob is null then raise exception 'Angaben ungültig'; end if;
-  update lk_accounts set proof = encode(sha256(convert_to(p_proof, 'UTF8')), 'hex'), blob = p_blob, must_change = false where login = p_login;
-end $$;
-
--- Anmelden: bei Erfolg bekommt das Gerät die Rolle des Kontos und den verschlüsselten Schlüssel
-drop function if exists public.lk_acc_login(text, text, text);
-create or replace function public.lk_acc_login(p_login text, p_proof text, p_dev text) returns json
-language plpgsql security definer set search_path = public as $$
-declare a lk_accounts; un lk_units; m lk_members;
-begin
-  if auth.uid() is null then raise exception 'nicht angemeldet'; end if;
-  select * into a from lk_accounts where login = p_login for update;
-  if not found then perform pg_sleep(0.5); return json_build_object('error', 'Name oder Passwort falsch'); end if;
-  if a.locked_until > now() then
-    return json_build_object('error', 'Konto nach mehreren Fehlversuchen gesperrt bis ' || to_char(a.locked_until at time zone 'Europe/Berlin', 'HH24:MI') || ' Uhr'); end if;
-  if a.proof <> encode(sha256(convert_to(p_proof, 'UTF8')), 'hex') then
-    update lk_accounts set fails = fails + 1,
-      locked_until = case when fails + 1 >= 5 then now() + interval '15 minutes' * power(2, least(fails + 1 - 5, 6)) else null end
-    where login = p_login;
-    perform pg_sleep(0.5);
-    return json_build_object('error', 'Name oder Passwort falsch');
-  end if;
-  if a.disabled then return json_build_object('error', 'Dieses Konto ist gesperrt – bitte an einen Admin wenden'); end if;
-  update lk_accounts set fails = 0, locked_until = null, last_login = now() where login = p_login;
-  select * into m from lk_members where unit = a.unit and uid = auth.uid();
-  if found and m.status = 'blocked' then return json_build_object('error', 'Dieses Gerät ist für die Einheit gesperrt'); end if;
-  insert into lk_members (unit, uid, name, role, status, acc) values (a.unit, auth.uid(), coalesce(nullif(p_dev, ''), a.name), a.role, 'ok', a.login)
-  on conflict (unit, uid) do update set role = a.role, status = 'ok', acc = a.login, name = excluded.name, updated = now();
-  -- war dieses Gerät schon Empfänger der Rückmeldungen, gilt das künftig für das Konto
-  update lk_fb_readers set acc = a.login where unit = a.unit and uid = auth.uid() and acc is null;
-  select * into un from lk_units where id = a.unit;
-  return json_build_object('unit', a.unit, 'unit_name', un.name, 'name', a.name, 'blob', a.blob,
-    'role', a.role, 'kind', a.kind, 'must_change', a.must_change, 'prefs', case when a.kind = 'device' then a.prefs end);
-end $$;
-
--- Gerätekonten: Einstellungen (Fahrzeug, Name …) verschlüsselt im Konto, damit eine Neuinstallation sofort eingerichtet ist
-create or replace function public.lk_acc_prefs(p_unit text, p_blob jsonb) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
-  if coalesce(p_blob->>'e2e', '') <> '1' or octet_length(p_blob::text) > 20000 then raise exception 'Daten ungültig'; end if;
-  update lk_accounts set prefs = p_blob where kind = 'device'
-    and login = (select acc from lk_members where unit = p_unit and uid = auth.uid());
-end $$;
-
--- Stand für dieses Gerät: Rolle, Konto, gibt es schon einen Admin, wie viele alte Stammgeräte sind noch verbunden
-create or replace function public.lk_info(p_unit text) returns json
-language plpgsql stable security definer set search_path = public as $$
-declare m lk_members; un lk_units;
-begin
-  select * into m from lk_members where unit = p_unit and uid = auth.uid();
-  select * into un from lk_units where id = p_unit;
-  if m.uid is null or un.id is null then return json_build_object('role', null); end if;
-  return json_build_object('role', lk_role(p_unit), 'acc', m.acc, 'links_off', un.links_off,
-    'kind', (select kind from lk_accounts where login = m.acc),
-    'has_admin', exists (select 1 from lk_accounts where unit = p_unit and role = 'admin' and not disabled),
-    'legacy', case when lk_fixed(p_unit) then (select count(*) from lk_members where unit = p_unit and role = 'fixed' and status = 'ok') end);
-end $$;
-
--- Alte Stammgerät-Links abschalten (nach dem Umzug aller Geräte auf Konten). Nur ein Admin mit Konto.
-create or replace function public.lk_links_off(p_unit text, p_on boolean) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if coalesce(lk_role(p_unit), '') <> 'admin' then raise exception 'Nur ein Admin mit Benutzerkonto'; end if;
-  update lk_units set links_off = p_on, fixed_key = case when p_on then lk_key() else fixed_key end where id = p_unit;
-end $$;
-
-revoke execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
-  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_acc_last_admin(text, text),
-  public.lk_role(text), public.lk_admin(text) from public, anon;
-grant execute on function public.lk_acc_create(text, text, text, text, jsonb, text, text, boolean), public.lk_acc_list(text),
-  public.lk_acc_delete(text, text), public.lk_acc_login(text, text, text), public.lk_acc_update(text, text, text, boolean),
-  public.lk_acc_reset(text, text, text, jsonb, boolean, boolean), public.lk_acc_passwd(text, text, text, jsonb), public.lk_acc_prefs(text, jsonb),
-  public.lk_info(text), public.lk_links_off(text, boolean), public.lk_role(text), public.lk_admin(text) to authenticated;
-
--- Feuerwehrpläne zentral (v100, v101): Alle Konten der Einheit (auch Tablets) legen Pläne an; ändern und löschen nur Admins und Führungskräfte mit Personenkonto.
--- Objektdaten (lk_plans.meta) und PDF (Storage-Bucket lk-plans, Pfad <Einheit>/<Plan>) sind mit dem Einheitsschlüssel
--- Ende-zu-Ende-verschlüsselt. Alle Geräte der Einheit halten die Pläne offline; Gerätekonten mit „Pläne offline“ aus und
--- Gäste sehen nur Pläne, die für den laufenden Einsatz freigegeben sind (lk_plan_share, wird bei Einsatzende geleert).
-alter table public.lk_accounts add column if not exists plans_offline boolean not null default true;
-create table if not exists public.lk_plans (
-  unit text not null references public.lk_units(id) on delete cascade,
-  id text not null, meta jsonb, size bigint not null default 0,
-  u bigint not null, deleted boolean not null default false, by_name text not null default '',
-  primary key (unit, id));
-create table if not exists public.lk_plan_share (
-  unit text not null references public.lk_units(id) on delete cascade,
-  id text not null, created timestamptz not null default now(), primary key (unit, id));
-alter table public.lk_plans enable row level security;
-alter table public.lk_plan_share enable row level security;
-revoke all on public.lk_plans, public.lk_plan_share from anon, authenticated;
-grant select, insert, update, delete on public.lk_plans to authenticated;
-grant select on public.lk_plan_share to authenticated;
-
--- Pläne anlegen (nur neue, einmalig mit Objektdaten): alle Mitglieder der Einheit, auch Gerätekonten (Tablets); keine Gäste
-create or replace function public.lk_plan_add(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.lk_fixed(p_unit) $$;
--- Pläne ändern und löschen: Admin (auch altes Stammgerät) oder Führungskraft mit Personenkonto
-create or replace function public.lk_plan_edit(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(public.lk_role(p_unit) in ('admin', 'fixed'), false)
-    or (public.lk_role(p_unit) = 'lead' and exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
-      where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'person')) $$;
--- Alle Pläne offline: Mitglieder der Einheit, außer Gerätekonten mit „Pläne offline“ aus
-create or replace function public.lk_plan_all(p_unit text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.lk_fixed(p_unit) and not exists (select 1 from lk_members m join lk_accounts a on a.login = m.acc
-    where m.unit = p_unit and m.uid = auth.uid() and a.kind = 'device' and not a.plans_offline) $$;
-create or replace function public.lk_plan_read(p_unit text, p_id text) returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.lk_plan_all(p_unit) or (public.lk_ok(p_unit) and exists (select 1 from lk_plan_share s where s.unit = p_unit and s.id = p_id)) $$;
-
-drop policy if exists "lk plans read" on public.lk_plans;
-create policy "lk plans read" on public.lk_plans for select to authenticated using (public.lk_plan_read(unit, id));
-drop policy if exists "lk plans add" on public.lk_plans;
-create policy "lk plans add" on public.lk_plans for insert to authenticated with check (public.lk_plan_add(unit) and (not deleted or public.lk_plan_edit(unit)));
-drop policy if exists "lk plans edit" on public.lk_plans;
-create policy "lk plans edit" on public.lk_plans for update to authenticated using (public.lk_plan_edit(unit)) with check (public.lk_plan_edit(unit));
-drop policy if exists "lk plans del" on public.lk_plans;
-create policy "lk plans del" on public.lk_plans for delete to authenticated using (public.lk_plan_edit(unit));
-drop policy if exists "lk plan share" on public.lk_plan_share;
-create policy "lk plan share" on public.lk_plan_share for select to authenticated using (public.lk_ok(unit));
-
--- Rechte dieses Geräts (für die Anzeige in der App; durchgesetzt wird serverseitig über die Regeln oben)
-create or replace function public.lk_plan_rights(p_unit text) returns json
-language sql stable security definer set search_path = public as $$
-  select json_build_object('edit', public.lk_plan_edit(p_unit), 'add', public.lk_plan_add(p_unit), 'all', public.lk_plan_all(p_unit), 'ok', public.lk_ok(p_unit)) $$;
-
--- Plan des laufenden Einsatzes für Gäste (und Geräte ohne Offline-Pläne) freigeben. p_ids: alle für diesen Einsatz freigegebenen Pläne.
-create or replace function public.lk_plan_share_set(p_unit text, p_ids text[]) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
-  if not exists (select 1 from lk_items where unit = p_unit and room = p_unit || ':unit' and id = 'active' and not deleted)
-    then raise exception 'Kein laufender Einsatz'; end if;
-  if coalesce(array_length(p_ids, 1), 0) > 5 then raise exception 'Höchstens 5 Pläne je Einsatz'; end if;
-  delete from lk_plan_share where unit = p_unit and not (id = any(coalesce(p_ids, '{}')));
-  insert into lk_plan_share (unit, id) select p_unit, x from unnest(coalesce(p_ids, '{}')) x
-    where exists (select 1 from lk_plans p where p.unit = p_unit and p.id = x and not p.deleted) on conflict do nothing;
-end $$;
-
--- Admin: „Pläne offline speichern“ je Gerätekonto
-create or replace function public.lk_acc_plans(p_unit text, p_login text, p_on boolean) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not lk_admin(p_unit) then raise exception 'Nur Admins'; end if;
-  update lk_accounts set plans_offline = p_on where unit = p_unit and login = p_login and kind = 'device';
-  if not found then raise exception 'Gerätekonto unbekannt'; end if;
-end $$;
-
-revoke execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
-  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) from public, anon;
-grant execute on function public.lk_plan_add(text), public.lk_plan_edit(text), public.lk_plan_all(text), public.lk_plan_read(text, text), public.lk_plan_rights(text),
-  public.lk_plan_share_set(text, text[]), public.lk_acc_plans(text, text, boolean) to authenticated;
-
--- Speicher für die (verschlüsselten) PDF-Dateien: privat, höchstens 50 MB je Datei (Grenze des Gratis-Tarifs)
-insert into storage.buckets (id, name, public, file_size_limit)
-  values ('lk-plans', 'lk-plans', false, 52428800) on conflict (id) do update set public = false, file_size_limit = 52428800;
-drop policy if exists "lk plans file read" on storage.objects;
-create policy "lk plans file read" on storage.objects for select to authenticated
-  using (bucket_id = 'lk-plans' and public.lk_plan_read(split_part(name, '/', 1), split_part(name, '/', 2)));
-drop policy if exists "lk plans file add" on storage.objects;
-create policy "lk plans file add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'lk-plans' and public.lk_plan_add(split_part(name, '/', 1)));
-drop policy if exists "lk plans file edit" on storage.objects;
-create policy "lk plans file edit" on storage.objects for update to authenticated
-  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)))
-  with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
-drop policy if exists "lk plans file del" on storage.objects;
-create policy "lk plans file del" on storage.objects for delete to authenticated
-  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));`;
-    BROADCAST_MAX = 12e4;
-    sb = null;
-    chan = null;
-    room = null;
-    unit = null;
-    eid = null;
-    hashes = {};
-    timer = null;
-    retry = null;
-    peers = 0;
-    state = "off";
-    gen = 0;
-    sending = /* @__PURE__ */ new Map();
-    PAGE = 500;
-    loadHashes = (id) => {
-      try {
-        return JSON.parse(localStorage.getItem("lk:sync:" + id)) || {};
-      } catch (e) {
-        return {};
-      }
-    };
-    saveHashes = () => {
-      if (!eid || unsaved.has(eid)) return;
-      try {
-        localStorage.setItem("lk:sync:" + eid, JSON.stringify(hashes));
-      } catch (e) {
-        setState("err", FULL);
-      }
-    };
-    FULL = "Speicher voll – bitte alte Einsätze exportieren und löschen";
-    entry = (kind, data, u, h = H(data)) => mergeable(kind) ? [h, u, fieldMarks(data)] : [h, u];
-    configured = () => {
-      if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
-      return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
-    };
-    shared = null;
-    authP = null;
-    setupLink = (url, key2) => `${location.origin + location.pathname}#sb=${encodeURIComponent(btoa(url + "|" + key2))}`;
-    checking = false;
-    setInterval(() => {
-      if (document.visibilityState === "visible") catchUp();
-    }, 3e4);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") catchUp();
-    });
-    FIELD_NAMES = {
-      name: "Name",
-      status: "Status",
-      auftrag: "Auftrag",
-      funk: "Funk",
-      sec: "Abschnitt",
-      staerke: "Stärke",
-      pa: "PA",
-      leiter: "Leiter",
-      walls: "Wände",
-      openings: "Türen/Fenster",
-      items: "Zeichen",
-      title: "Titel",
-      ort: "Ort",
-      label: "Beschriftung",
-      text: "Text"
-    };
-    window.addEventListener("online", () => {
-      if (sb) catchUp();
-    });
-    hooks.afterPersist = schedule;
-    stateMsg = "";
-  }
-});
 
 // js/afs.js
+var STATUS = {
+  offen: { name: "offen", c: "#c8102e" },
+  zugewiesen: { name: "zugewiesen", c: "#f5a623" },
+  uebernommen: { name: "übernommen", c: "#0a84ff" },
+  vorort: { name: "an Einsatzstelle", c: "#5b21b6" },
+  erledigt: { name: "erledigt", c: "#34c759" }
+};
+var FMS = {
+  1: { name: "Einsatzbereit Funk", c: "#f5c400", tc: "#7a5d00", on: "#1b1b1b" },
+  2: { name: "Auf Wache", c: "#2e9e4f" },
+  3: { name: "Einsatz übernommen", c: "#f08c00" },
+  4: { name: "Einsatzstelle an", c: "#c8102e" },
+  5: { name: "Sprechwunsch", c: "#0a84ff" },
+  6: { name: "Außer Dienst", c: "#5f6368" }
+};
+var TOOLS2 = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
+var toolTags = (t = []) => t.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("");
+var fmsTag = (n, sm = "") => FMS[n] ? `<span class="fms-tag ${sm}" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b>${FMS[n].name}</span>` : "";
+var PRIO2 = { 1: { name: "Sofort", c: "#c8102e" }, 2: { name: "Dringend", c: "#f08c00" }, 3: { name: "Normal", c: "#2e9e4f" } };
+var prioOf2 = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO2[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
+var prioTag = (j) => {
+  const p = prioOf2(j);
+  return `<span class="prio-tag p${p}" style="--pc:${PRIO2[p].c}">${PRIO2[p].name}</span>`;
+};
+var MASS = [
+  "Erkundung ohne Befund",
+  "Baum/Äste beseitigt",
+  "Wasser abgepumpt",
+  "Keller ausgepumpt",
+  "Sandsäcke verbaut",
+  "Straße gesperrt",
+  "Verkehrsabsicherung",
+  "Dach/Gebäude gesichert",
+  "Gefahrenstelle abgesperrt",
+  "Ölspur abgestreut",
+  "Personen betreut",
+  "Übergabe an Bauhof/Gemeinde",
+  "Nachforderung nötig"
+];
+var GPS_MOVE = 50;
+var GPS_MAX = 6e4;
+var nr32 = (n) => String(n).padStart(3, "0");
+var hhmm = (t) => t ? fmtTime(t) : "–";
+var XR = (room3) => room3 + ":x";
+var dbP = null;
 function db() {
   return dbP || (dbP = new Promise((res, rej) => {
     const r = indexedDB.open("lagekarte-afs", 1);
@@ -3948,12 +1737,18 @@ function db() {
 async function idb(store, mode, fn) {
   const d = await db();
   return new Promise((res, rej) => {
-    const tx3 = d.transaction(store, mode), st2 = tx3.objectStore(store);
-    const r = fn(st2);
+    const tx3 = d.transaction(store, mode), st = tx3.objectStore(store);
+    const r = fn(st);
     tx3.oncomplete = () => res(r == null ? void 0 : r.result);
     tx3.onerror = () => rej(tx3.error);
   });
 }
+var idbGet = (s, k) => idb(s, "readonly", (st) => st.get(k));
+var idbPut = (s, k, v) => idb(s, "readwrite", (st) => st.put(v, k));
+var idbDel = (s, k) => idb(s, "readwrite", (st) => st.delete(k));
+var idbAll = (s) => idb(s, "readonly", (st) => st.getAll());
+var photo = (id) => idbGet("p", id).catch(() => null);
+var sb2 = null;
 async function client() {
   return sb2 || (sb2 = await api());
 }
@@ -3977,14 +1772,14 @@ async function notify(topic, payload) {
     }
   }
 }
-async function putRows(room2, rows) {
+async function putRows(room3, rows) {
   const sealed = [];
-  for (const r of rows) sealed.push({ unit: prefs.unit.id, room: room2, id: r.id, kind: "afs", data: await seal(r.data), u: Date.now(), deleted: false });
+  for (const r of rows) sealed.push({ unit: prefs.unit.id, room: room3, id: r.id, kind: "afs", data: await seal(r.data), u: Date.now(), deleted: false });
   const { error } = await sb2.from("lk_items").upsert(sealed);
   if (error) throw error;
 }
-async function getRows(room2, q = (x) => x) {
-  const { data, error } = await allRows(() => q(sb2.from("lk_items").select("id,data,u,deleted").eq("room", room2)));
+async function getRows(room3, q = (x) => x) {
+  const { data, error } = await allRows(() => q(sb2.from("lk_items").select("id,data,u,deleted").eq("room", room3)));
   if (error) throw error;
   const out = [];
   for (const r of data || []) {
@@ -3996,23 +1791,39 @@ async function getRows(room2, q = (x) => x) {
   }
   return out;
 }
+var A = null;
+var hooks3 = { isHost: () => false, readFax: null, approve: null, pending: () => 0 };
+initAfsPdf({ vehicles: () => vehicles(), photo: (id) => photo(id), csv: (e) => csvBlob(e) });
 function initAfs(h) {
   hooks3 = { ...hooks3, ...h };
 }
+var redraw = () => window.dispatchEvent(new Event("lk:afs"));
+var fmsOf = (v) => FMS[v == null ? void 0 : v.fms] && +v.fms !== 5 ? +v.fms : 1;
+var swOn = (v) => !!((v == null ? void 0 : v.sw) && !((A == null ? void 0 : A.q.get(v.uid)) >= v.sw));
+var dispFms = (v) => swOn(v) ? 5 : fmsOf(v);
+var vehicles = () => A ? [...A.veh.values()].sort((a, b) => dispFms(a) - dispFms(b) || String(a.label).localeCompare(String(b.label), "de")) : [];
+var vehOf = (vuid) => (A == null ? void 0 : A.veh.get(vuid)) || null;
+var canTake = (v) => fmsOf(v) <= 2;
+var lacks = (v, tools = []) => tools.filter((k) => !(v.tools || []).includes(k));
+var vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy2(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
+var hidden = (vs, j, tools = j.tools || []) => {
+  const n = vs.filter((v) => v.uid !== j.veh && !(canTake(v) && !lacks(v, tools).length)).length;
+  return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
+};
 async function startAfs(e) {
   var _a3;
   stopAfs();
   if (!(e == null ? void 0 : e.afs) || !((_a3 = e.sync) == null ? void 0 : _a3.room)) return;
-  const room2 = e.sync.room;
-  A = { room: room2, veh: /* @__PURE__ */ new Map(), q: /* @__PURE__ */ new Map(), sw: /* @__PURE__ */ new Map(), lastU: 0, timer: null };
+  const room3 = e.sync.room;
+  A = { room: room3, veh: /* @__PURE__ */ new Map(), q: /* @__PURE__ */ new Map(), sw: /* @__PURE__ */ new Map(), lastU: 0, timer: null };
   try {
     await client();
   } catch (e2) {
     return;
   }
-  if (!A || A.room !== room2) return;
-  A.chIn = chan2(`lk:${room2}:in`).on("broadcast", { event: "m" }, () => pullAfs()).subscribe();
-  A.chGps = chan2(`lk:${room2}:gps`).on("broadcast", { event: "m" }, ({ payload }) => onPos(payload)).subscribe();
+  if (!A || A.room !== room3) return;
+  A.chIn = chan2(`lk:${room3}:in`).on("broadcast", { event: "m" }, () => pullAfs()).subscribe();
+  A.chGps = chan2(`lk:${room3}:gps`).on("broadcast", { event: "m" }, ({ payload }) => onPos(payload)).subscribe();
   A.timer = setInterval(pullAfs, 3e4);
   await pullAfs(true);
 }
@@ -4041,15 +1852,16 @@ async function onPos(p) {
   } catch (e) {
   }
 }
+var pulling = false;
 async function pullAfs(full = false) {
   var _a3, _b2;
   if (!A || pulling) return;
   pulling = true;
   try {
-    const room2 = A.room;
-    const rows = await getRows(XR(room2), (q) => (full ? q : q.gt("u", A.lastU - 5e3)).not("id", "like", "p:%"));
-    if (!A || A.room !== room2) return;
-    const vRows = full ? rows.filter((r) => r.id.startsWith("v:")) : await getRows(XR(room2), (q) => q.like("id", "v:%"));
+    const room3 = A.room;
+    const rows = await getRows(XR(room3), (q) => (full ? q : q.gt("u", A.lastU - 5e3)).not("id", "like", "p:%"));
+    if (!A || A.room !== room3) return;
+    const vRows = full ? rows.filter((r) => r.id.startsWith("v:")) : await getRows(XR(room3), (q) => q.like("id", "v:%"));
     const seen = /* @__PURE__ */ new Set(), chg = [];
     for (const r of rows) if (r.id.startsWith("q:")) A.q.set(r.id.slice(2), r.data.t);
     for (const r of vRows) {
@@ -4155,6 +1967,7 @@ function ingest(rows) {
   });
   for (const [k, , d] of changes) if (k === "r") fetchPhotos(d.photos || []);
 }
+var ORDER = ["offen", "zugewiesen", "uebernommen", "vorort", "erledigt"];
 async function fetchPhotos(ids) {
   if (!A) return;
   for (const pid of ids) {
@@ -4170,7 +1983,7 @@ async function fetchPhotos(ids) {
 function ensureForces() {
   const e = S.e;
   if (!(e == null ? void 0 : e.afs) || !hooks3.isHost()) return;
-  const st2 = (v) => {
+  const st = (v) => {
     const n = Math.max(0, +v.staerke || 0);
     return n ? [0, 1, n - 1] : [0, 1, 8];
   };
@@ -4185,21 +1998,21 @@ function ensureForces() {
     for (const v of reg) e2.afsUnits[v.uid] = { label: v.label, typ: v.typ || "", gf: v.gf || "", staerke: +v.staerke || 0, tools: v.tools || [], t: ((_a3 = e2.afsUnits[v.uid]) == null ? void 0 : _a3.t) || v.t || Date.now() };
   });
   const add = vehicles().filter((v) => !(e.forces || []).some((f) => f.afsUid === v.uid));
-  const upd = vehicles().filter((v) => +v.staerke && (e.forces || []).some((f) => f.afsUid === v.uid && String(f.staerke) !== String(st2(v))));
+  const upd = vehicles().filter((v) => +v.staerke && (e.forces || []).some((f) => f.afsUid === v.uid && String(f.staerke) !== String(st(v))));
   if (!add.length && !upd.length) return;
   commit((e2) => {
     e2.forces || (e2.forces = []);
     for (const v of upd) {
       const f = e2.forces.find((x) => x.afsUid === v.uid);
-      if (f) f.staerke = st2(v);
+      if (f) f.staerke = st(v);
     }
     for (const v of add) {
-      e2.forces.push({ id: uid(), t: Date.now(), typ: v.typ || "", name: v.label, org: "fw", staerke: st2(v), pa: 0, status: "vorort", sec: null, funk: "", auftrag: "", afsUid: v.uid });
+      e2.forces.push({ id: uid(), t: Date.now(), typ: v.typ || "", name: v.label, org: "fw", staerke: st(v), pa: 0, status: "vorort", sec: null, funk: "", auftrag: "", afsUid: v.uid });
       e2.log.push({ id: uid(), t: Date.now(), text: `Fahrzeug angemeldet: ${v.label}${v.typ ? " (" + v.typ + ")" : ""}` });
     }
   });
 }
-async function beforeEnd(room2) {
+async function beforeEnd(room3) {
   var _a3;
   if (!((_a3 = S.e) == null ? void 0 : _a3.afs)) return;
   try {
@@ -4209,7 +2022,7 @@ async function beforeEnd(room2) {
       return ((_a4 = j.report) == null ? void 0 : _a4.photos) || [];
     });
     await fetchPhotos(photos);
-    await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(room2));
+    await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(room3));
   } catch (e) {
   }
 }
@@ -4248,14 +2061,14 @@ function jobDlg(j0 = null, geocode3 = null) {
     const f = ev.target.files[0];
     ev.target.value = "";
     if (!f) return;
-    const st2 = body.querySelector(".fax-st");
-    st2.textContent = "Fax wird gelesen…";
+    const st = body.querySelector(".fax-st");
+    st.textContent = "Fax wird gelesen…";
     try {
       const r = await hooks3.readFax(f, (t) => {
-        st2.textContent = t;
+        st.textContent = t;
       });
       if (!r || r._unreadable) {
-        st2.textContent = "Fax nicht sicher lesbar – bitte von Hand eintragen.";
+        st.textContent = "Fax nicht sicher lesbar – bitte von Hand eintragen.";
         return;
       }
       const sw = String(r.schlagwort || "").replace(/^#?[A-Z]{1,3}\d{3,5}#/, "").replace(/#/g, " ").trim();
@@ -4264,9 +2077,9 @@ function jobDlg(j0 = null, geocode3 = null) {
       if (r.bemerkung && !body.elements.hint.value) body.elements.hint.value = r.bemerkung.slice(0, 300);
       faxNr = r.nr || faxNr;
       if (r.koord) j.ll = [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)];
-      st2.textContent = "Übernommen – bitte prüfen";
+      st.textContent = "Übernommen – bitte prüfen";
     } catch (err) {
-      st2.textContent = "Texterkennung fehlgeschlagen: " + err.message;
+      st.textContent = "Texterkennung fehlgeschlagen: " + err.message;
     }
   }));
   sheet({ title: j0 ? `Einsatzstelle ${nr32(j.nr)}` : "Neue Einsatzstelle", body, wide: true, buttons: [
@@ -4366,6 +2179,10 @@ function assign(jobId, vehUid) {
   const x = S.e.jobs.find((y) => y.id === jobId);
   if (x) sendJob(x).catch((err) => toast("Auftrag nicht gesendet: " + err.message, 5e3));
 }
+var busy2 = (vuid, except) => {
+  var _a3;
+  return (((_a3 = S.e) == null ? void 0 : _a3.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
+};
 async function kick(v) {
   if (!A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, "Ausbuchen", true)) return;
   await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(A.room)).eq("id", "v:" + v.uid);
@@ -4383,6 +2200,28 @@ async function kick(v) {
   for (const j of S.e.jobs || []) if (!j.veh && j.status === "offen") sendJob(j).catch(() => {
   });
 }
+var ACTIVE = ["zugewiesen", "uebernommen", "vorort"];
+var byPrio = (a, b) => prioOf2(a) - prioOf2(b) || a.nr - b.nr;
+var jobCounts = (e = S.e) => {
+  const j = (e == null ? void 0 : e.jobs) || [];
+  return { open: j.filter((x) => x.status === "offen").length, run: j.filter((x) => ACTIVE.includes(x.status)).length, done: j.filter((x) => x.status === "erledigt").length, all: j.length };
+};
+var crewTotal = (e = S.e) => {
+  const vs = vehicles(), sum2 = (a) => a.reduce((x, y) => x + (+y || 0), 0);
+  const fBy = new Map(((e == null ? void 0 : e.forces) || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
+  return sum2(vs.map((v) => {
+    var _a3;
+    return +v.staerke || sum2(((_a3 = fBy.get(v.uid)) == null ? void 0 : _a3.staerke) || []);
+  })) + sum2(((e == null ? void 0 : e.forces) || []).filter((f) => (!f.afsUid || !vs.some((v) => v.uid === f.afsUid)) && f.status !== "ab").map((f) => sum2(f.staerke || [])));
+};
+var jobCard = (j, vs) => {
+  var _a3, _b2;
+  return `<div class="afs-job ${j.status}" data-job="${j.id}" style="--c:${STATUS[j.status].c}">
+    <div class="afs-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b>${prioTag(j)}${toolTags(j.tools)}<span class="afs-st">${STATUS[j.status].name}</span></div>
+    <div class="afs-adr">${esc(j.adr || "")}${j.ll ? "" : j.adr ? ' <small class="warn">(Adresse nicht gefunden)</small>' : ""}</div>
+    <div class="afs-jf"><select class="input small" data-assign><option value="">– Fahrzeug –</option>${vehOpts(vs, j)}${j.veh && !vs.some((v) => v.uid === j.veh) ? `<option value="${esc(j.veh)}" selected>${esc(j.vehName)} (abgemeldet)</option>` : ""}</select>
+      <small>${((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
+};
 function renderAfs() {
   const el2 = $("#afsView");
   const e = S.e;
@@ -4577,10 +2416,12 @@ function drawAfs(L3, layer) {
     L3.marker(v.pos.ll, { icon: ic, pane: "hyd" }).bindPopup(`<b>${esc(v.label)}</b><br>${esc(v.typ || "")}<br>Status ${dispFms(v)} – ${FMS[dispFms(v)].name}${v.gf ? "<br>GF " + esc(v.gf) : ""}<br>Standort ${fmtTime(v.pos.t)} (± ${Math.round(v.pos.acc)} m)`).addTo(layer);
   }
 }
-async function openVehicle({ room: room2, title, as, myUid: myUid2, onEnd, onWork }) {
-  if ((V == null ? void 0 : V.room) === room2) return showVeh();
+var V = null;
+var vehicleActive = () => !!V;
+async function openVehicle({ room: room3, title, as, myUid: myUid2, onEnd, onWork }) {
+  if ((V == null ? void 0 : V.room) === room3) return showVeh();
   stopVehicle();
-  V = { room: room2, title, as, myUid: myUid2, onEnd, onWork, jobs: /* @__PURE__ */ new Map(), done: /* @__PURE__ */ new Set(), maps: [], reg: null, pos: null, sent: null, sentT: 0 };
+  V = { room: room3, title, as, myUid: myUid2, onEnd, onWork, jobs: /* @__PURE__ */ new Map(), done: /* @__PURE__ */ new Set(), maps: [], reg: null, pos: null, sent: null, sentT: 0 };
   document.body.dataset.screen = "afsveh";
   renderVeh("Verbinde mit der AFS…");
   try {
@@ -4590,12 +2431,12 @@ async function openVehicle({ room: room2, title, as, myUid: myUid2, onEnd, onWor
     return;
   }
   if (!V) return;
-  V.chX = chan2(`lk:${room2}:x`).on("broadcast", { event: "m" }, ({ payload }) => {
+  V.chX = chan2(`lk:${room3}:x`).on("broadcast", { event: "m" }, ({ payload }) => {
     if ((payload == null ? void 0 : payload.type) === "kick" && payload.uid === (V == null ? void 0 : V.myUid)) return ended("Die AFS hat dieses Fahrzeug aus der Lage ausgebucht.");
     pullVeh();
   }).subscribe();
   try {
-    const [r] = await getRows(XR(room2), (q) => q.eq("id", "v:" + myUid2));
+    const [r] = await getRows(XR(room3), (q) => q.eq("id", "v:" + myUid2));
     if (r) V.reg = r.data;
   } catch (e) {
   }
@@ -4658,6 +2499,8 @@ async function pullVeh() {
   } catch (e) {
   }
 }
+var crewFields = (r = {}) => `<label>Mannstärke (Einsatzkräfte inkl. Gruppenführer)<input class="input" type="number" inputmode="numeric" min="1" max="60" name="staerke" value="${+r.staerke || ""}" placeholder="z. B. 9"></label>
+  <div class="lv-pick"><span class="lv-pick-t">Gerät an Bord</span><div class="tool-pick">${Object.entries(TOOLS2).map(([k, n]) => `<label class="check"><input type="checkbox" name="tools" value="${k}" ${(r.tools || []).includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div></div>`;
 function editCrew() {
   const body = document.createElement("form");
   body.className = "form";
@@ -4738,16 +2581,16 @@ function renderVeh(msg = "") {
   el2.innerHTML = head + `<div class="av-fms">${Object.keys(FMS).map((n) => `<button type="button" class="${+n === fms || +n === 5 && sw ? "on" : ""}${+n === 5 && sw ? " blink" : ""}" data-fms="${n}" style="--c:${FMS[n].c};--tc:${FMS[n].tc || FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b><span>${FMS[n].name}</span></button>`).join("")}</div>
     <div class="av-body">${jobs.map((j) => {
     var _a4;
-    const st2 = step(j), p = prioOf2(j);
-    return `<div class="av-job ${j.done ? "done" : ""}" data-j="${esc(j.id)}" style="--c:${STATUS[st2].c};--pc:${PRIO2[p].c}">
+    const st = step(j), p = prioOf2(j);
+    return `<div class="av-job ${j.done ? "done" : ""}" data-j="${esc(j.id)}" style="--c:${STATUS[st].c};--pc:${PRIO2[p].c}">
       <div class="av-prio p${p}">${p === 1 ? "🚨 " : ""}Priorität: ${PRIO2[p].name}</div>
       <div class="av-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b></div>${((_a4 = j.tools) == null ? void 0 : _a4.length) ? `<div class="av-tools">Benötigt: ${toolTags(j.tools)}</div>` : ""}
       <div class="av-adr">${esc(j.adr || "")}</div>${j.hint ? `<div class="av-hint">${esc(j.hint)}</div>` : ""}
       ${j.ll && !j.done ? `<div class="av-map" data-a="nav" data-ll="${j.ll.join(",")}"></div>` : ""}
       ${j.done ? `<div class="hint">📤 Kurzbericht im Postausgang – wird gesendet, sobald Netz da ist</div>` : `
-      <div class="av-track">${["uebernommen", "vorort", "erledigt"].map((k) => `<span class="${ORDER.indexOf(st2) >= ORDER.indexOf(k) ? "on" : ""}" style="--c:${STATUS[k].c}">${STATUS[k].name}</span>`).join("")}</div>
-      ${st2 === "zugewiesen" ? '<div class="hint">Übernehmen mit <b>Status 3</b> oben, bei Ankunft <b>Status 4</b>.</div>' : st2 === "uebernommen" ? '<div class="hint">Bei Ankunft an der Einsatzstelle <b>Status 4</b> drücken.</div>' : ""}
-      <div class="av-btns">${st2 === "vorort" ? `<button class="btn big av-next" data-st="erledigt" style="--c:${STATUS.erledigt.c}">Erledigt – Kurzbericht schreiben</button>` : ""}<button class="btn big" data-a="nav">🧭 Navigation</button></div>`}</div>`;
+      <div class="av-track">${["uebernommen", "vorort", "erledigt"].map((k) => `<span class="${ORDER.indexOf(st) >= ORDER.indexOf(k) ? "on" : ""}" style="--c:${STATUS[k].c}">${STATUS[k].name}</span>`).join("")}</div>
+      ${st === "zugewiesen" ? '<div class="hint">Übernehmen mit <b>Status 3</b> oben, bei Ankunft <b>Status 4</b>.</div>' : st === "uebernommen" ? '<div class="hint">Bei Ankunft an der Einsatzstelle <b>Status 4</b> drücken.</div>' : ""}
+      <div class="av-btns">${st === "vorort" ? `<button class="btn big av-next" data-st="erledigt" style="--c:${STATUS.erledigt.c}">Erledigt – Kurzbericht schreiben</button>` : ""}<button class="btn big" data-a="nav">🧭 Navigation</button></div>`}</div>`;
   }).join("") || '<div class="av-wait"><b>Bereit – warte auf Auftrag</b><span>Neue Aufträge der AFS erscheinen hier automatisch.</span></div>'}
     <div class="av-crew">${+V.reg.staerke || "?"} Einsatzkräfte${((_f = V.reg.tools) == null ? void 0 : _f.length) ? " · " + toolTags(V.reg.tools) : ""} <button class="btn small" data-a="crew">Angaben ändern</button></div>
     <button class="btn av-out" data-a="out">Aus der Lage ausbuchen</button></div>`;
@@ -4766,10 +2609,10 @@ function renderVeh(msg = "") {
       return pressFms(+n);
     }
     if (a === "nav" && j) return navTo(j);
-    const st2 = (_c2 = ev.target.closest("[data-st]")) == null ? void 0 : _c2.dataset.st;
-    if (st2 && j) {
-      if (st2 === "erledigt") return reportForm(j);
-      setStatus(j, st2);
+    const st = (_c2 = ev.target.closest("[data-st]")) == null ? void 0 : _c2.dataset.st;
+    if (st && j) {
+      if (st === "erledigt") return reportForm(j);
+      setStatus(j, st);
     }
   };
 }
@@ -4788,6 +2631,7 @@ function miniMap(el2, ll) {
   }, 60);
   return m;
 }
+var AC = null;
 function audio() {
   try {
     AC || (AC = new (window.AudioContext || window.webkitAudioContext)());
@@ -4813,6 +2657,11 @@ function unlockAudio() {
   } catch (e) {
   }
 }
+for (const t of ["pointerdown", "touchend", "click"]) document.addEventListener(t, unlockAudio, { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && AC) AC.resume().catch(() => {
+  });
+});
 function tones(list, vol = 0.35, type = "square") {
   const ac2 = audio();
   if (!ac2) return;
@@ -4834,6 +2683,7 @@ function tones(list, vol = 0.35, type = "square") {
   } catch (e) {
   }
 }
+var hapEl = null;
 function haptic(pattern = 40) {
   try {
     if (navigator.vibrate) {
@@ -4854,6 +2704,28 @@ function haptic(pattern = 40) {
   } catch (e) {
   }
 }
+var signal = {
+  job: () => {
+    var _a3;
+    tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]);
+    try {
+      (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [300, 150, 300]);
+    } catch (e) {
+    }
+  },
+  // Töne nach Simons Aufnahme eines BOS-Funkgeräts (2026-12-15): kurzer Piep 1500 Hz / 0,11 s und Ton 770 Hz / 0,5 s,
+  // beide nahezu reine Sinustöne
+  // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
+  ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, "sine"),
+  err: () => {
+    var _a3;
+    tones([[300, 0, 0.22], [300, 0.3, 0.22]]);
+    try {
+      (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [200, 100, 200]);
+    } catch (e) {
+    }
+  }
+};
 function popJob(j) {
   var _a3;
   if (!j || !V) return;
@@ -4891,12 +2763,13 @@ function navTo(j) {
   if (!dest) return toast("Keine Adresse");
   openNav(dest);
 }
+var curJob = () => [...V.jobs.values()].filter((j) => !j.done).sort((a, b) => prioOf2(a) - prioOf2(b) || b.t - a.t)[0];
 async function pressFms(n) {
   if (!(V == null ? void 0 : V.reg)) return;
   if (n === 5) return sendSw();
-  const j = curJob(), st2 = j && (j.status || "zugewiesen");
-  if (n === 3 && j && st2 === "zugewiesen") return setStatus(j, "uebernommen");
-  if (n === 4 && j && (st2 === "zugewiesen" || st2 === "uebernommen")) return setStatus(j, "vorort");
+  const j = curJob(), st = j && (j.status || "zugewiesen");
+  if (n === 3 && j && st === "zugewiesen") return setStatus(j, "uebernommen");
+  if (n === 4 && j && (st === "zugewiesen" || st === "uebernommen")) return setStatus(j, "vorort");
   if ((n === 1 || n === 2 || n === 6) && j && !await confirmDlg(`Auftrag ESt ${nr32(j.nr)} ist noch offen (Kurzbericht fehlt). Trotzdem Status ${n} „${FMS[n].name}“ setzen?`, `Status ${n}`)) return;
   setFms(n);
 }
@@ -5035,6 +2908,7 @@ async function queue(rows, jobId = null) {
   }
   await flushOut();
 }
+var flushing = false;
 async function flushOut() {
   var _a3;
   if (flushing || !((_a3 = prefs.unit) == null ? void 0 : _a3.id)) return;
@@ -5068,6 +2942,7 @@ async function flushOut() {
     flushing = false;
   }
 }
+window.addEventListener("online", () => flushOut());
 function startGps() {
   if (!V || V.watch || !navigator.geolocation) return;
   V.watch = navigator.geolocation.watchPosition((p) => {
@@ -5118,290 +2993,146 @@ async function maybeSend(tick3 = false) {
   } catch (e) {
   }
 }
-var STATUS, FMS, TOOLS2, toolTags, fmsTag, PRIO2, prioOf2, prioTag, MASS, GPS_MOVE, GPS_MAX, nr32, hhmm, XR, dbP, idbGet, idbPut, idbDel, idbAll, photo, sb2, A, hooks3, redraw, fmsOf, swOn, dispFms, vehicles, vehOf, canTake, lacks, vehOpts, hidden, pulling, ORDER, busy2, ACTIVE, byPrio, jobCounts, crewTotal, jobCard, V, vehicleActive, crewFields, AC, hapEl, signal, curJob, flushing;
-var init_afs = __esm({
-  "js/afs.js"() {
-    init_state();
-    init_util();
-    init_sync();
-    init_e2e();
-    init_afspdf();
-    STATUS = {
-      offen: { name: "offen", c: "#c8102e" },
-      zugewiesen: { name: "zugewiesen", c: "#f5a623" },
-      uebernommen: { name: "übernommen", c: "#0a84ff" },
-      vorort: { name: "an Einsatzstelle", c: "#5b21b6" },
-      erledigt: { name: "erledigt", c: "#34c759" }
-    };
-    FMS = {
-      1: { name: "Einsatzbereit Funk", c: "#f5c400", tc: "#7a5d00", on: "#1b1b1b" },
-      2: { name: "Auf Wache", c: "#2e9e4f" },
-      3: { name: "Einsatz übernommen", c: "#f08c00" },
-      4: { name: "Einsatzstelle an", c: "#c8102e" },
-      5: { name: "Sprechwunsch", c: "#0a84ff" },
-      6: { name: "Außer Dienst", c: "#5f6368" }
-    };
-    TOOLS2 = { ms: "Motorsäge", ws: "Wassersauger", tp: "Tauchpumpe" };
-    toolTags = (t = []) => t.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("");
-    fmsTag = (n, sm = "") => FMS[n] ? `<span class="fms-tag ${sm}" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b>${FMS[n].name}</span>` : "";
-    PRIO2 = { 1: { name: "Sofort", c: "#c8102e" }, 2: { name: "Dringend", c: "#f08c00" }, 3: { name: "Normal", c: "#2e9e4f" } };
-    prioOf2 = (j) => (j == null ? void 0 : j.prio) === "dringend" ? 2 : PRIO2[+(j == null ? void 0 : j.prio)] ? +j.prio : 3;
-    prioTag = (j) => {
-      const p = prioOf2(j);
-      return `<span class="prio-tag p${p}" style="--pc:${PRIO2[p].c}">${PRIO2[p].name}</span>`;
-    };
-    MASS = [
-      "Erkundung ohne Befund",
-      "Baum/Äste beseitigt",
-      "Wasser abgepumpt",
-      "Keller ausgepumpt",
-      "Sandsäcke verbaut",
-      "Straße gesperrt",
-      "Verkehrsabsicherung",
-      "Dach/Gebäude gesichert",
-      "Gefahrenstelle abgesperrt",
-      "Ölspur abgestreut",
-      "Personen betreut",
-      "Übergabe an Bauhof/Gemeinde",
-      "Nachforderung nötig"
-    ];
-    GPS_MOVE = 50;
-    GPS_MAX = 6e4;
-    nr32 = (n) => String(n).padStart(3, "0");
-    hhmm = (t) => t ? fmtTime(t) : "–";
-    XR = (room2) => room2 + ":x";
-    dbP = null;
-    idbGet = (s, k) => idb(s, "readonly", (st2) => st2.get(k));
-    idbPut = (s, k, v) => idb(s, "readwrite", (st2) => st2.put(v, k));
-    idbDel = (s, k) => idb(s, "readwrite", (st2) => st2.delete(k));
-    idbAll = (s) => idb(s, "readonly", (st2) => st2.getAll());
-    photo = (id) => idbGet("p", id).catch(() => null);
-    sb2 = null;
-    A = null;
-    hooks3 = { isHost: () => false, readFax: null, approve: null, pending: () => 0 };
-    initAfsPdf({ vehicles: () => vehicles(), photo: (id) => photo(id), csv: (e) => csvBlob(e) });
-    redraw = () => window.dispatchEvent(new Event("lk:afs"));
-    fmsOf = (v) => FMS[v == null ? void 0 : v.fms] && +v.fms !== 5 ? +v.fms : 1;
-    swOn = (v) => !!((v == null ? void 0 : v.sw) && !((A == null ? void 0 : A.q.get(v.uid)) >= v.sw));
-    dispFms = (v) => swOn(v) ? 5 : fmsOf(v);
-    vehicles = () => A ? [...A.veh.values()].sort((a, b) => dispFms(a) - dispFms(b) || String(a.label).localeCompare(String(b.label), "de")) : [];
-    vehOf = (vuid) => (A == null ? void 0 : A.veh.get(vuid)) || null;
-    canTake = (v) => fmsOf(v) <= 2;
-    lacks = (v, tools = []) => tools.filter((k) => !(v.tools || []).includes(k));
-    vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy2(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
-    hidden = (vs, j, tools = j.tools || []) => {
-      const n = vs.filter((v) => v.uid !== j.veh && !(canTake(v) && !lacks(v, tools).length)).length;
-      return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
-    };
-    pulling = false;
-    ORDER = ["offen", "zugewiesen", "uebernommen", "vorort", "erledigt"];
-    busy2 = (vuid, except) => {
-      var _a3;
-      return (((_a3 = S.e) == null ? void 0 : _a3.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
-    };
-    ACTIVE = ["zugewiesen", "uebernommen", "vorort"];
-    byPrio = (a, b) => prioOf2(a) - prioOf2(b) || a.nr - b.nr;
-    jobCounts = (e = S.e) => {
-      const j = (e == null ? void 0 : e.jobs) || [];
-      return { open: j.filter((x) => x.status === "offen").length, run: j.filter((x) => ACTIVE.includes(x.status)).length, done: j.filter((x) => x.status === "erledigt").length, all: j.length };
-    };
-    crewTotal = (e = S.e) => {
-      const vs = vehicles(), sum2 = (a) => a.reduce((x, y) => x + (+y || 0), 0);
-      const fBy = new Map(((e == null ? void 0 : e.forces) || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
-      return sum2(vs.map((v) => {
-        var _a3;
-        return +v.staerke || sum2(((_a3 = fBy.get(v.uid)) == null ? void 0 : _a3.staerke) || []);
-      })) + sum2(((e == null ? void 0 : e.forces) || []).filter((f) => (!f.afsUid || !vs.some((v) => v.uid === f.afsUid)) && f.status !== "ab").map((f) => sum2(f.staerke || [])));
-    };
-    jobCard = (j, vs) => {
-      var _a3, _b2;
-      return `<div class="afs-job ${j.status}" data-job="${j.id}" style="--c:${STATUS[j.status].c}">
-    <div class="afs-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b>${prioTag(j)}${toolTags(j.tools)}<span class="afs-st">${STATUS[j.status].name}</span></div>
-    <div class="afs-adr">${esc(j.adr || "")}${j.ll ? "" : j.adr ? ' <small class="warn">(Adresse nicht gefunden)</small>' : ""}</div>
-    <div class="afs-jf"><select class="input small" data-assign><option value="">– Fahrzeug –</option>${vehOpts(vs, j)}${j.veh && !vs.some((v) => v.uid === j.veh) ? `<option value="${esc(j.veh)}" selected>${esc(j.vehName)} (abgemeldet)</option>` : ""}</select>
-      <small>${((_a3 = j.ts) == null ? void 0 : _a3.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
-    };
-    V = null;
-    vehicleActive = () => !!V;
-    crewFields = (r = {}) => `<label>Mannstärke (Einsatzkräfte inkl. Gruppenführer)<input class="input" type="number" inputmode="numeric" min="1" max="60" name="staerke" value="${+r.staerke || ""}" placeholder="z. B. 9"></label>
-  <div class="lv-pick"><span class="lv-pick-t">Gerät an Bord</span><div class="tool-pick">${Object.entries(TOOLS2).map(([k, n]) => `<label class="check"><input type="checkbox" name="tools" value="${k}" ${(r.tools || []).includes(k) ? "checked" : ""}> ${n}</label>`).join("")}</div></div>`;
-    AC = null;
-    for (const t of ["pointerdown", "touchend", "click"]) document.addEventListener(t, unlockAudio, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && AC) AC.resume().catch(() => {
-      });
-    });
-    hapEl = null;
-    signal = {
-      job: () => {
-        var _a3;
-        tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]);
-        try {
-          (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [300, 150, 300]);
-        } catch (e) {
-        }
-      },
-      // Töne nach Simons Aufnahme eines BOS-Funkgeräts (2026-12-15): kurzer Piep 1500 Hz / 0,11 s und Ton 770 Hz / 0,5 s,
-      // beide nahezu reine Sinustöne
-      // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
-      ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, "sine"),
-      err: () => {
-        var _a3;
-        tones([[300, 0, 0.22], [300, 0.3, 0.22]]);
-        try {
-          (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, [200, 100, 200]);
-        } catch (e) {
-        }
-      }
-    };
-    curJob = () => [...V.jobs.values()].filter((j) => !j.done).sort((a, b) => prioOf2(a) - prioOf2(b) || b.t - a.t)[0];
-    flushing = false;
-    window.addEventListener("online", () => flushOut());
-  }
-});
+
+// js/foerder.js
+init_state();
+init_util();
+
+// js/kraefte.js
+init_state();
 
 // vendor/taktische-zeichen/einheiten.js
-var einheiten;
-var init_einheiten = __esm({
-  "vendor/taktische-zeichen/einheiten.js"() {
-    einheiten = [
-      {
-        id: "trupp",
-        label: "Trupp",
-        size: [6, 7],
-        render: (svg) => svg.circle([3, 3], 2).attr("fill", "black")
-      },
-      {
-        id: "staffel",
-        label: "Staffel",
-        size: [6, 14],
-        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([3, 10], 2))
-      },
-      {
-        id: "gruppe",
-        label: "Gruppe",
-        size: [13, 7],
-        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2))
-      },
-      {
-        id: "zug",
-        label: "Zug",
-        size: [20, 7],
-        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2)).push(svg.circle([17, 3], 2))
-      },
-      {
-        id: "zugtrupp",
-        label: "Zugtrupp",
-        size: [16, 7],
-        render: (svg) => svg.g().attr("fill", "black").push(svg.circle([8, 3], 2)).push(svg.g().attr("stroke", "currentColor").attr("fill", "currentColor").push(svg.circle([2, 12], 1.5)).push(svg.circle([8, 12], 1.5)).push(svg.circle([14, 12], 1.5)))
-      },
-      {
-        id: "bereitschaft",
-        label: "Bereitschaft (Verband I)",
-        size: [5, 9],
-        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z").attr("fill", "black")
-      },
-      {
-        id: "abteilung",
-        label: "Abteilung (Verband II)",
-        size: [12, 9],
-        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
-      },
-      {
-        id: "grossverband",
-        label: "Großverband (Verband III)",
-        size: [19, 9],
-        render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
-      }
-    ];
+var einheiten = [
+  {
+    id: "trupp",
+    label: "Trupp",
+    size: [6, 7],
+    render: (svg) => svg.circle([3, 3], 2).attr("fill", "black")
+  },
+  {
+    id: "staffel",
+    label: "Staffel",
+    size: [6, 14],
+    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([3, 10], 2))
+  },
+  {
+    id: "gruppe",
+    label: "Gruppe",
+    size: [13, 7],
+    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2))
+  },
+  {
+    id: "zug",
+    label: "Zug",
+    size: [20, 7],
+    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([3, 3], 2)).push(svg.circle([10, 3], 2)).push(svg.circle([17, 3], 2))
+  },
+  {
+    id: "zugtrupp",
+    label: "Zugtrupp",
+    size: [16, 7],
+    render: (svg) => svg.g().attr("fill", "black").push(svg.circle([8, 3], 2)).push(svg.g().attr("stroke", "currentColor").attr("fill", "currentColor").push(svg.circle([2, 12], 1.5)).push(svg.circle([8, 12], 1.5)).push(svg.circle([14, 12], 1.5)))
+  },
+  {
+    id: "bereitschaft",
+    label: "Bereitschaft (Verband I)",
+    size: [5, 9],
+    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z").attr("fill", "black")
+  },
+  {
+    id: "abteilung",
+    label: "Abteilung (Verband II)",
+    size: [12, 9],
+    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
+  },
+  {
+    id: "grossverband",
+    label: "Großverband (Verband III)",
+    size: [19, 9],
+    render: (svg) => svg.path("M1,1 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z m7,0 h3 v7 h-3 Z").attr("fill", "black")
   }
-});
+];
 
 // vendor/taktische-zeichen/font-widths.js
-var letterSpacing, widths, styles;
-var init_font_widths = __esm({
-  "vendor/taktische-zeichen/font-widths.js"() {
-    letterSpacing = 1;
-    widths = {
-      "0": 16,
-      "1": 12,
-      "2": 16,
-      "3": 15,
-      "4": 16,
-      "5": 15,
-      "6": 16,
-      "7": 15,
-      "8": 15,
-      "9": 16,
-      a: 15,
-      b: 16,
-      c: 15,
-      d: 17,
-      e: 15,
-      f: 10,
-      g: 16,
-      h: 18,
-      i: 9,
-      j: 8,
-      k: 17,
-      l: 9,
-      m: 27,
-      n: 18,
-      o: 16,
-      p: 17,
-      q: 16,
-      r: 12,
-      s: 14,
-      t: 10,
-      u: 18,
-      v: 16,
-      w: 23,
-      x: 16,
-      y: 17,
-      z: 15,
-      A: 21,
-      B: 19,
-      C: 18,
-      D: 20,
-      E: 18,
-      F: 18,
-      G: 19,
-      H: 22,
-      I: 9,
-      J: 16,
-      K: 20,
-      L: 17,
-      M: 27,
-      N: 22,
-      O: 20,
-      P: 18,
-      Q: 20,
-      R: 20,
-      S: 17,
-      T: 19,
-      U: 22,
-      V: 21,
-      W: 28,
-      X: 20,
-      Y: 19,
-      Z: 17,
-      "/": 10,
-      "-": 11,
-      _: 15,
-      "(": 9,
-      ")": 9,
-      "?": 13,
-      "!": 6,
-      " ": 6
-    };
-    styles = {
-      "font-family": "Roboto Slab",
-      "font-weight": "bold",
-      "font-size": "30px",
-      "letter-spacing": "-1px"
-    };
-  }
-});
+var letterSpacing = 1;
+var widths = {
+  "0": 16,
+  "1": 12,
+  "2": 16,
+  "3": 15,
+  "4": 16,
+  "5": 15,
+  "6": 16,
+  "7": 15,
+  "8": 15,
+  "9": 16,
+  a: 15,
+  b: 16,
+  c: 15,
+  d: 17,
+  e: 15,
+  f: 10,
+  g: 16,
+  h: 18,
+  i: 9,
+  j: 8,
+  k: 17,
+  l: 9,
+  m: 27,
+  n: 18,
+  o: 16,
+  p: 17,
+  q: 16,
+  r: 12,
+  s: 14,
+  t: 10,
+  u: 18,
+  v: 16,
+  w: 23,
+  x: 16,
+  y: 17,
+  z: 15,
+  A: 21,
+  B: 19,
+  C: 18,
+  D: 20,
+  E: 18,
+  F: 18,
+  G: 19,
+  H: 22,
+  I: 9,
+  J: 16,
+  K: 20,
+  L: 17,
+  M: 27,
+  N: 22,
+  O: 20,
+  P: 18,
+  Q: 20,
+  R: 20,
+  S: 17,
+  T: 19,
+  U: 22,
+  V: 21,
+  W: 28,
+  X: 20,
+  Y: 19,
+  Z: 17,
+  "/": 10,
+  "-": 11,
+  _: 15,
+  "(": 9,
+  ")": 9,
+  "?": 13,
+  "!": 6,
+  " ": 6
+};
+var styles = {
+  "font-family": "Roboto Slab",
+  "font-weight": "bold",
+  "font-size": "30px",
+  "letter-spacing": "-1px"
+};
 
 // vendor/taktische-zeichen/font.js
 function createFontStyle(svg) {
@@ -5415,6 +3146,7 @@ function createFontStyle(svg) {
 function applyFontStyles(element) {
   return Object.entries(styles).reduce((element2, [key2, value]) => element2.style(key2, value), element);
 }
+var defaultChar = "x";
 function calculateTextWidth(text) {
   const width = text.split("").map((char) => {
     var _a3;
@@ -5422,13 +3154,6 @@ function calculateTextWidth(text) {
   }).reduce((a, b) => a + b, 0);
   return width + text.length - 1 * letterSpacing;
 }
-var defaultChar;
-var init_font = __esm({
-  "vendor/taktische-zeichen/font.js"() {
-    init_font_widths();
-    defaultChar = "x";
-  }
-});
 
 // vendor/taktische-zeichen/text.js
 function renderText(svg, text) {
@@ -5445,16 +3170,300 @@ function createTextSymbol(text) {
 function getTextHeight(text) {
   return ["g", "j", "p", "q", "y"].some((letter) => text.includes(letter)) ? 28 : 21.5;
 }
-var init_text = __esm({
-  "vendor/taktische-zeichen/text.js"() {
-    init_font();
-  }
-});
 
 // vendor/taktische-zeichen/symbole.js
 function applyProps(element, props) {
   return element.attr("fill", props == null ? void 0 : props.fill);
 }
+var drehleiter = {
+  size: [35, 35],
+  render: (svg) => svg.path("M1,34 L24,11 H34 V1 H24 V11")
+};
+var hebegeraet = {
+  size: [20, 30],
+  render: (svg) => svg.path("M1,30 v-29 h8 a5 5 0 0 0 10 0")
+};
+var bagger = {
+  size: [35.5, 23],
+  render: (svg) => svg.path("M1,22 l20.5,-20.5 l5,5 a5 5 0 0 0 8 8")
+};
+var bruecke = {
+  size: [41, 16],
+  render: (svg) => svg.path("M.5,1 l10,5 h20 l10,-5 M.5,15 l10,-5 h20 l10,5")
+};
+var raeumgeraet = {
+  size: [30, 19],
+  render: (svg) => svg.path("M0,9 h21 m0,-9 v14 l8,4")
+};
+var sprengmittel = {
+  size: [16, 17],
+  render: (svg) => svg.g().push(svg.circle([8, 9], 1).attr("fill", "currentColor")).push(svg.circle([8, 9], 7)).push(svg.path("M4,2.5 l-1,-2 M11.5,2.5 l1,-2"))
+};
+var technischeHilfeleistung = {
+  size: [38, 10],
+  render: (svg) => svg.path("M1,1 l11,3 M1,9 l11,-3 M12,2 h15 v6 h-15 Z M27,4 c3,-3 7,-3 10,0 M27,7 c3,-3 7,-3 10,0")
+};
+var seelsorge = {
+  size: [20, 27],
+  render: (svg) => svg.path("M8,0 V27 m4,0 V0 M0,8 H20 m0,4 H0")
+};
+var bergung = {
+  size: [75, 45],
+  render: (svg) => svg.path("M0,15 H15 A22.5 20 180 1 0 60 15 H75")
+};
+var ausfall25 = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 22]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "1").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+};
+var ausfall50 = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "2").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+};
+var ausfall75 = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.rect([1, 1], [21, 21]).attr("fill", "green")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "3").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+};
+var ausfall100 = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "4").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
+};
+var tendenzSteigend = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.path("M5,40 L38,7")).push(svg.path("M40,5 l-8,3 l5,5 l3,-8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+};
+var tendenzFallend = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.path("M5,5 L38,38")).push(svg.path("M40,40 l-8,-3 l5,-5 l3,8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+};
+var tendenzUnveraendert = {
+  size: [45, 45],
+  render: (svg) => svg.g().push(svg.path("M5,23 L38,23")).push(svg.path("M40,23 l-8,4 l0,-8 l8,4").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
+};
+var beleuchtung = {
+  size: [15, 20],
+  render: (svg) => svg.g().push(svg.path("M1,20 v-14 a5 5 0 0 1 10 0")).push(svg.circle([11, 9], 3))
+};
+var bett = {
+  size: [30, 18],
+  render: (svg) => svg.path("M1,0 v18 m0,-5 h28 m0,5 v-18 m0,15 c0,-8 -28,-8 -28,0")
+};
+var verpflegung = {
+  size: [17.8, 20],
+  render: (svg) => svg.path("M10,10 l6.36,-6.36 a9 9 0 1 0 0 12.72 z")
+};
+var verbrauchsgueter = {
+  size: [18, 24],
+  render: (svg) => svg.path("M7,24 v-14 l-7,-10 h18 l-7,10 v14")
+};
+var trinkwasser = {
+  size: [28, 14],
+  render: (svg) => svg.path("M1,14 v-3 a7 7 0 0 1 7 -7 h20 m-15,-3 v7 m-4,-7 h8")
+};
+var brauchwasser = {
+  size: [50, 17],
+  render: (svg) => svg.path("M1,9 c0,-10 16,-10 16,-1 0,10 16,10 16,1 0,-10 16,-10 16,0")
+};
+var elektrizitaet = {
+  size: [17, 24],
+  render: (svg) => svg.g().push(svg.path("M14.5,1 l-10,10 h10 l-10,10")).push(svg.path("M4.5,21 l5,2 l-8,0 l2,-7 Z").attr("fill", "black"))
+};
+var geraete = {
+  size: [37, 14],
+  render: (svg) => svg.path("M6,7 l25,0 m6,-6 a6 6 0 0 0 0 12 M0,1 a6 6 0 0 1 0 12")
+};
+var sprengung = {
+  size: [10, 17],
+  render: (svg) => svg.path("M1,1 c0,5 3,15 4,15 1,0 4,-10 4,-15 Z").attr("fill", "black")
+};
+var transport = {
+  size: [30, 30],
+  render: (svg) => svg.g().push(svg.circle([15, 15], 14)).push(svg.path("M1,15 h28 M15,1 v28 M5,5 l20,20  M5,25 l20,-20"))
+};
+var fahrzeug = {
+  size: [75, 45],
+  render: (svg, props) => applyProps(svg.path("M1,44 V1 Q37.5,10 74,1 V44 Z"), props)
+};
+var fahrrad = {
+  size: [42, 45],
+  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45"),
+  deprecated: "Ersetzt durch 'zweirad'"
+};
+var kraftrad = {
+  size: [42, 45],
+  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45 m-10,-20 h20"),
+  deprecated: "Ersetzt durch 'zweirad'"
+};
+var zweirad = {
+  size: [42, 45],
+  render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-22,-20 v45 m4,0 v-45")
+};
+var flugzeug = {
+  size: [38, 15],
+  render: (svg, props) => svg.g().push(svg.path("M19,0 v15")).push(applyProps(svg.path("M5,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
+};
+var hubschrauber = {
+  size: [38, 23],
+  render: (svg, props) => svg.g().push(svg.path("M19,2 v20 m-10,0 h20")).push(applyProps(svg.path("M5,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
+};
+var beschaedigt = {
+  size: [30, 30],
+  render: (svg) => svg.path("M1,1 L29,29 M1,29 L29,1")
+};
+var teilzerstoert = {
+  size: [30, 30],
+  render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9")
+};
+var zerstoert = {
+  size: [30, 30],
+  render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9 M5,5 L25,25 M5,25 L25,5")
+};
+var teilblockiert = {
+  size: [6, 30],
+  render: (svg) => svg.path("M1,0 V30 M5,0 V30")
+};
+var blockiert = {
+  size: [14, 30],
+  render: (svg) => svg.path("M1,0 V30 M5,0 V30 M9,0 V30 M13,0 V30")
+};
+var entstehungsbrand = {
+  size: [13, 34],
+  render: (svg) => svg.g().push(svg.clipPath("tz_brand-clip").push(svg.path("M13,0 v34 h-12.5 Z"))).push(svg.path("M12,5 v28 h-10 l12,-33").attr("clip-path", "url(#tz_brand-clip)").attr("stroke", "#cc0000"))
+};
+var fortentwickelterBrand = {
+  size: [23, 34],
+  render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10))
+};
+var vollbrand = {
+  size: [33, 34],
+  render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10)).push(svg.use("#tz_brand").attr("x", 20))
+};
+var sirene = {
+  size: [30, 20],
+  render: (svg) => svg.path("M2,8.5 a15 15 0 0 1 26 0 Z M15,8.5 v11.5")
+};
+var lautsprecher = {
+  size: [27, 23],
+  render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z")
+};
+var warnung = {
+  size: [38.5, 23],
+  render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z M30,4 a25 25 0 0 1 0 16 m5,-18 a25 25 0 0 1 0 20")
+};
+var zelt = {
+  size: [30, 30],
+  render: (svg) => svg.path("M13,1 l15,28 h-26 l15,-28")
+};
+var sichten = {
+  size: [30, 30],
+  render: (svg) => svg.path("M7,3 l-3,2 l3,2 Z m0,2 h16 m0,-2 l3,2 l-3,2 Z").attr("fill", "black")
+};
+var sammeln = {
+  size: [42, 12],
+  render: (svg) => svg.path("M0,6 h30 m-5,-5 l5,5 -5,5 m6,-5.1 a5 5 0 1 1 0 .2 Z")
+};
+var sammelplatzBetroffene = {
+  size: [35, 46],
+  render: (svg) => svg.g().push(svg.path("M5,10 l-3,2 l3,2 Z m0,2 h25 m0,-2 l3,2 l-3,2 Z").attr("fill", "currentColor")).push(svg.path("M17.5,0 v30 l-15,15 m30,0 l-15,-15"))
+};
+var veterinaerwesen = {
+  size: [30, 30],
+  render: (svg) => svg.path("M0,1 h5 l10,26 l10,-26 h5")
+};
+var schlachten = {
+  size: [45, 12],
+  render: (svg) => svg.path("M0,1 h45 m-39,0 l-4,10 h15 l-4,-10")
+};
+var tierVerletzt = {
+  size: [30, 35],
+  render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20")
+};
+var tierTot = {
+  size: [30, 35],
+  render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20 m-5,-14 h10")
+};
+var person = {
+  size: [45, 45],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z")
+};
+var personVerletzt = {
+  size: [45, 45],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42")
+};
+var personTot = {
+  size: [45, 45],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42 M14,10 h17")
+};
+var personVermisst = {
+  size: [49, 49],
+  render: (svg) => svg.g().push(svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z").attr("transform", "translate(2,2)")).push(svg.path("M1,23 L23,1 M26,48 L48,26"))
+};
+var personVerschuettet = {
+  size: [45, 45],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,1 h45")
+};
+var personGerettet = {
+  size: [45, 45],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h45")
+};
+var personZuTransportieren = {
+  size: [45, 48],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z")
+};
+var personTransportiert = {
+  size: [45, 48],
+  render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z m4,-2 v8")
+};
+var abc = {
+  size: [30, 30],
+  render: (svg) => svg.g().push(svg.circle([4, 4], 3).attr("fill", "black")).push(svg.circle([26, 4], 3).attr("fill", "black")).push(svg.path("M5.7,1.5 L29,29 M24.3,1.5 L1,29"))
+};
+var dekontamination = {
+  size: abc.size,
+  render: (svg) => svg.g().push(abc.render(svg)).push(svg.path("M5.7,1.5 L29,29 M22.3,27.8 l6.7,1 -1,-6.7 M24.3,1.5 L1,29 M7.9,27.8 l-6.7,1 1,-6.7"))
+};
+var dekontaminationPersonen = {
+  size: abc.size,
+  render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M13.5,30 v-9 h2 a2 2 0 0 1 0 4.5 h-2"))
+};
+var dekontaminationGeraete = {
+  size: abc.size,
+  render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M18.5,23 a4 4 0 1 0 0 4 m-3,-1 h3 v4"))
+};
+var wasser = {
+  size: [32, 12.5],
+  render: (svg) => svg.path("M1,3.5 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0 M1,9 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0")
+};
+var wasserfahrzeug = {
+  size: [42, 22],
+  render: (svg) => svg.path("M1,1 a20 20 0 0 0 40 0 Z")
+};
+var hund = {
+  size: [33, 19],
+  render: (svg) => svg.path("M2,10 h10 l-5,-8 Z m10,0 h15 l5,-8 m-10,16 l5,-8 5,8 m-15,0 l-5,-8 -5,8")
+};
+var pumpe = {
+  size: [42, 42],
+  render: (svg) => {
+    const g = svg.g().attr("transform", "translate(22 22)");
+    g.push(svg.circle([0, 0], 10));
+    for (let i2 = 0; i2 < 5; i2++) {
+      g.push(svg.path("M0,-10 a8 8 0 0 1 5 -10").attr("transform", `rotate(${i2 * 72 + 50})`));
+    }
+    return g;
+  }
+};
+var vermutung = {
+  size: [15, 22],
+  render: (svg) => renderText(svg, "?").attr("y", 21.5).attr("fill", "currentColor")
+};
+var akut = {
+  size: [5, 33],
+  render: (svg) => svg.path("M1,1 v10 l1,15 h1 l1,-15 v-10 Z m0,28 h3 v3 h-3 Z").attr("fill", "currentColor")
+};
+var funk = {
+  size: [62, 12.5],
+  render: (svg) => svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10")
+};
 function mitFunk(symbol) {
   const margin = 1;
   const scale = Math.min(symbol.size[0] / funk.size[0], 1);
@@ -5467,633 +3476,347 @@ function mitFunk(symbol) {
     render: (svg) => svg.g().push(symbol.render(svg)).push(funk.render(svg).attr("transform", `scale(${scale}) translate(0 ${(symbol.size[1] + margin) / scale})`))
   };
 }
-var drehleiter, hebegeraet, bagger, bruecke, raeumgeraet, sprengmittel, technischeHilfeleistung, seelsorge, bergung, ausfall25, ausfall50, ausfall75, ausfall100, tendenzSteigend, tendenzFallend, tendenzUnveraendert, beleuchtung, bett, verpflegung, verbrauchsgueter, trinkwasser, brauchwasser, elektrizitaet, geraete, sprengung, transport, fahrzeug, fahrrad, kraftrad, zweirad, flugzeug, hubschrauber, beschaedigt, teilzerstoert, zerstoert, teilblockiert, blockiert, entstehungsbrand, fortentwickelterBrand, vollbrand, sirene, lautsprecher, warnung, zelt, sichten, sammeln, sammelplatzBetroffene, veterinaerwesen, schlachten, tierVerletzt, tierTot, person, personVerletzt, personTot, personVermisst, personVerschuettet, personGerettet, personZuTransportieren, personTransportiert, abc, dekontamination, dekontaminationPersonen, dekontaminationGeraete, wasser, wasserfahrzeug, hund, pumpe, vermutung, akut, funk, bilduebertragung, bilduebertragungFunk, datenuebertragung, datenuebertragungFunk, fax, faxFunk, fernsprechen, fernsprechenFunk, fernschreiben, fernschreibenFunk, festbilduebertragung, festbilduebertragungFunk, relaisfunkbetrieb, richtbetrieb, kabelbau, drohne, symbole;
-var init_symbole = __esm({
-  "vendor/taktische-zeichen/symbole.js"() {
-    init_text();
-    drehleiter = {
-      size: [35, 35],
-      render: (svg) => svg.path("M1,34 L24,11 H34 V1 H24 V11")
-    };
-    hebegeraet = {
-      size: [20, 30],
-      render: (svg) => svg.path("M1,30 v-29 h8 a5 5 0 0 0 10 0")
-    };
-    bagger = {
-      size: [35.5, 23],
-      render: (svg) => svg.path("M1,22 l20.5,-20.5 l5,5 a5 5 0 0 0 8 8")
-    };
-    bruecke = {
-      size: [41, 16],
-      render: (svg) => svg.path("M.5,1 l10,5 h20 l10,-5 M.5,15 l10,-5 h20 l10,5")
-    };
-    raeumgeraet = {
-      size: [30, 19],
-      render: (svg) => svg.path("M0,9 h21 m0,-9 v14 l8,4")
-    };
-    sprengmittel = {
-      size: [16, 17],
-      render: (svg) => svg.g().push(svg.circle([8, 9], 1).attr("fill", "currentColor")).push(svg.circle([8, 9], 7)).push(svg.path("M4,2.5 l-1,-2 M11.5,2.5 l1,-2"))
-    };
-    technischeHilfeleistung = {
-      size: [38, 10],
-      render: (svg) => svg.path("M1,1 l11,3 M1,9 l11,-3 M12,2 h15 v6 h-15 Z M27,4 c3,-3 7,-3 10,0 M27,7 c3,-3 7,-3 10,0")
-    };
-    seelsorge = {
-      size: [20, 27],
-      render: (svg) => svg.path("M8,0 V27 m4,0 V0 M0,8 H20 m0,4 H0")
-    };
-    bergung = {
-      size: [75, 45],
-      render: (svg) => svg.path("M0,15 H15 A22.5 20 180 1 0 60 15 H75")
-    };
-    ausfall25 = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 22]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "1").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-    };
-    ausfall50 = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "green")).push(svg.rect([22, 1], [22, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "2").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-    };
-    ausfall75 = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.rect([1, 1], [21, 21]).attr("fill", "green")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "3").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-    };
-    ausfall100 = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.rect([1, 1], [43, 43]).attr("fill", "red")).push(svg.circle([22, 22], 10).attr("fill", "white")).push(svg.registerText().textNode("text", "4").attr("x", "18").attr("y", "27").attr("stroke", "none").attr("fill", "black"))
-    };
-    tendenzSteigend = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.path("M5,40 L38,7")).push(svg.path("M40,5 l-8,3 l5,5 l3,-8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-    };
-    tendenzFallend = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.path("M5,5 L38,38")).push(svg.path("M40,40 l-8,-3 l5,-5 l3,8").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-    };
-    tendenzUnveraendert = {
-      size: [45, 45],
-      render: (svg) => svg.g().push(svg.path("M5,23 L38,23")).push(svg.path("M40,23 l-8,4 l0,-8 l8,4").attr("fill", "black").attr("stroke-width", 0)).push(svg.rect([1, 1], [43, 43]))
-    };
-    beleuchtung = {
-      size: [15, 20],
-      render: (svg) => svg.g().push(svg.path("M1,20 v-14 a5 5 0 0 1 10 0")).push(svg.circle([11, 9], 3))
-    };
-    bett = {
-      size: [30, 18],
-      render: (svg) => svg.path("M1,0 v18 m0,-5 h28 m0,5 v-18 m0,15 c0,-8 -28,-8 -28,0")
-    };
-    verpflegung = {
-      size: [17.8, 20],
-      render: (svg) => svg.path("M10,10 l6.36,-6.36 a9 9 0 1 0 0 12.72 z")
-    };
-    verbrauchsgueter = {
-      size: [18, 24],
-      render: (svg) => svg.path("M7,24 v-14 l-7,-10 h18 l-7,10 v14")
-    };
-    trinkwasser = {
-      size: [28, 14],
-      render: (svg) => svg.path("M1,14 v-3 a7 7 0 0 1 7 -7 h20 m-15,-3 v7 m-4,-7 h8")
-    };
-    brauchwasser = {
-      size: [50, 17],
-      render: (svg) => svg.path("M1,9 c0,-10 16,-10 16,-1 0,10 16,10 16,1 0,-10 16,-10 16,0")
-    };
-    elektrizitaet = {
-      size: [17, 24],
-      render: (svg) => svg.g().push(svg.path("M14.5,1 l-10,10 h10 l-10,10")).push(svg.path("M4.5,21 l5,2 l-8,0 l2,-7 Z").attr("fill", "black"))
-    };
-    geraete = {
-      size: [37, 14],
-      render: (svg) => svg.path("M6,7 l25,0 m6,-6 a6 6 0 0 0 0 12 M0,1 a6 6 0 0 1 0 12")
-    };
-    sprengung = {
-      size: [10, 17],
-      render: (svg) => svg.path("M1,1 c0,5 3,15 4,15 1,0 4,-10 4,-15 Z").attr("fill", "black")
-    };
-    transport = {
-      size: [30, 30],
-      render: (svg) => svg.g().push(svg.circle([15, 15], 14)).push(svg.path("M1,15 h28 M15,1 v28 M5,5 l20,20  M5,25 l20,-20"))
-    };
-    fahrzeug = {
-      size: [75, 45],
-      render: (svg, props) => applyProps(svg.path("M1,44 V1 Q37.5,10 74,1 V44 Z"), props)
-    };
-    fahrrad = {
-      size: [42, 45],
-      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45"),
-      deprecated: "Ersetzt durch 'zweirad'"
-    };
-    kraftrad = {
-      size: [42, 45],
-      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-20,-20 v45 m-10,-20 h20"),
-      deprecated: "Ersetzt durch 'zweirad'"
-    };
-    zweirad = {
-      size: [42, 45],
-      render: (svg) => svg.path("M1,21 a20 20 0 0 1 40 0 m-22,-20 v45 m4,0 v-45")
-    };
-    flugzeug = {
-      size: [38, 15],
-      render: (svg, props) => svg.g().push(svg.path("M19,0 v15")).push(applyProps(svg.path("M5,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,3.5 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
-    };
-    hubschrauber = {
-      size: [38, 23],
-      render: (svg, props) => svg.g().push(svg.path("M19,2 v20 m-10,0 h20")).push(applyProps(svg.path("M5,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props)).push(applyProps(svg.path("M23,1 h10 a4 4 0 0 1 0 8 h-10 a4 4 0 0 1 0 -8 Z"), props))
-    };
-    beschaedigt = {
-      size: [30, 30],
-      render: (svg) => svg.path("M1,1 L29,29 M1,29 L29,1")
-    };
-    teilzerstoert = {
-      size: [30, 30],
-      render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9")
-    };
-    zerstoert = {
-      size: [30, 30],
-      render: (svg) => svg.path("M9,1 L29,20 M1,20 L20,1 M1,9 L20,29 M9,29 L29,9 M5,5 L25,25 M5,25 L25,5")
-    };
-    teilblockiert = {
-      size: [6, 30],
-      render: (svg) => svg.path("M1,0 V30 M5,0 V30")
-    };
-    blockiert = {
-      size: [14, 30],
-      render: (svg) => svg.path("M1,0 V30 M5,0 V30 M9,0 V30 M13,0 V30")
-    };
-    entstehungsbrand = {
-      size: [13, 34],
-      render: (svg) => svg.g().push(svg.clipPath("tz_brand-clip").push(svg.path("M13,0 v34 h-12.5 Z"))).push(svg.path("M12,5 v28 h-10 l12,-33").attr("clip-path", "url(#tz_brand-clip)").attr("stroke", "#cc0000"))
-    };
-    fortentwickelterBrand = {
-      size: [23, 34],
-      render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10))
-    };
-    vollbrand = {
-      size: [33, 34],
-      render: (svg) => svg.g().push(entstehungsbrand.render(svg).attr("id", "tz_brand")).push(svg.use("#tz_brand").attr("x", 10)).push(svg.use("#tz_brand").attr("x", 20))
-    };
-    sirene = {
-      size: [30, 20],
-      render: (svg) => svg.path("M2,8.5 a15 15 0 0 1 26 0 Z M15,8.5 v11.5")
-    };
-    lautsprecher = {
-      size: [27, 23],
-      render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z")
-    };
-    warnung = {
-      size: [38.5, 23],
-      render: (svg) => svg.path("M1,3.5 l5,3 v10 l-5,3 Z m5,3 l20,-5 v20 l-20,-5 Z M30,4 a25 25 0 0 1 0 16 m5,-18 a25 25 0 0 1 0 20")
-    };
-    zelt = {
-      size: [30, 30],
-      render: (svg) => svg.path("M13,1 l15,28 h-26 l15,-28")
-    };
-    sichten = {
-      size: [30, 30],
-      render: (svg) => svg.path("M7,3 l-3,2 l3,2 Z m0,2 h16 m0,-2 l3,2 l-3,2 Z").attr("fill", "black")
-    };
-    sammeln = {
-      size: [42, 12],
-      render: (svg) => svg.path("M0,6 h30 m-5,-5 l5,5 -5,5 m6,-5.1 a5 5 0 1 1 0 .2 Z")
-    };
-    sammelplatzBetroffene = {
-      size: [35, 46],
-      render: (svg) => svg.g().push(svg.path("M5,10 l-3,2 l3,2 Z m0,2 h25 m0,-2 l3,2 l-3,2 Z").attr("fill", "currentColor")).push(svg.path("M17.5,0 v30 l-15,15 m30,0 l-15,-15"))
-    };
-    veterinaerwesen = {
-      size: [30, 30],
-      render: (svg) => svg.path("M0,1 h5 l10,26 l10,-26 h5")
-    };
-    schlachten = {
-      size: [45, 12],
-      render: (svg) => svg.path("M0,1 h45 m-39,0 l-4,10 h15 l-4,-10")
-    };
-    tierVerletzt = {
-      size: [30, 35],
-      render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20")
-    };
-    tierTot = {
-      size: [30, 35],
-      render: (svg) => svg.path("M0,6 h5 l10,26 l10,-26 h5 M15,0 v20 m-5,-14 h10")
-    };
-    person = {
-      size: [45, 45],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z")
-    };
-    personVerletzt = {
-      size: [45, 45],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42")
-    };
-    personTot = {
-      size: [45, 45],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M22.5,1.5 v42 M14,10 h17")
-    };
-    personVermisst = {
-      size: [49, 49],
-      render: (svg) => svg.g().push(svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z").attr("transform", "translate(2,2)")).push(svg.path("M1,23 L23,1 M26,48 L48,26"))
-    };
-    personVerschuettet = {
-      size: [45, 45],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,1 h45")
-    };
-    personGerettet = {
-      size: [45, 45],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h45")
-    };
-    personZuTransportieren = {
-      size: [45, 48],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z")
-    };
-    personTransportiert = {
-      size: [45, 48],
-      render: (svg) => svg.path("M22.5,1.5 L43.5,22.5 L22.5,43.5 L1.5,22.5 Z M0,44 h43 m-3,-2 l3,2 l-3,2 Z m4,-2 v8")
-    };
-    abc = {
-      size: [30, 30],
-      render: (svg) => svg.g().push(svg.circle([4, 4], 3).attr("fill", "black")).push(svg.circle([26, 4], 3).attr("fill", "black")).push(svg.path("M5.7,1.5 L29,29 M24.3,1.5 L1,29"))
-    };
-    dekontamination = {
-      size: abc.size,
-      render: (svg) => svg.g().push(abc.render(svg)).push(svg.path("M5.7,1.5 L29,29 M22.3,27.8 l6.7,1 -1,-6.7 M24.3,1.5 L1,29 M7.9,27.8 l-6.7,1 1,-6.7"))
-    };
-    dekontaminationPersonen = {
-      size: abc.size,
-      render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M13.5,30 v-9 h2 a2 2 0 0 1 0 4.5 h-2"))
-    };
-    dekontaminationGeraete = {
-      size: abc.size,
-      render: (svg) => svg.g().push(dekontamination.render(svg)).push(svg.path("M18.5,23 a4 4 0 1 0 0 4 m-3,-1 h3 v4"))
-    };
-    wasser = {
-      size: [32, 12.5],
-      render: (svg) => svg.path("M1,3.5 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0 M1,9 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0")
-    };
-    wasserfahrzeug = {
-      size: [42, 22],
-      render: (svg) => svg.path("M1,1 a20 20 0 0 0 40 0 Z")
-    };
-    hund = {
-      size: [33, 19],
-      render: (svg) => svg.path("M2,10 h10 l-5,-8 Z m10,0 h15 l5,-8 m-10,16 l5,-8 5,8 m-15,0 l-5,-8 -5,8")
-    };
-    pumpe = {
-      size: [42, 42],
-      render: (svg) => {
-        const g = svg.g().attr("transform", "translate(22 22)");
-        g.push(svg.circle([0, 0], 10));
-        for (let i2 = 0; i2 < 5; i2++) {
-          g.push(svg.path("M0,-10 a8 8 0 0 1 5 -10").attr("transform", `rotate(${i2 * 72 + 50})`));
-        }
-        return g;
-      }
-    };
-    vermutung = {
-      size: [15, 22],
-      render: (svg) => renderText(svg, "?").attr("y", 21.5).attr("fill", "currentColor")
-    };
-    akut = {
-      size: [5, 33],
-      render: (svg) => svg.path("M1,1 v10 l1,15 h1 l1,-15 v-10 Z m0,28 h3 v3 h-3 Z").attr("fill", "currentColor")
-    };
-    funk = {
-      size: [62, 12.5],
-      render: (svg) => svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10")
-    };
-    bilduebertragung = {
-      size: [42, 27],
-      render: (svg) => svg.path("M1,6 a5 5 0 0 1 5 -5 h30 a5 5 0 0 1 5 5 v15 a5 5 0 0 1 -5 5 h-30 a5 5 0 0 1 -5 -5 Z")
-    };
-    bilduebertragungFunk = mitFunk(bilduebertragung);
-    datenuebertragung = {
-      size: [45, 17],
-      render: (svg) => svg.path("M0,1 h15 v15 h15 v-15 h15")
-    };
-    datenuebertragungFunk = mitFunk(datenuebertragung);
-    fax = {
-      size: [50, 22],
-      render: (svg) => renderText(svg, "Fax").attr("y", 21.5).attr("fill", "black")
-    };
-    faxFunk = mitFunk(fax);
-    fernsprechen = {
-      size: [45, 2],
-      render: (svg) => svg.path("M0,1 h45")
-    };
-    fernsprechenFunk = mitFunk(fernsprechen);
-    fernschreiben = {
-      size: [45, 6],
-      render: (svg) => svg.path("M0,1 h45 M0,5 h45")
-    };
-    fernschreibenFunk = mitFunk(fernschreiben);
-    festbilduebertragung = {
-      size: [40, 40],
-      render: (svg) => svg.path("M0,8 h40 m-40,8 h40 m-40,8 h40 m-40,8 h40 M8,0 v40 m8,-40 v40 m8,-40 v40 m8,-40 v40")
-    };
-    festbilduebertragungFunk = mitFunk(festbilduebertragung);
-    relaisfunkbetrieb = {
-      size: [45, 11.5],
-      render: (svg) => svg.g().push(svg.path("M0,1 h45")).push(svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10 M-3,1.5 a7 7 0 0 1 0 11 M65,1.5 a7 7 0 0 0 0 11").attr("transform", "scale(0.65) translate(3.7 4)"))
-    };
-    richtbetrieb = {
-      size: [22, 36],
-      render: (svg) => svg.path("M0,1 h12 m-6,0 v20 l15,-10 v25")
-    };
-    kabelbau = {
-      size: [22, 35],
-      render: (svg) => svg.path("M1,0 a10 10 0 0 0 20 0 m-10,10 v25")
-    };
-    drohne = {
-      size: [40, 13],
-      render: (svg) => svg.path("M0,0 l20,5 20,-5 v3 l-20,10 -20,-10 z").attr("stroke", "none").attr("fill", "currentColor")
-    };
-    symbole = [
-      { ...drehleiter, id: "drehleiter", label: "Drehleiter" },
-      { ...hebegeraet, id: "hebegeraet", label: "Hebegerät" },
-      { ...bagger, id: "bagger", label: "Bagger" },
-      { ...raeumgeraet, id: "raeumgeraet", label: "Räumgerät" },
-      { ...bruecke, id: "bruecke", label: "Brücke" },
-      { ...sprengmittel, id: "sprengmittel", label: "Sprengmittel" },
-      { ...beleuchtung, id: "beleuchtung", label: "Beleuchtung" },
-      { ...bett, id: "bett", label: "Bett" },
-      { ...verpflegung, id: "verpflegung", label: "Verpflegung" },
-      { ...verbrauchsgueter, id: "verbrauchsgueter", label: "Verbrauchsgüter" },
-      { ...trinkwasser, id: "trinkwasser", label: "Trinkwasser" },
-      { ...brauchwasser, id: "brauchwasser", label: "Brauchwasser" },
-      { ...elektrizitaet, id: "elektrizitaet", label: "Elektrizität" },
-      { ...geraete, id: "geraete", label: "Geräte" },
-      { ...sprengung, id: "sprengung", label: "Sprengung" },
-      { ...transport, id: "transport", label: "Transport" },
-      { ...fahrzeug, id: "fahrzeug", label: "Fahrzeug" },
-      { ...fahrrad, id: "fahrrad", label: "Fahrrad" },
-      { ...kraftrad, id: "kraftrad", label: "Kraftrad" },
-      { ...zweirad, id: "zweirad", label: "Zweirad, Kraftrad" },
-      { ...flugzeug, id: "flugzeug", label: "Flugzeug" },
-      { ...hubschrauber, id: "hubschrauber", label: "Hubschrauber" },
-      { ...entstehungsbrand, id: "entstehungsbrand", label: "Entstehungsbrand" },
-      {
-        ...fortentwickelterBrand,
-        id: "fortentwickelter-brand",
-        label: "Fortentwickelter Brand"
-      },
-      { ...vollbrand, id: "vollbrand", label: "Vollbrand" },
-      { ...sirene, id: "sirene", label: "Sirene" },
-      { ...lautsprecher, id: "lautsprecher", label: "Lautsprecher" },
-      { ...warnung, id: "warnung", label: "Warnung" },
-      { ...zelt, id: "zelt", label: "Zelt" },
-      { ...sichten, id: "sichten", label: "Sichten, ordnen, verteilen" },
-      { ...sammeln, id: "sammeln", label: "Sammeln" },
-      {
-        ...sammelplatzBetroffene,
-        id: "sammelplatz-betroffene",
-        label: "Sammelplatz für Betroffene"
-      },
-      { ...veterinaerwesen, id: "veterinaerwesen", label: "Veterinärwesen" },
-      { ...schlachten, id: "schlachten", label: "Schlachten" },
-      { ...tierVerletzt, id: "tier-verletzt", label: "Tier verletzt" },
-      { ...tierTot, id: "tier-tot", label: "Tier tot" },
-      { ...person, id: "person", label: "Person" },
-      { ...personVerletzt, id: "person-verletzt", label: "Person verletzt" },
-      { ...personTot, id: "person-tot", label: "Person tot" },
-      { ...personVermisst, id: "person-vermisst", label: "Person vermisst" },
-      {
-        ...personVerschuettet,
-        id: "person-verschuettet",
-        label: "Person verschuettet"
-      },
-      { ...personGerettet, id: "person-gerettet", label: "Person gerettet" },
-      {
-        ...personZuTransportieren,
-        id: "person-zu-transportieren",
-        label: "Person zu transportieren"
-      },
-      {
-        ...personTransportiert,
-        id: "person-transportiert",
-        label: "Person transportiert"
-      },
-      { ...beschaedigt, id: "beschaedigt", label: "beschädigt" },
-      { ...teilzerstoert, id: "teilzerstoert", label: "teilzerstört" },
-      { ...zerstoert, id: "zerstoert", label: "zerstört" },
-      { ...teilblockiert, id: "teilblockiert", label: "teilblockiert" },
-      { ...blockiert, id: "blockiert", label: "blockiert" },
-      { ...tendenzSteigend, id: "tendenz-steigend", label: "Tendenz steigend" },
-      { ...tendenzFallend, id: "tendenz-fallend", label: "Tendenz fallend" },
-      {
-        ...tendenzUnveraendert,
-        id: "tendenz-unveraendert",
-        label: "Tendenz unverändert"
-      },
-      { ...ausfall25, id: "ausfall-25", label: "Ausfall 25%" },
-      { ...ausfall50, id: "ausfall-50", label: "Ausfall 50%" },
-      { ...ausfall75, id: "ausfall-75", label: "Ausfall 75%" },
-      { ...ausfall100, id: "ausfall-100", label: "Totalausfall" },
-      { ...abc, id: "abc", label: "Gefährliche Stoffen oder Güter, ABC" },
-      { ...dekontamination, id: "dekontamination", label: "Dekontamination" },
-      {
-        ...dekontaminationPersonen,
-        id: "dekontamination-personen",
-        label: "Dekontamination (Personen)"
-      },
-      {
-        ...dekontaminationGeraete,
-        id: "dekontamination-geraete",
-        label: "Dekontamination (Geräte)"
-      },
-      { ...wasser, id: "wasser", label: "Wasser" },
-      { ...wasserfahrzeug, id: "wasserfahrzeug", label: "Wasserfahrzeug" },
-      { ...pumpe, id: "pumpe", label: "Pumpe" },
-      {
-        ...bilduebertragung,
-        id: "bilduebertragung",
-        label: "Bildübertragung (Draht)"
-      },
-      {
-        ...bilduebertragungFunk,
-        id: "bilduebertragung-funk",
-        label: "Bildübertragung (Funk)"
-      },
-      {
-        ...datenuebertragung,
-        id: "datenuebertragung",
-        label: "Datenübertragung (Draht)"
-      },
-      {
-        ...datenuebertragungFunk,
-        id: "datenuebertragung-funk",
-        label: "Datenübertragung (Funk)"
-      },
-      { ...fax, id: "fax", label: "Fax (Draht)" },
-      { ...faxFunk, id: "fax-funk", label: "Fax (Funk)" },
-      { ...fernsprechen, id: "fernsprechen", label: "Fernsprechen (Draht)" },
-      {
-        ...fernsprechenFunk,
-        id: "fernsprechen-funk",
-        label: "Fernsprechen (Funk)"
-      },
-      { ...fernschreiben, id: "fernschreiben", label: "Fernschreiben (Draht)" },
-      {
-        ...fernschreibenFunk,
-        id: "fernschreiben-funk",
-        label: "Fernschreiben (Funk)"
-      },
-      {
-        ...festbilduebertragung,
-        id: "festbilduebertragung",
-        label: "Festbildübertragung (Draht)"
-      },
-      {
-        ...festbilduebertragungFunk,
-        id: "festbilduebertragung-funk",
-        label: "Festbildübertragung (Funk)"
-      },
-      {
-        ...relaisfunkbetrieb,
-        id: "relaisfunkbetrieb",
-        label: "Relaisfunkbetrieb"
-      },
-      { ...richtbetrieb, id: "richtbetrieb", label: "Richtbetrieb" },
-      { ...kabelbau, id: "kabelbau", label: "Kabelbau" },
-      { ...vermutung, id: "vermutung", label: "Vermutung" },
-      { ...akut, id: "akut", label: "Akute Situation" },
-      {
-        ...technischeHilfeleistung,
-        id: "technische-hilfeleistung",
-        label: "Technische Hilfeleistung"
-      },
-      { ...bergung, id: "bergung", label: "Bergung" },
-      { ...seelsorge, id: "seelsorge", label: "Seelsorge" },
-      { ...drohne, id: "drohne", label: "Drohne" }
-    ];
-  }
-});
+var bilduebertragung = {
+  size: [42, 27],
+  render: (svg) => svg.path("M1,6 a5 5 0 0 1 5 -5 h30 a5 5 0 0 1 5 5 v15 a5 5 0 0 1 -5 5 h-30 a5 5 0 0 1 -5 -5 Z")
+};
+var bilduebertragungFunk = mitFunk(bilduebertragung);
+var datenuebertragung = {
+  size: [45, 17],
+  render: (svg) => svg.path("M0,1 h15 v15 h15 v-15 h15")
+};
+var datenuebertragungFunk = mitFunk(datenuebertragung);
+var fax = {
+  size: [50, 22],
+  render: (svg) => renderText(svg, "Fax").attr("y", 21.5).attr("fill", "black")
+};
+var faxFunk = mitFunk(fax);
+var fernsprechen = {
+  size: [45, 2],
+  render: (svg) => svg.path("M0,1 h45")
+};
+var fernsprechenFunk = mitFunk(fernsprechen);
+var fernschreiben = {
+  size: [45, 6],
+  render: (svg) => svg.path("M0,1 h45 M0,5 h45")
+};
+var fernschreibenFunk = mitFunk(fernschreiben);
+var festbilduebertragung = {
+  size: [40, 40],
+  render: (svg) => svg.path("M0,8 h40 m-40,8 h40 m-40,8 h40 m-40,8 h40 M8,0 v40 m8,-40 v40 m8,-40 v40 m8,-40 v40")
+};
+var festbilduebertragungFunk = mitFunk(festbilduebertragung);
+var relaisfunkbetrieb = {
+  size: [45, 11.5],
+  render: (svg) => svg.g().push(svg.path("M0,1 h45")).push(svg.path("M1,1.5 l10,10 10,-10 10,10 10,-10 10,10 10,-10 M-3,1.5 a7 7 0 0 1 0 11 M65,1.5 a7 7 0 0 0 0 11").attr("transform", "scale(0.65) translate(3.7 4)"))
+};
+var richtbetrieb = {
+  size: [22, 36],
+  render: (svg) => svg.path("M0,1 h12 m-6,0 v20 l15,-10 v25")
+};
+var kabelbau = {
+  size: [22, 35],
+  render: (svg) => svg.path("M1,0 a10 10 0 0 0 20 0 m-10,10 v25")
+};
+var drohne = {
+  size: [40, 13],
+  render: (svg) => svg.path("M0,0 l20,5 20,-5 v3 l-20,10 -20,-10 z").attr("stroke", "none").attr("fill", "currentColor")
+};
+var symbole = [
+  { ...drehleiter, id: "drehleiter", label: "Drehleiter" },
+  { ...hebegeraet, id: "hebegeraet", label: "Hebegerät" },
+  { ...bagger, id: "bagger", label: "Bagger" },
+  { ...raeumgeraet, id: "raeumgeraet", label: "Räumgerät" },
+  { ...bruecke, id: "bruecke", label: "Brücke" },
+  { ...sprengmittel, id: "sprengmittel", label: "Sprengmittel" },
+  { ...beleuchtung, id: "beleuchtung", label: "Beleuchtung" },
+  { ...bett, id: "bett", label: "Bett" },
+  { ...verpflegung, id: "verpflegung", label: "Verpflegung" },
+  { ...verbrauchsgueter, id: "verbrauchsgueter", label: "Verbrauchsgüter" },
+  { ...trinkwasser, id: "trinkwasser", label: "Trinkwasser" },
+  { ...brauchwasser, id: "brauchwasser", label: "Brauchwasser" },
+  { ...elektrizitaet, id: "elektrizitaet", label: "Elektrizität" },
+  { ...geraete, id: "geraete", label: "Geräte" },
+  { ...sprengung, id: "sprengung", label: "Sprengung" },
+  { ...transport, id: "transport", label: "Transport" },
+  { ...fahrzeug, id: "fahrzeug", label: "Fahrzeug" },
+  { ...fahrrad, id: "fahrrad", label: "Fahrrad" },
+  { ...kraftrad, id: "kraftrad", label: "Kraftrad" },
+  { ...zweirad, id: "zweirad", label: "Zweirad, Kraftrad" },
+  { ...flugzeug, id: "flugzeug", label: "Flugzeug" },
+  { ...hubschrauber, id: "hubschrauber", label: "Hubschrauber" },
+  { ...entstehungsbrand, id: "entstehungsbrand", label: "Entstehungsbrand" },
+  {
+    ...fortentwickelterBrand,
+    id: "fortentwickelter-brand",
+    label: "Fortentwickelter Brand"
+  },
+  { ...vollbrand, id: "vollbrand", label: "Vollbrand" },
+  { ...sirene, id: "sirene", label: "Sirene" },
+  { ...lautsprecher, id: "lautsprecher", label: "Lautsprecher" },
+  { ...warnung, id: "warnung", label: "Warnung" },
+  { ...zelt, id: "zelt", label: "Zelt" },
+  { ...sichten, id: "sichten", label: "Sichten, ordnen, verteilen" },
+  { ...sammeln, id: "sammeln", label: "Sammeln" },
+  {
+    ...sammelplatzBetroffene,
+    id: "sammelplatz-betroffene",
+    label: "Sammelplatz für Betroffene"
+  },
+  { ...veterinaerwesen, id: "veterinaerwesen", label: "Veterinärwesen" },
+  { ...schlachten, id: "schlachten", label: "Schlachten" },
+  { ...tierVerletzt, id: "tier-verletzt", label: "Tier verletzt" },
+  { ...tierTot, id: "tier-tot", label: "Tier tot" },
+  { ...person, id: "person", label: "Person" },
+  { ...personVerletzt, id: "person-verletzt", label: "Person verletzt" },
+  { ...personTot, id: "person-tot", label: "Person tot" },
+  { ...personVermisst, id: "person-vermisst", label: "Person vermisst" },
+  {
+    ...personVerschuettet,
+    id: "person-verschuettet",
+    label: "Person verschuettet"
+  },
+  { ...personGerettet, id: "person-gerettet", label: "Person gerettet" },
+  {
+    ...personZuTransportieren,
+    id: "person-zu-transportieren",
+    label: "Person zu transportieren"
+  },
+  {
+    ...personTransportiert,
+    id: "person-transportiert",
+    label: "Person transportiert"
+  },
+  { ...beschaedigt, id: "beschaedigt", label: "beschädigt" },
+  { ...teilzerstoert, id: "teilzerstoert", label: "teilzerstört" },
+  { ...zerstoert, id: "zerstoert", label: "zerstört" },
+  { ...teilblockiert, id: "teilblockiert", label: "teilblockiert" },
+  { ...blockiert, id: "blockiert", label: "blockiert" },
+  { ...tendenzSteigend, id: "tendenz-steigend", label: "Tendenz steigend" },
+  { ...tendenzFallend, id: "tendenz-fallend", label: "Tendenz fallend" },
+  {
+    ...tendenzUnveraendert,
+    id: "tendenz-unveraendert",
+    label: "Tendenz unverändert"
+  },
+  { ...ausfall25, id: "ausfall-25", label: "Ausfall 25%" },
+  { ...ausfall50, id: "ausfall-50", label: "Ausfall 50%" },
+  { ...ausfall75, id: "ausfall-75", label: "Ausfall 75%" },
+  { ...ausfall100, id: "ausfall-100", label: "Totalausfall" },
+  { ...abc, id: "abc", label: "Gefährliche Stoffen oder Güter, ABC" },
+  { ...dekontamination, id: "dekontamination", label: "Dekontamination" },
+  {
+    ...dekontaminationPersonen,
+    id: "dekontamination-personen",
+    label: "Dekontamination (Personen)"
+  },
+  {
+    ...dekontaminationGeraete,
+    id: "dekontamination-geraete",
+    label: "Dekontamination (Geräte)"
+  },
+  { ...wasser, id: "wasser", label: "Wasser" },
+  { ...wasserfahrzeug, id: "wasserfahrzeug", label: "Wasserfahrzeug" },
+  { ...pumpe, id: "pumpe", label: "Pumpe" },
+  {
+    ...bilduebertragung,
+    id: "bilduebertragung",
+    label: "Bildübertragung (Draht)"
+  },
+  {
+    ...bilduebertragungFunk,
+    id: "bilduebertragung-funk",
+    label: "Bildübertragung (Funk)"
+  },
+  {
+    ...datenuebertragung,
+    id: "datenuebertragung",
+    label: "Datenübertragung (Draht)"
+  },
+  {
+    ...datenuebertragungFunk,
+    id: "datenuebertragung-funk",
+    label: "Datenübertragung (Funk)"
+  },
+  { ...fax, id: "fax", label: "Fax (Draht)" },
+  { ...faxFunk, id: "fax-funk", label: "Fax (Funk)" },
+  { ...fernsprechen, id: "fernsprechen", label: "Fernsprechen (Draht)" },
+  {
+    ...fernsprechenFunk,
+    id: "fernsprechen-funk",
+    label: "Fernsprechen (Funk)"
+  },
+  { ...fernschreiben, id: "fernschreiben", label: "Fernschreiben (Draht)" },
+  {
+    ...fernschreibenFunk,
+    id: "fernschreiben-funk",
+    label: "Fernschreiben (Funk)"
+  },
+  {
+    ...festbilduebertragung,
+    id: "festbilduebertragung",
+    label: "Festbildübertragung (Draht)"
+  },
+  {
+    ...festbilduebertragungFunk,
+    id: "festbilduebertragung-funk",
+    label: "Festbildübertragung (Funk)"
+  },
+  {
+    ...relaisfunkbetrieb,
+    id: "relaisfunkbetrieb",
+    label: "Relaisfunkbetrieb"
+  },
+  { ...richtbetrieb, id: "richtbetrieb", label: "Richtbetrieb" },
+  { ...kabelbau, id: "kabelbau", label: "Kabelbau" },
+  { ...vermutung, id: "vermutung", label: "Vermutung" },
+  { ...akut, id: "akut", label: "Akute Situation" },
+  {
+    ...technischeHilfeleistung,
+    id: "technische-hilfeleistung",
+    label: "Technische Hilfeleistung"
+  },
+  { ...bergung, id: "bergung", label: "Bergung" },
+  { ...seelsorge, id: "seelsorge", label: "Seelsorge" },
+  { ...drohne, id: "drohne", label: "Drohne" }
+];
 
 // vendor/taktische-zeichen/svg.js
-var Element, Leaf, Container, TextNode, SVG;
-var init_svg = __esm({
-  "vendor/taktische-zeichen/svg.js"() {
-    init_font();
-    Element = class {
-      constructor(name) {
-        __publicField(this, "name");
-        __publicField(this, "attributes", {});
-        __publicField(this, "styles", {});
-        this.name = name;
-      }
-      attr(key2, value) {
-        if (value !== void 0)
-          this.attributes[key2] = value.toString();
-        return this;
-      }
-      style(key2, value) {
-        if (value !== void 0)
-          this.styles[key2] = value.toString();
-        return this;
-      }
-      renderTag(autoClose) {
-        let tag = `<${this.name}`;
-        const attributes = this.renderAttributes();
-        if (attributes)
-          tag += ` ${attributes}`;
-        if (autoClose)
-          tag += " /";
-        tag += ">";
-        return tag;
-      }
-      renderAttributes() {
-        const attrs = this.attributes;
-        const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}:${value}`).join(";");
-        if (style)
-          attrs.style = style;
-        return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}="${value}"`).join(" ");
-      }
-    };
-    Leaf = class extends Element {
-      render() {
-        return this.renderTag(true);
-      }
-    };
-    Container = class extends Element {
-      constructor() {
-        super(...arguments);
-        __publicField(this, "children", []);
-      }
-      push(child) {
-        this.children.push(child);
-        return this;
-      }
-      render() {
-        if (!this.children.length)
-          return this.renderTag(true);
-        return this.renderTag(false) + this.children.map((c) => c.render()).join("") + `</${this.name}>`;
-      }
-    };
-    TextNode = class extends Element {
-      constructor(name, text) {
-        super(name);
-        __publicField(this, "text");
-        this.text = text;
-      }
-      render() {
-        return this.renderTag(false) + "<![CDATA[" + this.text + `]]></${this.name}>`;
-      }
-    };
-    SVG = class extends Container {
-      constructor(options) {
-        super("svg");
-        __publicField(this, "options");
-        __publicField(this, "isTextRegistered", false);
-        __publicField(this, "defs", new Container("defs"));
-        this.options = options;
-        this.attr("xmlns", "http://www.w3.org/2000/svg");
-        this.push(this.defs);
-      }
-      def(element) {
-        this.defs.push(element);
-        return this;
-      }
-      registerText() {
-        var _a3;
-        if (!this.isTextRegistered && !((_a3 = this.options) == null ? void 0 : _a3.skipFontRegistration)) {
-          this.def(createFontStyle(this));
-          this.isTextRegistered = true;
-        }
-        return this;
-      }
-      g() {
-        return new Container("g");
-      }
-      path(d) {
-        return new Leaf("path").attr("d", d);
-      }
-      circle(center, radius) {
-        return new Leaf("circle").attr("cx", center[0]).attr("cy", center[1]).attr("r", radius);
-      }
-      rect(pos, size) {
-        return new Leaf("rect").attr("x", pos[0]).attr("y", pos[1]).attr("width", size[0]).attr("height", size[1]);
-      }
-      line(start, end) {
-        return new Leaf("line").attr("x1", start[0]).attr("y1", start[1]).attr("x2", end[0]).attr("y2", end[1]);
-      }
-      mask(id) {
-        return new Container("mask").attr("id", id);
-      }
-      clipPath(id) {
-        return new Container("clipPath").attr("id", id);
-      }
-      use(href) {
-        return new Leaf("use").attr("href", href);
-      }
-      textNode(name, content) {
-        return new TextNode(name, content);
-      }
-      render() {
-        return '<?xml version="1.0" encoding="UTF-8"?>\n' + super.render();
-      }
-    };
+var Element = class {
+  constructor(name) {
+    __publicField(this, "name");
+    __publicField(this, "attributes", {});
+    __publicField(this, "styles", {});
+    this.name = name;
   }
-});
+  attr(key2, value) {
+    if (value !== void 0)
+      this.attributes[key2] = value.toString();
+    return this;
+  }
+  style(key2, value) {
+    if (value !== void 0)
+      this.styles[key2] = value.toString();
+    return this;
+  }
+  renderTag(autoClose) {
+    let tag = `<${this.name}`;
+    const attributes = this.renderAttributes();
+    if (attributes)
+      tag += ` ${attributes}`;
+    if (autoClose)
+      tag += " /";
+    tag += ">";
+    return tag;
+  }
+  renderAttributes() {
+    const attrs = this.attributes;
+    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}:${value}`).join(";");
+    if (style)
+      attrs.style = style;
+    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}="${value}"`).join(" ");
+  }
+};
+var Leaf = class extends Element {
+  render() {
+    return this.renderTag(true);
+  }
+};
+var Container = class extends Element {
+  constructor() {
+    super(...arguments);
+    __publicField(this, "children", []);
+  }
+  push(child) {
+    this.children.push(child);
+    return this;
+  }
+  render() {
+    if (!this.children.length)
+      return this.renderTag(true);
+    return this.renderTag(false) + this.children.map((c) => c.render()).join("") + `</${this.name}>`;
+  }
+};
+var TextNode = class extends Element {
+  constructor(name, text) {
+    super(name);
+    __publicField(this, "text");
+    this.text = text;
+  }
+  render() {
+    return this.renderTag(false) + "<![CDATA[" + this.text + `]]></${this.name}>`;
+  }
+};
+var SVG = class extends Container {
+  constructor(options) {
+    super("svg");
+    __publicField(this, "options");
+    __publicField(this, "isTextRegistered", false);
+    __publicField(this, "defs", new Container("defs"));
+    this.options = options;
+    this.attr("xmlns", "http://www.w3.org/2000/svg");
+    this.push(this.defs);
+  }
+  def(element) {
+    this.defs.push(element);
+    return this;
+  }
+  registerText() {
+    var _a3;
+    if (!this.isTextRegistered && !((_a3 = this.options) == null ? void 0 : _a3.skipFontRegistration)) {
+      this.def(createFontStyle(this));
+      this.isTextRegistered = true;
+    }
+    return this;
+  }
+  g() {
+    return new Container("g");
+  }
+  path(d) {
+    return new Leaf("path").attr("d", d);
+  }
+  circle(center, radius) {
+    return new Leaf("circle").attr("cx", center[0]).attr("cy", center[1]).attr("r", radius);
+  }
+  rect(pos, size) {
+    return new Leaf("rect").attr("x", pos[0]).attr("y", pos[1]).attr("width", size[0]).attr("height", size[1]);
+  }
+  line(start, end) {
+    return new Leaf("line").attr("x1", start[0]).attr("y1", start[1]).attr("x2", end[0]).attr("y2", end[1]);
+  }
+  mask(id) {
+    return new Container("mask").attr("id", id);
+  }
+  clipPath(id) {
+    return new Container("clipPath").attr("id", id);
+  }
+  use(href) {
+    return new Leaf("use").attr("href", href);
+  }
+  textNode(name, content) {
+    return new TextNode(name, content);
+  }
+  render() {
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + super.render();
+  }
+};
 
 // vendor/taktische-zeichen/utils.js
+var fromByteArray = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+var ImageImpl = class {
+  constructor(svg, size) {
+    __publicField(this, "svg");
+    __publicField(this, "size");
+    this.svg = svg;
+    this.size = size;
+  }
+  get dataUrl() {
+    return `data:image/svg+xml;base64,${toBase64(this.toString())}`;
+  }
+  toString() {
+    return this.svg.render();
+  }
+};
 function toBase64(string) {
   if (typeof Buffer !== "undefined") {
     return Buffer.from(string).toString("base64");
@@ -6182,29 +3905,17 @@ function transformRect(rect, { offset, scale }) {
     addPoints(originalOffset, offset, scaledSize)
   ];
 }
-var fromByteArray, ImageImpl;
-var init_utils = __esm({
-  "vendor/taktische-zeichen/utils.js"() {
-    init_svg();
-    fromByteArray = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
-    ImageImpl = class {
-      constructor(svg, size) {
-        __publicField(this, "svg");
-        __publicField(this, "size");
-        this.svg = svg;
-        this.size = size;
-      }
-      get dataUrl() {
-        return `data:image/svg+xml;base64,${toBase64(this.toString())}`;
-      }
-      toString() {
-        return this.svg.render();
-      }
-    };
-  }
-});
 
 // vendor/taktische-zeichen/fachaufgaben.js
+var brandbekaempfung = (svg) => svg.path("M0,22.5 H75 M75,0 L50,22.5 L75,45");
+var logistik = {
+  size: [74, 45],
+  paintableArea: [
+    [0, 0],
+    [74, 37]
+  ],
+  render: (svg) => svg.rect([0, 37], [75, 8]).attr("fill", "black")
+};
 function logistikFachaufgabe({ symbol, ...props }) {
   return {
     ...props,
@@ -6226,319 +3937,298 @@ function logistikFachaufgabe({ symbol, ...props }) {
     }).element)
   };
 }
+var erkunden = (svg) => svg.path("M0,45 L75,0");
 function symbolFachaufgabe(symbol) {
   return {
     size: symbol.size,
     render: (svg) => symbol.render(svg)
   };
 }
-var brandbekaempfung, logistik, erkunden, fachaufgaben;
-var init_fachaufgaben = __esm({
-  "vendor/taktische-zeichen/fachaufgaben.js"() {
-    init_symbole();
-    init_utils();
-    brandbekaempfung = (svg) => svg.path("M0,22.5 H75 M75,0 L50,22.5 L75,45");
-    logistik = {
-      size: [74, 45],
-      paintableArea: [
-        [0, 0],
-        [74, 37]
-      ],
-      render: (svg) => svg.rect([0, 37], [75, 8]).attr("fill", "black")
-    };
-    erkunden = (svg) => svg.path("M0,45 L75,0");
-    fachaufgaben = [
-      {
-        id: "brandbekaempfung",
-        label: "Brandbekämpfung",
-        size: [75, 45],
-        cover: true,
-        render: brandbekaempfung,
-        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
-      },
-      {
-        id: "hoehenrettung",
-        label: "Rettung aus Höhen und Tiefen",
-        ...symbolFachaufgabe(drehleiter)
-      },
-      {
-        id: "wasserversorgung",
-        label: "Wasserversorgung und -förderung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(brandbekaempfung(svg)).push(svg.path("M27,19 v-5 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 v5")),
-        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
-      },
-      {
-        id: "technische-hilfeleistung",
-        label: "Technische Hilfeleistung",
-        ...symbolFachaufgabe(technischeHilfeleistung)
-      },
-      {
-        id: "heben",
-        label: "Heben von Lasten",
-        ...symbolFachaufgabe(hebegeraet)
-      },
-      {
-        id: "bergung",
-        label: "Bergung",
-        ...symbolFachaufgabe(bergung),
-        cover: true
-      },
-      {
-        id: "raeumen",
-        label: "Räumen, Beseitigung von Hindernissen",
-        ...symbolFachaufgabe(raeumgeraet)
-      },
-      {
-        id: "entschaerfen",
-        label: "Entschärfung, Kampfmittelräumung",
-        ...symbolFachaufgabe(sprengmittel)
-      },
-      {
-        id: "sprengen",
-        label: "Sprengen",
-        ...symbolFachaufgabe(sprengung)
-      },
-      {
-        id: "beleuchtung",
-        label: "Beleuchtung",
-        ...symbolFachaufgabe(beleuchtung)
-      },
-      {
-        id: "transport",
-        label: "Transport",
-        ...symbolFachaufgabe(transport)
-      },
-      {
-        id: "abc",
-        label: "Gefahrenabwehr bei Gefährlichen Stoffen und Gütern, ABC-Schutz",
-        ...symbolFachaufgabe(abc)
-      },
-      {
-        id: "messen",
-        label: "Messen, Spüren",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(erkunden(svg)).push(placeComponent({
-          parent: { size: [75, 45] },
-          component: abc,
-          padding: [10, 20],
-          svg
-        }).element)
-      },
-      {
-        id: "dekontamination",
-        label: "Dekontamination",
-        ...symbolFachaufgabe(dekontamination)
-      },
-      {
-        id: "dekontamination-personen",
-        label: "Dekontamination Personen",
-        ...symbolFachaufgabe(dekontaminationPersonen)
-      },
-      {
-        id: "dekontamination-geraete",
-        label: "Dekontamination Geräte",
-        ...symbolFachaufgabe(dekontaminationGeraete)
-      },
-      {
-        id: "umweltschaeden-gewaesser",
-        label: "Beseitigung von Umweltschäden auf Gewässern, Ölschadenbekämpfung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(dekontamination.render(svg).attr("transform", "scale(.6) translate(47.5,14)")).push(wasser.render(svg).attr("transform", "scale(.8) translate(31,35)"))
-      },
-      {
-        id: "rettungswesen",
-        label: "Rettungswesen, Sanitätswesen, Gesundheitswesen",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45")
-      },
-      {
-        id: "aerztliche-versorgung",
-        label: "Ärztliche Versorgung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M25,33 H50")
-      },
-      {
-        id: "krankenhaus",
-        label: "Krankenhaus",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M20,14.5 v16 M55,14.5 v16")
-      },
-      {
-        id: "einsatzeinheit",
-        label: "Einsatzeinheit",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M0,45 L37.5,1 L75,45")
-      },
-      {
-        id: "betreuung",
-        label: "Betreuung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.path("M0,45 L37.5,1 L75,45"),
-        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-5, 0])]
-      },
-      {
-        id: "seelsorge",
-        label: "Seelsorge",
-        ...symbolFachaufgabe(seelsorge)
-      },
-      {
-        id: "unterbringung",
-        label: "Unterbringung",
-        ...symbolFachaufgabe(bett)
-      },
-      {
-        id: "logistik",
-        label: "Versorgung, Logistik",
-        cover: true,
-        ...logistik,
-        organisationNameArea: (grund) => [
-          addPoints(grund[0], [0, -7]),
-          addPoints(grund[1], [0, -7])
-        ],
-        typArea: (grund) => [
-          addPoints(grund[0], [0, -7]),
-          addPoints(grund[1], [0, -7])
-        ]
-      },
-      logistikFachaufgabe({
-        id: "verpflegung",
-        label: "Verpflegung",
-        symbol: verpflegung
-      }),
-      logistikFachaufgabe({
-        id: "verbrauchsgueter",
-        label: "Versorgung mit Verbrauchsgütern und Betriebsstoffen",
-        symbol: verbrauchsgueter
-      }),
-      logistikFachaufgabe({
-        id: "versorgung-trinkwasser",
-        label: "Versorgung mit Trinkwasser",
-        symbol: trinkwasser
-      }),
-      logistikFachaufgabe({
-        id: "versorgung-brauchwasser",
-        label: "Versorgung mit Brauchwasser",
-        symbol: brauchwasser
-      }),
-      logistikFachaufgabe({
-        id: "versorgung-elektrizitaet",
-        label: "Versorgung mit Elektrizität",
-        symbol: elektrizitaet
-      }),
-      logistikFachaufgabe({
-        id: "instandhaltung",
-        label: "Instandhaltung",
-        symbol: geraete
-      }),
-      {
-        id: "fuehrung",
-        label: "Führung, Leitung, Stab",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.rect([0, 0], [75, 8]).attr("fill", "black"),
-        nameArea: (grund) => [
-          addPoints(grund[0], [0, 7]),
-          addPoints(grund[1], [0, 7])
-        ]
-      },
-      {
-        id: "iuk",
-        label: "Information und Kommunikation",
-        size: [75, 45],
-        cover: true,
-        nameArea: (grund) => [
-          addPoints(grund[0], [17, 0]),
-          addPoints(grund[1], [17, 0])
-        ],
-        organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-10, 0])],
-        render: (svg) => svg.path("M0,0 l37.5,28 v-11 L75,45")
-      },
-      {
-        id: "erkundung",
-        label: "Erkundung",
-        size: [75, 45],
-        cover: true,
-        render: erkunden
-      },
-      {
-        id: "veterinaerwesen",
-        label: "Veterinärwesen",
-        ...symbolFachaufgabe(veterinaerwesen)
-      },
-      {
-        id: "schlachten",
-        label: "Schlachten",
-        ...symbolFachaufgabe(schlachten)
-      },
-      {
-        id: "wasserrettung",
-        label: "Wasserrettung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(svg.path("M15,10 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M15,16 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M37.5,23 l8,8 -8,8 -8,-8 Z"))
-      },
-      {
-        id: "wasserfahrzeuge",
-        label: "Einsatz von Wasserfahrzeugen, Fahren auf dem Wasser",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(wasserfahrzeug.render(svg).attr("transform", "scale(.5) translate(54,30)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(5,25)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(70,25)"))
-      },
-      {
-        id: "rettungshunde",
-        label: "Suchen und Orten mit Rettungshunden",
-        ...symbolFachaufgabe(hund)
-      },
-      {
-        id: "pumpen",
-        label: "Pumpen, Lenzen, Beseitigen von Wasserschäden",
-        ...symbolFachaufgabe(pumpe)
-      },
-      {
-        id: "abwehr-wassergefahren",
-        label: "Abwehr von Wassergefahren, Deichverteidigung",
-        size: [75, 45],
-        cover: true,
-        render: (svg) => svg.g().push(svg.path("M20,35 h10 l10,-25 h10 l5,15 h10")).push(wasser.render(svg).attr("transform", "scale(.8) translate(10,15)"))
-      },
-      {
-        id: "warnen",
-        label: "Warnen",
-        ...symbolFachaufgabe(warnung)
-      }
-    ];
+var fachaufgaben = [
+  {
+    id: "brandbekaempfung",
+    label: "Brandbekämpfung",
+    size: [75, 45],
+    cover: true,
+    render: brandbekaempfung,
+    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
+  },
+  {
+    id: "hoehenrettung",
+    label: "Rettung aus Höhen und Tiefen",
+    ...symbolFachaufgabe(drehleiter)
+  },
+  {
+    id: "wasserversorgung",
+    label: "Wasserversorgung und -förderung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(brandbekaempfung(svg)).push(svg.path("M27,19 v-5 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 c0,6 4,6 4,0 c0,-6 4,-6 4,0 v5")),
+    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-8, 0])]
+  },
+  {
+    id: "technische-hilfeleistung",
+    label: "Technische Hilfeleistung",
+    ...symbolFachaufgabe(technischeHilfeleistung)
+  },
+  {
+    id: "heben",
+    label: "Heben von Lasten",
+    ...symbolFachaufgabe(hebegeraet)
+  },
+  {
+    id: "bergung",
+    label: "Bergung",
+    ...symbolFachaufgabe(bergung),
+    cover: true
+  },
+  {
+    id: "raeumen",
+    label: "Räumen, Beseitigung von Hindernissen",
+    ...symbolFachaufgabe(raeumgeraet)
+  },
+  {
+    id: "entschaerfen",
+    label: "Entschärfung, Kampfmittelräumung",
+    ...symbolFachaufgabe(sprengmittel)
+  },
+  {
+    id: "sprengen",
+    label: "Sprengen",
+    ...symbolFachaufgabe(sprengung)
+  },
+  {
+    id: "beleuchtung",
+    label: "Beleuchtung",
+    ...symbolFachaufgabe(beleuchtung)
+  },
+  {
+    id: "transport",
+    label: "Transport",
+    ...symbolFachaufgabe(transport)
+  },
+  {
+    id: "abc",
+    label: "Gefahrenabwehr bei Gefährlichen Stoffen und Gütern, ABC-Schutz",
+    ...symbolFachaufgabe(abc)
+  },
+  {
+    id: "messen",
+    label: "Messen, Spüren",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(erkunden(svg)).push(placeComponent({
+      parent: { size: [75, 45] },
+      component: abc,
+      padding: [10, 20],
+      svg
+    }).element)
+  },
+  {
+    id: "dekontamination",
+    label: "Dekontamination",
+    ...symbolFachaufgabe(dekontamination)
+  },
+  {
+    id: "dekontamination-personen",
+    label: "Dekontamination Personen",
+    ...symbolFachaufgabe(dekontaminationPersonen)
+  },
+  {
+    id: "dekontamination-geraete",
+    label: "Dekontamination Geräte",
+    ...symbolFachaufgabe(dekontaminationGeraete)
+  },
+  {
+    id: "umweltschaeden-gewaesser",
+    label: "Beseitigung von Umweltschäden auf Gewässern, Ölschadenbekämpfung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(dekontamination.render(svg).attr("transform", "scale(.6) translate(47.5,14)")).push(wasser.render(svg).attr("transform", "scale(.8) translate(31,35)"))
+  },
+  {
+    id: "rettungswesen",
+    label: "Rettungswesen, Sanitätswesen, Gesundheitswesen",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45")
+  },
+  {
+    id: "aerztliche-versorgung",
+    label: "Ärztliche Versorgung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M25,33 H50")
+  },
+  {
+    id: "krankenhaus",
+    label: "Krankenhaus",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M20,14.5 v16 M55,14.5 v16")
+  },
+  {
+    id: "einsatzeinheit",
+    label: "Einsatzeinheit",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.path("M0,22.5 H75 M37.5,0 V45 M0,45 L37.5,1 L75,45")
+  },
+  {
+    id: "betreuung",
+    label: "Betreuung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.path("M0,45 L37.5,1 L75,45"),
+    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-5, 0])]
+  },
+  {
+    id: "seelsorge",
+    label: "Seelsorge",
+    ...symbolFachaufgabe(seelsorge)
+  },
+  {
+    id: "unterbringung",
+    label: "Unterbringung",
+    ...symbolFachaufgabe(bett)
+  },
+  {
+    id: "logistik",
+    label: "Versorgung, Logistik",
+    cover: true,
+    ...logistik,
+    organisationNameArea: (grund) => [
+      addPoints(grund[0], [0, -7]),
+      addPoints(grund[1], [0, -7])
+    ],
+    typArea: (grund) => [
+      addPoints(grund[0], [0, -7]),
+      addPoints(grund[1], [0, -7])
+    ]
+  },
+  logistikFachaufgabe({
+    id: "verpflegung",
+    label: "Verpflegung",
+    symbol: verpflegung
+  }),
+  logistikFachaufgabe({
+    id: "verbrauchsgueter",
+    label: "Versorgung mit Verbrauchsgütern und Betriebsstoffen",
+    symbol: verbrauchsgueter
+  }),
+  logistikFachaufgabe({
+    id: "versorgung-trinkwasser",
+    label: "Versorgung mit Trinkwasser",
+    symbol: trinkwasser
+  }),
+  logistikFachaufgabe({
+    id: "versorgung-brauchwasser",
+    label: "Versorgung mit Brauchwasser",
+    symbol: brauchwasser
+  }),
+  logistikFachaufgabe({
+    id: "versorgung-elektrizitaet",
+    label: "Versorgung mit Elektrizität",
+    symbol: elektrizitaet
+  }),
+  logistikFachaufgabe({
+    id: "instandhaltung",
+    label: "Instandhaltung",
+    symbol: geraete
+  }),
+  {
+    id: "fuehrung",
+    label: "Führung, Leitung, Stab",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.rect([0, 0], [75, 8]).attr("fill", "black"),
+    nameArea: (grund) => [
+      addPoints(grund[0], [0, 7]),
+      addPoints(grund[1], [0, 7])
+    ]
+  },
+  {
+    id: "iuk",
+    label: "Information und Kommunikation",
+    size: [75, 45],
+    cover: true,
+    nameArea: (grund) => [
+      addPoints(grund[0], [17, 0]),
+      addPoints(grund[1], [17, 0])
+    ],
+    organisationNameArea: (grund) => [grund[0], addPoints(grund[1], [-10, 0])],
+    render: (svg) => svg.path("M0,0 l37.5,28 v-11 L75,45")
+  },
+  {
+    id: "erkundung",
+    label: "Erkundung",
+    size: [75, 45],
+    cover: true,
+    render: erkunden
+  },
+  {
+    id: "veterinaerwesen",
+    label: "Veterinärwesen",
+    ...symbolFachaufgabe(veterinaerwesen)
+  },
+  {
+    id: "schlachten",
+    label: "Schlachten",
+    ...symbolFachaufgabe(schlachten)
+  },
+  {
+    id: "wasserrettung",
+    label: "Wasserrettung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(svg.path("M15,10 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M15,16 a10 10 0 0 1 15 0 a10 10 0 0 0 15 0 a10 10 0 0 1 15 0")).push(svg.path("M37.5,23 l8,8 -8,8 -8,-8 Z"))
+  },
+  {
+    id: "wasserfahrzeuge",
+    label: "Einsatz von Wasserfahrzeugen, Fahren auf dem Wasser",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(wasserfahrzeug.render(svg).attr("transform", "scale(.5) translate(54,30)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(5,25)")).push(wasser.render(svg).attr("transform", "scale(.7) translate(70,25)"))
+  },
+  {
+    id: "rettungshunde",
+    label: "Suchen und Orten mit Rettungshunden",
+    ...symbolFachaufgabe(hund)
+  },
+  {
+    id: "pumpen",
+    label: "Pumpen, Lenzen, Beseitigen von Wasserschäden",
+    ...symbolFachaufgabe(pumpe)
+  },
+  {
+    id: "abwehr-wassergefahren",
+    label: "Abwehr von Wassergefahren, Deichverteidigung",
+    size: [75, 45],
+    cover: true,
+    render: (svg) => svg.g().push(svg.path("M20,35 h10 l10,-25 h10 l5,15 h10")).push(wasser.render(svg).attr("transform", "scale(.8) translate(10,15)"))
+  },
+  {
+    id: "warnen",
+    label: "Warnen",
+    ...symbolFachaufgabe(warnung)
   }
-});
+];
 
 // vendor/taktische-zeichen/funktionen.js
-var funktionen;
-var init_funktionen = __esm({
-  "vendor/taktische-zeichen/funktionen.js"() {
-    funktionen = [
-      {
-        id: "fuehrungskraft",
-        label: "Führungskraft",
-        size: [30, 8],
-        render: (svg) => svg.path("M0,0 h30 v8 h-30 Z").attr("fill", "black")
-      },
-      {
-        id: "sonderfunktion",
-        label: "Sonderfunktion (Fachberater)",
-        size: [30, 8],
-        render: (svg) => svg.path("M0,8 h30")
-      }
-    ];
+var funktionen = [
+  {
+    id: "fuehrungskraft",
+    label: "Führungskraft",
+    size: [30, 8],
+    render: (svg) => svg.path("M0,0 h30 v8 h-30 Z").attr("fill", "black")
+  },
+  {
+    id: "sonderfunktion",
+    label: "Sonderfunktion (Fachberater)",
+    size: [30, 8],
+    render: (svg) => svg.path("M0,8 h30")
   }
-});
+];
 
 // vendor/taktische-zeichen/grundzeichen.js
 function applyProps2(element, props) {
@@ -6559,662 +4249,650 @@ function symbolShape(symbol) {
     render: (svg, props) => symbol.render(svg, props)
   };
 }
-var nameHeight, fahrzeugAccepts, fahrzeugGrundzeichen, grundzeichen;
-var init_grundzeichen = __esm({
-  "vendor/taktische-zeichen/grundzeichen.js"() {
-    init_symbole();
-    init_text();
-    nameHeight = 6;
-    fahrzeugAccepts = [
+var nameHeight = 6;
+var fahrzeugAccepts = [
+  "fachaufgabe",
+  "symbol",
+  "organisation",
+  "name",
+  "typ"
+];
+var fahrzeugGrundzeichen = {
+  size: fahrzeug.size,
+  render: (svg, props) => fahrzeug.render(svg, props),
+  clipPath: fahrzeug.render,
+  paintableArea: [[0, 0], fahrzeug.size],
+  nameArea: [
+    [3, 7],
+    [35, 7 + nameHeight]
+  ],
+  typArea: [
+    [3, 42 - nameHeight],
+    [35, 42]
+  ],
+  organisationNameArea: [
+    [40, 42 - nameHeight],
+    [72, 42]
+  ],
+  einheitAnchor: [37.5, 4.5],
+  accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+  padding: [15, 20, 10],
+  textPadding: [15, 10, 10]
+};
+var grundzeichen = [
+  {
+    id: "ohne",
+    label: "Kein Grundzeichen",
+    size: [45, 45],
+    accepts: ["symbol"],
+    render: (svg) => svg.g()
+  },
+  {
+    id: "taktische-formation",
+    label: "Taktische Formation",
+    size: [75, 45],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+    padding: [10, 20],
+    nameArea: [
+      [3, 3],
+      [35, 3 + nameHeight]
+    ],
+    typArea: [
+      [3, 42 - nameHeight],
+      [35, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    textPadding: [10, 10],
+    ...singleShape((svg) => svg.path("M1,1 H74 V44 H1 Z"))
+  },
+  {
+    id: "befehlsstelle",
+    label: "Befehlsstelle",
+    size: [75, 55],
+    render: withProps((svg) => svg.path("M1,55 V1 H74 V44 H1")),
+    clipPath: (svg) => svg.path("M1,1 H74 V44 H1 Z"),
+    paintableArea: [
+      [0, 0],
+      [75, 45]
+    ],
+    nameArea: [
+      [3, 3],
+      [35, 3 + nameHeight]
+    ],
+    typArea: [
+      [3, 42 - nameHeight],
+      [35, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    padding: [10, 20],
+    textPadding: [10, 10],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"]
+  },
+  {
+    id: "stelle",
+    label: "Stelle, Einrichtung",
+    size: [45, 45],
+    ...singleShape((svg) => svg.circle([22.5, 22.5], 21.5)),
+    accepts: ["fachaufgabe", "symbol", "organisation"],
+    padding: [10, 10],
+    textPadding: [10, 5]
+  },
+  {
+    id: "ortsfeste-stelle",
+    label: "Stelle, Einrichtung (ortsfest)",
+    size: [46, 47.5],
+    render: (svg, props) => svg.g().push(applyProps2(svg.circle([23, 25], 21.5), props)).push(svg.path("M.5,8 L23,1 L45.5,8")),
+    clipPath: (svg) => svg.circle([23, 25], 21.5),
+    accepts: ["fachaufgabe", "symbol", "organisation"],
+    paintableArea: [
+      [1.5, 3.5],
+      [44.5, 46.5]
+    ],
+    padding: [10, 10],
+    textPadding: [10, 5]
+  },
+  {
+    id: "person",
+    label: "Person",
+    size: person.size,
+    render: withProps(person.render),
+    clipPath: (svg) => person.render(svg),
+    accepts: [
+      "einheit",
+      "verwaltungsstufe",
       "fachaufgabe",
+      "funktion",
       "symbol",
+      "organisation"
+    ],
+    padding: [15, 15],
+    textPadding: [10, 12]
+  },
+  {
+    id: "gebaeude",
+    label: "Gebäude",
+    size: [75, 45],
+    render: (svg, props) => svg.g().push(svg.path("M1,10 H74 V44 H1 Z").attr("fill", props == null ? void 0 : props.fill)).push(svg.path("M1,10 L37.5,1 L74,10")),
+    clipPath: (svg) => svg.path("M1,10 H74 V44 H1 Z"),
+    paintableArea: [
+      [0, 10],
+      [75, 45]
+    ],
+    nameArea: [
+      [3, 12],
+      [35, 12 + nameHeight]
+    ],
+    typArea: [
+      [3, 42 - nameHeight],
+      [35, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    accepts: ["fachaufgabe", "symbol", "organisation", "name", "typ"],
+    padding: [10, 20],
+    textPadding: [10, 10]
+  },
+  {
+    id: "fahrzeug",
+    label: "Fahrzeug",
+    ...fahrzeugGrundzeichen
+  },
+  {
+    id: "kraftfahrzeug-landgebunden",
+    label: "Kraftfahrzeug landgebunden",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5))
+  },
+  {
+    id: "kraftfahrzeug-gelaendegaengig",
+    label: "Kraftfahrzeug geländegängig oder geländefähig",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5))
+  },
+  {
+    id: "kraftfahrzeug-gelaendegaengig-kategorie3",
+    label: "Kraftfahrzeug geländegängig zum Befahren aller Wege und für Geländefahrten (Kategorie 3)",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.line([15, 49], [32.5, 49])).push(svg.line([42.5, 49], [60, 49]))
+  },
+  {
+    id: "amphibienfahrzeug",
+    label: "Amphibienfahrzeug",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.path("M22,50 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0"))
+  },
+  {
+    id: "wechsellader",
+    label: "Kraftfahrzeug straßenfähig, Typ Wechsellader",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"), props)).push(svg.circle([7, 8], 3)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
+    clipPath: (svg) => svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"),
+    paintableArea: [
+      [10, 0],
+      [75, 42]
+    ],
+    nameArea: [
+      [12, 7],
+      [35, 7 + nameHeight]
+    ],
+    typArea: [
+      [12, 39 - nameHeight],
+      [35, 39]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [72, 39]
+    ],
+    einheitAnchor: [39.5, 4.5],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+    padding: [15, 10, 10]
+  },
+  {
+    id: "wechsellader-wechselbehaelter",
+    label: "Kraftfahrzeug straßenfähig, Typ Wechselbehälter/Container",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M4,5 h69 v36 h-69z"), props)).push(svg.path("M4,5 a4 4 180 0 1 8 0m53 0a4 4 180 0 1 8 0")).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
+    clipPath: (svg) => svg.path("M4,5 h69 v36 h-69z"),
+    paintableArea: [
+      [4, 5],
+      [75, 41]
+    ],
+    nameArea: [
+      [6, 7],
+      [35, 7 + nameHeight]
+    ],
+    typArea: [
+      [6, 39 - nameHeight],
+      [35, 39]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [72, 39]
+    ],
+    einheitAnchor: [39.5, 4.5],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+    padding: [15, 10, 10]
+  },
+  {
+    id: "abrollbehaelter",
+    label: "Abrollbehälter",
+    size: [75, 45],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1 Q35,10 74,1 V44 Z"), props)).push(svg.circle([4, 10], 3)),
+    clipPath: (svg) => svg.path("M7,44 V1 Q35,10 74,1 V44 Z"),
+    paintableArea: [
+      [6, 0],
+      [75, 45]
+    ],
+    nameArea: [
+      [9, 7],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [9, 42 - nameHeight],
+      [39, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "wechselbehaelter",
+    label: "Wechselbehälter/Container",
+    size: [75, 45],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,5 H74 V44H1z"), props)).push(svg.path("M1,5 a4 4 180 0 1 8 0M66 5a4 4 180 0 1 8 0")),
+    clipPath: (svg) => svg.path("M1,5 H74 V44H1z"),
+    paintableArea: [
+      [0, 5],
+      [75, 45]
+    ],
+    nameArea: [
+      [3, 7],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [3, 42 - nameHeight],
+      [39, 42]
+    ],
+    organisationNameArea: [
+      [40, 40 - nameHeight],
+      [74, 40]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "wechselbruecke",
+    label: "Wechselbrücke",
+    size: [75, 45],
+    render: (svg, props) => applyProps2(svg.path("M1,1 H74 V39H1zM10 39V45M65 39V45"), props),
+    clipPath: (svg) => svg.path("M1,1 H74 V39H1z"),
+    paintableArea: [
+      [0, 1],
+      [75, 40]
+    ],
+    nameArea: [
+      [3, 3],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [3, 39 - nameHeight],
+      [39, 39]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [72, 39]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "rollcontainer",
+    label: "Rollcontainer",
+    size: [35, 55],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"), props)).push(svg.path("M30,1.5 a4 4 180 0 1 0 8")).push(svg.circle([10, 49], 5)).push(svg.circle([21, 49], 5)),
+    clipPath: (svg) => svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"),
+    paintableArea: [
+      [0, 0],
+      [35, 55]
+    ],
+    nameArea: [
+      [3, 7],
+      [34, 7 + nameHeight]
+    ],
+    typArea: [
+      [3, 42 - nameHeight],
+      [34, 42]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [34, 39]
+    ],
+    einheitAnchor: [16, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "anhaenger",
+    label: "Anhänger allgemein",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+    paintableArea: [
+      [7, 1],
+      [75, 44]
+    ],
+    nameArea: [
+      [9, 7],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [9, 42 - nameHeight],
+      [39, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "anhaenger-abrollbehaelter",
+    label: "Anhänger, Typ Abrollbehälter",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"), props)).push(svg.circle([13, 8], 3)).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+    clipPath: (svg) => svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"),
+    paintableArea: [
+      [16, 1],
+      [75, 41]
+    ],
+    nameArea: [
+      [18, 7],
+      [35, 7 + nameHeight]
+    ],
+    typArea: [
+      [18, 39 - nameHeight],
+      [35, 39]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [72, 39]
+    ],
+    einheitAnchor: [39.5, 4.5],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+    padding: [15, 10, 10]
+  },
+  {
+    id: "anhaenger-wechselbehaelter",
+    label: "Anhänger, Typ Wechselbehälter/Container",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M10,5 H74 v36 H10z"), props)).push(svg.path("M10,5 a4 4 180 0 1 8 0m48 0a4 4 180 0 1 8 0")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
+    clipPath: (svg) => svg.path("M10,5 H74 v36 H10z"),
+    paintableArea: [
+      [10, 5],
+      [74, 41]
+    ],
+    nameArea: [
+      [12, 7],
+      [35, 7 + nameHeight]
+    ],
+    typArea: [
+      [12, 39 - nameHeight],
+      [35, 39]
+    ],
+    organisationNameArea: [
+      [40, 39 - nameHeight],
+      [72, 39]
+    ],
+    einheitAnchor: [39.5, 4.5],
+    accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
+    padding: [15, 10, 10]
+  },
+  {
+    id: "anhaenger-pkw",
+    label: "Anhänger von Pkw gezogen",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([42, 49], 5)),
+    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+    paintableArea: [
+      [7, 0],
+      [75, 45]
+    ],
+    nameArea: [
+      [9, 7],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [9, 42 - nameHeight],
+      [39, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "anhaenger-lkw",
+    label: "Anhänger von Lkw gezogen",
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([35, 49], 5)).push(svg.circle([49, 49], 5)),
+    clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
+    paintableArea: [
+      [7, 0],
+      [75, 45]
+    ],
+    nameArea: [
+      [9, 7],
+      [39, 7 + nameHeight]
+    ],
+    typArea: [
+      [9, 42 - nameHeight],
+      [39, 42]
+    ],
+    organisationNameArea: [
+      [40, 42 - nameHeight],
+      [72, 42]
+    ],
+    einheitAnchor: [40, 4.5],
+    accepts: fahrzeugAccepts,
+    padding: [15, 10, 10]
+  },
+  {
+    id: "schienenfahrzeug",
+    label: "Schienenfahrzeug",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([22, 49], 5)).push(svg.circle([53, 49], 5)).push(svg.circle([65, 49], 5))
+  },
+  {
+    id: "kettenfahrzeug",
+    label: "Kettenfahrzeug",
+    ...fahrzeugGrundzeichen,
+    size: [75, 55],
+    render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.path("M8 45 a4.5 4.5 0 0 0 0 9 h59 a4.5 4.5 0 0 0 0 -9 Z"))
+  },
+  {
+    id: "fahrrad",
+    label: "Fahrrad",
+    accepts: [],
+    deprecated: "Ersetzt durch 'zweirad'",
+    ...symbolShape(fahrrad)
+  },
+  {
+    id: "kraftrad",
+    label: "Kraftrad",
+    accepts: [],
+    deprecated: "Ersetzt durch 'zweirad'",
+    ...symbolShape(kraftrad)
+  },
+  {
+    id: "zweirad",
+    label: "Zweirad, Kraftrad",
+    accepts: [],
+    ...symbolShape(zweirad)
+  },
+  {
+    id: "wasserfahrzeug",
+    label: "Wasserfahrzeug",
+    size: wasserfahrzeug.size,
+    nameArea: [
+      [3, 2.5],
+      [20, 7]
+    ],
+    typArea: [
+      [3, 11.75 - nameHeight],
+      [35, 11.75]
+    ],
+    organisationNameArea: [
+      [21.75, 11.75],
+      [21.75 + 13, 11.75 + 3]
+    ],
+    accepts: [
+      "einheit",
+      "verwaltungsstufe",
       "organisation",
+      "fachaufgabe",
       "name",
       "typ"
-    ];
-    fahrzeugGrundzeichen = {
-      size: fahrzeug.size,
-      render: (svg, props) => fahrzeug.render(svg, props),
-      clipPath: fahrzeug.render,
-      paintableArea: [[0, 0], fahrzeug.size],
-      nameArea: [
-        [3, 7],
-        [35, 7 + nameHeight]
-      ],
-      typArea: [
-        [3, 42 - nameHeight],
-        [35, 42]
-      ],
-      organisationNameArea: [
-        [40, 42 - nameHeight],
-        [72, 42]
-      ],
-      einheitAnchor: [37.5, 4.5],
-      accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-      padding: [15, 20, 10],
-      textPadding: [15, 10, 10]
-    };
-    grundzeichen = [
-      {
-        id: "ohne",
-        label: "Kein Grundzeichen",
-        size: [45, 45],
-        accepts: ["symbol"],
-        render: (svg) => svg.g()
-      },
-      {
-        id: "taktische-formation",
-        label: "Taktische Formation",
-        size: [75, 45],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-        padding: [10, 20],
-        nameArea: [
-          [3, 3],
-          [35, 3 + nameHeight]
-        ],
-        typArea: [
-          [3, 42 - nameHeight],
-          [35, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        textPadding: [10, 10],
-        ...singleShape((svg) => svg.path("M1,1 H74 V44 H1 Z"))
-      },
-      {
-        id: "befehlsstelle",
-        label: "Befehlsstelle",
-        size: [75, 55],
-        render: withProps((svg) => svg.path("M1,55 V1 H74 V44 H1")),
-        clipPath: (svg) => svg.path("M1,1 H74 V44 H1 Z"),
-        paintableArea: [
-          [0, 0],
-          [75, 45]
-        ],
-        nameArea: [
-          [3, 3],
-          [35, 3 + nameHeight]
-        ],
-        typArea: [
-          [3, 42 - nameHeight],
-          [35, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        padding: [10, 20],
-        textPadding: [10, 10],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"]
-      },
-      {
-        id: "stelle",
-        label: "Stelle, Einrichtung",
-        size: [45, 45],
-        ...singleShape((svg) => svg.circle([22.5, 22.5], 21.5)),
-        accepts: ["fachaufgabe", "symbol", "organisation"],
-        padding: [10, 10],
-        textPadding: [10, 5]
-      },
-      {
-        id: "ortsfeste-stelle",
-        label: "Stelle, Einrichtung (ortsfest)",
-        size: [46, 47.5],
-        render: (svg, props) => svg.g().push(applyProps2(svg.circle([23, 25], 21.5), props)).push(svg.path("M.5,8 L23,1 L45.5,8")),
-        clipPath: (svg) => svg.circle([23, 25], 21.5),
-        accepts: ["fachaufgabe", "symbol", "organisation"],
-        paintableArea: [
-          [1.5, 3.5],
-          [44.5, 46.5]
-        ],
-        padding: [10, 10],
-        textPadding: [10, 5]
-      },
-      {
-        id: "person",
-        label: "Person",
-        size: person.size,
-        render: withProps(person.render),
-        clipPath: (svg) => person.render(svg),
-        accepts: [
-          "einheit",
-          "verwaltungsstufe",
-          "fachaufgabe",
-          "funktion",
-          "symbol",
-          "organisation"
-        ],
-        padding: [15, 15],
-        textPadding: [10, 12]
-      },
-      {
-        id: "gebaeude",
-        label: "Gebäude",
-        size: [75, 45],
-        render: (svg, props) => svg.g().push(svg.path("M1,10 H74 V44 H1 Z").attr("fill", props == null ? void 0 : props.fill)).push(svg.path("M1,10 L37.5,1 L74,10")),
-        clipPath: (svg) => svg.path("M1,10 H74 V44 H1 Z"),
-        paintableArea: [
-          [0, 10],
-          [75, 45]
-        ],
-        nameArea: [
-          [3, 12],
-          [35, 12 + nameHeight]
-        ],
-        typArea: [
-          [3, 42 - nameHeight],
-          [35, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        accepts: ["fachaufgabe", "symbol", "organisation", "name", "typ"],
-        padding: [10, 20],
-        textPadding: [10, 10]
-      },
-      {
-        id: "fahrzeug",
-        label: "Fahrzeug",
-        ...fahrzeugGrundzeichen
-      },
-      {
-        id: "kraftfahrzeug-landgebunden",
-        label: "Kraftfahrzeug landgebunden",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5))
-      },
-      {
-        id: "kraftfahrzeug-gelaendegaengig",
-        label: "Kraftfahrzeug geländegängig oder geländefähig",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5))
-      },
-      {
-        id: "kraftfahrzeug-gelaendegaengig-kategorie3",
-        label: "Kraftfahrzeug geländegängig zum Befahren aller Wege und für Geländefahrten (Kategorie 3)",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([37.5, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.line([15, 49], [32.5, 49])).push(svg.line([42.5, 49], [60, 49]))
-      },
-      {
-        id: "amphibienfahrzeug",
-        label: "Amphibienfahrzeug",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)).push(svg.path("M22,50 a7 7 0 0 1 10 0 a7 7 0 0 0 10 0 a7 7 0 0 1 10 0"))
-      },
-      {
-        id: "wechsellader",
-        label: "Kraftfahrzeug straßenfähig, Typ Wechsellader",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"), props)).push(svg.circle([7, 8], 3)).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
-        clipPath: (svg) => svg.path("M10,1.5 Q36.5,10 73,1.5 v39.5 h-63 z"),
-        paintableArea: [
-          [10, 0],
-          [75, 42]
-        ],
-        nameArea: [
-          [12, 7],
-          [35, 7 + nameHeight]
-        ],
-        typArea: [
-          [12, 39 - nameHeight],
-          [35, 39]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [72, 39]
-        ],
-        einheitAnchor: [39.5, 4.5],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-        padding: [15, 10, 10]
-      },
-      {
-        id: "wechsellader-wechselbehaelter",
-        label: "Kraftfahrzeug straßenfähig, Typ Wechselbehälter/Container",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(svg.path("M1,0 v44 h73")).push(applyProps2(svg.path("M4,5 h69 v36 h-69z"), props)).push(svg.path("M4,5 a4 4 180 0 1 8 0m53 0a4 4 180 0 1 8 0")).push(svg.circle([10, 49], 5)).push(svg.circle([65, 49], 5)),
-        clipPath: (svg) => svg.path("M4,5 h69 v36 h-69z"),
-        paintableArea: [
-          [4, 5],
-          [75, 41]
-        ],
-        nameArea: [
-          [6, 7],
-          [35, 7 + nameHeight]
-        ],
-        typArea: [
-          [6, 39 - nameHeight],
-          [35, 39]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [72, 39]
-        ],
-        einheitAnchor: [39.5, 4.5],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-        padding: [15, 10, 10]
-      },
-      {
-        id: "abrollbehaelter",
-        label: "Abrollbehälter",
-        size: [75, 45],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1 Q35,10 74,1 V44 Z"), props)).push(svg.circle([4, 10], 3)),
-        clipPath: (svg) => svg.path("M7,44 V1 Q35,10 74,1 V44 Z"),
-        paintableArea: [
-          [6, 0],
-          [75, 45]
-        ],
-        nameArea: [
-          [9, 7],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [9, 42 - nameHeight],
-          [39, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "wechselbehaelter",
-        label: "Wechselbehälter/Container",
-        size: [75, 45],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,5 H74 V44H1z"), props)).push(svg.path("M1,5 a4 4 180 0 1 8 0M66 5a4 4 180 0 1 8 0")),
-        clipPath: (svg) => svg.path("M1,5 H74 V44H1z"),
-        paintableArea: [
-          [0, 5],
-          [75, 45]
-        ],
-        nameArea: [
-          [3, 7],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [3, 42 - nameHeight],
-          [39, 42]
-        ],
-        organisationNameArea: [
-          [40, 40 - nameHeight],
-          [74, 40]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "wechselbruecke",
-        label: "Wechselbrücke",
-        size: [75, 45],
-        render: (svg, props) => applyProps2(svg.path("M1,1 H74 V39H1zM10 39V45M65 39V45"), props),
-        clipPath: (svg) => svg.path("M1,1 H74 V39H1z"),
-        paintableArea: [
-          [0, 1],
-          [75, 40]
-        ],
-        nameArea: [
-          [3, 3],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [3, 39 - nameHeight],
-          [39, 39]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [72, 39]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "rollcontainer",
-        label: "Rollcontainer",
-        size: [35, 55],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"), props)).push(svg.path("M30,1.5 a4 4 180 0 1 0 8")).push(svg.circle([10, 49], 5)).push(svg.circle([21, 49], 5)),
-        clipPath: (svg) => svg.path("M1,1.5 Q14.5,10 30,1.5 V44 H1 z"),
-        paintableArea: [
-          [0, 0],
-          [35, 55]
-        ],
-        nameArea: [
-          [3, 7],
-          [34, 7 + nameHeight]
-        ],
-        typArea: [
-          [3, 42 - nameHeight],
-          [34, 42]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [34, 39]
-        ],
-        einheitAnchor: [16, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "anhaenger",
-        label: "Anhänger allgemein",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-        paintableArea: [
-          [7, 1],
-          [75, 44]
-        ],
-        nameArea: [
-          [9, 7],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [9, 42 - nameHeight],
-          [39, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "anhaenger-abrollbehaelter",
-        label: "Anhänger, Typ Abrollbehälter",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"), props)).push(svg.circle([13, 8], 3)).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-        clipPath: (svg) => svg.path("M16,1.5 Q36.5,10 74,1.5 v39.5 H16 z"),
-        paintableArea: [
-          [16, 1],
-          [75, 41]
-        ],
-        nameArea: [
-          [18, 7],
-          [35, 7 + nameHeight]
-        ],
-        typArea: [
-          [18, 39 - nameHeight],
-          [35, 39]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [72, 39]
-        ],
-        einheitAnchor: [39.5, 4.5],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-        padding: [15, 10, 10]
-      },
-      {
-        id: "anhaenger-wechselbehaelter",
-        label: "Anhänger, Typ Wechselbehälter/Container",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(svg.path("M7,0 v44 h68 M7,16 h-6 v3 h7")).push(applyProps2(svg.path("M10,5 H74 v36 H10z"), props)).push(svg.path("M10,5 a4 4 180 0 1 8 0m48 0a4 4 180 0 1 8 0")).push(svg.circle([16, 49], 5)).push(svg.circle([65, 49], 5)),
-        clipPath: (svg) => svg.path("M10,5 H74 v36 H10z"),
-        paintableArea: [
-          [10, 5],
-          [74, 41]
-        ],
-        nameArea: [
-          [12, 7],
-          [35, 7 + nameHeight]
-        ],
-        typArea: [
-          [12, 39 - nameHeight],
-          [35, 39]
-        ],
-        organisationNameArea: [
-          [40, 39 - nameHeight],
-          [72, 39]
-        ],
-        einheitAnchor: [39.5, 4.5],
-        accepts: [...fahrzeugAccepts, "einheit", "verwaltungsstufe"],
-        padding: [15, 10, 10]
-      },
-      {
-        id: "anhaenger-pkw",
-        label: "Anhänger von Pkw gezogen",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([42, 49], 5)),
-        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-        paintableArea: [
-          [7, 0],
-          [75, 45]
-        ],
-        nameArea: [
-          [9, 7],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [9, 42 - nameHeight],
-          [39, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "anhaenger-lkw",
-        label: "Anhänger von Lkw gezogen",
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"), props)).push(svg.path("M7,16 h-6 v3 h7")).push(svg.circle([35, 49], 5)).push(svg.circle([49, 49], 5)),
-        clipPath: (svg) => svg.path("M7,44 V1.5 Q35,10 74,1.5 V44 Z"),
-        paintableArea: [
-          [7, 0],
-          [75, 45]
-        ],
-        nameArea: [
-          [9, 7],
-          [39, 7 + nameHeight]
-        ],
-        typArea: [
-          [9, 42 - nameHeight],
-          [39, 42]
-        ],
-        organisationNameArea: [
-          [40, 42 - nameHeight],
-          [72, 42]
-        ],
-        einheitAnchor: [40, 4.5],
-        accepts: fahrzeugAccepts,
-        padding: [15, 10, 10]
-      },
-      {
-        id: "schienenfahrzeug",
-        label: "Schienenfahrzeug",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.circle([10, 49], 5)).push(svg.circle([22, 49], 5)).push(svg.circle([53, 49], 5)).push(svg.circle([65, 49], 5))
-      },
-      {
-        id: "kettenfahrzeug",
-        label: "Kettenfahrzeug",
-        ...fahrzeugGrundzeichen,
-        size: [75, 55],
-        render: (svg, props) => svg.g().push(applyProps2(fahrzeug.render(svg), props)).push(svg.path("M8 45 a4.5 4.5 0 0 0 0 9 h59 a4.5 4.5 0 0 0 0 -9 Z"))
-      },
-      {
-        id: "fahrrad",
-        label: "Fahrrad",
-        accepts: [],
-        deprecated: "Ersetzt durch 'zweirad'",
-        ...symbolShape(fahrrad)
-      },
-      {
-        id: "kraftrad",
-        label: "Kraftrad",
-        accepts: [],
-        deprecated: "Ersetzt durch 'zweirad'",
-        ...symbolShape(kraftrad)
-      },
-      {
-        id: "zweirad",
-        label: "Zweirad, Kraftrad",
-        accepts: [],
-        ...symbolShape(zweirad)
-      },
-      {
-        id: "wasserfahrzeug",
-        label: "Wasserfahrzeug",
-        size: wasserfahrzeug.size,
-        nameArea: [
-          [3, 2.5],
-          [20, 7]
-        ],
-        typArea: [
-          [3, 11.75 - nameHeight],
-          [35, 11.75]
-        ],
-        organisationNameArea: [
-          [21.75, 11.75],
-          [21.75 + 13, 11.75 + 3]
-        ],
-        accepts: [
-          "einheit",
-          "verwaltungsstufe",
-          "organisation",
-          "fachaufgabe",
-          "name",
-          "typ"
-        ],
-        ...singleShape(wasserfahrzeug.render)
-      },
-      {
-        id: "flugzeug",
-        label: "Flugzeug",
-        accepts: ["einheit", "verwaltungsstufe", "organisation"],
-        ...symbolShape(flugzeug)
-      },
-      {
-        id: "hubschrauber",
-        label: "Hubschrauber",
-        accepts: ["einheit", "verwaltungsstufe", "organisation"],
-        ...symbolShape(hubschrauber)
-      },
-      {
-        id: "massnahme",
-        label: "Maßnahme",
-        size: [45, 36],
-        accepts: ["symbol", "farbe"],
-        defaultColor: "#3264fa",
-        ...singleShape((svg) => svg.path("M22.5,34 L43.2,1 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
-        padding: [15, 15, 5]
-      },
-      {
-        id: "anlass",
-        label: "Anlass, Ereignis",
-        size: [45, 36],
-        render: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6").attr("fill", "white"),
-        clipPath: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6 Z"),
-        accepts: ["symbol"],
-        padding: [5, 15, 15]
-      },
-      {
-        id: "gefahr",
-        label: "Gefahr",
-        size: [45, 36],
-        accepts: ["symbol", "farbe"],
-        defaultColor: "#fa321e",
-        ...singleShape((svg) => svg.path("M22.5,1.8 L43.2,35 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
-        padding: [15, 15, 5]
-      },
-      {
-        id: "gefahr-vermutet",
-        label: "Gefahr (vermutet)",
-        size: [51.5, 36],
-        accepts: ["symbol", "farbe"],
-        defaultColor: "#fa321e",
-        render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(renderText(svg, "?").attr("y", 25).attr("fill", "currentColor")),
-        clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
-        paintableArea: [
-          [18, 16],
-          [38, 31]
-        ]
-      },
-      {
-        id: "gefahr-akut",
-        label: "Gefahr (akut)",
-        size: [51.5, 36],
-        accepts: ["symbol", "farbe"],
-        defaultColor: "#fa321e",
-        render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(svg.path("M5,3 v15 h4.5 v-15 Z m0,17 v4 h4.5 v-4 Z").attr("fill", "currentColor").attr("stroke", "none")),
-        clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
-        paintableArea: [
-          [18, 16],
-          [38, 31]
-        ]
-      }
-    ];
+    ],
+    ...singleShape(wasserfahrzeug.render)
+  },
+  {
+    id: "flugzeug",
+    label: "Flugzeug",
+    accepts: ["einheit", "verwaltungsstufe", "organisation"],
+    ...symbolShape(flugzeug)
+  },
+  {
+    id: "hubschrauber",
+    label: "Hubschrauber",
+    accepts: ["einheit", "verwaltungsstufe", "organisation"],
+    ...symbolShape(hubschrauber)
+  },
+  {
+    id: "massnahme",
+    label: "Maßnahme",
+    size: [45, 36],
+    accepts: ["symbol", "farbe"],
+    defaultColor: "#3264fa",
+    ...singleShape((svg) => svg.path("M22.5,34 L43.2,1 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
+    padding: [15, 15, 5]
+  },
+  {
+    id: "anlass",
+    label: "Anlass, Ereignis",
+    size: [45, 36],
+    render: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6").attr("fill", "white"),
+    clipPath: (svg) => svg.path("M1,0.6 L22.5,34 L44,0.6 Z"),
+    accepts: ["symbol"],
+    padding: [5, 15, 15]
+  },
+  {
+    id: "gefahr",
+    label: "Gefahr",
+    size: [45, 36],
+    accepts: ["symbol", "farbe"],
+    defaultColor: "#fa321e",
+    ...singleShape((svg) => svg.path("M22.5,1.8 L43.2,35 H1.8 Z").attr("fill", "white").attr("stroke", "currentColor")),
+    padding: [15, 15, 5]
+  },
+  {
+    id: "gefahr-vermutet",
+    label: "Gefahr (vermutet)",
+    size: [51.5, 36],
+    accepts: ["symbol", "farbe"],
+    defaultColor: "#fa321e",
+    render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(renderText(svg, "?").attr("y", 25).attr("fill", "currentColor")),
+    clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
+    paintableArea: [
+      [18, 16],
+      [38, 31]
+    ]
+  },
+  {
+    id: "gefahr-akut",
+    label: "Gefahr (akut)",
+    size: [51.5, 36],
+    accepts: ["symbol", "farbe"],
+    defaultColor: "#fa321e",
+    render: (svg) => svg.g().push(svg.path("M28,2 l20.7,33 h-41.4 Z").attr("fill", "white").attr("stroke", "currentColor")).push(svg.path("M5,3 v15 h4.5 v-15 Z m0,17 v4 h4.5 v-4 Z").attr("fill", "currentColor").attr("stroke", "none")),
+    clipPath: (svg) => svg.path("M28,2 l20.7,33 h-41.4 Z"),
+    paintableArea: [
+      [18, 16],
+      [38, 31]
+    ]
   }
-});
+];
 
 // vendor/taktische-zeichen/organisationen.js
-var organisationen;
-var init_organisationen = __esm({
-  "vendor/taktische-zeichen/organisationen.js"() {
-    organisationen = [
-      {
-        id: "feuerwehr",
-        label: "Feuerwehr",
-        background: "#fa321e",
-        textColor: "#ffffff"
-      },
-      {
-        id: "thw",
-        label: "THW",
-        background: "#003399",
-        textColor: "#ffffff"
-      },
-      {
-        id: "fuehrung",
-        label: "Führung",
-        background: "#fafa00"
-      },
-      {
-        id: "polizei",
-        label: "Polizei",
-        background: "#64dc32"
-      },
-      {
-        id: "gefahrenabwehr",
-        label: "Gefahrenabwehr",
-        background: "#fa8c00"
-      },
-      {
-        id: "hilfsorganisation",
-        label: "Hilfsorganisationen",
-        background: "#ffffff"
-      },
-      {
-        id: "bundeswehr",
-        label: "Bundeswehr",
-        background: "#b4783c",
-        textColor: "#ffffff"
-      },
-      {
-        id: "zivil",
-        label: "Zivile Einheiten",
-        background: "#bebebe",
-        textColor: "#ffffff"
-      }
-    ];
+var organisationen = [
+  {
+    id: "feuerwehr",
+    label: "Feuerwehr",
+    background: "#fa321e",
+    textColor: "#ffffff"
+  },
+  {
+    id: "thw",
+    label: "THW",
+    background: "#003399",
+    textColor: "#ffffff"
+  },
+  {
+    id: "fuehrung",
+    label: "Führung",
+    background: "#fafa00"
+  },
+  {
+    id: "polizei",
+    label: "Polizei",
+    background: "#64dc32"
+  },
+  {
+    id: "gefahrenabwehr",
+    label: "Gefahrenabwehr",
+    background: "#fa8c00"
+  },
+  {
+    id: "hilfsorganisation",
+    label: "Hilfsorganisationen",
+    background: "#ffffff"
+  },
+  {
+    id: "bundeswehr",
+    label: "Bundeswehr",
+    background: "#b4783c",
+    textColor: "#ffffff"
+  },
+  {
+    id: "zivil",
+    label: "Zivile Einheiten",
+    background: "#bebebe",
+    textColor: "#ffffff"
   }
-});
+];
 
 // vendor/taktische-zeichen/verwaltungsstufen.js
 function stern(svg) {
@@ -7235,48 +4913,43 @@ function sterne(count) {
     }
   };
 }
-var verwaltungsstufen;
-var init_verwaltungsstufen = __esm({
-  "vendor/taktische-zeichen/verwaltungsstufen.js"() {
-    verwaltungsstufen = [
-      {
-        id: "gemeinde",
-        label: "Gemeinde, kreisangehörige Stadt",
-        size: [8, 9],
-        render: (svg) => svg.g().push(stern(svg).attr("transform", "scale(0.8)"))
-      },
-      {
-        id: "kreis",
-        label: "Kreis, Landkreis, kreisfreie Stadt",
-        ...sterne(2)
-      },
-      {
-        id: "bezirk",
-        label: "Bezirk",
-        ...sterne(3)
-      },
-      {
-        id: "land",
-        label: "Land, Freistaat",
-        ...sterne(4)
-      },
-      {
-        id: "brd",
-        label: "Bundesrepublik Deutschland",
-        ...sterne(5)
-      },
-      {
-        id: "eu",
-        label: "Europäische Union",
-        size: [33, 19],
-        render: (svg) => {
-          const g = defineStern(svg).g();
-          return g.push(svg.use("#tz_stern").attr("x", 8)).push(svg.use("#tz_stern").attr("y", 5)).push(svg.use("#tz_stern").attr("x", 17)).push(svg.use("#tz_stern").attr("x", 8).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 17).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 25).attr("y", 5));
-        }
-      }
-    ];
+var verwaltungsstufen = [
+  {
+    id: "gemeinde",
+    label: "Gemeinde, kreisangehörige Stadt",
+    size: [8, 9],
+    render: (svg) => svg.g().push(stern(svg).attr("transform", "scale(0.8)"))
+  },
+  {
+    id: "kreis",
+    label: "Kreis, Landkreis, kreisfreie Stadt",
+    ...sterne(2)
+  },
+  {
+    id: "bezirk",
+    label: "Bezirk",
+    ...sterne(3)
+  },
+  {
+    id: "land",
+    label: "Land, Freistaat",
+    ...sterne(4)
+  },
+  {
+    id: "brd",
+    label: "Bundesrepublik Deutschland",
+    ...sterne(5)
+  },
+  {
+    id: "eu",
+    label: "Europäische Union",
+    size: [33, 19],
+    render: (svg) => {
+      const g = defineStern(svg).g();
+      return g.push(svg.use("#tz_stern").attr("x", 8)).push(svg.use("#tz_stern").attr("y", 5)).push(svg.use("#tz_stern").attr("x", 17)).push(svg.use("#tz_stern").attr("x", 8).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 17).attr("y", 10)).push(svg.use("#tz_stern").attr("x", 25).attr("y", 5));
+    }
   }
-});
+];
 
 // vendor/taktische-zeichen/taktisches-zeichen.js
 function get(id, items2) {
@@ -7444,22 +5117,18 @@ function accepts({ accepts: accepts2 }, type) {
     return true;
   return accepts2.includes(type);
 }
-var init_taktisches_zeichen = __esm({
-  "vendor/taktische-zeichen/taktisches-zeichen.js"() {
-    init_einheiten();
-    init_fachaufgaben();
-    init_funktionen();
-    init_grundzeichen();
-    init_organisationen();
-    init_svg();
-    init_symbole();
-    init_text();
-    init_utils();
-    init_verwaltungsstufen();
-  }
-});
 
 // js/symbols.js
+var ORG = {
+  fw: { fill: "#c8102e", text: "#ffffff", name: "Feuerwehr" },
+  rd: { fill: "#ffffff", text: "#c8102e", name: "Rettungsdienst" },
+  thw: { fill: "#0057b8", text: "#ffffff", name: "THW" },
+  pol: { fill: "#009640", text: "#ffffff", name: "Polizei" },
+  fue: { fill: "#ffd500", text: "#111111", name: "Führung" },
+  sonst: { fill: "#ff7f00", text: "#111111", name: "Sonstige" }
+};
+var STROKE = "#111";
+var font = 'font-family="Helvetica, Arial, sans-serif" font-weight="700"';
 function fitText(label, maxW = 48, base2 = 22) {
   const n = Math.max(1, String(label).length);
   return Math.max(8, Math.min(base2, maxW / n * 1.7));
@@ -7471,187 +5140,214 @@ function txt(label, x, y, color, maxW, base2) {
 function esc2(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
+var place = (fill, color, label) => (o) => `
+    <circle cx="32" cy="32" r="27" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
+    ${txt(o.text || label, 32, 33, color, 40)}`;
+var danger = (label, extra = "") => (o) => `
+    <path d="M32 4 L61 58 L3 58 Z" fill="#ffd500" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"/>
+    ${extra || txt(o.text || label, 32, 42, "#111", 28, 20)}`;
+var boxed = (fill, color, label) => (o) => `
+    <rect x="4" y="12" width="56" height="40" rx="4" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
+    ${txt(o.text || label, 32, 32, color, 50)}`;
+var smoke = () => `
+  <path d="M14 46 C6 46 6 34 14 34 C14 24 28 22 30 30 C34 20 50 22 50 34 C60 34 60 46 50 46 Z" fill="#8a8f98" stroke="#111" stroke-width="2.5"/>
+  <path d="M20 54 L44 54" stroke="#8a8f98" stroke-width="4" stroke-linecap="round"/>`;
+var nozzle = (label) => (o) => `
+  <path d="M4 26 L34 26 L60 20 L60 44 L34 38 L4 38 Z" fill="${ORG.fw.fill}" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
+  ${txt(o.text || label, 22, 32, "#fff", 26, 16)}`;
+var hydrant = (label) => (o) => `
+  <circle cx="32" cy="32" r="26" fill="#0057b8" stroke="#111" stroke-width="2.5"/>
+  <circle cx="32" cy="32" r="9" fill="#fff"/>
+  ${txt(o.text || label, 32, 52, "#fff", 30, 11)}`;
+var marker = (fill) => () => `
+  <path d="M32 60 C20 42 12 34 12 24 A20 20 0 0 1 52 24 C52 34 44 42 32 60 Z" fill="${fill}" stroke="#111" stroke-width="2.5"/>
+  <circle cx="32" cy="24" r="7" fill="#fff"/>`;
+var stairs = () => `
+  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
+  <path d="M12 52 L12 42 L22 42 L22 32 L32 32 L32 22 L42 22 L42 12 L52 12" fill="none" stroke="#111" stroke-width="3.5"/>`;
+var lift = () => `
+  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
+  <path d="M24 26 L32 12 L40 26 Z M24 38 L32 52 L40 38 Z" fill="#111"/>`;
+var bolt = (bg) => () => `
+  <path d="M32 4 L61 58 L3 58 Z" fill="${bg}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M35 20 L24 41 L32 41 L28 54 L41 32 L33 32 Z" fill="#111"/>`;
+var tzCache = /* @__PURE__ */ new Map();
+var dv = (spec, text = "") => (o) => {
+  const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
+  const key2 = JSON.stringify(spec) + "|" + (t || "");
+  let out = tzCache.get(key2);
+  if (!out) {
+    try {
+      const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
+      const img = erzeugeTaktischesZeichen({ ...sp, text: t, skipFontRegistration: true });
+      const [w, h] = img.size, sc = 60 / Math.max(w, h);
+      const uidn = tzCache.size;
+      out = img.toString().replace(/^<\?xml[^>]*>/, "").replace(/tz_([\w-]+)/g, (m, g) => `tz${uidn}_${g}`).replace("<svg ", `<svg x="${(32 - w * sc / 2).toFixed(2)}" y="${(32 - h * sc / 2).toFixed(2)}" width="${(w * sc).toFixed(2)}" height="${(h * sc).toFixed(2)}" overflow="visible" `);
+    } catch (e) {
+      out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
+    }
+    tzCache.set(key2, out);
+  }
+  return out;
+};
+var KFZ = "kraftfahrzeug-landgebunden";
+var fwKfz = (fachaufgabe, text) => dv({ grundzeichen: KFZ, organisation: "feuerwehr", fachaufgabe }, text);
+var fwEinheit = (einheit, text, fachaufgabe = "brandbekaempfung") => dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", fachaufgabe, einheit }, text);
+var gefahr = (extra, text) => dv({ grundzeichen: "gefahr", ...extra }, text);
+var stelle = (extra, text) => dv({ grundzeichen: "stelle", ...extra }, text);
+var sym = (id) => dv({ symbol: id });
+var CATEGORIES = [
+  { id: "fzg", name: "Fahrzeuge" },
+  { id: "einh", name: "Einheiten & Führung" },
+  { id: "gef", name: "Gefahren & Schaden" },
+  { id: "pers", name: "Personen" },
+  { id: "stelle", name: "Stellen & Maßnahmen" },
+  { id: "geb", name: "Gebäude" }
+];
+var SYMBOLS = [
+  // Fahrzeuge Feuerwehr (DV 102: Kraftfahrzeug, Feuerwehr-Rot, Fachaufgabe)
+  { id: "fw-elw", cat: "fzg", name: "ELW", svg: fwKfz("fuehrung", "ELW"), editableText: true },
+  ...["HLF", "LF", "TLF"].map((l) => ({ id: "fw-" + l.toLowerCase(), cat: "fzg", name: l, svg: fwKfz(void 0, l), editableText: true })),
+  { id: "fw-dlk", cat: "fzg", name: "DLK", svg: dv({ grundzeichen: KFZ, organisation: "feuerwehr", symbol: "drehleiter" }, ""), editableText: true },
+  { id: "fw-rw", cat: "fzg", name: "RW", svg: fwKfz("technische-hilfeleistung", "RW"), editableText: true },
+  { id: "fw-gw", cat: "fzg", name: "GW", svg: fwKfz("logistik", "GW"), editableText: true },
+  { id: "fw-mtw", cat: "fzg", name: "MTW", svg: fwKfz("transport", "MTW"), editableText: true },
+  { id: "fw-wlf", cat: "fzg", name: "WLF", svg: dv({ grundzeichen: "wechsellader", organisation: "feuerwehr" }, "WLF"), editableText: true },
+  { id: "fw-sw", cat: "fzg", name: "SW", svg: fwKfz("wasserversorgung", "SW"), editableText: true },
+  ...["RTW", "NEF", "KTW", "NAW"].map((l) => ({ id: "rd-" + l.toLowerCase(), cat: "fzg", name: l, svg: dv({ grundzeichen: KFZ, organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, l), editableText: true })),
+  { id: "pol-fzg", cat: "fzg", name: "Polizei", svg: dv({ grundzeichen: KFZ, organisation: "polizei" }, "POL"), editableText: true },
+  { id: "thw-fzg", cat: "fzg", name: "THW", svg: dv({ grundzeichen: KFZ, organisation: "thw" }, "THW"), editableText: true },
+  { id: "sonst-fzg", cat: "fzg", name: "Fahrzeug", svg: dv({ grundzeichen: KFZ, organisation: "gefahrenabwehr" }, ""), editableText: true },
+  // Einheiten & Führung
+  { id: "el", cat: "einh", name: "Einsatzleitung", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EL"), editableText: true },
+  { id: "fw-fk", cat: "einh", name: "Führungskraft", svg: dv({ grundzeichen: "person", organisation: "feuerwehr", funktion: "fuehrungskraft" }, ""), editableText: true },
+  { id: "ea", cat: "einh", name: "Einsatzabschnitt", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EA"), editableText: true },
+  { id: "fw-trupp", cat: "einh", name: "Trupp", svg: fwEinheit("trupp", ""), editableText: true },
+  { id: "fw-staffel", cat: "einh", name: "Staffel", svg: fwEinheit("staffel", ""), editableText: true },
+  { id: "fw-gruppe", cat: "einh", name: "Gruppe", svg: fwEinheit("gruppe", ""), editableText: true },
+  { id: "fw-zug", cat: "einh", name: "Zug", svg: fwEinheit("zug", ""), editableText: true },
+  { id: "fw-verband", cat: "einh", name: "Verband", svg: fwEinheit("bereitschaft", ""), editableText: true },
+  { id: "at-trupp", cat: "einh", name: "Atemschutztrupp", svg: dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", einheit: "trupp" }, "AGT"), editableText: true },
+  { id: "rd-einheit", cat: "einh", name: "San-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "hilfsorganisation", fachaufgabe: "rettungswesen", einheit: "gruppe" }, ""), editableText: true },
+  { id: "thw-einheit", cat: "einh", name: "THW-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "thw", einheit: "zug" }, "THW"), editableText: true },
+  // Schaden & Gefahren
+  { id: "schadenstelle", cat: "gef", name: "Schadenstelle / Ereignis", svg: dv({ grundzeichen: "anlass" }, ""), editableText: true },
+  { id: "brand-entst", cat: "gef", name: "Entstehungsbrand", svg: sym("entstehungsbrand") },
+  { id: "brand", cat: "gef", name: "Fortentwickelter Brand", svg: sym("fortentwickelter-brand") },
+  { id: "brand-voll", cat: "gef", name: "Vollbrand", svg: sym("vollbrand") },
+  { id: "rauch", cat: "gef", name: "Rauch", svg: smoke },
+  { id: "gefahr", cat: "gef", name: "Gefahr", svg: gefahr({}, ""), editableText: true },
+  { id: "gefahr-verm", cat: "gef", name: "Gefahr vermutet", svg: dv({ grundzeichen: "gefahr-vermutet" }) },
+  { id: "gefahr-akut", cat: "gef", name: "Gefahr akut", svg: dv({ grundzeichen: "gefahr-akut" }) },
+  { id: "gef-a", cat: "gef", name: "Atomar (A)", svg: gefahr({}, "A") },
+  { id: "gef-b", cat: "gef", name: "Biologisch (B)", svg: gefahr({}, "B") },
+  { id: "gef-c", cat: "gef", name: "Chemisch (C)", svg: gefahr({}, "C") },
+  { id: "gef-ex", cat: "gef", name: "Explosion", svg: gefahr({}, "Ex") },
+  { id: "gef-strom", cat: "gef", name: "Elektrizität", svg: gefahr({ symbol: "elektrizitaet" }) },
+  { id: "gef-gas", cat: "gef", name: "Gas", svg: gefahr({}, "Gas") },
+  { id: "gef-einsturz", cat: "gef", name: "Einsturz", svg: gefahr({ symbol: "teilzerstoert" }) },
+  { id: "wasser", cat: "gef", name: "Wasser/Überflutung", svg: gefahr({ symbol: "wasser" }) },
+  { id: "vu", cat: "gef", name: "Verkehrsunfall", svg: dv({ grundzeichen: "anlass" }, "VU") },
+  { id: "beschaedigt", cat: "gef", name: "Beschädigt", svg: sym("beschaedigt") },
+  { id: "zerstoert", cat: "gef", name: "Zerstört", svg: sym("zerstoert") },
+  { id: "blockiert", cat: "gef", name: "Blockiert", svg: sym("blockiert") },
+  // Personen (DV 102)
+  { id: "person", cat: "pers", name: "Person", svg: sym("person") },
+  { id: "p-verletzt", cat: "pers", name: "Verletzt", svg: sym("person-verletzt") },
+  { id: "p-vermisst", cat: "pers", name: "Vermisst", svg: sym("person-vermisst") },
+  { id: "p-eingeschl", cat: "pers", name: "Verschüttet/Eingeschlossen", svg: sym("person-verschuettet") },
+  { id: "p-tot", cat: "pers", name: "Tot", svg: sym("person-tot") },
+  { id: "p-gerettet", cat: "pers", name: "Gerettet", svg: sym("person-gerettet") },
+  { id: "p-transport", cat: "pers", name: "Zu transportieren", svg: sym("person-zu-transportieren") },
+  // Stellen & Maßnahmen
+  { id: "bereitst", cat: "stelle", name: "Bereitstellungsraum", svg: stelle({ organisation: "feuerwehr" }, "BR"), editableText: true },
+  { id: "sammel", cat: "stelle", name: "Sammelplatz Betroffene", svg: stelle({ symbol: "sammelplatz-betroffene" }) },
+  { id: "pa", cat: "stelle", name: "Patientenablage", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, "PA"), editableText: true },
+  { id: "bhp", cat: "stelle", name: "Behandlungsplatz", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "aerztliche-versorgung" }, "BHP"), editableText: true },
+  { id: "as", cat: "stelle", name: "Atemschutz-Sammelplatz", svg: stelle({ organisation: "feuerwehr" }, "AS"), editableText: true },
+  { id: "dekon", cat: "stelle", name: "Dekon-Platz", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "dekontamination" }) },
+  { id: "hydrant-ue", cat: "stelle", name: "Überflurhydrant", svg: hydrant("ÜH"), editableText: true },
+  { id: "hydrant-u", cat: "stelle", name: "Unterflurhydrant", svg: hydrant("UH"), editableText: true },
+  { id: "wasser-offen", cat: "stelle", name: "Offene Wasserentnahme", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "wasserversorgung" }) },
+  { id: "verteiler", cat: "stelle", name: "Verteiler", svg: place(ORG.fw.fill, "#fff", "V") },
+  { id: "c-rohr", cat: "stelle", name: "C-Rohr", svg: nozzle("C"), editableText: true },
+  { id: "b-rohr", cat: "stelle", name: "B-Rohr", svg: nozzle("B"), editableText: true },
+  { id: "wenderohr", cat: "stelle", name: "Wenderohr", svg: nozzle("W"), editableText: true },
+  { id: "schaum", cat: "stelle", name: "Schaumrohr", svg: nozzle("S"), editableText: true },
+  { id: "massnahme", cat: "stelle", name: "Maßnahme", svg: dv({ grundzeichen: "massnahme" }, ""), editableText: true },
+  { id: "pin-rot", cat: "stelle", name: "Markierung", svg: marker("#c8102e") },
+  { id: "pin-blau", cat: "stelle", name: "Markierung blau", svg: marker("#0057b8") },
+  // Gebäude
+  { id: "bmz", cat: "geb", name: "Brandmeldezentrale", svg: boxed("#c8102e", "#fff", "BMZ") },
+  { id: "fsd", cat: "geb", name: "Schlüsseldepot", svg: boxed("#c8102e", "#fff", "FSD") },
+  { id: "fat", cat: "geb", name: "Feuerwehr-Anzeigetableau", svg: boxed("#c8102e", "#fff", "FAT") },
+  { id: "fbf", cat: "geb", name: "Feuerwehr-Bedienfeld", svg: boxed("#c8102e", "#fff", "FBF") },
+  { id: "zugang", cat: "geb", name: "Zugang", svg: () => `<rect x="4" y="12" width="56" height="40" rx="4" fill="#009640" stroke="#111" stroke-width="2.5"/><path d="M12 32 H44 M34 22 L46 32 L34 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` },
+  { id: "treppe", cat: "geb", name: "Treppenraum", svg: stairs },
+  { id: "aufzug", cat: "geb", name: "Aufzug", svg: lift },
+  { id: "steig-tr", cat: "geb", name: "Steigleitung trocken", svg: boxed("#0057b8", "#fff", "St tr") },
+  { id: "steig-n", cat: "geb", name: "Steigleitung nass", svg: boxed("#0057b8", "#fff", "St n") },
+  { id: "wandhydrant", cat: "geb", name: "Wandhydrant", svg: boxed("#0057b8", "#fff", "WH") },
+  { id: "sprinkler", cat: "geb", name: "Sprinklerzentrale", svg: boxed("#0057b8", "#fff", "SPZ") },
+  { id: "rwa", cat: "geb", name: "RWA-Bedienstelle", svg: boxed("#ff7f00", "#111", "RWA") },
+  { id: "gas-abs", cat: "geb", name: "Gas-Absperrung", svg: boxed("#ffd500", "#111", "Gas") },
+  { id: "strom-hs", cat: "geb", name: "Strom-Hauptschalter", svg: bolt("#fff") },
+  { id: "pv", cat: "geb", name: "PV-Anlage", svg: boxed("#ffd500", "#111", "PV") },
+  { id: "gefahrstoff", cat: "geb", name: "Gefahrstofflager", svg: danger("GS") }
+];
+var byId = new Map(SYMBOLS.map((s) => [s.id, s]));
+var symbolById = (id) => byId.get(id) || byId.get("pin-rot");
 function symbolInner(id, opts = {}) {
   return symbolById(id).svg(opts);
 }
 function symbolSVG(id, opts = {}, attrs = "") {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" ${attrs}>${symbolInner(id, opts)}</svg>`;
 }
-var ORG, STROKE, font, place, danger, boxed, smoke, nozzle, hydrant, marker, stairs, lift, bolt, tzCache, dv, KFZ, fwKfz, fwEinheit, gefahr, stelle, sym, CATEGORIES, SYMBOLS, byId, symbolById;
-var init_symbols = __esm({
-  "js/symbols.js"() {
-    init_taktisches_zeichen();
-    ORG = {
-      fw: { fill: "#c8102e", text: "#ffffff", name: "Feuerwehr" },
-      rd: { fill: "#ffffff", text: "#c8102e", name: "Rettungsdienst" },
-      thw: { fill: "#0057b8", text: "#ffffff", name: "THW" },
-      pol: { fill: "#009640", text: "#ffffff", name: "Polizei" },
-      fue: { fill: "#ffd500", text: "#111111", name: "Führung" },
-      sonst: { fill: "#ff7f00", text: "#111111", name: "Sonstige" }
-    };
-    STROKE = "#111";
-    font = 'font-family="Helvetica, Arial, sans-serif" font-weight="700"';
-    place = (fill, color, label) => (o) => `
-    <circle cx="32" cy="32" r="27" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
-    ${txt(o.text || label, 32, 33, color, 40)}`;
-    danger = (label, extra = "") => (o) => `
-    <path d="M32 4 L61 58 L3 58 Z" fill="#ffd500" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"/>
-    ${extra || txt(o.text || label, 32, 42, "#111", 28, 20)}`;
-    boxed = (fill, color, label) => (o) => `
-    <rect x="4" y="12" width="56" height="40" rx="4" fill="${fill}" stroke="${STROKE}" stroke-width="2.5"/>
-    ${txt(o.text || label, 32, 32, color, 50)}`;
-    smoke = () => `
-  <path d="M14 46 C6 46 6 34 14 34 C14 24 28 22 30 30 C34 20 50 22 50 34 C60 34 60 46 50 46 Z" fill="#8a8f98" stroke="#111" stroke-width="2.5"/>
-  <path d="M20 54 L44 54" stroke="#8a8f98" stroke-width="4" stroke-linecap="round"/>`;
-    nozzle = (label) => (o) => `
-  <path d="M4 26 L34 26 L60 20 L60 44 L34 38 L4 38 Z" fill="${ORG.fw.fill}" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
-  ${txt(o.text || label, 22, 32, "#fff", 26, 16)}`;
-    hydrant = (label) => (o) => `
-  <circle cx="32" cy="32" r="26" fill="#0057b8" stroke="#111" stroke-width="2.5"/>
-  <circle cx="32" cy="32" r="9" fill="#fff"/>
-  ${txt(o.text || label, 32, 52, "#fff", 30, 11)}`;
-    marker = (fill) => () => `
-  <path d="M32 60 C20 42 12 34 12 24 A20 20 0 0 1 52 24 C52 34 44 42 32 60 Z" fill="${fill}" stroke="#111" stroke-width="2.5"/>
-  <circle cx="32" cy="24" r="7" fill="#fff"/>`;
-    stairs = () => `
-  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
-  <path d="M12 52 L12 42 L22 42 L22 32 L32 32 L32 22 L42 22 L42 12 L52 12" fill="none" stroke="#111" stroke-width="3.5"/>`;
-    lift = () => `
-  <rect x="4" y="4" width="56" height="56" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/>
-  <path d="M24 26 L32 12 L40 26 Z M24 38 L32 52 L40 38 Z" fill="#111"/>`;
-    bolt = (bg) => () => `
-  <path d="M32 4 L61 58 L3 58 Z" fill="${bg}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M35 20 L24 41 L32 41 L28 54 L41 32 L33 32 Z" fill="#111"/>`;
-    tzCache = /* @__PURE__ */ new Map();
-    dv = (spec, text = "") => (o) => {
-      const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
-      const key2 = JSON.stringify(spec) + "|" + (t || "");
-      let out = tzCache.get(key2);
-      if (!out) {
-        try {
-          const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
-          const img = erzeugeTaktischesZeichen({ ...sp, text: t, skipFontRegistration: true });
-          const [w, h] = img.size, sc = 60 / Math.max(w, h);
-          const uidn = tzCache.size;
-          out = img.toString().replace(/^<\?xml[^>]*>/, "").replace(/tz_([\w-]+)/g, (m, g) => `tz${uidn}_${g}`).replace("<svg ", `<svg x="${(32 - w * sc / 2).toFixed(2)}" y="${(32 - h * sc / 2).toFixed(2)}" width="${(w * sc).toFixed(2)}" height="${(h * sc).toFixed(2)}" overflow="visible" `);
-        } catch (e) {
-          out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
-        }
-        tzCache.set(key2, out);
-      }
-      return out;
-    };
-    KFZ = "kraftfahrzeug-landgebunden";
-    fwKfz = (fachaufgabe, text) => dv({ grundzeichen: KFZ, organisation: "feuerwehr", fachaufgabe }, text);
-    fwEinheit = (einheit, text, fachaufgabe = "brandbekaempfung") => dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", fachaufgabe, einheit }, text);
-    gefahr = (extra, text) => dv({ grundzeichen: "gefahr", ...extra }, text);
-    stelle = (extra, text) => dv({ grundzeichen: "stelle", ...extra }, text);
-    sym = (id) => dv({ symbol: id });
-    CATEGORIES = [
-      { id: "fzg", name: "Fahrzeuge" },
-      { id: "einh", name: "Einheiten & Führung" },
-      { id: "gef", name: "Gefahren & Schaden" },
-      { id: "pers", name: "Personen" },
-      { id: "stelle", name: "Stellen & Maßnahmen" },
-      { id: "geb", name: "Gebäude" }
-    ];
-    SYMBOLS = [
-      // Fahrzeuge Feuerwehr (DV 102: Kraftfahrzeug, Feuerwehr-Rot, Fachaufgabe)
-      { id: "fw-elw", cat: "fzg", name: "ELW", svg: fwKfz("fuehrung", "ELW"), editableText: true },
-      ...["HLF", "LF", "TLF"].map((l) => ({ id: "fw-" + l.toLowerCase(), cat: "fzg", name: l, svg: fwKfz(void 0, l), editableText: true })),
-      { id: "fw-dlk", cat: "fzg", name: "DLK", svg: dv({ grundzeichen: KFZ, organisation: "feuerwehr", symbol: "drehleiter" }, ""), editableText: true },
-      { id: "fw-rw", cat: "fzg", name: "RW", svg: fwKfz("technische-hilfeleistung", "RW"), editableText: true },
-      { id: "fw-gw", cat: "fzg", name: "GW", svg: fwKfz("logistik", "GW"), editableText: true },
-      { id: "fw-mtw", cat: "fzg", name: "MTW", svg: fwKfz("transport", "MTW"), editableText: true },
-      { id: "fw-wlf", cat: "fzg", name: "WLF", svg: dv({ grundzeichen: "wechsellader", organisation: "feuerwehr" }, "WLF"), editableText: true },
-      { id: "fw-sw", cat: "fzg", name: "SW", svg: fwKfz("wasserversorgung", "SW"), editableText: true },
-      ...["RTW", "NEF", "KTW", "NAW"].map((l) => ({ id: "rd-" + l.toLowerCase(), cat: "fzg", name: l, svg: dv({ grundzeichen: KFZ, organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, l), editableText: true })),
-      { id: "pol-fzg", cat: "fzg", name: "Polizei", svg: dv({ grundzeichen: KFZ, organisation: "polizei" }, "POL"), editableText: true },
-      { id: "thw-fzg", cat: "fzg", name: "THW", svg: dv({ grundzeichen: KFZ, organisation: "thw" }, "THW"), editableText: true },
-      { id: "sonst-fzg", cat: "fzg", name: "Fahrzeug", svg: dv({ grundzeichen: KFZ, organisation: "gefahrenabwehr" }, ""), editableText: true },
-      // Einheiten & Führung
-      { id: "el", cat: "einh", name: "Einsatzleitung", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EL"), editableText: true },
-      { id: "fw-fk", cat: "einh", name: "Führungskraft", svg: dv({ grundzeichen: "person", organisation: "feuerwehr", funktion: "fuehrungskraft" }, ""), editableText: true },
-      { id: "ea", cat: "einh", name: "Einsatzabschnitt", svg: dv({ grundzeichen: "befehlsstelle", organisation: "fuehrung" }, "EA"), editableText: true },
-      { id: "fw-trupp", cat: "einh", name: "Trupp", svg: fwEinheit("trupp", ""), editableText: true },
-      { id: "fw-staffel", cat: "einh", name: "Staffel", svg: fwEinheit("staffel", ""), editableText: true },
-      { id: "fw-gruppe", cat: "einh", name: "Gruppe", svg: fwEinheit("gruppe", ""), editableText: true },
-      { id: "fw-zug", cat: "einh", name: "Zug", svg: fwEinheit("zug", ""), editableText: true },
-      { id: "fw-verband", cat: "einh", name: "Verband", svg: fwEinheit("bereitschaft", ""), editableText: true },
-      { id: "at-trupp", cat: "einh", name: "Atemschutztrupp", svg: dv({ grundzeichen: "taktische-formation", organisation: "feuerwehr", einheit: "trupp" }, "AGT"), editableText: true },
-      { id: "rd-einheit", cat: "einh", name: "San-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "hilfsorganisation", fachaufgabe: "rettungswesen", einheit: "gruppe" }, ""), editableText: true },
-      { id: "thw-einheit", cat: "einh", name: "THW-Einheit", svg: dv({ grundzeichen: "taktische-formation", organisation: "thw", einheit: "zug" }, "THW"), editableText: true },
-      // Schaden & Gefahren
-      { id: "schadenstelle", cat: "gef", name: "Schadenstelle / Ereignis", svg: dv({ grundzeichen: "anlass" }, ""), editableText: true },
-      { id: "brand-entst", cat: "gef", name: "Entstehungsbrand", svg: sym("entstehungsbrand") },
-      { id: "brand", cat: "gef", name: "Fortentwickelter Brand", svg: sym("fortentwickelter-brand") },
-      { id: "brand-voll", cat: "gef", name: "Vollbrand", svg: sym("vollbrand") },
-      { id: "rauch", cat: "gef", name: "Rauch", svg: smoke },
-      { id: "gefahr", cat: "gef", name: "Gefahr", svg: gefahr({}, ""), editableText: true },
-      { id: "gefahr-verm", cat: "gef", name: "Gefahr vermutet", svg: dv({ grundzeichen: "gefahr-vermutet" }) },
-      { id: "gefahr-akut", cat: "gef", name: "Gefahr akut", svg: dv({ grundzeichen: "gefahr-akut" }) },
-      { id: "gef-a", cat: "gef", name: "Atomar (A)", svg: gefahr({}, "A") },
-      { id: "gef-b", cat: "gef", name: "Biologisch (B)", svg: gefahr({}, "B") },
-      { id: "gef-c", cat: "gef", name: "Chemisch (C)", svg: gefahr({}, "C") },
-      { id: "gef-ex", cat: "gef", name: "Explosion", svg: gefahr({}, "Ex") },
-      { id: "gef-strom", cat: "gef", name: "Elektrizität", svg: gefahr({ symbol: "elektrizitaet" }) },
-      { id: "gef-gas", cat: "gef", name: "Gas", svg: gefahr({}, "Gas") },
-      { id: "gef-einsturz", cat: "gef", name: "Einsturz", svg: gefahr({ symbol: "teilzerstoert" }) },
-      { id: "wasser", cat: "gef", name: "Wasser/Überflutung", svg: gefahr({ symbol: "wasser" }) },
-      { id: "vu", cat: "gef", name: "Verkehrsunfall", svg: dv({ grundzeichen: "anlass" }, "VU") },
-      { id: "beschaedigt", cat: "gef", name: "Beschädigt", svg: sym("beschaedigt") },
-      { id: "zerstoert", cat: "gef", name: "Zerstört", svg: sym("zerstoert") },
-      { id: "blockiert", cat: "gef", name: "Blockiert", svg: sym("blockiert") },
-      // Personen (DV 102)
-      { id: "person", cat: "pers", name: "Person", svg: sym("person") },
-      { id: "p-verletzt", cat: "pers", name: "Verletzt", svg: sym("person-verletzt") },
-      { id: "p-vermisst", cat: "pers", name: "Vermisst", svg: sym("person-vermisst") },
-      { id: "p-eingeschl", cat: "pers", name: "Verschüttet/Eingeschlossen", svg: sym("person-verschuettet") },
-      { id: "p-tot", cat: "pers", name: "Tot", svg: sym("person-tot") },
-      { id: "p-gerettet", cat: "pers", name: "Gerettet", svg: sym("person-gerettet") },
-      { id: "p-transport", cat: "pers", name: "Zu transportieren", svg: sym("person-zu-transportieren") },
-      // Stellen & Maßnahmen
-      { id: "bereitst", cat: "stelle", name: "Bereitstellungsraum", svg: stelle({ organisation: "feuerwehr" }, "BR"), editableText: true },
-      { id: "sammel", cat: "stelle", name: "Sammelplatz Betroffene", svg: stelle({ symbol: "sammelplatz-betroffene" }) },
-      { id: "pa", cat: "stelle", name: "Patientenablage", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "rettungswesen" }, "PA"), editableText: true },
-      { id: "bhp", cat: "stelle", name: "Behandlungsplatz", svg: stelle({ organisation: "hilfsorganisation", fachaufgabe: "aerztliche-versorgung" }, "BHP"), editableText: true },
-      { id: "as", cat: "stelle", name: "Atemschutz-Sammelplatz", svg: stelle({ organisation: "feuerwehr" }, "AS"), editableText: true },
-      { id: "dekon", cat: "stelle", name: "Dekon-Platz", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "dekontamination" }) },
-      { id: "hydrant-ue", cat: "stelle", name: "Überflurhydrant", svg: hydrant("ÜH"), editableText: true },
-      { id: "hydrant-u", cat: "stelle", name: "Unterflurhydrant", svg: hydrant("UH"), editableText: true },
-      { id: "wasser-offen", cat: "stelle", name: "Offene Wasserentnahme", svg: stelle({ organisation: "feuerwehr", fachaufgabe: "wasserversorgung" }) },
-      { id: "verteiler", cat: "stelle", name: "Verteiler", svg: place(ORG.fw.fill, "#fff", "V") },
-      { id: "c-rohr", cat: "stelle", name: "C-Rohr", svg: nozzle("C"), editableText: true },
-      { id: "b-rohr", cat: "stelle", name: "B-Rohr", svg: nozzle("B"), editableText: true },
-      { id: "wenderohr", cat: "stelle", name: "Wenderohr", svg: nozzle("W"), editableText: true },
-      { id: "schaum", cat: "stelle", name: "Schaumrohr", svg: nozzle("S"), editableText: true },
-      { id: "massnahme", cat: "stelle", name: "Maßnahme", svg: dv({ grundzeichen: "massnahme" }, ""), editableText: true },
-      { id: "pin-rot", cat: "stelle", name: "Markierung", svg: marker("#c8102e") },
-      { id: "pin-blau", cat: "stelle", name: "Markierung blau", svg: marker("#0057b8") },
-      // Gebäude
-      { id: "bmz", cat: "geb", name: "Brandmeldezentrale", svg: boxed("#c8102e", "#fff", "BMZ") },
-      { id: "fsd", cat: "geb", name: "Schlüsseldepot", svg: boxed("#c8102e", "#fff", "FSD") },
-      { id: "fat", cat: "geb", name: "Feuerwehr-Anzeigetableau", svg: boxed("#c8102e", "#fff", "FAT") },
-      { id: "fbf", cat: "geb", name: "Feuerwehr-Bedienfeld", svg: boxed("#c8102e", "#fff", "FBF") },
-      { id: "zugang", cat: "geb", name: "Zugang", svg: () => `<rect x="4" y="12" width="56" height="40" rx="4" fill="#009640" stroke="#111" stroke-width="2.5"/><path d="M12 32 H44 M34 22 L46 32 L34 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` },
-      { id: "treppe", cat: "geb", name: "Treppenraum", svg: stairs },
-      { id: "aufzug", cat: "geb", name: "Aufzug", svg: lift },
-      { id: "steig-tr", cat: "geb", name: "Steigleitung trocken", svg: boxed("#0057b8", "#fff", "St tr") },
-      { id: "steig-n", cat: "geb", name: "Steigleitung nass", svg: boxed("#0057b8", "#fff", "St n") },
-      { id: "wandhydrant", cat: "geb", name: "Wandhydrant", svg: boxed("#0057b8", "#fff", "WH") },
-      { id: "sprinkler", cat: "geb", name: "Sprinklerzentrale", svg: boxed("#0057b8", "#fff", "SPZ") },
-      { id: "rwa", cat: "geb", name: "RWA-Bedienstelle", svg: boxed("#ff7f00", "#111", "RWA") },
-      { id: "gas-abs", cat: "geb", name: "Gas-Absperrung", svg: boxed("#ffd500", "#111", "Gas") },
-      { id: "strom-hs", cat: "geb", name: "Strom-Hauptschalter", svg: bolt("#fff") },
-      { id: "pv", cat: "geb", name: "PV-Anlage", svg: boxed("#ffd500", "#111", "PV") },
-      { id: "gefahrstoff", cat: "geb", name: "Gefahrstofflager", svg: danger("GS") }
-    ];
-    byId = new Map(SYMBOLS.map((s) => [s.id, s]));
-    symbolById = (id) => byId.get(id) || byId.get("pin-rot");
-  }
-});
 
 // js/kraefte.js
+init_util();
+var STATUS2 = {
+  anfahrt: { name: "Anfahrt", color: "#8a8f98" },
+  vorort: { name: "Am Einsatzort", color: "#0a84ff" },
+  einsatz: { name: "Im Einsatz", color: "#c8102e" },
+  bereit: { name: "Bereitstellung", color: "#f5a623" },
+  ab: { name: "Abgerückt", color: "#3a3d44" }
+};
+var ORDER2 = ["einsatz", "vorort", "bereit", "anfahrt", "ab"];
+var ORGS = { fw: "Feuerwehr", rd: "Rettungsdienst", thw: "THW", pol: "Polizei", sonst: "Sonstige" };
+var SEC_COLORS = ["#c8102e", "#0057b8", "#009640", "#ff7f00", "#7b2cbf", "#00a3a3", "#c2185b", "#6d4c41"];
+var TYPES = {
+  "KdoW": [1, 0, 0, 0],
+  "ELW 1": [1, 0, 2, 0],
+  "ELW 2": [1, 1, 4, 0],
+  "HLF 10": [0, 1, 8, 4],
+  "HLF 20": [0, 1, 8, 4],
+  "LF 10": [0, 1, 8, 4],
+  "LF 20": [0, 1, 8, 4],
+  "LF 20 KatS": [0, 1, 8, 4],
+  "MLF": [0, 1, 5, 2],
+  "TSF": [0, 1, 5, 2],
+  "TSF-W": [0, 1, 5, 2],
+  "StLF 10": [0, 1, 5, 2],
+  "TLF 3000": [0, 1, 2, 2],
+  "TLF 4000": [0, 1, 2, 2],
+  "DLK 23-12": [0, 1, 2, 0],
+  "RW": [0, 1, 2, 0],
+  "GW-L": [0, 1, 2, 0],
+  "GW-G": [0, 1, 2, 0],
+  "GW-A": [0, 1, 2, 0],
+  "MTW": [0, 1, 8, 0],
+  "WLF": [0, 0, 1, 0],
+  "RTW": [0, 0, 2, 0],
+  "NEF": [0, 0, 2, 0],
+  "KTW": [0, 0, 2, 0],
+  "NAW": [0, 0, 3, 0]
+};
+var E = () => S.e;
+var forcesOf = (e) => S.view && S.view.forces || e.forces || [];
+var sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
+var sum = (f) => (f.staerke || [0, 0, 0]).reduce((a, b) => a + (+b || 0), 0);
+var stText = (s) => `${s[0]}/${s[1]}/${s[2]}/${s[0] + s[1] + s[2]}`;
 function totals(e = E()) {
   const act = forcesOf(e).filter((f) => f.status !== "ab" && f.status !== "anfahrt");
   const s = [0, 1, 2].map((i2) => act.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
@@ -7665,6 +5361,13 @@ function forceSym(f) {
   const hit = SYMBOLS.filter((s) => s.cat === "fzg" && s.id.startsWith(org)).sort((a, b) => b.name.length - a.name.length).find((s) => typ.startsWith(s.name));
   return (hit == null ? void 0 : hit.id) || { fw: "sonst-fzg", rd: "rd-rtw", thw: "thw-fzg", pol: "pol-fzg" }[org] || "sonst-fzg";
 }
+var symText = (f) => (f.typ || "").replace(/\s.*$/, "") || void 0;
+var forceLabel = (f) => [f.typ, f.name].filter(Boolean).join(" · ") || "Einheit";
+var secName = (id) => {
+  var _a3;
+  return id === "el" ? "Einsatzleitung" : ((_a3 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "";
+};
+var forceInit = false;
 function renderForces() {
   if (!S.e || document.body.dataset.mode !== "forces") return;
   const v = $("#forceView");
@@ -7680,8 +5383,8 @@ function renderForces() {
         if (x) quitSw(x);
         return;
       }
-      const st2 = e2.target.closest("[data-status]");
-      if (st2) return statusDlg(st2.dataset.status);
+      const st = e2.target.closest("[data-status]");
+      if (st) return statusDlg(st.dataset.status);
       const row = e2.target.closest("[data-force]");
       if (row) editForce(row.dataset.force);
     });
@@ -7728,8 +5431,8 @@ function brBlock(e) {
   if (!brs.length) return "";
   return `<div class="br-sum">${brs.map((b) => {
     const us = brUnits(e, b.id);
-    const st2 = [0, 1, 2].map((i2) => us.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
-    return `<div class="br-card"><div class="br-head">${symbolSVG(BR_SYM, { text: "BR" }, 'width="34" height="34"')}<div><b>${esc(b.name)}</b><small>${us.length} Einheit${us.length === 1 ? "" : "en"} · Stärke ${stText(st2)} · PA ${us.reduce((a, f) => a + (+f.pa || 0), 0)}${b.leiter ? " · Leiter " + esc(b.leiter) : ""}</small></div></div>
+    const st = [0, 1, 2].map((i2) => us.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
+    return `<div class="br-card"><div class="br-head">${symbolSVG(BR_SYM, { text: "BR" }, 'width="34" height="34"')}<div><b>${esc(b.name)}</b><small>${us.length} Einheit${us.length === 1 ? "" : "en"} · Stärke ${stText(st)} · PA ${us.reduce((a, f) => a + (+f.pa || 0), 0)}${b.leiter ? " · Leiter " + esc(b.leiter) : ""}</small></div></div>
       <div class="br-units">${us.map((f) => `<button class="br-unit" data-force="${f.id}">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="26" height="26"')}${esc(f.name || f.typ || "Einheit")}</button>`).join("") || '<span class="muted">noch leer – auf der Lagekarte Fahrzeuge auf das BR-Zeichen ziehen</span>'}</div></div>`;
   }).join("")}</div>`;
 }
@@ -7876,6 +5579,7 @@ function editForce(id, preset = {}) {
   }) });
   sheet({ title: id ? "Einheit bearbeiten" : "Einheit erfassen", body, buttons, wide: true });
 }
+var isVehicleObj = (o) => o.kind === "symbol" && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym));
 function reconcile(e) {
   if (!e) return;
   e.forces || (e.forces = []);
@@ -7939,6 +5643,10 @@ function matchForce(e, name) {
   });
   return same2.length === 1 ? same2[0] : null;
 }
+hooks.reconcile = reconcile;
+var unplacedForces = (e = S.e) => ((e == null ? void 0 : e.forces) || []).filter((f) => !f.obj && f.status !== "ab" && !brOf(e, f.sec) && !f.at);
+var ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
+var ROLE_ABBR = { kreisbrandrat: "KBR", kreisbrandinspektor: "KBI", kreisbrandmeister: "KBM", kommandant: "KDT", elrd: "ELRD", orgl: "OrgL", lna: "LNA" };
 function personRole(name) {
   const s = String(name || "");
   const m = s.match(ROLE_RX);
@@ -7950,6 +5658,11 @@ function personRole(name) {
   if (/\b(florian|fl)\b/i.test(s) && /(^|\D)\d\s*\/\s*\d{1,2}\b/.test(s) && !/\d{2}\s*\/\s*\d/.test(s)) return { typ: "" };
   return null;
 }
+var personFields = (r) => ({ person: true, sym: "fw-fk", typ: r.typ || "", staerke: [1, 0, 0], pa: 0 });
+var isLeader = (f) => !!f && (!!f.person || forceSym(f) === "fw-fk");
+var leadersOn = (e, vid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.at === vid && f.status !== "ab");
+var carrierOf = (e, f) => (f == null ? void 0 : f.at) && ((e == null ? void 0 : e.forces) || []).find((v) => v.id === f.at) || null;
+var canCarry = (f) => !!f && !isLeader(f) && f.status !== "ab";
 function followVehicle(f, v) {
   f.sec = v.sec || null;
   if (v.status === "bereit") f.status = "bereit";
@@ -7989,6 +5702,12 @@ function syncLeaders(e) {
     followVehicle(f, v);
   }
 }
+var BR_SYM = "bereitst";
+var BR_COLOR = "#f5a623";
+var brOf = (e, sec) => sec && ((e == null ? void 0 : e.sections) || []).find((s) => s.id === sec && s.br) || null;
+var brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((s) => s.br);
+var brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
+var brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
 function syncBR(e) {
   var _a3;
   e.sections || (e.sections = []);
@@ -8058,6 +5777,11 @@ function areaSecAt(e, ll) {
   }
   return null;
 }
+var unassigned = (e, f) => !!f && !f.at && f.status !== "ab" && (!f.sec || !(f.sec === "el" || (e.sections || []).some((s) => s.id === f.sec)));
+var secNameOf = (e, id) => {
+  var _a3;
+  return id === "el" ? "Einsatzleitung" : ((_a3 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "Abschnitt";
+};
 function secFromArea(e, f, ll, log = true) {
   var _a3;
   const sec = areaSecAt(e, ll);
@@ -8164,6 +5888,8 @@ function exportForcesCSV() {
   const csv = "\uFEFF" + rows.map((r) => r.map(q).join(";")).join("\r\n");
   shareOrDownload(new Blob([csv], { type: "text/csv" }), `${safeName(e.title)}_Kraefte.csv`);
 }
+var radioInit = false;
+var drag = null;
 function renderRadio() {
   if (!S.e || document.body.dataset.mode !== "radio") return;
   const v = $("#radioView");
@@ -8206,6 +5932,7 @@ function renderRadio() {
     <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen: nach dem Zeichnen eines Bereichs den Abschnitt wählen (oder später Bereich antippen). Fahrzeuge, die im Bereich stehen, kommen automatisch in den Abschnitt; ein Kartensymbol am Abschnitt zeigt, dass er einen Bereich hat.</p>
   </div>`;
 }
+var poolCount = () => S.e ? poolItems().length : 0;
 function poolItems() {
   const e = E(), ids = /* @__PURE__ */ new Set(["el", ...(e.sections || []).map((s) => s.id)]);
   const list = (e.forces || []).filter((f) => f.status !== "ab" && !ids.has(f.sec)).map((f) => {
@@ -8292,6 +6019,10 @@ function setSec(e, f, sec) {
   } else if (fromBR && f.status === "bereit") f.status = "einsatz";
   e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${sec ? sec === "el" ? "Einsatzleitung (direkt)" : ((_b2 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _b2.name) || "Abschnitt" : "Alarmierte Mittel (nicht zugeordnet)"}` });
 }
+var leadName = (f) => {
+  const t = (f.typ || "").trim(), n = (f.name || "").trim();
+  return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || "Führungskraft";
+};
 function setSectionLead(e, f, from, to) {
   const box = (id) => id === "el" ? e.el || (e.el = {}) : (e.sections || []).find((s) => s.id === id);
   const old = from && box(from);
@@ -8467,6 +6198,7 @@ function editSection(id, after, name = "") {
   } });
   sheet({ title: s.br ? "Bereitstellungsraum" : id ? "Einsatzabschnitt" : "Neuer Einsatzabschnitt", body, buttons });
 }
+var radioReportBlob = () => exportRadio(true);
 async function exportRadio(asBlob = false) {
   if (!asBlob) toast("Export wird erstellt…");
   const { svg, W, H: H2 } = radioSVG(true);
@@ -8481,96 +6213,11 @@ async function exportRadio(asBlob = false) {
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
 }
-var STATUS2, ORDER2, ORGS, SEC_COLORS, TYPES, E, forcesOf, sectionsOf, sum, stText, symText, forceLabel, secName, forceInit, isVehicleObj, unplacedForces, ROLE_RX, ROLE_ABBR, personFields, isLeader, leadersOn, carrierOf, canCarry, BR_SYM, BR_COLOR, brOf, brSections, brUnits, brForObj, unassigned, secNameOf, radioInit, drag, poolCount, leadName, radioReportBlob;
-var init_kraefte = __esm({
-  "js/kraefte.js"() {
-    init_state();
-    init_afs();
-    init_symbols();
-    init_util();
-    init_foerder();
-    STATUS2 = {
-      anfahrt: { name: "Anfahrt", color: "#8a8f98" },
-      vorort: { name: "Am Einsatzort", color: "#0a84ff" },
-      einsatz: { name: "Im Einsatz", color: "#c8102e" },
-      bereit: { name: "Bereitstellung", color: "#f5a623" },
-      ab: { name: "Abgerückt", color: "#3a3d44" }
-    };
-    ORDER2 = ["einsatz", "vorort", "bereit", "anfahrt", "ab"];
-    ORGS = { fw: "Feuerwehr", rd: "Rettungsdienst", thw: "THW", pol: "Polizei", sonst: "Sonstige" };
-    SEC_COLORS = ["#c8102e", "#0057b8", "#009640", "#ff7f00", "#7b2cbf", "#00a3a3", "#c2185b", "#6d4c41"];
-    TYPES = {
-      "KdoW": [1, 0, 0, 0],
-      "ELW 1": [1, 0, 2, 0],
-      "ELW 2": [1, 1, 4, 0],
-      "HLF 10": [0, 1, 8, 4],
-      "HLF 20": [0, 1, 8, 4],
-      "LF 10": [0, 1, 8, 4],
-      "LF 20": [0, 1, 8, 4],
-      "LF 20 KatS": [0, 1, 8, 4],
-      "MLF": [0, 1, 5, 2],
-      "TSF": [0, 1, 5, 2],
-      "TSF-W": [0, 1, 5, 2],
-      "StLF 10": [0, 1, 5, 2],
-      "TLF 3000": [0, 1, 2, 2],
-      "TLF 4000": [0, 1, 2, 2],
-      "DLK 23-12": [0, 1, 2, 0],
-      "RW": [0, 1, 2, 0],
-      "GW-L": [0, 1, 2, 0],
-      "GW-G": [0, 1, 2, 0],
-      "GW-A": [0, 1, 2, 0],
-      "MTW": [0, 1, 8, 0],
-      "WLF": [0, 0, 1, 0],
-      "RTW": [0, 0, 2, 0],
-      "NEF": [0, 0, 2, 0],
-      "KTW": [0, 0, 2, 0],
-      "NAW": [0, 0, 3, 0]
-    };
-    E = () => S.e;
-    forcesOf = (e) => S.view && S.view.forces || e.forces || [];
-    sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
-    sum = (f) => (f.staerke || [0, 0, 0]).reduce((a, b) => a + (+b || 0), 0);
-    stText = (s) => `${s[0]}/${s[1]}/${s[2]}/${s[0] + s[1] + s[2]}`;
-    symText = (f) => (f.typ || "").replace(/\s.*$/, "") || void 0;
-    forceLabel = (f) => [f.typ, f.name].filter(Boolean).join(" · ") || "Einheit";
-    secName = (id) => {
-      var _a3;
-      return id === "el" ? "Einsatzleitung" : ((_a3 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "";
-    };
-    forceInit = false;
-    isVehicleObj = (o) => o.kind === "symbol" && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym));
-    hooks.reconcile = reconcile;
-    unplacedForces = (e = S.e) => ((e == null ? void 0 : e.forces) || []).filter((f) => !f.obj && f.status !== "ab" && !brOf(e, f.sec) && !f.at);
-    ROLE_RX = /\b(KBR|KBI|KBM|KDT|ÖEL|UG-?ÖEL|FBI|ELRD|OrgL|LNA|Kreisbrand(?:rat|inspektor|meister)|Kommandant|Einsatzleiter|Verbandsführer|Zugführer|Fachberater)\b/i;
-    ROLE_ABBR = { kreisbrandrat: "KBR", kreisbrandinspektor: "KBI", kreisbrandmeister: "KBM", kommandant: "KDT", elrd: "ELRD", orgl: "OrgL", lna: "LNA" };
-    personFields = (r) => ({ person: true, sym: "fw-fk", typ: r.typ || "", staerke: [1, 0, 0], pa: 0 });
-    isLeader = (f) => !!f && (!!f.person || forceSym(f) === "fw-fk");
-    leadersOn = (e, vid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.at === vid && f.status !== "ab");
-    carrierOf = (e, f) => (f == null ? void 0 : f.at) && ((e == null ? void 0 : e.forces) || []).find((v) => v.id === f.at) || null;
-    canCarry = (f) => !!f && !isLeader(f) && f.status !== "ab";
-    BR_SYM = "bereitst";
-    BR_COLOR = "#f5a623";
-    brOf = (e, sec) => sec && ((e == null ? void 0 : e.sections) || []).find((s) => s.id === sec && s.br) || null;
-    brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((s) => s.br);
-    brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
-    brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
-    unassigned = (e, f) => !!f && !f.at && f.status !== "ab" && (!f.sec || !(f.sec === "el" || (e.sections || []).some((s) => s.id === f.sec)));
-    secNameOf = (e, id) => {
-      var _a3;
-      return id === "el" ? "Einsatzleitung" : ((_a3 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "Abschnitt";
-    };
-    radioInit = false;
-    drag = null;
-    poolCount = () => S.e ? poolItems().length : 0;
-    leadName = (f) => {
-      const t = (f.typ || "").trim(), n = (f.name || "").trim();
-      return (!t ? n : !n || n === t ? t : n.toLowerCase().startsWith(t.toLowerCase()) ? n : `${t} ${n}`) || "Führungskraft";
-    };
-    radioReportBlob = () => exportRadio(true);
-  }
-});
 
 // foerderstrecke/js/calc.js
+var HOSE = 20;
+var R = 63710088e-1;
+var rad = (d) => d * Math.PI / 180;
 function meters2(a, b) {
   const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
@@ -8588,48 +6235,35 @@ function pointAt(pts, cum, m) {
   }
   return pts[pts.length - 1];
 }
+var stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
 function slice(pts, a, b) {
   const c = cumLen(pts);
   return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
 }
-var HOSE, R, rad, stepLen;
-var init_calc = __esm({
-  "foerderstrecke/js/calc.js"() {
-    HOSE = 20;
-    R = 63710088e-1;
-    rad = (d) => d * Math.PI / 180;
-    stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
-  }
-});
 
 // foerderstrecke/js/norm.js
-var L2, NORM, MODULE;
-var init_norm = __esm({
-  "foerderstrecke/js/norm.js"() {
-    L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
-    NORM = {
-      "LF 10": L2(14, 0, 1),
-      "HLF 10": L2(14, 0, 1),
-      "LF 20": L2(14, 0, 1),
-      "HLF 20": L2(14, 0, 1),
-      "LF 20 KatS": L2(30, 1, 1, 3),
-      "LF KatS": L2(30, 1, 1, 3),
-      MLF: L2(10, 0, 1),
-      TSF: L2(10, 1, 1),
-      "TSF-W": L2(10, 1, 1),
-      "TSF-L": L2(10, 1, 1),
-      "GW-TS": L2(6, 1),
-      TSA: L2(8, 1),
-      "TLF 2000": L2(4),
-      "TLF 2000 St": L2(8),
-      "TLF 3000": L2(6),
-      "TLF 3000 St": L2(10),
-      "TLF 4000": L2(6)
-      // St = mit Staffelkabine
-    };
-    MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
-  }
-});
+var L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
+var NORM = {
+  "LF 10": L2(14, 0, 1),
+  "HLF 10": L2(14, 0, 1),
+  "LF 20": L2(14, 0, 1),
+  "HLF 20": L2(14, 0, 1),
+  "LF 20 KatS": L2(30, 1, 1, 3),
+  "LF KatS": L2(30, 1, 1, 3),
+  MLF: L2(10, 0, 1),
+  TSF: L2(10, 1, 1),
+  "TSF-W": L2(10, 1, 1),
+  "TSF-L": L2(10, 1, 1),
+  "GW-TS": L2(6, 1),
+  TSA: L2(8, 1),
+  "TLF 2000": L2(4),
+  "TLF 2000 St": L2(8),
+  "TLF 3000": L2(6),
+  "TLF 3000 St": L2(10),
+  "TLF 4000": L2(6)
+  // St = mit Staffelkabine
+};
+var MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
 
 // foerderstrecke/js/team.js
 function vkey(s) {
@@ -8639,6 +6273,8 @@ function vkey(s) {
   const place2 = (m[1] || "").replace(/[.-]+$/, "");
   return `${["fl", "florian", "flo"].includes(place2) ? "" : place2} ${+m[2]}/${+m[3]}`;
 }
+var sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
+var vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
 function slots(r) {
   var _a3;
   const c = r.calc;
@@ -8656,6 +6292,15 @@ function slots(r) {
     };
   });
 }
+var slotName = (r, k) => {
+  var _a3;
+  return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
+};
+var allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
+var has = (r, v, k) => {
+  var _a3;
+  return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
+};
 function assign3(r, k, v) {
   var _a3;
   if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
@@ -8673,6 +6318,12 @@ function unassign(r, v, k = null) {
   for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
   if (k != null) assign3(r, "x", v);
 }
+var secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
+var findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
+var gone = (v, forces, sec) => {
+  const f = sec && findForce(forces, v);
+  return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
+};
 function crewOf(r, forces = [], sections = [], routes2 = [r]) {
   const sec = secOf(sections), list = [], free = [];
   for (const v of allVeh(r)) {
@@ -8686,48 +6337,38 @@ function crewOf(r, forces = [], sections = [], routes2 = [r]) {
   }
   return { list, free };
 }
+var moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
 function progress(r, mark2) {
   const a = slots(r), on = (f) => a.filter((s) => mark2(s.k)[f] && !(f === "p" && moved(s, mark2(s.k)))).length;
   return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark2(s.k).l).length };
 }
-var sameVeh, vehLabel, slotName, allVeh, has, secOf, findForce, gone, moved, SEC;
-var init_team = __esm({
-  "foerderstrecke/js/team.js"() {
-    init_calc();
-    init_norm();
-    sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
-    vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
-    slotName = (r, k) => {
-      var _a3;
-      return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
-    };
-    allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
-    has = (r, v, k) => {
-      var _a3;
-      return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
-    };
-    secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
-    findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
-    gone = (v, forces, sec) => {
-      const f = sec && findForce(forces, v);
-      return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
-    };
-    moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
-    SEC = "Wasserförderung";
-  }
-});
+var SEC = "Wasserförderung";
 
 // js/foerder.js
+var F = null;
+var redraw2 = () => {
+};
 function initFoerder(fn) {
   redraw2 = fn;
   fn();
 }
+setTimeout(() => {
+  onChange(track);
+  setInterval(() => {
+    if (document.visibilityState === "visible") load();
+  }, 3e4);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") load();
+  });
+  window.addEventListener("online", load);
+  track();
+});
 function track() {
   var _a3, _b2;
-  const e = S.e, room2 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
-  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room2) return;
+  const e = S.e, room3 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room3) return;
   if (F == null ? void 0 : F.ch) dropChannel(F.ch);
-  F = e ? { eid: e.id, room: room2, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
+  F = e ? { eid: e.id, room: room3, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
   load();
 }
 async function load() {
@@ -8768,6 +6409,14 @@ async function load() {
     f.busy = false;
   }
 }
+var num = (v) => Math.round(v).toLocaleString("de-DE");
+var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
+var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+var markOf = (r) => (k) => {
+  var _a3;
+  return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
+};
+var foerderCount = () => routes().length;
 function drawFoerder(L3, layer) {
   var _a3, _b2;
   layer.clearLayers();
@@ -8779,18 +6428,25 @@ function drawFoerder(L3, layer) {
     ln("#fff", two ? 11 : 8, { opacity: 0.9 });
     ln("#0b63ce", two ? 8 : 5);
     if (two) ln("#fff", 2);
-    const sl = slots(r), mark2 = markOf(r), st2 = (i2) => {
+    const sl = slots(r), mark2 = markOf(r), st = (i2) => {
       const m = sl[i2] && mark2(sl[i2].k);
       return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
     };
     for (const s of sl) if (s.next && mark2(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
     ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
     const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
-    mk(r.pts[r.pts.length - 1], "e" + st2(sl.length - 1), "");
-    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st2(i2), i2 + 1));
+    mk(r.pts[r.pts.length - 1], "e" + st(sl.length - 1), "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st(i2), i2 + 1));
     else mk(r.pts[0], "w", "");
   }
 }
+var waterSec = (e) => secOf(e == null ? void 0 : e.sections);
+var isWater = (s) => !!secOf([s]);
+var WATER = SEC;
+var openWater = () => {
+  var _a3;
+  return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
+};
 function waterBox() {
   const b = document.createElement("div"), l = routes();
   if (!l.length) return b;
@@ -8803,6 +6459,13 @@ function waterBox() {
   });
   return b;
 }
+var crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
+var canWrite = () => {
+  var _a3;
+  return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
+};
+var chain = Promise.resolve();
+var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
 async function writeRoute(id, fn) {
   var _a3, _b2, _c, _d;
   const f = F, key2 = "fs:" + id;
@@ -8907,56 +6570,21 @@ function infoDlg(r) {
     }
   });
 }
-var F, redraw2, num, bar, routes, markOf, foerderCount, waterSec, isWater, WATER, openWater, crew, canWrite, chain, patchRoute;
-var init_foerder = __esm({
-  "js/foerder.js"() {
-    init_state();
-    init_util();
-    init_sync();
-    init_e2e();
-    init_kraefte();
-    init_team();
-    init_calc();
-    F = null;
-    redraw2 = () => {
-    };
-    setTimeout(() => {
-      onChange(track);
-      setInterval(() => {
-        if (document.visibilityState === "visible") load();
-      }, 3e4);
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") load();
-      });
-      window.addEventListener("online", load);
-      track();
-    });
-    num = (v) => Math.round(v).toLocaleString("de-DE");
-    bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
-    routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
-    markOf = (r) => (k) => {
-      var _a3;
-      return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
-    };
-    foerderCount = () => routes().length;
-    waterSec = (e) => secOf(e == null ? void 0 : e.sections);
-    isWater = (s) => !!secOf([s]);
-    WATER = SEC;
-    openWater = () => {
-      var _a3;
-      return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
-    };
-    crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
-    canWrite = () => {
-      var _a3;
-      return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
-    };
-    chain = Promise.resolve();
-    patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
-  }
-});
+
+// js/mapmode.js
+init_state();
 
 // js/wetter.js
+init_state();
+init_util();
+var BS = "https://api.brightsky.dev";
+var DIRS2 = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+var dirName2 = (d) => d == null ? "–" : DIRS2[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
+var bft = (k) => k == null ? null : [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => k < x) + 1 || 12;
+var ICONS = { "clear-day": "klar", "clear-night": "klar", "partly-cloudy-day": "teils bewölkt", "partly-cloudy-night": "teils bewölkt", cloudy: "bewölkt", fog: "Nebel", wind: "windig", rain: "Regen", sleet: "Schneeregen", snow: "Schnee", hail: "Hagel", thunderstorm: "Gewitter" };
+var SEV = { minor: ["Wetterwarnung", "#ffd500"], moderate: ["Markante Wetterwarnung", "#ff9500"], severe: ["Unwetterwarnung", "#c8102e"], extreme: ["Extremes Unwetter", "#8b008b"] };
+var r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
+var r0 = (v) => v == null ? null : Math.round(v);
 async function getJSON(url) {
   const ctl = new AbortController();
   const to = setTimeout(() => ctl.abort(), 12e3);
@@ -8992,9 +6620,9 @@ async function fetchWeather(lat, lon) {
   ]);
   const wx = { t: now, lat: +lat.toFixed(4), lon: +lon.toFixed(4), src: "Deutscher Wetterdienst (Bright Sky)" };
   if (cur.status === "fulfilled" && ((_a3 = cur.value) == null ? void 0 : _a3.weather)) {
-    const w = cur.value.weather, st2 = (cur.value.sources || []).find((s) => s.id === w.source_id) || (cur.value.sources || [])[0];
+    const w = cur.value.weather, st = (cur.value.sources || []).find((s) => s.id === w.source_id) || (cur.value.sources || [])[0];
     wx.obs = Date.parse(w.timestamp) || now;
-    wx.station = st2 ? `${st2.station_name}${st2.distance != null ? ` (${(st2.distance / 1e3).toFixed(1).replace(".", ",")} km)` : ""}` : "";
+    wx.station = st ? `${st.station_name}${st.distance != null ? ` (${(st.distance / 1e3).toFixed(1).replace(".", ",")} km)` : ""}` : "";
     wx.cur = {
       temp: r1(w.temperature),
       hum: r0(w.relative_humidity),
@@ -9064,6 +6692,7 @@ async function fetchWeather(lat, lon) {
   }
   return wx;
 }
+var loading = false;
 async function refreshWeather(manual = false) {
   var _a3, _b2;
   const e = S.e;
@@ -9099,6 +6728,10 @@ async function refreshWeather(manual = false) {
     renderWeather();
   }
 }
+setInterval(() => {
+  var _a3;
+  if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a3 = S.e.weather) == null ? void 0 : _a3.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
+}, 6e4);
 function windText(wx) {
   var _a3;
   const c = wx == null ? void 0 : wx.cur;
@@ -9120,6 +6753,7 @@ function windBadge(wx) {
   if (!c || c.wspd == null || prefs.windOnMap === false) return "";
   return `<div class="wind-badge" title="Wind – antippen für Wetter">${windArrow(46, c.wdir)}<div><b>${dirName2(c.wdir)} ${c.wspd} km/h</b><small>${c.gust ? `Böen ${c.gust} · ` : ""}${fmtTime(wx.obs || wx.t)}</small></div></div>`;
 }
+var init = false;
 function renderWeather() {
   var _a3, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
   if (!S.e || document.body.dataset.mode !== "weather") return;
@@ -9176,28 +6810,10 @@ function renderWeather() {
     <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? " · Station " + esc(wx.station) : ""} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ""}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatzverlauf vermerkt.</p>
   </div>`;
 }
-var BS, DIRS2, dirName2, bft, ICONS, SEV, r1, r0, loading, init;
-var init_wetter = __esm({
-  "js/wetter.js"() {
-    init_afspdf();
-    init_state();
-    init_util();
-    BS = "https://api.brightsky.dev";
-    DIRS2 = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-    dirName2 = (d) => d == null ? "–" : DIRS2[Math.round((d % 360 + 360) % 360 / 22.5) % 16];
-    bft = (k) => k == null ? null : [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => k < x) + 1 || 12;
-    ICONS = { "clear-day": "klar", "clear-night": "klar", "partly-cloudy-day": "teils bewölkt", "partly-cloudy-night": "teils bewölkt", cloudy: "bewölkt", fog: "Nebel", wind: "windig", rain: "Regen", sleet: "Schneeregen", snow: "Schnee", hail: "Hagel", thunderstorm: "Gewitter" };
-    SEV = { minor: ["Wetterwarnung", "#ffd500"], moderate: ["Markante Wetterwarnung", "#ff9500"], severe: ["Unwetterwarnung", "#c8102e"], extreme: ["Extremes Unwetter", "#8b008b"] };
-    r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
-    r0 = (v) => v == null ? null : Math.round(v);
-    loading = false;
-    setInterval(() => {
-      var _a3;
-      if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a3 = S.e.weather) == null ? void 0 : _a3.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
-    }, 6e4);
-    init = false;
-  }
-});
+
+// js/plaene.js
+init_state();
+init_util();
 
 // js/gestures.js
 function attachGestures(el2, h) {
@@ -9287,12 +6903,31 @@ function attachGestures(el2, h) {
   }, { passive: false });
   el2.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-var init_gestures = __esm({
-  "js/gestures.js"() {
-  }
-});
+
+// js/karten.js
+var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+var BASES = {
+  hybrid: {
+    name: "Satellit + Straßen",
+    layers: [
+      { url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" },
+      { url: ESRI + "/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" },
+      { url: ESRI + "/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" }
+    ]
+  },
+  sat: { name: "Satellit", layers: [{ url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" }] },
+  osm: { name: "Straßenkarte (OSM)", layers: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxNativeZoom: 19, cors: true, attr: "© OpenStreetMap-Mitwirkende" }] },
+  none: { name: "Ohne Kartenhintergrund", layers: [] },
+  basemap: { name: "basemap.de (amtlich)", layers: [{ url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", maxNativeZoom: 18, cors: false, attr: "© basemap.de / BKG" }] }
+};
 
 // js/plaene.js
+var DB = "lagekarte-plaene";
+var ST = "plans";
+var NEAR_M = 300;
+var dbp = null;
+var cache2 = null;
+var changed = () => window.dispatchEvent(new CustomEvent("lk:plans"));
 function db2() {
   return dbp || (dbp = new Promise((res, rej) => {
     const r = indexedDB.open(DB, 1);
@@ -9328,6 +6963,7 @@ async function loadPlans() {
   changed();
   return cache2;
 }
+var plans = () => cache2 || [];
 async function putPlan(rec) {
   if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || "application/pdf" }) };
   await tx("readwrite", (s) => s.put(rec));
@@ -9348,6 +6984,38 @@ async function dropLocal(id) {
   }
   docs.delete(id);
 }
+loadPlans();
+var BUCKET = "lk-plans";
+var LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
+var unitId = () => {
+  var _a3;
+  return ((_a3 = prefs.unit) == null ? void 0 : _a3.id) || null;
+};
+var cloudOn = () => {
+  var _a3;
+  return !!(unitId() && configured() && ((_a3 = prefs.unit) == null ? void 0 : _a3.ek));
+};
+var rights = () => {
+  var _a3;
+  return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
+};
+var manage = false;
+var canEdit = () => manage && (!cloudOn() || !!rights().edit);
+var planSyncInfo = () => {
+  var _a3;
+  return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
+};
+var path = (id) => `${unitId()}/${id}`;
+var metaOf = (p) => {
+  const m = {};
+  for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k];
+  return m;
+};
+var syncing = null;
+var syncErr = "";
+var again = false;
+var planErr = {};
+var errText = (err) => !err ? "Unbekannter Fehler (keine Meldung vom Gerät)" : typeof err === "string" ? err : String(err.message || "").trim() ? (err.name && err.name !== "Error" && !String(err.message).includes(err.name) ? err.name + ": " : "") + err.message : err.name ? err.name : "Unbekannter Fehler";
 function syncPlans() {
   if (syncing) {
     again = true;
@@ -9376,9 +7044,9 @@ async function doSync() {
     return;
   }
   if (!(r == null ? void 0 : r.ok)) return;
-  prefs.planRights = { unit: unit3, edit: !!r.edit, add: !!r.add, all: !!r.all };
+  prefs.planRights = { unit: unit3, edit: !!r.edit, all: !!r.all };
   savePrefs();
-  if (r.edit || r.add) await pushPending(sb4);
+  if (r.edit) await pushPending(sb4);
   const { data: rows, error } = await sb4.from("lk_plans").select("id,u,deleted").eq("unit", unit3);
   if (error) {
     syncErr = errText(error);
@@ -9429,7 +7097,7 @@ async function fetchPlan(sb4, id, old) {
   docs.delete(id);
 }
 async function pushPending(sb4) {
-  const dels = rights().edit ? (prefs.planDel || []).filter((d) => d.unit === unitId()) : [];
+  const dels = (prefs.planDel || []).filter((d) => d.unit === unitId());
   for (const d of dels) {
     const { error } = await sb4.from("lk_plans").upsert([{ unit: d.unit, id: d.id, meta: null, size: 0, u: Date.now(), deleted: true, by_name: who() }]);
     if (error) throw new Error("Löschen fehlgeschlagen: " + error.message);
@@ -9452,19 +7120,23 @@ async function pushPending(sb4) {
   if (up.length) await loadPlans();
   if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join("; ")}`);
 }
+var who = () => {
+  var _a3;
+  return ((_a3 = prefs.unit) == null ? void 0 : _a3.accName) || prefs.devName || "";
+};
 async function upload(sb4, p) {
   var _a3;
-  const u = Date.now(), ed = !!rights().edit;
+  const u = Date.now();
   if (p.pending === "all" || !p.fv) {
     p.fv = u;
     const enc2 = await sealBytes(new Uint8Array(await p.file.arrayBuffer()));
-    const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: ed, contentType: "application/octet-stream", cacheControl: "0" });
-    if (error2 && !(!ed && /exist|duplicate|409/i.test(error2.message + " " + (error2.statusCode || "")))) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
+    const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: true, contentType: "application/octet-stream", cacheControl: "0" });
+    if (error2) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
   }
   const meta = await seal({ ...metaOf(p), type: ((_a3 = p.file) == null ? void 0 : _a3.type) || "application/pdf", by: who() });
   const row = { unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() };
-  const { error } = ed ? await sb4.from("lk_plans").upsert([row]) : await sb4.from("lk_plans").insert([row]);
-  if (error && !(!ed && error.code === "23505")) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
+  const { error } = await sb4.from("lk_plans").upsert([row]);
+  if (error) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
   const rec = { ...p, cloud: true, unit: unitId(), u };
   delete rec.pending;
   await putPlan(rec);
@@ -9493,17 +7165,34 @@ async function deletePlanShared(p) {
   });
 }
 async function uploadLocal() {
-  const list = plans().filter((p) => !p.cloud && !p.pending);
+  const list = plans().filter((p) => !p.cloud && (!p.pending || p.pending === "hold"));
   for (const p of list) {
     p.pending = "all";
     p.unit = unitId();
     await putPlan(p);
   }
   await loadPlans();
-  toast(`${list.length} Plan${list.length === 1 ? " wird" : "e werden"} hochgeladen…`, 3e3);
+  toast(`${list.length} ${list.length === 1 ? "Plan wird" : "Pläne werden"} hochgeladen…`, 3e3);
   await syncPlans();
   toast(syncErr ? syncErr : "Pläne sind jetzt auf allen Geräten der Einheit", 5e3);
 }
+window.addEventListener("lk:unitok", () => syncPlans());
+window.addEventListener("online", () => syncPlans());
+window.addEventListener("lk:unitlost", async () => {
+  const list = plans().filter((p) => p.cloud || p.pending);
+  for (const p of list) await dropLocal(p.id);
+  if (list.length) await loadPlans();
+});
+window.addEventListener("lk:unit", async () => {
+  var _a3;
+  if (((_a3 = prefs.unitActive) == null ? void 0 : _a3.a) || rights().all) return;
+  const list = plans().filter((p) => p.cloud);
+  for (const p of list) await dropLocal(p.id);
+  if (list.length) await loadPlans();
+  syncPlans();
+});
+var shareKey = "";
+var shareT = null;
 function shareSoon() {
   clearTimeout(shareT);
   shareT = setTimeout(share, 2e3);
@@ -9524,6 +7213,9 @@ async function share() {
     shareKey = "";
   }
 }
+onChange(shareSoon);
+window.addEventListener("lk:plans", shareSoon);
+window.addEventListener("lk:unit", shareSoon);
 function distM(a, b) {
   const R2 = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
@@ -9544,16 +7236,18 @@ function nearPlans(e = S.e, r = NEAR_M) {
   if (!at2) return [];
   return plans().filter((p) => p.ll && !isGas(p) && distM(at2, p.ll) <= r).sort((a, b) => distM(at2, a.ll) - distM(at2, b.ll));
 }
-async function lib4() {
+var pdfjs = null;
+async function lib3() {
   if (!pdfjs) {
     pdfjs = await import("../vendor/pdfjs/pdf.min.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min.mjs", import.meta.url).href;
   }
   return pdfjs;
 }
+var docs = /* @__PURE__ */ new Map();
 async function openDoc(p) {
   if (docs.has(p.id)) return docs.get(p.id);
-  const d = (await lib4()).getDocument({ data: new Uint8Array(await p.file.arrayBuffer()), isEvalSupported: false }).promise;
+  const d = (await lib3()).getDocument({ data: new Uint8Array(await p.file.arrayBuffer()), isEvalSupported: false }).promise;
   docs.set(p.id, d);
   return d;
 }
@@ -9589,6 +7283,18 @@ async function renderPage(p, n, maxPx) {
   }
   return cv;
 }
+var PAGE_KINDS = [
+  [/objektinformation|allgemeine gebäudedaten/i, "Objektinformation"],
+  [/planersteller|tragende bauteile/i, "Objektinformation 2"],
+  [/übersichtsplan/i, "Übersichtsplan"],
+  [/geschossplan/i, "Geschossplan"],
+  [/wasserplan/i, "Wasserplan"],
+  [/umgebungsplan/i, "Umgebungsplan"],
+  [/sonderplan|detailplan/i, "Sonderplan"]
+];
+var FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
+var UML = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
+var cleanText = (s) => String(s || "").normalize("NFC").replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v]).replace(/\u00DF\s+(?=e\b|en\b)/g, "ß").replace(/[\u00A0\s]+/g, " ").replace(/^[\s:;,.\-–]+/, "").replace(/\s*,\s*:\s*/g, ", ").trim();
 function mergeItems(raw) {
   const its = raw.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], w: i2.width || 0, h: Math.abs(i2.transform[3]) || i2.height || 10, s: i2.str })).sort((a, b) => b.y - a.y || a.x - b.x);
   const out = [];
@@ -9640,7 +7346,6 @@ async function extractMeta(p) {
 }
 async function addFiles(files) {
   let n = 0;
-  const added = [];
   for (const f of files) {
     const kind = f.type === "application/pdf" || /\.pdf$/i.test(f.name) ? "pdf" : f.type.startsWith("image/") ? "img" : null;
     if (!kind) {
@@ -9674,61 +7379,66 @@ async function addFiles(files) {
       p.file = new Blob([await f.arrayBuffer()], { type: kind === "pdf" ? "application/pdf" : f.type });
       docs.delete(p.id);
       if (cloudOn()) {
-        p.pending = rights().edit ? "all" : "hold";
+        p.pending = "all";
         p.unit = unitId();
       }
       await savePlan(p);
       n++;
-      added.push(p.id);
     } catch (err) {
       toast(`${f.name} konnte nicht gelesen werden`, 4e3);
     }
   }
   if (!n) return;
-  if (cloudOn() && !rights().edit) {
-    toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – bitte die Objektdaten prüfen und mit „Speichern und hochladen“ bestätigen`, 5e3);
-    editPlan(added[0]);
-    return;
-  }
-  toast(`${n} Plan${n === 1 ? "" : "e"} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? ". Wird für alle Geräte der Einheit hochgeladen." : ""}`, 4e3);
+  toast(`${n} ${n === 1 ? "Plan" : "Pläne"} hinzugefügt – Objektdaten bitte kurz prüfen${cloudOn() ? ". Wird für alle Geräte der Einheit hochgeladen." : ""}`, 4e3);
   if (cloudOn()) syncPlans();
 }
 async function geocode(q) {
   const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=${encodeURIComponent(q)}`)).json();
   return r.length ? [+(+r[0].lat).toFixed(6), +(+r[0].lon).toFixed(6)] : null;
 }
+var libSheet = null;
+var STALE_MS = 7 * 864e5;
+var planStale = () => {
+  const i2 = planSyncInfo();
+  return i2.on && plans().some((p) => p.cloud) && (!i2.at || Date.now() - i2.at > STALE_MS);
+};
 function syncLine() {
   const i2 = planSyncInfo();
   if (!i2.on) return "";
-  const local = plans().filter((p) => !p.cloud && !p.pending).length, wait = plans().filter((p) => p.pending).length + (prefs.planDel || []).filter((d) => d.unit === unitId()).length;
-  const st2 = i2.busy ? "Wird abgeglichen…" : i2.at ? `Zuletzt abgeglichen: ${fmtDateTime(i2.at)}` : "Noch nicht abgeglichen";
+  const local = plans().filter((p) => !p.cloud && (!p.pending || p.pending === "hold")).length, wait = plans().filter((p) => p.pending && p.pending !== "hold").length + (prefs.planDel || []).filter((d) => d.unit === unitId()).length;
+  const st = i2.busy ? "Wird abgeglichen…" : i2.at ? `Zuletzt abgeglichen: ${fmtDateTime(i2.at)}` : "Noch nicht abgeglichen";
   const mode = i2.all ? "Alle Pläne der Einheit liegen offline auf diesem Gerät." : "Dieses Gerät bekommt nur den Plan des laufenden Einsatzes (wird nach Einsatzende gelöscht).";
-  return `<div class="plan-sync ${planStale() || i2.err ? "warn" : ""}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st2)}${wait ? ` · ${wait} Änderung${wait === 1 ? "" : "en"} warte${wait === 1 ? "t" : "n"} auf Upload` : ""}${planStale() ? " · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>" : ""}${i2.err ? ` · <b>${esc(i2.err)}</b>` : ""}</small></div>
+  return `<div class="plan-sync ${planStale() || i2.err ? "warn" : ""}"><div><b>Zentral für die Einheit</b> · ${mode}<br><small>${esc(st)}${wait ? ` · ${wait} Änderung${wait === 1 ? "" : "en"} warte${wait === 1 ? "t" : "n"} auf Upload` : ""}${planStale() ? " · <b>Länger nicht abgeglichen – Pläne evtl. veraltet</b>" : ""}${i2.err ? ` · <b>${esc(i2.err)}</b>` : ""}</small></div>
     <button class="btn small" data-a="sync" ${i2.busy ? "disabled" : ""}>Jetzt abgleichen</button></div>
-    ${(i2.edit || i2.add) && local ? `<div class="plan-sync"><div>${local} Plan${local === 1 ? " liegt" : "e liegen"} bisher nur auf diesem Gerät.</div><button class="btn small primary" data-a="up">Für die Einheit hochladen</button></div>` : ""}`;
+    ${!local ? "" : `<div class="plan-sync"><div>${local === 1 ? "1 Plan liegt" : local + " Pläne liegen"} bisher nur auf diesem Gerät.${!canEdit() && i2.edit ? " Hochladen geht in der Verwaltung." : ""}</div>${canEdit() ? '<button class="btn small primary" data-a="up">Für die Einheit hochladen</button>' : ""}</div>`}`;
 }
 function planLibDlg() {
   const body = document.createElement("div");
   libSheet = sheet({ title: "Feuerwehrpläne", body, wide: true });
+  planLib(body, (id) => {
+    libSheet.close();
+    openViewer(id);
+  });
+}
+function planLib(body, open2, filter = () => "") {
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const at2 = einsatzPos(), list = plans().slice(), ed = canEdit(), add = canAdd(), cl = cloudOn();
+    const q = filter(), at2 = einsatzPos(), list = plans().filter((p) => !q || `${p.name} ${p.adresse || ""}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
     if (at2) list.sort((a, b) => (a.ll ? distM(at2, a.ll) : 1e9) - (b.ll ? distM(at2, b.ll) : 1e9));
-    const empty = cl && !add ? `<p class="hint">${rights().all ? "Sobald ein Gerät der Einheit Pläne hochlädt, erscheinen sie hier automatisch." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
-    body.innerHTML = `${syncLine()}${add ? `<div class="row plan-actions">
+    const empty = !ed ? `<p class="hint">${!cl || rights().all ? "Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
+    body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
         <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        ${ed ? `<button class="btn" data-a="export" ${list.length ? "" : "disabled"}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button>` : ""}</div>
-        ${ed ? "" : '<div class="hint">Neue Pläne kann dieses Gerät anlegen. Ändern und löschen können danach nur Führungskräfte und Admins.</div>'}` : ""}
+        <button class="btn" data-a="export" ${plans().length ? "" : "disabled"}>Alle als Datei weitergeben</button>
+        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
-      const tag = !cl ? "" : p.pending === "hold" ? " · <em>Daten prüfen, dann hochladen</em>" : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ""}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
+      const tag = !cl ? "" : p.pending === "hold" ? " · <em>nur auf diesem Gerät</em>" : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ""}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
           <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
             <small>${p.pages} Seite${p.pages === 1 ? "" : "n"} · ${(p.size / 1048576).toFixed(1).replace(".", ",")} MB${tag}${p.ll ? "" : " · <em>keine Position</em>"}${d != null ? ` · ${d < 1e3 ? Math.round(d) + " m" : (d / 1e3).toFixed(1).replace(".", ",") + " km"} vom Einsatzort` : ""}</small></div>
-          ${ed || !p.cloud ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ""}</div>`;
-    }).join("") || `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`}</div>`;
+          ${ed ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ""}</div>`;
+    }).join("") || (q ? '<div class="empty-state"><p>Kein Plan gefunden.</p></div>' : `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`)}</div>`;
   };
   body.addEventListener("click", async (e) => {
     var _a3, _b2, _c;
@@ -9757,26 +7467,22 @@ function planLibDlg() {
     const ed = (_b2 = e.target.closest("[data-edit]")) == null ? void 0 : _b2.dataset.edit;
     if (ed) return editPlan(ed, draw);
     const id = (_c = e.target.closest("[data-id]")) == null ? void 0 : _c.dataset.id;
-    if (id) {
-      libSheet.close();
-      openViewer(id);
-    }
+    if (id) open2(id);
   });
   draw();
   window.addEventListener("lk:plans", draw);
+  return draw;
 }
 function editPlan(id, after) {
   var _a3, _b2, _c;
   const p = plans().find((x) => x.id === id);
   if (!p) return;
-  if (p.cloud && !canEdit()) return toast("Pläne der Einheit ändern und löschen nur Führungskräfte und Admins", 4e3);
-  const hold = p.pending === "hold";
+  if (!canEdit()) return;
   const i2 = p.info || {};
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
-  body.innerHTML = `${hold ? '<div class="hint">Bitte die Objektdaten prüfen. Nach dem Hochladen können sie nur noch Führungskräfte und Admins ändern.</div>' : ""}
-    <label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? "selected" : ""}>Gasschieberplan (ganzer Ort)</option></select></label>
+  body.innerHTML = `<label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? "selected" : ""}>Gasschieberplan (ganzer Ort)</option></select></label>
     <label data-gas ${isGas(p) ? "" : "hidden"}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc((_a3 = p.trig) != null ? _a3 : "Gas")}" placeholder="z. B. Gas, #T1234#"></label>
     <label>${isGas(p) ? "Bezeichnung" : "Objekt"}<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || "")}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
@@ -9819,13 +7525,13 @@ function editPlan(id, after) {
     }
   });
   sheet({ title: "Objektdaten", body, buttons: [
-    { label: hold ? "Verwerfen" : "Löschen", cls: "danger", onClick: async () => {
+    { label: "Löschen", cls: "danger", onClick: async () => {
       if (await confirmDlg(p.cloud ? `Plan „${p.name}“ für alle Geräte der Einheit löschen?` : `Plan „${p.name}“ von diesem Gerät löschen?`, "Löschen", true)) {
         await deletePlanShared(p);
         after == null ? void 0 : after();
       }
     } },
-    { label: hold ? "Speichern und hochladen" : "Speichern", cls: "primary", onClick: async () => {
+    { label: "Speichern", cls: "primary", onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, {
         typ: d.get("typ") === "gas" ? "gas" : "fwp",
@@ -9875,7 +7581,7 @@ async function importBundle(f) {
     }
     await loadPlans();
     if (n && cloudOn()) syncPlans();
-    toast(n ? `${n} Plan${n === 1 ? "" : "e"} übernommen` : "Alle Pläne waren schon vorhanden", 3500);
+    toast(n ? `${n} ${n === 1 ? "Plan" : "Pläne"} übernommen` : "Alle Pläne waren schon vorhanden", 3500);
   } catch (err) {
     toast("Pläne-Datei konnte nicht gelesen werden: " + err.message, 4500);
   }
@@ -9894,7 +7600,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ""}</header>
-    ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen (Führungskraft/Admin)."}</span></div>` : ""}
+    ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen. Das geht in der Verwaltung."}</span></div>` : ""}
     ${((_b2 = p.titles) == null ? void 0 : _b2.length) > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join("")}</div>` : ""}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join("")}</div>` : ""}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
@@ -10085,11 +7791,24 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   window.addEventListener("resize", fit2, { once: true });
   show2();
 }
+var isGas = (p) => (p == null ? void 0 : p.typ) === "gas";
+var GAS_PX = 4600;
+var focusPos = (e = S.e) => (e == null ? void 0 : e.ziel) || einsatzPos(e);
+var alarmText = (e) => {
+  var _a3, _b2;
+  return [e == null ? void 0 : e.title, e == null ? void 0 : e.stichwort, (_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.stichwort, (_b2 = e == null ? void 0 : e.alarm) == null ? void 0 : _b2.schlagwort].filter(Boolean).join(" ").toLowerCase();
+};
+var gasTriggers = (p) => {
+  var _a3;
+  return String((_a3 = p == null ? void 0 : p.trig) != null ? _a3 : "Gas").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+};
 function gasPlanFor(e = S.e) {
   const t = e ? alarmText(e) : "";
   if (!t) return null;
   return plans().find((p) => isGas(p) && gasTriggers(p).some((k) => t.includes(k))) || null;
 }
+var M_LAT = 110540;
+var mLng = (lat) => Math.cos(lat * Math.PI / 180) * 111320;
 function solveGeo(geo) {
   const pts = (geo == null ? void 0 : geo.pts) || [];
   if (pts.length < 3) return null;
@@ -10121,11 +7840,13 @@ function solveGeo(geo) {
     m: { a, b, c, d, e, f, dd }
   };
 }
+var geoCache = /* @__PURE__ */ new Map();
 function geoOf(p) {
   const key2 = p.id + JSON.stringify(p.geo);
   if (!geoCache.has(key2)) geoCache.set(key2, solveGeo(p.geo));
   return geoCache.get(key2);
 }
+var ovCache = /* @__PURE__ */ new Map();
 async function gasOverlay(p) {
   const key2 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
   if (ovCache.has(key2)) return ovCache.get(key2);
@@ -10146,8 +7867,7 @@ async function gasOverlay(p) {
   ovCache.set(key2, res);
   return res;
 }
-async function pickMap(n, prev2) {
-  const { BASES: BASES2 } = await Promise.resolve().then(() => (init_mapmode(), mapmode_exports));
+function pickMap(n, prev2) {
   return new Promise((res) => {
     var _a3;
     const body = document.createElement("div");
@@ -10173,7 +7893,7 @@ async function pickMap(n, prev2) {
     const el2 = body.querySelector(".pick-map");
     const start = prev2[prev2.length - 1] || focusPos() || ((_a3 = prefs.homeWx) == null ? void 0 : _a3.ll) || [48.3437, 12.1288];
     const m = L.map(el2, { zoomControl: true, attributionControl: false }).setView(start, prev2.length ? 17 : 16);
-    for (const d of BASES2.hybrid.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21 }).addTo(m);
+    for (const d of BASES.hybrid.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21 }).addTo(m);
     prev2.forEach((q, i2) => L.circleMarker(q, { radius: 7, color: "#1565c0", fillOpacity: 0.8 }).bindTooltip(String(i2 + 1), { permanent: true }).addTo(m));
     m.on("click", (ev) => {
       ll = [+ev.latlng.lat.toFixed(7), +ev.latlng.lng.toFixed(7)];
@@ -10183,6 +7903,7 @@ async function pickMap(n, prev2) {
     setTimeout(() => m.invalidateSize(), 250);
   });
 }
+var lastAuto = "";
 function autoGas() {
   var _a3;
   const e = S.e;
@@ -10196,6 +7917,12 @@ function autoGas() {
   savePrefs();
   if (!$("#planViewer")) openViewer(p.id, ((_a3 = p.geo) == null ? void 0 : _a3.page) || 1, { focus: focusPos(e) });
 }
+setInterval(autoGas, 3e3);
+var gasOn = false;
+var gasLayerState = () => {
+  var _a3;
+  return { on: gasOn, op: (_a3 = prefs.gasOp) != null ? _a3 : 0.7 };
+};
 function setGasLayer(on, op) {
   var _a3, _b2;
   gasOn = on;
@@ -10208,20 +7935,26 @@ function setGasLayer(on, op) {
 function gasCardHTML(e = S.e) {
   const p = gasPlanFor(e);
   if (!p) return "";
-  const st2 = gasLayerState();
+  const st = gasLayerState();
   return `<div class="obj-card gas-card"><div class="oc-head"><span class="fwp gas">GAS</span><b>${esc(p.name)}</b></div>
-    <div class="oc-foot"><button class="btn small" data-a="gasopen">Plan öffnen</button>${p.geo ? `<button class="btn small ${st2.on ? "primary" : ""}" data-a="gaslayer">${st2.on ? "Ebene aus" : "Auf Karte"}</button>
-      ${st2.on ? `<input type="range" min="0.2" max="1" step="0.1" value="${st2.op}" data-a="gasop" aria-label="Deckkraft">` : ""}` : "<small>noch nicht eingemessen</small>"}</div></div>`;
+    <div class="oc-foot"><button class="btn small" data-a="gasopen">Plan öffnen</button>${p.geo ? `<button class="btn small ${st.on ? "primary" : ""}" data-a="gaslayer">${st.on ? "Ebene aus" : "Auf Karte"}</button>
+      ${st.on ? `<input type="range" min="0.2" max="1" step="0.1" value="${st.op}" data-a="gasop" aria-label="Deckkraft">` : ""}` : "<small>noch nicht eingemessen</small>"}</div></div>`;
 }
 function objPlan(e = S.e) {
   return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || addrPlan(e) || nearPlans(e)[0] || null;
 }
+var normStr = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+var streetKey = (a) => {
+  const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
+  return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
+};
 function addrPlan(e = S.e) {
   var _a3;
   const keys = [(_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.strasse, e == null ? void 0 : e.ort].map(streetKey).filter(Boolean);
   if (!keys.length) return null;
   return plans().find((p) => !isGas(p) && keys.includes(streetKey(p.adresse))) || null;
 }
+var hiddenCards = /* @__PURE__ */ new Set();
 function objCardHTML(e = S.e) {
   return objCardInner(e) + gasCardHTML(e);
 }
@@ -10304,176 +8037,77 @@ function bindObjCard(box) {
     box.addEventListener("pointercancel", up, { once: true });
   });
 }
-var DB, ST, NEAR_M, dbp, cache2, changed, plans, BUCKET, LOCAL_ONLY, unitId, cloudOn, rights, canEdit, canAdd, planSyncInfo, path, metaOf, syncing, syncErr, again, planErr, errText, who, shareKey, shareT, pdfjs, docs, PAGE_KINDS, FLOOR_RX, UML, cleanText, libSheet, STALE_MS, planStale, isGas, GAS_PX, focusPos, alarmText, gasTriggers, M_LAT, mLng, geoCache, ovCache, lastAuto, gasOn, gasLayerState, normStr, streetKey, hiddenCards;
-var init_plaene = __esm({
-  "js/plaene.js"() {
-    init_state();
-    init_util();
-    init_gestures();
-    init_sync();
-    init_e2e();
-    DB = "lagekarte-plaene";
-    ST = "plans";
-    NEAR_M = 300;
-    dbp = null;
-    cache2 = null;
-    changed = () => window.dispatchEvent(new CustomEvent("lk:plans"));
-    plans = () => cache2 || [];
-    loadPlans();
-    BUCKET = "lk-plans";
-    LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
-    unitId = () => {
-      var _a3;
-      return ((_a3 = prefs.unit) == null ? void 0 : _a3.id) || null;
-    };
-    cloudOn = () => {
-      var _a3;
-      return !!(unitId() && configured() && ((_a3 = prefs.unit) == null ? void 0 : _a3.ek));
-    };
-    rights = () => {
-      var _a3;
-      return ((_a3 = prefs.planRights) == null ? void 0 : _a3.unit) === unitId() && prefs.planRights || { edit: false, all: false };
-    };
-    canEdit = () => !cloudOn() || !!rights().edit;
-    canAdd = () => !cloudOn() || !!rights().edit || !!rights().add;
-    planSyncInfo = () => {
-      var _a3;
-      return { on: cloudOn(), ...rights(), at: ((_a3 = prefs.planSyncAt) == null ? void 0 : _a3.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
-    };
-    path = (id) => `${unitId()}/${id}`;
-    metaOf = (p) => {
-      const m = {};
-      for (const k in p) if (!LOCAL_ONLY.includes(k)) m[k] = p[k];
-      return m;
-    };
-    syncing = null;
-    syncErr = "";
-    again = false;
-    planErr = {};
-    errText = (err) => !err ? "Unbekannter Fehler (keine Meldung vom Gerät)" : typeof err === "string" ? err : String(err.message || "").trim() ? (err.name && err.name !== "Error" && !String(err.message).includes(err.name) ? err.name + ": " : "") + err.message : err.name ? err.name : "Unbekannter Fehler";
-    who = () => {
-      var _a3;
-      return ((_a3 = prefs.unit) == null ? void 0 : _a3.accName) || prefs.devName || "";
-    };
-    window.addEventListener("lk:unitok", () => syncPlans());
-    window.addEventListener("online", () => syncPlans());
-    window.addEventListener("lk:unitlost", async () => {
-      const list = plans().filter((p) => p.cloud || p.pending);
-      for (const p of list) await dropLocal(p.id);
-      if (list.length) await loadPlans();
-    });
-    window.addEventListener("lk:unit", async () => {
-      var _a3;
-      if (((_a3 = prefs.unitActive) == null ? void 0 : _a3.a) || rights().all) return;
-      const list = plans().filter((p) => p.cloud);
-      for (const p of list) await dropLocal(p.id);
-      if (list.length) await loadPlans();
-      syncPlans();
-    });
-    shareKey = "";
-    shareT = null;
-    onChange(shareSoon);
-    window.addEventListener("lk:plans", shareSoon);
-    window.addEventListener("lk:unit", shareSoon);
-    pdfjs = null;
-    docs = /* @__PURE__ */ new Map();
-    PAGE_KINDS = [
-      [/objektinformation|allgemeine gebäudedaten/i, "Objektinformation"],
-      [/planersteller|tragende bauteile/i, "Objektinformation 2"],
-      [/übersichtsplan/i, "Übersichtsplan"],
-      [/geschossplan/i, "Geschossplan"],
-      [/wasserplan/i, "Wasserplan"],
-      [/umgebungsplan/i, "Umgebungsplan"],
-      [/sonderplan|detailplan/i, "Sonderplan"]
-    ];
-    FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
-    UML = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
-    cleanText = (s) => String(s || "").normalize("NFC").replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v]).replace(/\u00DF\s+(?=e\b|en\b)/g, "ß").replace(/[\u00A0\s]+/g, " ").replace(/^[\s:;,.\-–]+/, "").replace(/\s*,\s*:\s*/g, ", ").trim();
-    libSheet = null;
-    STALE_MS = 7 * 864e5;
-    planStale = () => {
-      const i2 = planSyncInfo();
-      return i2.on && plans().some((p) => p.cloud) && (!i2.at || Date.now() - i2.at > STALE_MS);
-    };
-    isGas = (p) => (p == null ? void 0 : p.typ) === "gas";
-    GAS_PX = 4600;
-    focusPos = (e = S.e) => (e == null ? void 0 : e.ziel) || einsatzPos(e);
-    alarmText = (e) => {
-      var _a3, _b2;
-      return [e == null ? void 0 : e.title, e == null ? void 0 : e.stichwort, (_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.stichwort, (_b2 = e == null ? void 0 : e.alarm) == null ? void 0 : _b2.schlagwort].filter(Boolean).join(" ").toLowerCase();
-    };
-    gasTriggers = (p) => {
-      var _a3;
-      return String((_a3 = p == null ? void 0 : p.trig) != null ? _a3 : "Gas").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-    };
-    M_LAT = 110540;
-    mLng = (lat) => Math.cos(lat * Math.PI / 180) * 111320;
-    geoCache = /* @__PURE__ */ new Map();
-    ovCache = /* @__PURE__ */ new Map();
-    lastAuto = "";
-    setInterval(autoGas, 3e3);
-    gasOn = false;
-    gasLayerState = () => {
-      var _a3;
-      return { on: gasOn, op: (_a3 = prefs.gasOp) != null ? _a3 : 0.7 };
-    };
-    normStr = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
-    streetKey = (a) => {
-      const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
-      return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
-    };
-    hiddenCards = /* @__PURE__ */ new Set();
-  }
-});
+
+// js/fahrzeuge.js
+init_state();
+init_util();
+var room2 = () => prefs.unit.id + ":fs";
+var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
+async function loadFleet() {
+  const sb4 = await api();
+  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
+  if (error) throw error;
+  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
+  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
+}
+var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
+var symForType = (typ) => {
+  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
+  return m ? "fw-" + m[1] : null;
+};
 
 // js/icons.js
-var i, ICON;
-var init_icons = __esm({
-  "js/icons.js"() {
-    i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
-    ICON = {
-      hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
-      symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
-      arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
-      line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
-      barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
-      area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
-      free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
-      room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
-      compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
-      text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
-      undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
-      redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
-      share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
-      more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-      layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
-      park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
-      nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
-      locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
-      search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
-      list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
-      back: i('<path d="m15 18-6-6 6-6"/>'),
-      sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
-      wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
-      door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
-      window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
-      stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
-      eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
-      magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
-      fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-      ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
-      ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
-      rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
-      play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
-      pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
-      plus: i('<path d="M12 5v14M5 12h14"/>'),
-      trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
-      copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
-    };
-  }
-});
+var i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+var ICON = {
+  hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
+  symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
+  arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
+  line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
+  barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
+  area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
+  free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
+  compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
+  text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
+  undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
+  redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
+  share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
+  more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+  layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+  park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
+  nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
+  locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
+  search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+  list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  back: i('<path d="m15 18-6-6 6-6"/>'),
+  sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
+  wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
+  door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
+  window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
+  stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
+  eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
+  magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
+  fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
+  ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
+  rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
+  play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
+  pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
+  plus: i('<path d="M12 5v14M5 12h14"/>'),
+  trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+  copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
+};
 
 // js/hydranten.js
+var KEY = "lk:hyd2";
+var CELL = 0.02;
+var MAX_AGE = 30 * 864e5;
+var APIS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+var SEL = (f) => `(node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]${f};node["highway"="emergency_access_point"]${f};);`;
+try {
+  localStorage.removeItem("lk:hyd");
+} catch (e) {
+}
 async function query(q, ms) {
   for (const url of APIS) {
     const ac2 = new AbortController(), to = setTimeout(() => ac2.abort(), ms);
@@ -10487,6 +8121,7 @@ async function query(q, ms) {
   }
   return null;
 }
+var db3 = null;
 function load2() {
   if (db3) return db3;
   try {
@@ -10504,11 +8139,13 @@ function save() {
   } catch (e) {
   }
 }
+var ck = (i2, j) => `${i2},${j}`;
 function cellsOf(s, w, n, e) {
   const out = [];
   for (let i2 = Math.floor(s / CELL); i2 <= Math.floor(n / CELL); i2++) for (let j = Math.floor(w / CELL); j <= Math.floor(e / CELL); j++) out.push([i2, j]);
   return out;
 }
+var KIND = (t) => t.highway === "emergency_access_point" ? "rtp" : t.emergency === "fire_hydrant" ? { underground: "uh", pillar: "ueh", wall: "wh", pipe: "rohr" }[t["fire_hydrant:type"]] || "h" : t.emergency === "suction_point" ? "saug" : t.emergency === "water_tank" ? "tank" : t.emergency === "fire_water_pond" ? "teich" : "h";
 function pack(el2) {
   const t = el2.tags || {};
   return [
@@ -10529,6 +8166,7 @@ function pack(el2) {
     ].filter(Boolean).join(" · ")
   ];
 }
+var busy3 = false;
 async function ensure(b) {
   if (busy3 || navigator.onLine === false) return false;
   const d = load2(), now = Date.now();
@@ -10555,6 +8193,9 @@ async function ensure(b) {
     busy3 = false;
   }
 }
+var NEAR_R = 350;
+var NEAR_GRID = 2e-3;
+var nearBusy = /* @__PURE__ */ new Set();
 async function near(ll) {
   if (!ll || navigator.onLine === false) return false;
   const d = load2();
@@ -10590,28 +8231,7 @@ function within(b) {
   for (const v of Object.values(d.near || {})) v.h.forEach(add);
   return out;
 }
-var KEY, CELL, MAX_AGE, APIS, SEL, db3, ck, KIND, busy3, NEAR_R, NEAR_GRID, nearBusy, KIND_NAME;
-var init_hydranten = __esm({
-  "js/hydranten.js"() {
-    KEY = "lk:hyd2";
-    CELL = 0.02;
-    MAX_AGE = 30 * 864e5;
-    APIS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
-    SEL = (f) => `(node["emergency"~"^(fire_hydrant|suction_point|water_tank|fire_water_pond)$"]${f};node["highway"="emergency_access_point"]${f};);`;
-    try {
-      localStorage.removeItem("lk:hyd");
-    } catch (e) {
-    }
-    db3 = null;
-    ck = (i2, j) => `${i2},${j}`;
-    KIND = (t) => t.highway === "emergency_access_point" ? "rtp" : t.emergency === "fire_hydrant" ? { underground: "uh", pillar: "ueh", wall: "wh", pipe: "rohr" }[t["fire_hydrant:type"]] || "h" : t.emergency === "suction_point" ? "saug" : t.emergency === "water_tank" ? "tank" : t.emergency === "fire_water_pond" ? "teich" : "h";
-    busy3 = false;
-    NEAR_R = 350;
-    NEAR_GRID = 2e-3;
-    nearBusy = /* @__PURE__ */ new Set();
-    KIND_NAME = { uh: "Unterflurhydrant", ueh: "Überflurhydrant", wh: "Wandhydrant", rohr: "Steigrohr/Saugrohr", h: "Hydrant", saug: "Saugstelle", tank: "Löschwasserbehälter", teich: "Löschteich", rtp: "Rettungstreffpunkt" };
-  }
-});
+var KIND_NAME = { uh: "Unterflurhydrant", ueh: "Überflurhydrant", wh: "Wandhydrant", rohr: "Steigrohr/Saugrohr", h: "Hydrant", saug: "Saugstelle", tank: "Löschwasserbehälter", teich: "Löschteich", rtp: "Rettungstreffpunkt" };
 
 // js/detect.js
 function detectRoof(rgba, inside, w, h) {
@@ -10845,6 +8465,8 @@ function sameHue(a, b) {
   if (d > Math.PI) d = 2 * Math.PI - d;
   return d < 0.6;
 }
+var isPVc = (c) => c[0] < 95 && c[2] < -14;
+var isPV = (F3, i2) => F3[i2 * 3] < 95 && F3[i2 * 3 + 2] < -14;
 function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
   const N = w * h, inner = erode(M, w, h, 4), outer = dilate(M, w, h, 4);
   const mi = [0, 0, 0, 0], mo = [0, 0, 0, 0];
@@ -10966,6 +8588,8 @@ function morph(B, w, h, r, isDilate) {
   }
   return O;
 }
+var dilate = (B, w, h, r) => morph(B, w, h, r, true);
+var erode = (B, w, h, r) => morph(B, w, h, r, false);
 function trace(M, w, h) {
   let s = -1;
   for (let i2 = 0; i2 < M.length; i2++) if (M[i2]) {
@@ -10994,17 +8618,13 @@ function trace(M, w, h) {
   }
   return pts;
 }
-var isPVc, isPV, dilate, erode;
-var init_detect = __esm({
-  "js/detect.js"() {
-    isPVc = (c) => c[0] < 95 && c[2] < -14;
-    isPV = (F3, i2) => F3[i2 * 3] < 95 && F3[i2 * 3 + 2] < -14;
-    dilate = (B, w, h, r) => morph(B, w, h, r, true);
-    erode = (B, w, h, r) => morph(B, w, h, r, false);
-  }
-});
+
+// js/floormode.js
+init_state();
 
 // js/planrooms.js
+init_util();
+var cache3 = /* @__PURE__ */ new Map();
 async function raster(bg) {
   if (cache3.has(bg.src)) return cache3.get(bg.src);
   const img = await loadImage(bg.src);
@@ -11050,6 +8670,7 @@ function dilate2(src, W, H2, r) {
   }
   return out;
 }
+var D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 function trace2(M, W, H2, s) {
   const inM = (x2, y2) => x2 >= 0 && y2 >= 0 && x2 < W && y2 < H2 && M[y2 * W + x2];
   const sx = s % W, sy = s / W | 0, pts = [[sx, sy]];
@@ -11123,14 +8744,6 @@ async function detectRoom(bg, wx, wy) {
   const poly = outline.map(([x, y]) => [+(bg.x + x / pxm).toFixed(3), +(bg.y + y * bg.h / H2).toFixed(3)]);
   return { poly };
 }
-var cache3, D8;
-var init_planrooms = __esm({
-  "js/planrooms.js"() {
-    init_util();
-    cache3 = /* @__PURE__ */ new Map();
-    D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-  }
-});
 
 // js/rooms.js
 function floorLevel(e, fl) {
@@ -11152,6 +8765,7 @@ function nextRoomNr(e, fl) {
   }
   return `${lv}.${String(max + 1).padStart(2, "0")}`;
 }
+var roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
 function listRooms(e, areaFn) {
   var _a3, _b2;
   const out = [];
@@ -11183,6 +8797,9 @@ function resolveRoomVars(text, e, areaFn) {
     return { name: r.name, nr: r.nr, geschoss: r.floor, flaeche: r.area != null ? r.area.toFixed(1).replace(".", ",") + " m²" : "", label: r.label, status: ["nicht durchsucht", "1× durchsucht", "2× durchsucht"][r.search] }[field];
   });
 }
+var RES = 0.1;
+var EXTRA = 0.15;
+var cache4 = /* @__PURE__ */ new WeakMap();
 function grid(fl, wallW = 0.24) {
   const sig = JSON.stringify(fl.walls.map((w) => [w.a, w.b]));
   const c = cache4.get(fl);
@@ -11232,6 +8849,10 @@ function grid(fl, wallW = 0.24) {
   cache4.set(fl, res);
   return res;
 }
+var cell = (g, x, y) => {
+  const cx = Math.round((x - g.x0) / RES), cy = Math.round((y - g.y0) / RES);
+  return cx >= 0 && cy >= 0 && cx < g.W && cy < g.H ? cy * g.W + cx : -1;
+};
 function outerWallIds(fl) {
   const g = grid(fl);
   if (!g) return /* @__PURE__ */ new Set();
@@ -11256,6 +8877,14 @@ function outerWallIds(fl) {
   }
   return ids;
 }
+var inPoly = (x, y, P) => {
+  let c = false;
+  for (let i2 = 0, j = P.length - 1; i2 < P.length; j = i2++) {
+    const [xi, yi] = P[i2], [xj, yj] = P[j];
+    if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
 function polyRegion(it) {
   const P = it.poly;
   let a = 0;
@@ -11334,6 +8963,10 @@ function roomRegion(fl, it) {
   g.areas.set(k, res);
   return res;
 }
+var roomArea = (fl, it) => {
+  var _a3, _b2;
+  return (_b2 = (_a3 = roomRegion(fl, it)) == null ? void 0 : _a3.area) != null ? _b2 : null;
+};
 function roomAt(fl, x, y) {
   var _a3;
   for (const it of fl.items) if (it.type === "room" && ((_a3 = it.poly) == null ? void 0 : _a3.length) > 2 && inPoly(x, y, it.poly)) return it;
@@ -11347,38 +8980,53 @@ function roomAt(fl, x, y) {
   }
   return null;
 }
-var roomLabel, RES, EXTRA, cache4, cell, inPoly, roomArea, SEARCH;
-var init_rooms = __esm({
-  "js/rooms.js"() {
-    roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
-    RES = 0.1;
-    EXTRA = 0.15;
-    cache4 = /* @__PURE__ */ new WeakMap();
-    cell = (g, x, y) => {
-      const cx = Math.round((x - g.x0) / RES), cy = Math.round((y - g.y0) / RES);
-      return cx >= 0 && cy >= 0 && cx < g.W && cy < g.H ? cy * g.W + cx : -1;
-    };
-    inPoly = (x, y, P) => {
-      let c = false;
-      for (let i2 = 0, j = P.length - 1; i2 < P.length; j = i2++) {
-        const [xi, yi] = P[i2], [xj, yj] = P[j];
-        if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-      }
-      return c;
-    };
-    roomArea = (fl, it) => {
-      var _a3, _b2;
-      return (_b2 = (_a3 = roomRegion(fl, it)) == null ? void 0 : _a3.area) != null ? _b2 : null;
-    };
-    SEARCH = [
-      { n: 0, name: "nicht durchsucht", short: "offen", fill: "#c8102e", op: 0.1, mark: "" },
-      { n: 1, name: "1× durchsucht", short: "1×", fill: "#f59e0b", op: 0.22, mark: "/" },
-      { n: 2, name: "2× durchsucht", short: "2×", fill: "#16a34a", op: 0.22, mark: "X" }
-    ];
-  }
-});
+var SEARCH = [
+  { n: 0, name: "nicht durchsucht", short: "offen", fill: "#c8102e", op: 0.1, mark: "" },
+  { n: 1, name: "1× durchsucht", short: "1×", fill: "#f59e0b", op: 0.22, mark: "/" },
+  { n: 2, name: "2× durchsucht", short: "2×", fill: "#16a34a", op: 0.22, mark: "X" }
+];
 
 // js/floormode.js
+init_util();
+var WALL = 0.24;
+var GRID = 0.25;
+var TOOLS3 = [
+  { id: "hand", icon: "hand", label: "Bewegen" },
+  { id: "sketch", icon: "sketch", label: "Skizze" },
+  { id: "wall", icon: "wall", label: "Wand" },
+  { id: "door", icon: "door", label: "Tür" },
+  { id: "window", icon: "window", label: "Fenster" },
+  { id: "stairs", icon: "stairs", label: "Treppe" },
+  { id: "room", icon: "room", label: "Raum" },
+  { id: "search", icon: "search", label: "Durchsucht" },
+  { id: "text", icon: "text", label: "Text" },
+  { id: "symbol", icon: "symbol", label: "Zeichen" },
+  { id: "eraser", icon: "eraser", label: "Radierer" }
+];
+var OPEN_NAME = { door: "Tür", window: "Fenster", gate: "Tor", opening: "Öffnung" };
+var inited = false;
+var tool = "wall";
+var placingSym = null;
+var floorId = null;
+var V2 = { s: 40, ox: 0, oy: 0 };
+var drag2 = null;
+var preview = null;
+var FL = () => {
+  var _a3;
+  return ((_a3 = S.view) == null ? void 0 : _a3.floors) || S.e.floors;
+};
+var NORTH = () => {
+  var _a3;
+  return (S.view ? S.view.north : (_a3 = S.e) == null ? void 0 : _a3.north) || 0;
+};
+var F2 = () => FL().find((f) => f.id === floorId) || FL()[0];
+var BG = (fl) => {
+  var _a3, _b2;
+  return ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.floorBg) == null ? void 0 : _b2[fl.id]) || null;
+};
+var PT_M = 0.0254 / 72;
+var toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
+var snapG = (v) => Math.round(v / GRID) * GRID;
 function openFloor() {
   if (!inited) init2();
   if (!S.e.floors.length) S.e.floors.push(blankFloor("EG"));
@@ -11389,6 +9037,7 @@ function openFloor() {
     render();
   });
 }
+var presenting = () => document.body.dataset.mode === "present";
 function init2() {
   inited = true;
   const tb = $("#floorTools");
@@ -11553,6 +9202,7 @@ function render() {
   $("#floorTools [data-act=convert]").classList.toggle("pulse", fl.sketch.length > 0);
   $("#floorTools [data-act=convert]").disabled = !fl.sketch.length;
 }
+var LABK = 1;
 function renderPresFloors() {
   const box = $("#presFloors");
   if (!box) return;
@@ -11600,6 +9250,8 @@ function wallInfo(w) {
   const u = [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
   return { L: L3, u, n: [-u[1], u[0]], deg: Math.atan2(u[1], u[0]) * 180 / Math.PI };
 }
+var at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
+var f3 = (v) => +v.toFixed(3);
 function wallsSVG(fl, { ghost = false, sel } = {}) {
   let out = "";
   const col = ghost ? "#3d7bd9" : "#1b1d21";
@@ -11666,8 +9318,8 @@ function itemSVG(it, isSel, fl) {
     const lines = [it.name ? [it.name, fs, 700] : null, [it.nr, fs * (it.name ? 0.72 : 1), it.name ? 600 : 700], a ? [a.toFixed(1).replace(".", ",") + " m²", fs * 0.62, 400] : null].filter(Boolean);
     const lh = lines.map((l) => l[1] * 1.2), tot = lh.reduce((s, v) => s + v, 0);
     let y = it.y - tot / 2;
-    const sn = ((_a3 = it.search) == null ? void 0 : _a3.n) || 0, st2 = SEARCH[sn], bw = Math.max(String(it.name || "").length, String(it.nr || "").length) * fs * 0.3 + fs * 0.9;
-    const badge2 = sn ? `<g transform="translate(${f3(it.x + bw)} ${f3(it.y - tot / 2 + lh[0] / 2)})"><circle r="${f3(fs * 0.62)}" fill="${st2.fill}"/><text font-size="${f3(fs * 0.85)}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${st2.mark}</text></g>` : "";
+    const sn = ((_a3 = it.search) == null ? void 0 : _a3.n) || 0, st = SEARCH[sn], bw = Math.max(String(it.name || "").length, String(it.nr || "").length) * fs * 0.3 + fs * 0.9;
+    const badge2 = sn ? `<g transform="translate(${f3(it.x + bw)} ${f3(it.y - tot / 2 + lh[0] / 2)})"><circle r="${f3(fs * 0.62)}" fill="${st.fill}"/><text font-size="${f3(fs * 0.85)}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${st.mark}</text></g>` : "";
     return `<g>${badge2}${lines.map((l, i2) => {
       const yy = y + lh[i2] / 2;
       y += lh[i2];
@@ -11720,8 +9372,8 @@ function floorSVG(fl, { dims = false, sel } = {}) {
   const items22 = fl.items.filter((i2) => i2.type !== "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id, fl)).join("");
   const fills = fl.items.filter((i2) => i2.type === "room").map((i2) => {
     var _a4;
-    const r = roomRegion(fl, i2), st2 = SEARCH[((_a4 = i2.search) == null ? void 0 : _a4.n) || 0];
-    return r ? `<path d="${r.path}" fill="${st2.fill}" fill-opacity="${st2.op}"/>` : "";
+    const r = roomRegion(fl, i2), st = SEARCH[((_a4 = i2.search) == null ? void 0 : _a4.n) || 0];
+    return r ? `<path d="${r.path}" fill="${st.fill}" fill-opacity="${st.op}"/>` : "";
   }).join("");
   const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${(_a3 = bg.op) != null ? _a3 : 0.7}" preserveAspectRatio="none"/>` : "";
   return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
@@ -12212,6 +9864,11 @@ function addStrokeToFloor(fl, pts, scale = V2.s) {
   cleanupWalls(fl);
   return walls.length;
 }
+var unit2 = (w) => {
+  const L3 = dist(w.a, w.b) || 1e-9;
+  return [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
+};
+var cross = (u, v) => u[0] * v[1] - u[1] * v[0];
 function raySeg(p, u, a, b) {
   const d = [b[0] - a[0], b[1] - a[1]], den = cross(u, d);
   if (Math.abs(den) < 1e-9) return null;
@@ -12369,16 +10026,16 @@ function editHit(hit) {
       <label>Breite (m)<input class="input" type="number" name="w" step="0.05" min="0.4" value="${o.w}"></label>
       <div class="row"><button type="button" class="btn" data-act="flip">↔ Anschlag wechseln</button><button type="button" class="btn" data-act="side">↕ Aufschlagrichtung</button></div>`;
     wireRadios(body);
-    const st2 = { flip: o.flip, side: o.side };
+    const st = { flip: o.flip, side: o.side };
     body.addEventListener("click", (e) => {
       var _a4;
       const a = (_a4 = e.target.closest("[data-act]")) == null ? void 0 : _a4.dataset.act;
-      if (a === "flip") st2.flip = !st2.flip;
-      if (a === "side") st2.side = -(st2.side || 1);
+      if (a === "flip") st.flip = !st.flip;
+      if (a === "side") st.side = -(st.side || 1);
       if (a) commit(() => {
         const x = F2().openings.find((y) => y.id === o.id);
-        x.flip = st2.flip;
-        x.side = st2.side;
+        x.flip = st.flip;
+        x.side = st.side;
       });
     });
     return sheet({
@@ -12683,6 +10340,52 @@ function compassDlg() {
     e.north = +inp.value;
   }) }] });
 }
+var ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
+window.addEventListener("lk:floorbg", (ev) => {
+  var _a3;
+  const d = ev.detail;
+  if (!S.e) return;
+  const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
+  const body = document.createElement("form");
+  body.className = "form";
+  body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
+    var _a4;
+    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F2()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
+  }).join("")}<option value="new">Neues Geschoss…</option></select></label>
+    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F2()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
+    <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
+    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
+  body.addEventListener("change", (e) => {
+    if (e.target.name === "fl") body.querySelector(".newfl").hidden = e.target.value !== "new";
+  });
+  sheet({ title: "Auf Grundriss legen", body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => {
+    const f = new FormData(body), sc = Math.max(10, +f.get("sc") || 200);
+    let fid = f.get("fl"), nf = null;
+    if (fid === "new") {
+      nf = blankFloor(String(f.get("nn")).trim() || "Geschoss");
+      fid = nf.id;
+    }
+    const tgt = nf || fls.find((x2) => x2.id === fid), cb = contentBounds(tgt);
+    const w = d.wPt * PT_M * sc, h = d.hPt * PT_M * sc;
+    const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
+    commit((e) => {
+      if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
+        var _a4;
+        return z.id === ((_a4 = F2()) == null ? void 0 : _a4.id);
+      })) + 1, 0, nf);
+      e.floorBg || (e.floorBg = {});
+      e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
+      e.objPlan = d.plan;
+    });
+    floorId = fid;
+    window.dispatchEvent(new CustomEvent("lk:mode", { detail: "floor" }));
+    setTimeout(() => {
+      fit();
+      render();
+    }, 80);
+    toast("Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
+  } }] });
+});
 function bgDlg() {
   var _a3;
   const fl = F2(), bg = BG(fl);
@@ -12747,6 +10450,10 @@ async function calibrate(a, b) {
   });
   toast(`Plan eingemessen (Maßstab ca. 1:${Math.round(BG(F2()).scale)})`);
 }
+var roomSize = (poly) => {
+  const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
+  return f3(clamp(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 7, 0.45, 4));
+};
 async function planRoomAt(w, loud = false) {
   const fl = F2(), bg = BG(fl);
   if (!bg) return null;
@@ -12865,138 +10572,53 @@ function setSearch(rm, n) {
   });
   toast(`${label}: ${SEARCH[n].name}`);
 }
-var WALL, GRID, TOOLS3, OPEN_NAME, inited, tool, placingSym, floorId, V2, drag2, preview, FL, NORTH, F2, BG, PT_M, toW, snapG, presenting, LABK, at, f3, unit2, cross, ROOM_NAMES, roomSize;
-var init_floormode = __esm({
-  "js/floormode.js"() {
-    init_state();
-    init_symbols();
-    init_icons();
-    init_gestures();
-    init_mapmode();
-    init_planrooms();
-    init_rooms();
-    init_util();
-    WALL = 0.24;
-    GRID = 0.25;
-    TOOLS3 = [
-      { id: "hand", icon: "hand", label: "Bewegen" },
-      { id: "sketch", icon: "sketch", label: "Skizze" },
-      { id: "wall", icon: "wall", label: "Wand" },
-      { id: "door", icon: "door", label: "Tür" },
-      { id: "window", icon: "window", label: "Fenster" },
-      { id: "stairs", icon: "stairs", label: "Treppe" },
-      { id: "room", icon: "room", label: "Raum" },
-      { id: "search", icon: "search", label: "Durchsucht" },
-      { id: "text", icon: "text", label: "Text" },
-      { id: "symbol", icon: "symbol", label: "Zeichen" },
-      { id: "eraser", icon: "eraser", label: "Radierer" }
-    ];
-    OPEN_NAME = { door: "Tür", window: "Fenster", gate: "Tor", opening: "Öffnung" };
-    inited = false;
-    tool = "wall";
-    placingSym = null;
-    floorId = null;
-    V2 = { s: 40, ox: 0, oy: 0 };
-    drag2 = null;
-    preview = null;
-    FL = () => {
-      var _a3;
-      return ((_a3 = S.view) == null ? void 0 : _a3.floors) || S.e.floors;
-    };
-    NORTH = () => {
-      var _a3;
-      return (S.view ? S.view.north : (_a3 = S.e) == null ? void 0 : _a3.north) || 0;
-    };
-    F2 = () => FL().find((f) => f.id === floorId) || FL()[0];
-    BG = (fl) => {
-      var _a3, _b2;
-      return ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.floorBg) == null ? void 0 : _b2[fl.id]) || null;
-    };
-    PT_M = 0.0254 / 72;
-    toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
-    snapG = (v) => Math.round(v / GRID) * GRID;
-    presenting = () => document.body.dataset.mode === "present";
-    LABK = 1;
-    at = (w, inf, d) => [w.a[0] + inf.u[0] * d, w.a[1] + inf.u[1] * d];
-    f3 = (v) => +v.toFixed(3);
-    unit2 = (w) => {
-      const L3 = dist(w.a, w.b) || 1e-9;
-      return [(w.b[0] - w.a[0]) / L3, (w.b[1] - w.a[1]) / L3];
-    };
-    cross = (u, v) => u[0] * v[1] - u[1] * v[0];
-    ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
-    window.addEventListener("lk:floorbg", (ev) => {
-      var _a3;
-      const d = ev.detail;
-      if (!S.e) return;
-      const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
-      const body = document.createElement("form");
-      body.className = "form";
-      body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
-        var _a4;
-        return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a4 = F2()) == null ? void 0 : _a4.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
-      }).join("")}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a3 = F2()) == null ? void 0 : _a3.name) || "EG", 1))}"></label>
-    <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
-    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
-      body.addEventListener("change", (e) => {
-        if (e.target.name === "fl") body.querySelector(".newfl").hidden = e.target.value !== "new";
-      });
-      sheet({ title: "Auf Grundriss legen", body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => {
-        const f = new FormData(body), sc = Math.max(10, +f.get("sc") || 200);
-        let fid = f.get("fl"), nf = null;
-        if (fid === "new") {
-          nf = blankFloor(String(f.get("nn")).trim() || "Geschoss");
-          fid = nf.id;
-        }
-        const tgt = nf || fls.find((x2) => x2.id === fid), cb = contentBounds(tgt);
-        const w = d.wPt * PT_M * sc, h = d.hPt * PT_M * sc;
-        const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
-        commit((e) => {
-          if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
-            var _a4;
-            return z.id === ((_a4 = F2()) == null ? void 0 : _a4.id);
-          })) + 1, 0, nf);
-          e.floorBg || (e.floorBg = {});
-          e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
-          e.objPlan = d.plan;
-        });
-        floorId = fid;
-        window.dispatchEvent(new CustomEvent("lk:mode", { detail: "floor" }));
-        setTimeout(() => {
-          fit();
-          render();
-        }, 80);
-        toast("Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
-      } }] });
-    });
-    roomSize = (poly) => {
-      const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
-      return f3(clamp(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 7, 0.45, 4));
-    };
-  }
-});
 
 // js/mapmode.js
-var mapmode_exports = {};
-__export(mapmode_exports, {
-  BASES: () => BASES,
-  COLORS: () => COLORS,
-  exportMap: () => exportMap,
-  geocode: () => geocode2,
-  hydIcon: () => hydIcon,
-  locateEinsatz: () => locateEinsatz,
-  mapReportBlob: () => mapReportBlob,
-  navDlg: () => navDlg,
-  openMap: () => openMap,
-  openPalette: () => openPalette,
-  preloadHyd: () => preloadHyd,
-  render: () => render2,
-  resizeMap: () => resizeMap,
-  timelineEntries: () => timelineEntries,
-  vehicleDlg: () => vehicleDlg,
-  wireRadios: () => wireRadios
-});
+init_util();
+var COLORS = [
+  ["#c8102e", "Rot"],
+  ["#0057b8", "Blau"],
+  ["#ffd500", "Gelb"],
+  ["#009640", "Grün"],
+  ["#ff7f00", "Orange"],
+  ["#7a1fa2", "Violett"],
+  ["#111111", "Schwarz"],
+  ["#ffffff", "Weiß"]
+];
+var TOOLS4 = [
+  { id: "select", icon: "hand", label: "Bewegen" },
+  { id: "symbol", icon: "symbol", label: "Zeichen" },
+  { id: "arrow", icon: "arrow", label: "Pfeil" },
+  { id: "line", icon: "line", label: "Linie" },
+  { id: "barrier", icon: "barrier", label: "Absperrung" },
+  { id: "area", icon: "area", label: "Bereich" },
+  { id: "free", icon: "free", label: "Freihand" },
+  { id: "building", icon: "wall", label: "Gebäude" },
+  { id: "text", icon: "text", label: "Text" }
+];
+var KIND_NAME2 = { arrow: "Pfeil", line: "Linie", barrier: "Absperrung", area: "Bereich", free: "Skizze", text: "Text" };
+var WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
+var SYM_PX = { s: 34, m: 46, l: 64 };
+var map;
+var objLayer;
+var baseLayers = [];
+var locLayer;
+var planLayer;
+var hydLayer;
+var afsLayer;
+var foerderLayer;
+var imgLayer = null;
+var inited2 = false;
+var tool2 = "select";
+var placingSym2 = null;
+var placingForce = null;
+var placeQueue = [];
+var stroke = null;
+var find = (id) => S.e.map.objects.find((o) => o.id === id);
+var OBJ = () => {
+  var _a3;
+  return ((_a3 = S.view) == null ? void 0 : _a3.objects) || S.e.map.objects;
+};
 function areaLabelAt(o) {
   const b = L.polygon(o.pts).getBounds();
   return L.latLng(b.getNorth(), b.getCenter().lng);
@@ -13052,6 +10674,8 @@ function openMap() {
   preloadHyd(S.e.ziel || (S.e.map.center && ((_a3 = S.e.map.zoom) != null ? _a3 : 0) >= 15 ? S.e.map.center : null));
   hydSoon();
 }
+var defaultView = false;
+var locTried = /* @__PURE__ */ new Set();
 function ensurePlace() {
   if (!defaultView || !S.e || S.view || document.body.dataset.mode !== "map" || S.e.map.center) return;
   const m = S.e.map;
@@ -13123,6 +10747,8 @@ function init3() {
   bindOverlay();
   buildLog();
 }
+var tileErrors = 0;
+var tileNoticeShown = false;
 function tileFail() {
   if (++tileErrors < 6 || tileNoticeShown) return;
   tileNoticeShown = true;
@@ -13303,6 +10929,8 @@ function setTool2(t) {
   });
   render2();
 }
+var FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
+var FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
 function openPalette(onPick, opt = {}) {
   var _a3, _b2;
   const live = () => opt.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
@@ -13670,12 +11298,14 @@ function takeBuilding(pts, auto = false) {
     buttons: [{ label: "Abbrechen" }, { label: "Ersetzen", cls: "danger", onClick: () => finish2(true) }, { label: "Hinzufügen", cls: "primary", onClick: () => finish2(false) }]
   });
 }
+var llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
 function addObj(o) {
   o.id = uid();
   o.t = Date.now();
   commit((e) => e.map.objects.push(o));
   if (o.kind === "area" && secsOn()) areaSecDlg(o.id);
 }
+var secsOn = () => !!S.e && !S.e.afs && document.body.dataset.level === "gross";
 function assignArea(oid, sec) {
   const o = find(oid);
   if (!o || (o.sec || null) === (sec || null)) return;
@@ -13720,6 +11350,16 @@ function areaSecDlg(oid) {
     else assignArea(oid, b.dataset.sec);
   });
 }
+window.addEventListener("lk:showSec", (ev) => {
+  var _a3;
+  const areas = (((_a3 = S.e) == null ? void 0 : _a3.map.objects) || []).filter((o) => o.kind === "area" && o.sec === ev.detail);
+  window.dispatchEvent(new CustomEvent("lk:mode", { detail: "map" }));
+  if (!areas.length) return;
+  setTimeout(() => {
+    resizeMap();
+    map.fitBounds(L.latLngBounds(areas.flatMap((o) => o.pts)), { padding: [60, 60], maxZoom: 19 });
+  }, 80);
+});
 function render2() {
   if (!inited2 || !S.e) return;
   objLayer.clearLayers();
@@ -13745,9 +11385,11 @@ function render2() {
   renderLog();
   ensurePlace();
 }
+var gasLayer = null;
+var gasKey = "";
 async function drawGas() {
   if (!inited2) return;
-  const st2 = gasLayerState(), p = st2.on && S.e ? gasPlanFor(S.e) : null;
+  const st = gasLayerState(), p = st.on && S.e ? gasPlanFor(S.e) : null;
   if (!(p == null ? void 0 : p.geo)) {
     if (gasLayer) {
       map.removeLayer(gasLayer);
@@ -13758,7 +11400,7 @@ async function drawGas() {
   }
   const key2 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
   if (gasLayer && gasKey === key2) {
-    gasLayer.setOpacity(st2.op);
+    gasLayer.setOpacity(st.op);
     return;
   }
   toast("Gasschieberplan wird auf die Karte gelegt…");
@@ -13766,7 +11408,7 @@ async function drawGas() {
     const ov = await gasOverlay(p);
     if (!ov) return;
     if (gasLayer) map.removeLayer(gasLayer);
-    gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: "bgimg", opacity: st2.op, interactive: false }).addTo(map);
+    gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: "bgimg", opacity: st.op, interactive: false }).addTo(map);
     gasKey = key2;
   } catch (err) {
     toast("Plan konnte nicht auf die Karte gelegt werden: " + ((err == null ? void 0 : err.message) || err), 5e3);
@@ -13785,8 +11427,8 @@ function renderBRPanel() {
   el2.innerHTML = `<button class="brp-head" data-brp="min"><b>Bereitstellung</b><span class="badge">${total}</span><i>${prefs.brMin ? "▸" : "▾"}</i></button>
     ${prefs.brMin ? "" : `<div class="brp-body">${brs.map((b) => {
     const us = brUnits(S.e, b.id);
-    const st2 = [0, 1, 2].map((i2) => us.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
-    return `<div class="brp-br" data-br="${b.id}"><button class="brp-name" data-brp="go:${b.id}" title="Auf der Karte zeigen">${esc(b.name)}<small>${us.length} · ${stText(st2)}</small></button>
+    const st = [0, 1, 2].map((i2) => us.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
+    return `<div class="brp-br" data-br="${b.id}"><button class="brp-name" data-brp="go:${b.id}" title="Auf der Karte zeigen">${esc(b.name)}<small>${us.length} · ${stText(st)}</small></button>
         ${us.map((f) => `<div class="brp-unit" data-bru="${f.id}">${symbolSVG(forceSym(f), { text: f.typ })}<span><b>${esc(f.name || f.typ || "Einheit")}</b>${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ""}</span></div>`).join("") || '<div class="brp-empty">Fahrzeuge auf das BR-Zeichen oder hierher ziehen</div>'}</div>`;
   }).join("")}
       <p class="brp-hint">Einheit auf die Karte ziehen = in den Einsatz. Antippen, dann auf die Karte tippen.</p></div>`}`;
@@ -13968,6 +11610,9 @@ function arrowAngle(pts) {
   const a = P[i2];
   return Math.atan2(end.y - a.y, end.x - a.x) * 180 / Math.PI;
 }
+var presenting2 = () => document.body.dataset.mode === "present";
+var brMarkers = /* @__PURE__ */ new Map();
+var vehMarkers = /* @__PURE__ */ new Map();
 function vehTargetAt(latlng, exceptFid) {
   var _a3;
   const p = map.latLngToContainerPoint(latlng);
@@ -14256,12 +11901,16 @@ function layerDlg() {
     render2();
   });
 }
+var skipSave = false;
+var HYD_MINZ = 15;
+var HYD_SYM = { uh: "UH", ueh: "ÜH", wh: "WH", rohr: "SR", h: "H", saug: "S", tank: "LB", teich: "LT" };
 function hydIcon(kind, sz) {
   if (kind === "rtp") return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}"><rect x="4" y="4" width="56" height="56" rx="8" fill="#008a3e" stroke="#fff" stroke-width="5"/><path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="#fff"/></svg>`;
   const lab = HYD_SYM[kind] || "H", round = !["wh", "saug", "tank", "teich"].includes(kind), fs = lab.length > 1 ? 25 : 32;
   const shape = round ? '<circle cx="32" cy="32" r="28" fill="#0057b8" stroke="#fff" stroke-width="5"/>' : `<rect x="5" y="5" width="54" height="54" rx="${kind === "wh" ? 4 : 14}" fill="${kind === "wh" ? "#0057b8" : "#2a9fd8"}" stroke="#fff" stroke-width="5"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${sz}" height="${sz}">${shape}<text x="32" y="${32 + fs * 0.36}" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="800" font-size="${fs}" fill="#fff">${lab}</text></svg>`;
 }
+var hydTimer = 0;
 function preloadHyd(ll) {
   if (!ll || prefs.hydrants === false) return;
   near(ll).then((ok) => {
@@ -14399,25 +12048,44 @@ function searchDlg() {
   });
 }
 function vehicleDlg(after, opt = {}) {
-  const v = { sym: "fw-hlf", text: "", label: "", ...opt.value || prefs.myVeh || {} };
+  var _a3;
+  const v = { sym: "fw-hlf", text: "", label: "", ...prefs.myVeh || {} };
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
   const fz = SYMBOLS.filter((s) => s.cat === "fzg");
-  body.innerHTML = `${opt.hint ? `<div class="hint"><b>${opt.hint}</b></div>` : ""}<div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
+  body.innerHTML = `${opt.hint ? `<div class="hint"><b>${opt.hint}</b></div>` : ""}<div data-fleet></div><div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
     <div class="palette veh-pal">${fz.map((s) => `<button type="button" class="pal-item ${s.id === v.sym ? "on" : ""}" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join("")}</div>
     <label>Text im Zeichen<input class="input" name="text" value="${esc(v.text || "")}" placeholder="z. B. HLF 20"></label>
     <label>Funkrufname<input class="input" name="label" value="${esc(v.label || "")}" placeholder="z. B. Florian Taufkirchen 40/1"></label>`;
   let sym2 = v.sym;
+  const pick = (id) => {
+    sym2 = id;
+    $$(".veh-pal .pal-item", body).forEach((b) => b.classList.toggle("on", b.dataset.id === id));
+  };
   body.querySelector(".veh-pal").addEventListener("click", (e) => {
     const it = e.target.closest(".pal-item");
-    if (!it) return;
-    sym2 = it.dataset.id;
-    $$(".veh-pal .pal-item", body).forEach((b) => b.classList.toggle("on", b === it));
+    if (it) pick(it.dataset.id);
+  });
+  if (((_a3 = prefs.unit) == null ? void 0 : _a3.id) && prefs.unit.role !== "guest" && navigator.onLine !== false) loadFleet().then(({ list }) => {
+    if (!list.length) return;
+    const box = body.querySelector("[data-fleet]");
+    box.innerHTML = `<div class="hint">Fahrzeug der Einheit antippen oder unten selbst eintragen:</div><div class="row wrap">${list.map((f, i2) => `<button type="button" class="btn small" data-f="${i2}">${esc([f.typ, f.name].filter(Boolean).join(" · "))}</button>`).join("")}</div>`;
+    box.addEventListener("click", (e) => {
+      var _a4;
+      const f = list[(_a4 = e.target.closest("[data-f]")) == null ? void 0 : _a4.dataset.f];
+      if (!f) return;
+      body.elements.label.value = f.name;
+      body.elements.text.value = f.typ || "";
+      const s = symForType(f.typ);
+      if (s) pick(s);
+      $$("[data-f]", box).forEach((b) => b.classList.toggle("primary", list[b.dataset.f] === f));
+    });
+  }).catch(() => {
   });
   let saved = false;
   const sh = sheet({ title: opt.title || "Mein Fahrzeug", body, wide: true, buttons: [
-    ...prefs.myVeh && !opt.required && !opt.onSave ? [{ label: "Entfernen", cls: "danger", onClick: () => {
+    ...prefs.myVeh && !opt.required ? [{ label: "Entfernen", cls: "danger", onClick: () => {
       delete prefs.myVeh;
       savePrefs();
     } }] : [],
@@ -14430,7 +12098,6 @@ function vehicleDlg(after, opt = {}) {
       }
       const nv = { key: v.key || Math.random().toString(36).slice(2, 10), sym: sym2, text: f.get("text").trim(), label: f.get("label").trim() };
       saved = true;
-      if (opt.onSave) return after == null ? void 0 : after(opt.onSave(nv));
       prefs.myVeh = nv;
       savePrefs();
       after == null ? void 0 : after(true);
@@ -14475,14 +12142,14 @@ function parkVehicle() {
   };
   const fixBtn = sh.el.querySelector(".sheet-foot .btn.primary");
   if (fixBtn) fixBtn.disabled = true;
-  const st2 = body.querySelector(".gps-state");
+  const st = body.querySelector(".gps-state");
   watch = navigator.geolocation.watchPosition((p) => {
     if (!best || p.coords.accuracy <= best.acc) best = { ll: [+p.coords.latitude.toFixed(7), +p.coords.longitude.toFixed(7)], acc: p.coords.accuracy };
     const a = Math.round(best.acc);
-    st2.innerHTML = `Standort gefunden: Genauigkeit <b>± ${a} m</b>${a > 30 ? ' <span class="warn">– noch ungenau, kurz warten</span>' : " ✓"}`;
+    st.innerHTML = `Standort gefunden: Genauigkeit <b>± ${a} m</b>${a > 30 ? ' <span class="warn">– noch ungenau, kurz warten</span>' : " ✓"}`;
     if (fixBtn) fixBtn.disabled = false;
   }, (err) => {
-    st2.textContent = err.code === 1 ? "Standortzugriff verweigert – bitte in den iPad-Einstellungen (Datenschutz › Ortungsdienste) erlauben." : "Standort konnte nicht ermittelt werden.";
+    st.textContent = err.code === 1 ? "Standortzugriff verweigert – bitte in den iPad-Einstellungen (Datenschutz › Ortungsdienste) erlauben." : "Standort konnte nicht ermittelt werden.";
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 6e4 });
   setTimeout(stop, 12e4);
 }
@@ -14939,261 +12606,6 @@ function drawSide(ctx3, W, top, SW, H2, stand) {
     y += l.out.length * 17 + 6;
   }
 }
-var ESRI, BASES, COLORS, TOOLS4, KIND_NAME2, WEIGHT, SYM_PX, map, objLayer, baseLayers, locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer, inited2, tool2, placingSym2, placingForce, placeQueue, stroke, find, OBJ, defaultView, locTried, tileErrors, tileNoticeShown, FAVS, FAV_NAME, llArr, secsOn, gasLayer, gasKey, presenting2, brMarkers, vehMarkers, skipSave, HYD_MINZ, HYD_SYM, hydTimer;
-var init_mapmode = __esm({
-  "js/mapmode.js"() {
-    init_afs();
-    init_foerder();
-    init_state();
-    init_symbols();
-    init_kraefte();
-    init_wetter();
-    init_plaene();
-    init_icons();
-    init_gestures();
-    init_hydranten();
-    init_detect();
-    init_floormode();
-    init_util();
-    ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
-    BASES = {
-      hybrid: {
-        name: "Satellit + Straßen",
-        layers: [
-          { url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" },
-          { url: ESRI + "/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" },
-          { url: ESRI + "/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 18, cors: true, attr: "" }
-        ]
-      },
-      sat: { name: "Satellit", layers: [{ url: ESRI + "/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 19, cors: true, attr: "Luftbild © Esri, Maxar, Earthstar Geographics" }] },
-      osm: { name: "Straßenkarte (OSM)", layers: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxNativeZoom: 19, cors: true, attr: "© OpenStreetMap-Mitwirkende" }] },
-      none: { name: "Ohne Kartenhintergrund", layers: [] },
-      basemap: { name: "basemap.de (amtlich)", layers: [{ url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", maxNativeZoom: 18, cors: false, attr: "© basemap.de / BKG" }] }
-    };
-    COLORS = [
-      ["#c8102e", "Rot"],
-      ["#0057b8", "Blau"],
-      ["#ffd500", "Gelb"],
-      ["#009640", "Grün"],
-      ["#ff7f00", "Orange"],
-      ["#7a1fa2", "Violett"],
-      ["#111111", "Schwarz"],
-      ["#ffffff", "Weiß"]
-    ];
-    TOOLS4 = [
-      { id: "select", icon: "hand", label: "Bewegen" },
-      { id: "symbol", icon: "symbol", label: "Zeichen" },
-      { id: "arrow", icon: "arrow", label: "Pfeil" },
-      { id: "line", icon: "line", label: "Linie" },
-      { id: "barrier", icon: "barrier", label: "Absperrung" },
-      { id: "area", icon: "area", label: "Bereich" },
-      { id: "free", icon: "free", label: "Freihand" },
-      { id: "building", icon: "wall", label: "Gebäude" },
-      { id: "text", icon: "text", label: "Text" }
-    ];
-    KIND_NAME2 = { arrow: "Pfeil", line: "Linie", barrier: "Absperrung", area: "Bereich", free: "Skizze", text: "Text" };
-    WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
-    SYM_PX = { s: 34, m: 46, l: 64 };
-    baseLayers = [];
-    imgLayer = null;
-    inited2 = false;
-    tool2 = "select";
-    placingSym2 = null;
-    placingForce = null;
-    placeQueue = [];
-    stroke = null;
-    find = (id) => S.e.map.objects.find((o) => o.id === id);
-    OBJ = () => {
-      var _a3;
-      return ((_a3 = S.view) == null ? void 0 : _a3.objects) || S.e.map.objects;
-    };
-    defaultView = false;
-    locTried = /* @__PURE__ */ new Set();
-    tileErrors = 0;
-    tileNoticeShown = false;
-    FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
-    FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
-    llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
-    secsOn = () => !!S.e && !S.e.afs && document.body.dataset.level === "gross";
-    window.addEventListener("lk:showSec", (ev) => {
-      var _a3;
-      const areas = (((_a3 = S.e) == null ? void 0 : _a3.map.objects) || []).filter((o) => o.kind === "area" && o.sec === ev.detail);
-      window.dispatchEvent(new CustomEvent("lk:mode", { detail: "map" }));
-      if (!areas.length) return;
-      setTimeout(() => {
-        resizeMap();
-        map.fitBounds(L.latLngBounds(areas.flatMap((o) => o.pts)), { padding: [60, 60], maxZoom: 19 });
-      }, 80);
-    });
-    gasLayer = null;
-    gasKey = "";
-    presenting2 = () => document.body.dataset.mode === "present";
-    brMarkers = /* @__PURE__ */ new Map();
-    vehMarkers = /* @__PURE__ */ new Map();
-    skipSave = false;
-    HYD_MINZ = 15;
-    HYD_SYM = { uh: "UH", ueh: "ÜH", wh: "WH", rohr: "SR", h: "H", saug: "S", tank: "LB", teich: "LT" };
-    hydTimer = 0;
-  }
-});
-
-// doku/js/fax.js
-var require_fax = __commonJS({
-  "doku/js/fax.js"(exports, module) {
-    (function(root) {
-      const SECTIONS2 = [
-        ["ende", /ENDE\s*FAX/i],
-        ["mitteiler", /MITTEILER/i],
-        ["ort", /EINSATZ\s*ORT/i],
-        ["grund", /EINSATZ\s*GRUND/i],
-        ["mittel", /EINSATZ\s*MITTEL/i],
-        ["bemerkung", /BEMERKUNG/i],
-        ["fax", /(^|[-–—\s])FAX([-–—\s]|$)/i]
-      ];
-      const LABELS2 = [
-        ["absender", /^absender/i],
-        ["faxnr", /^fax\b/i],
-        ["nr", /^einsatz\s*-?\s*n[ur]m+er|^einsatz\s*nr/i],
-        ["name", /^name\b/i],
-        ["ruf", /^ruf\s*-?\s*nu?m+er|^telefon/i],
-        ["strasse", /^stra(ß|ss|b)e/i],
-        ["abschnitt", /^abschnitt/i],
-        ["ortname", /^ort\b/i],
-        ["plan", /^einsatz\s*plan/i],
-        ["station", /^station/i],
-        ["schlagwort", /^schlag\s*wort/i],
-        ["stichwort", /^stich\s*wort/i],
-        ["geraete", /^gef\.?\s*ger/i]
-      ];
-      const clean3 = (s) => s.replace(/\s+/g, " ").trim();
-      function sectionOf2(line) {
-        const dashy = /[-–—_]{3,}/.test(line);
-        const bare = line.replace(/[-–—_\s]/g, "");
-        for (const [k, re] of SECTIONS2) {
-          if (!re.test(line)) continue;
-          if (dashy || bare.length <= 14) return k;
-        }
-        return null;
-      }
-      function parseFax(text) {
-        const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
-        const sec = {};
-        let cur = "fax";
-        for (let raw of String(text || "").split(/\r?\n/)) {
-          const line = clean3(raw);
-          if (!line) continue;
-          const s = sectionOf2(line);
-          if (s) {
-            cur = s;
-            continue;
-          }
-          if (/^[-–—_=\s]+$/.test(line)) continue;
-          (sec[cur] = sec[cur] || []).push(line);
-        }
-        function fields(lines) {
-          const got = [], values = [];
-          for (const line of lines || []) {
-            let hit = null;
-            let m = null;
-            for (const [k, re] of LABELS2) {
-              m = line.match(re);
-              if (m) {
-                hit = k;
-                break;
-              }
-            }
-            if (hit) {
-              const rest = line.slice(m[0].length).replace(/^\S*?[.:]+|^[^\s:.]*/, "").replace(/^[\s.:]+/, "");
-              got.push([hit, clean3(rest)]);
-            } else values.push(line);
-          }
-          return { got, values };
-        }
-        const take2 = (got, k) => got.filter((g) => g[0] === k).map((g) => g[1]).filter(Boolean);
-        {
-          const { got, values } = fields(sec.fax);
-          out.nr = take2(got, "nr")[0] || values.find((v) => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || "";
-        }
-        {
-          const { got, values } = fields(sec.mitteiler);
-          let name = take2(got, "name")[0] || "", ruf = take2(got, "ruf")[0] || "";
-          for (const v of values) {
-            if (!ruf && /^[+\d][\d\s/()-]{5,}$/.test(v)) ruf = v;
-            else if (!name) name = v;
-          }
-          out.mitteiler = [name, ruf].filter(Boolean).join(", ");
-        }
-        {
-          const { got, values } = fields(sec.ort);
-          let str = take2(got, "strasse")[0] || "", ort = take2(got, "ortname")[0] || "";
-          const extra = [...take2(got, "abschnitt"), ...take2(got, "plan").map((v) => "Plan " + v), ...take2(got, "station").map((v) => "Station " + v)];
-          for (const v of values) {
-            if (!ort && /^\d{5}\b/.test(v)) ort = v;
-            else if (!str) str = v;
-            else extra.push(v);
-          }
-          out.strasse = str;
-          out.ort = ort;
-          out.objekt = extra.join(", ");
-        }
-        {
-          const { got, values } = fields(sec.grund);
-          let sw = take2(got, "schlagwort")[0] || "", st2 = take2(got, "stichwort")[0] || "";
-          for (const v of values) {
-            if (!st2 && /^[A-Z]{1,4}\s?\d{1,2}\b.{0,12}$/.test(v) && !v.includes("#")) st2 = v;
-            else if (!sw) sw = v;
-          }
-          out.schlagwort = sw;
-          out.stichwort = st2;
-        }
-        {
-          const { got, values } = fields(sec.mittel);
-          const names2 = take2(got, "name");
-          for (const v of values) if (/\d+\/\d+(\/\d+)?/.test(v) && !/gruppe|staffel|trupp|dispo/i.test(v)) names2.push(v);
-          out.einsatzmittel = [...new Set(names2)].join(", ");
-        }
-        out.bemerkung = (sec.bemerkung || []).join(" ");
-        return out;
-      }
-      root.parseFax = parseFax;
-      if (typeof module !== "undefined") module.exports = parseFax;
-    })(typeof window !== "undefined" ? window : globalThis);
-  }
-});
-
-// tools/legacy-polyfills.js
-if (!Object.fromEntries) Object.fromEntries = function(it) {
-  var o = {};
-  for (var p of it) o[p[0]] = p[1];
-  return o;
-};
-if (!Array.prototype.flat) Object.defineProperty(Array.prototype, "flat", { configurable: true, writable: true, value: function(d) {
-  d = d === void 0 ? 1 : +d;
-  return d < 1 ? this.slice() : this.reduce(function(a, v) {
-    return a.concat(Array.isArray(v) ? v.flat(d - 1) : v);
-  }, []);
-} });
-if (!Array.prototype.flatMap) Object.defineProperty(Array.prototype, "flatMap", { configurable: true, writable: true, value: function(f, t) {
-  return this.map(f, t).flat(1);
-} });
-if (!Promise.allSettled) Promise.allSettled = function(ps) {
-  return Promise.all(Array.from(ps, function(p) {
-    return Promise.resolve(p).then(function(value) {
-      return { status: "fulfilled", value };
-    }, function(reason) {
-      return { status: "rejected", reason };
-    });
-  }));
-};
-if (!String.prototype.replaceAll) Object.defineProperty(String.prototype, "replaceAll", { configurable: true, writable: true, value: function(s, r) {
-  return s instanceof RegExp ? this.replace(s, r) : this.split(s).join(r);
-} });
-if (typeof globalThis === "undefined") window.globalThis = window;
-
-// js/app.js
-init_state();
-init_mapmode();
-init_floormode();
 
 // js/sound.js
 init_state();
@@ -15261,11 +12673,6 @@ function einsatzOpened(id) {
   localStorage.setItem(SEEN, JSON.stringify([...seen, id].slice(-200)));
   playFiveTone();
 }
-
-// js/app.js
-init_kraefte();
-init_wetter();
-init_plaene();
 
 // js/record.js
 init_state();
@@ -15473,18 +12880,9 @@ function bindViewBar(el2) {
   });
 }
 
-// js/app.js
-init_icons();
-init_rooms();
-init_afs();
-
 // js/freemap.js
 init_state();
 init_util();
-init_mapmode();
-init_hydranten();
-init_icons();
-init_plaene();
 var HYD_MINZ2 = 15;
 var START = { c: [48.3445, 12.13], z: 14 };
 var map2;
@@ -15672,7 +13070,6 @@ window.addEventListener("lk:plans", () => {
 // js/homeinfo.js
 init_state();
 init_util();
-init_wetter();
 var HOME = [48.3445, 12.13];
 var SEV_COL = { minor: "#ffd500", moderate: "#ff9500", severe: "#c8102e", extreme: "#8b008b" };
 var isHome = () => document.body.dataset.screen === "home";
@@ -15821,19 +13218,1866 @@ function render3() {
 // js/unit.js
 init_state();
 init_util();
-init_sync();
-init_symbols();
-init_kraefte();
-init_e2e();
-init_qr();
-init_afs();
+
+// js/konten.js
+init_state();
+init_util();
+var U = () => prefs.unit;
+var ACC_PREFS = ["myVeh", "guestAs", "asU", "devName", "saverMin", "recMin", "einsatzTon", "hydrants", "homeWx", "level"];
+async function restoreAccPrefs(blob) {
+  if (!blob) return;
+  try {
+    const o = await open(blob);
+    for (const k of ACC_PREFS) if (o[k] !== void 0) prefs[k] = o[k];
+    prefs.accPrefsSent = JSON.stringify(o);
+    savePrefs();
+  } catch (e) {
+  }
+}
+var RN = { admin: "Admin", lead: "Führungskraft", fixed: "Stammgerät (alt)", guest: "Gast" };
+var roleName = (r) => RN[r] || "Gerät";
+var sqlHint = (e) => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte in der Verwaltung unter „Technik“ das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
+function pwOk(f, n1 = "pw", n2 = "pw2") {
+  const pw = String(f.get(n1) || "");
+  if (pw.length < 10) {
+    toast("Das Passwort braucht mindestens 10 Zeichen", 4e3);
+    return null;
+  }
+  if (pw !== String(f.get(n2) || "")) {
+    toast("Die Passwörter stimmen nicht überein", 4e3);
+    return null;
+  }
+  return pw;
+}
+var blobFor = (k) => sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
+function passwdDlg() {
+  const body = document.createElement("form");
+  body.className = "form";
+  body.onsubmit = (e) => e.preventDefault();
+  body.innerHTML = `<label>Bisheriges Passwort<input class="input" name="old" type="password" autocomplete="current-password"></label>
+    <label>Neues Passwort (mind. 10 Zeichen)<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+    <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+  sheet({ title: "Passwort ändern", body, buttons: [{ label: "Abbrechen" }, { label: "Ändern", cls: "primary", onClick: async (dlg) => {
+    var _a3;
+    const f = new FormData(body), pw = pwOk(f);
+    if (!pw) return false;
+    try {
+      const old = await accKeys(U().acc, String(f.get("old"))), k = await accKeys(U().acc, pw);
+      const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+      if (error) {
+        toast(sqlHint(error), 6e3);
+        return false;
+      }
+      toast("Passwort geändert", 3500);
+      (_a3 = dlg.close) == null ? void 0 : _a3.call(dlg);
+    } catch (err) {
+      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+    }
+    return false;
+  } }] });
+}
+async function signIn(name, pw, k, before, dev = prefs.devName || name) {
+  const sb4 = await api();
+  k || (k = await accKeys(name, pw));
+  const { data, error } = await sb4.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: dev });
+  if (error) throw new Error(sqlHint(error));
+  if (data == null ? void 0 : data.error) throw new Error(data.error);
+  const inner = await openWith(k.key, data.blob);
+  before == null ? void 0 : before(data.unit);
+  prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
+  savePrefs();
+  await restoreAccPrefs(data.prefs);
+  return { mustChange: !!data.must_change, k };
+}
+function firstPwDlg(old) {
+  return new Promise((res) => {
+    let done = false;
+    const body = document.createElement("form");
+    body.className = "form";
+    body.onsubmit = (e) => e.preventDefault();
+    body.innerHTML = `<div class="hint">Du hast dich mit einem <b>Startpasswort</b> angemeldet. Bitte lege jetzt dein eigenes Passwort fest (mindestens 10 Zeichen). Nur du kennst es danach.</div>
+      <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
+      <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
+    const sh = sheet({ title: "Eigenes Passwort festlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (dlg) => {
+      const f = new FormData(body), pw = pwOk(f);
+      if (!pw) return false;
+      try {
+        const k = await accKeys(U().acc, pw);
+        if (k.proof === old.proof) {
+          toast("Bitte ein anderes Passwort als das Startpasswort wählen", 4e3);
+          return false;
+        }
+        const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+        if (error) {
+          toast(sqlHint(error), 6e3);
+          return false;
+        }
+        done = true;
+        toast("Passwort gespeichert", 3e3);
+        res(true);
+      } catch (err) {
+        toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
+        return false;
+      }
+    } }] });
+    sh.onClose = () => {
+      if (!done) res(false);
+    };
+  });
+}
+
+// js/anmeldung.js
+var ROLES = ["KBR", "KBI", "KBM", "Kommandant (KDT)", "stv. Kommandant", "Einsatzleiter", "Verbandsführer", "Zugführer", "Gruppenführer", "Fachberater", "Örtl. Einsatzleiter (ÖEL)", "Pressesprecher", "Sonstige"];
+var WORK = ["Lagekartenführer", "Melder", "Führungsassistent", "Führungsgehilfe", "Dokumentation", "Sachgebiet (S1–S6)", "Sonstige"];
+var AS_KIND = { veh: "Fahrzeug", person: "Person", work: "Nur mitarbeiten" };
+var asText = (g) => g ? `${AS_KIND[g.kind] || ""}: ${[g.label, g.typ].filter(Boolean).filter((x, i2, a) => a.indexOf(x) === i2).join(" · ")}` : "nicht eingetragen";
+
+// vendor/qr/qrcode.mjs
+var qrcode = function(typeNumber, errorCorrectionLevel) {
+  const PAD0 = 236;
+  const PAD1 = 17;
+  let _typeNumber = typeNumber;
+  const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+  let _modules = null;
+  let _moduleCount = 0;
+  let _dataCache = null;
+  const _dataList = [];
+  const _this = {};
+  const makeImpl = function(test, maskPattern) {
+    _moduleCount = _typeNumber * 4 + 17;
+    _modules = function(moduleCount) {
+      const modules = new Array(moduleCount);
+      for (let row = 0; row < moduleCount; row += 1) {
+        modules[row] = new Array(moduleCount);
+        for (let col = 0; col < moduleCount; col += 1) {
+          modules[row][col] = null;
+        }
+      }
+      return modules;
+    }(_moduleCount);
+    setupPositionProbePattern(0, 0);
+    setupPositionProbePattern(_moduleCount - 7, 0);
+    setupPositionProbePattern(0, _moduleCount - 7);
+    setupPositionAdjustPattern();
+    setupTimingPattern();
+    setupTypeInfo(test, maskPattern);
+    if (_typeNumber >= 7) {
+      setupTypeNumber(test);
+    }
+    if (_dataCache == null) {
+      _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+    }
+    mapData(_dataCache, maskPattern);
+  };
+  const setupPositionProbePattern = function(row, col) {
+    for (let r = -1; r <= 7; r += 1) {
+      if (row + r <= -1 || _moduleCount <= row + r) continue;
+      for (let c = -1; c <= 7; c += 1) {
+        if (col + c <= -1 || _moduleCount <= col + c) continue;
+        if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
+          _modules[row + r][col + c] = true;
+        } else {
+          _modules[row + r][col + c] = false;
+        }
+      }
+    }
+  };
+  const getBestMaskPattern = function() {
+    let minLostPoint = 0;
+    let pattern = 0;
+    for (let i2 = 0; i2 < 8; i2 += 1) {
+      makeImpl(true, i2);
+      const lostPoint = QRUtil.getLostPoint(_this);
+      if (i2 == 0 || minLostPoint > lostPoint) {
+        minLostPoint = lostPoint;
+        pattern = i2;
+      }
+    }
+    return pattern;
+  };
+  const setupTimingPattern = function() {
+    for (let r = 8; r < _moduleCount - 8; r += 1) {
+      if (_modules[r][6] != null) {
+        continue;
+      }
+      _modules[r][6] = r % 2 == 0;
+    }
+    for (let c = 8; c < _moduleCount - 8; c += 1) {
+      if (_modules[6][c] != null) {
+        continue;
+      }
+      _modules[6][c] = c % 2 == 0;
+    }
+  };
+  const setupPositionAdjustPattern = function() {
+    const pos = QRUtil.getPatternPosition(_typeNumber);
+    for (let i2 = 0; i2 < pos.length; i2 += 1) {
+      for (let j = 0; j < pos.length; j += 1) {
+        const row = pos[i2];
+        const col = pos[j];
+        if (_modules[row][col] != null) {
+          continue;
+        }
+        for (let r = -2; r <= 2; r += 1) {
+          for (let c = -2; c <= 2; c += 1) {
+            if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+              _modules[row + r][col + c] = true;
+            } else {
+              _modules[row + r][col + c] = false;
+            }
+          }
+        }
+      }
+    }
+  };
+  const setupTypeNumber = function(test) {
+    const bits = QRUtil.getBCHTypeNumber(_typeNumber);
+    for (let i2 = 0; i2 < 18; i2 += 1) {
+      const mod = !test && (bits >> i2 & 1) == 1;
+      _modules[Math.floor(i2 / 3)][i2 % 3 + _moduleCount - 8 - 3] = mod;
+    }
+    for (let i2 = 0; i2 < 18; i2 += 1) {
+      const mod = !test && (bits >> i2 & 1) == 1;
+      _modules[i2 % 3 + _moduleCount - 8 - 3][Math.floor(i2 / 3)] = mod;
+    }
+  };
+  const setupTypeInfo = function(test, maskPattern) {
+    const data = _errorCorrectionLevel << 3 | maskPattern;
+    const bits = QRUtil.getBCHTypeInfo(data);
+    for (let i2 = 0; i2 < 15; i2 += 1) {
+      const mod = !test && (bits >> i2 & 1) == 1;
+      if (i2 < 6) {
+        _modules[i2][8] = mod;
+      } else if (i2 < 8) {
+        _modules[i2 + 1][8] = mod;
+      } else {
+        _modules[_moduleCount - 15 + i2][8] = mod;
+      }
+    }
+    for (let i2 = 0; i2 < 15; i2 += 1) {
+      const mod = !test && (bits >> i2 & 1) == 1;
+      if (i2 < 8) {
+        _modules[8][_moduleCount - i2 - 1] = mod;
+      } else if (i2 < 9) {
+        _modules[8][15 - i2 - 1 + 1] = mod;
+      } else {
+        _modules[8][15 - i2 - 1] = mod;
+      }
+    }
+    _modules[_moduleCount - 8][8] = !test;
+  };
+  const mapData = function(data, maskPattern) {
+    let inc = -1;
+    let row = _moduleCount - 1;
+    let bitIndex = 7;
+    let byteIndex = 0;
+    const maskFunc = QRUtil.getMaskFunction(maskPattern);
+    for (let col = _moduleCount - 1; col > 0; col -= 2) {
+      if (col == 6) col -= 1;
+      while (true) {
+        for (let c = 0; c < 2; c += 1) {
+          if (_modules[row][col - c] == null) {
+            let dark = false;
+            if (byteIndex < data.length) {
+              dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+            }
+            const mask = maskFunc(row, col - c);
+            if (mask) {
+              dark = !dark;
+            }
+            _modules[row][col - c] = dark;
+            bitIndex -= 1;
+            if (bitIndex == -1) {
+              byteIndex += 1;
+              bitIndex = 7;
+            }
+          }
+        }
+        row += inc;
+        if (row < 0 || _moduleCount <= row) {
+          row -= inc;
+          inc = -inc;
+          break;
+        }
+      }
+    }
+  };
+  const createBytes = function(buffer, rsBlocks) {
+    let offset = 0;
+    let maxDcCount = 0;
+    let maxEcCount = 0;
+    const dcdata = new Array(rsBlocks.length);
+    const ecdata = new Array(rsBlocks.length);
+    for (let r = 0; r < rsBlocks.length; r += 1) {
+      const dcCount = rsBlocks[r].dataCount;
+      const ecCount = rsBlocks[r].totalCount - dcCount;
+      maxDcCount = Math.max(maxDcCount, dcCount);
+      maxEcCount = Math.max(maxEcCount, ecCount);
+      dcdata[r] = new Array(dcCount);
+      for (let i2 = 0; i2 < dcdata[r].length; i2 += 1) {
+        dcdata[r][i2] = 255 & buffer.getBuffer()[i2 + offset];
+      }
+      offset += dcCount;
+      const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+      const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+      const modPoly = rawPoly.mod(rsPoly);
+      ecdata[r] = new Array(rsPoly.getLength() - 1);
+      for (let i2 = 0; i2 < ecdata[r].length; i2 += 1) {
+        const modIndex = i2 + modPoly.getLength() - ecdata[r].length;
+        ecdata[r][i2] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+      }
+    }
+    let totalCodeCount = 0;
+    for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
+      totalCodeCount += rsBlocks[i2].totalCount;
+    }
+    const data = new Array(totalCodeCount);
+    let index = 0;
+    for (let i2 = 0; i2 < maxDcCount; i2 += 1) {
+      for (let r = 0; r < rsBlocks.length; r += 1) {
+        if (i2 < dcdata[r].length) {
+          data[index] = dcdata[r][i2];
+          index += 1;
+        }
+      }
+    }
+    for (let i2 = 0; i2 < maxEcCount; i2 += 1) {
+      for (let r = 0; r < rsBlocks.length; r += 1) {
+        if (i2 < ecdata[r].length) {
+          data[index] = ecdata[r][i2];
+          index += 1;
+        }
+      }
+    }
+    return data;
+  };
+  const createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+    const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
+    const buffer = qrBitBuffer();
+    for (let i2 = 0; i2 < dataList.length; i2 += 1) {
+      const data = dataList[i2];
+      buffer.put(data.getMode(), 4);
+      buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+      data.write(buffer);
+    }
+    let totalDataCount = 0;
+    for (let i2 = 0; i2 < rsBlocks.length; i2 += 1) {
+      totalDataCount += rsBlocks[i2].dataCount;
+    }
+    if (buffer.getLengthInBits() > totalDataCount * 8) {
+      throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
+    }
+    if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+      buffer.put(0, 4);
+    }
+    while (buffer.getLengthInBits() % 8 != 0) {
+      buffer.putBit(false);
+    }
+    while (true) {
+      if (buffer.getLengthInBits() >= totalDataCount * 8) {
+        break;
+      }
+      buffer.put(PAD0, 8);
+      if (buffer.getLengthInBits() >= totalDataCount * 8) {
+        break;
+      }
+      buffer.put(PAD1, 8);
+    }
+    return createBytes(buffer, rsBlocks);
+  };
+  _this.addData = function(data, mode) {
+    mode = mode || "Byte";
+    let newData = null;
+    switch (mode) {
+      case "Numeric":
+        newData = qrNumber(data);
+        break;
+      case "Alphanumeric":
+        newData = qrAlphaNum(data);
+        break;
+      case "Byte":
+        newData = qr8BitByte(data);
+        break;
+      case "Kanji":
+        newData = qrKanji(data);
+        break;
+      default:
+        throw "mode:" + mode;
+    }
+    _dataList.push(newData);
+    _dataCache = null;
+  };
+  _this.isDark = function(row, col) {
+    if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+      throw row + "," + col;
+    }
+    return _modules[row][col];
+  };
+  _this.getModuleCount = function() {
+    return _moduleCount;
+  };
+  _this.make = function() {
+    if (_typeNumber < 1) {
+      let typeNumber2 = 1;
+      for (; typeNumber2 < 40; typeNumber2++) {
+        const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+        const buffer = qrBitBuffer();
+        for (let i2 = 0; i2 < _dataList.length; i2++) {
+          const data = _dataList[i2];
+          buffer.put(data.getMode(), 4);
+          buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+          data.write(buffer);
+        }
+        let totalDataCount = 0;
+        for (let i2 = 0; i2 < rsBlocks.length; i2++) {
+          totalDataCount += rsBlocks[i2].dataCount;
+        }
+        if (buffer.getLengthInBits() <= totalDataCount * 8) {
+          break;
+        }
+      }
+      _typeNumber = typeNumber2;
+    }
+    makeImpl(false, getBestMaskPattern());
+  };
+  _this.createTableTag = function(cellSize, margin) {
+    cellSize = cellSize || 2;
+    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+    let qrHtml = "";
+    qrHtml += '<table style="';
+    qrHtml += " border-width: 0px; border-style: none;";
+    qrHtml += " border-collapse: collapse;";
+    qrHtml += " padding: 0px; margin: " + margin + "px;";
+    qrHtml += '">';
+    qrHtml += "<tbody>";
+    for (let r = 0; r < _this.getModuleCount(); r += 1) {
+      qrHtml += "<tr>";
+      for (let c = 0; c < _this.getModuleCount(); c += 1) {
+        qrHtml += '<td style="';
+        qrHtml += " border-width: 0px; border-style: none;";
+        qrHtml += " border-collapse: collapse;";
+        qrHtml += " padding: 0px; margin: 0px;";
+        qrHtml += " width: " + cellSize + "px;";
+        qrHtml += " height: " + cellSize + "px;";
+        qrHtml += " background-color: ";
+        qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+        qrHtml += ";";
+        qrHtml += '"/>';
+      }
+      qrHtml += "</tr>";
+    }
+    qrHtml += "</tbody>";
+    qrHtml += "</table>";
+    return qrHtml;
+  };
+  _this.createSvgTag = function(cellSize, margin, alt, title) {
+    let opts = {};
+    if (typeof arguments[0] == "object") {
+      opts = arguments[0];
+      cellSize = opts.cellSize;
+      margin = opts.margin;
+      alt = opts.alt;
+      title = opts.title;
+    }
+    cellSize = cellSize || 2;
+    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+    alt = typeof alt === "string" ? { text: alt } : alt || {};
+    alt.text = alt.text || null;
+    alt.id = alt.text ? alt.id || "qrcode-description" : null;
+    title = typeof title === "string" ? { text: title } : title || {};
+    title.text = title.text || null;
+    title.id = title.text ? title.id || "qrcode-title" : null;
+    const size = _this.getModuleCount() * cellSize + margin * 2;
+    let c, mc, r, mr, qrSvg = "", rect;
+    rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+    qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+    qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+    qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+    qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+    qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+    qrSvg += ">";
+    qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+    qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+    qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+    qrSvg += '<path d="';
+    for (r = 0; r < _this.getModuleCount(); r += 1) {
+      mr = r * cellSize + margin;
+      for (c = 0; c < _this.getModuleCount(); c += 1) {
+        if (_this.isDark(r, c)) {
+          mc = c * cellSize + margin;
+          qrSvg += "M" + mc + "," + mr + rect;
+        }
+      }
+    }
+    qrSvg += '" stroke="transparent" fill="black"/>';
+    qrSvg += "</svg>";
+    return qrSvg;
+  };
+  _this.createDataURL = function(cellSize, margin) {
+    cellSize = cellSize || 2;
+    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+    const size = _this.getModuleCount() * cellSize + margin * 2;
+    const min = margin;
+    const max = size - margin;
+    return createDataURL(size, size, function(x, y) {
+      if (min <= x && x < max && min <= y && y < max) {
+        const c = Math.floor((x - min) / cellSize);
+        const r = Math.floor((y - min) / cellSize);
+        return _this.isDark(r, c) ? 0 : 1;
+      } else {
+        return 1;
+      }
+    });
+  };
+  _this.createImgTag = function(cellSize, margin, alt) {
+    cellSize = cellSize || 2;
+    margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+    const size = _this.getModuleCount() * cellSize + margin * 2;
+    let img = "";
+    img += "<img";
+    img += ' src="';
+    img += _this.createDataURL(cellSize, margin);
+    img += '"';
+    img += ' width="';
+    img += size;
+    img += '"';
+    img += ' height="';
+    img += size;
+    img += '"';
+    if (alt) {
+      img += ' alt="';
+      img += escapeXml(alt);
+      img += '"';
+    }
+    img += "/>";
+    return img;
+  };
+  const escapeXml = function(s) {
+    let escaped = "";
+    for (let i2 = 0; i2 < s.length; i2 += 1) {
+      const c = s.charAt(i2);
+      switch (c) {
+        case "<":
+          escaped += "&lt;";
+          break;
+        case ">":
+          escaped += "&gt;";
+          break;
+        case "&":
+          escaped += "&amp;";
+          break;
+        case '"':
+          escaped += "&quot;";
+          break;
+        default:
+          escaped += c;
+          break;
+      }
+    }
+    return escaped;
+  };
+  const _createHalfASCII = function(margin) {
+    const cellSize = 1;
+    margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+    const size = _this.getModuleCount() * cellSize + margin * 2;
+    const min = margin;
+    const max = size - margin;
+    let y, x, r12, r2, p;
+    const blocks = {
+      "██": "█",
+      "█ ": "▀",
+      " █": "▄",
+      "  ": " "
+    };
+    const blocksLastLineNoMargin = {
+      "██": "▀",
+      "█ ": "▀",
+      " █": " ",
+      "  ": " "
+    };
+    let ascii = "";
+    for (y = 0; y < size; y += 2) {
+      r12 = Math.floor((y - min) / cellSize);
+      r2 = Math.floor((y + 1 - min) / cellSize);
+      for (x = 0; x < size; x += 1) {
+        p = "█";
+        if (min <= x && x < max && min <= y && y < max && _this.isDark(r12, Math.floor((x - min) / cellSize))) {
+          p = " ";
+        }
+        if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+          p += " ";
+        } else {
+          p += "█";
+        }
+        ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+      }
+      ascii += "\n";
+    }
+    if (size % 2 && margin > 0) {
+      return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("▀");
+    }
+    return ascii.substring(0, ascii.length - 1);
+  };
+  _this.createASCII = function(cellSize, margin) {
+    cellSize = cellSize || 1;
+    if (cellSize < 2) {
+      return _createHalfASCII(margin);
+    }
+    cellSize -= 1;
+    margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+    const size = _this.getModuleCount() * cellSize + margin * 2;
+    const min = margin;
+    const max = size - margin;
+    let y, x, r, p;
+    const white = Array(cellSize + 1).join("██");
+    const black = Array(cellSize + 1).join("  ");
+    let ascii = "";
+    let line = "";
+    for (y = 0; y < size; y += 1) {
+      r = Math.floor((y - min) / cellSize);
+      line = "";
+      for (x = 0; x < size; x += 1) {
+        p = 1;
+        if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+          p = 0;
+        }
+        line += p ? white : black;
+      }
+      for (r = 0; r < cellSize; r += 1) {
+        ascii += line + "\n";
+      }
+    }
+    return ascii.substring(0, ascii.length - 1);
+  };
+  _this.renderTo2dContext = function(context, cellSize) {
+    cellSize = cellSize || 2;
+    const length = _this.getModuleCount();
+    for (let row = 0; row < length; row++) {
+      for (let col = 0; col < length; col++) {
+        context.fillStyle = _this.isDark(row, col) ? "black" : "white";
+        context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
+      }
+    }
+  };
+  return _this;
+};
+qrcode.stringToBytes = function(s) {
+  const bytes = [];
+  for (let i2 = 0; i2 < s.length; i2 += 1) {
+    const c = s.charCodeAt(i2);
+    bytes.push(c & 255);
+  }
+  return bytes;
+};
+qrcode.createStringToBytes = function(unicodeData, numChars) {
+  const unicodeMap = function() {
+    const bin = base64DecodeInputStream(unicodeData);
+    const read = function() {
+      const b = bin.read();
+      if (b == -1) throw "eof";
+      return b;
+    };
+    let count = 0;
+    const unicodeMap2 = {};
+    while (true) {
+      const b0 = bin.read();
+      if (b0 == -1) break;
+      const b1 = read();
+      const b2 = read();
+      const b3 = read();
+      const k = String.fromCharCode(b0 << 8 | b1);
+      const v = b2 << 8 | b3;
+      unicodeMap2[k] = v;
+      count += 1;
+    }
+    if (count != numChars) {
+      throw count + " != " + numChars;
+    }
+    return unicodeMap2;
+  }();
+  const unknownChar = "?".charCodeAt(0);
+  return function(s) {
+    const bytes = [];
+    for (let i2 = 0; i2 < s.length; i2 += 1) {
+      const c = s.charCodeAt(i2);
+      if (c < 128) {
+        bytes.push(c);
+      } else {
+        const b = unicodeMap[s.charAt(i2)];
+        if (typeof b == "number") {
+          if ((b & 255) == b) {
+            bytes.push(b);
+          } else {
+            bytes.push(b >>> 8);
+            bytes.push(b & 255);
+          }
+        } else {
+          bytes.push(unknownChar);
+        }
+      }
+    }
+    return bytes;
+  };
+};
+var QRMode = {
+  MODE_NUMBER: 1 << 0,
+  MODE_ALPHA_NUM: 1 << 1,
+  MODE_8BIT_BYTE: 1 << 2,
+  MODE_KANJI: 1 << 3
+};
+var QRErrorCorrectionLevel = {
+  L: 1,
+  M: 0,
+  Q: 3,
+  H: 2
+};
+var QRMaskPattern = {
+  PATTERN000: 0,
+  PATTERN001: 1,
+  PATTERN010: 2,
+  PATTERN011: 3,
+  PATTERN100: 4,
+  PATTERN101: 5,
+  PATTERN110: 6,
+  PATTERN111: 7
+};
+var QRUtil = function() {
+  const PATTERN_POSITION_TABLE = [
+    [],
+    [6, 18],
+    [6, 22],
+    [6, 26],
+    [6, 30],
+    [6, 34],
+    [6, 22, 38],
+    [6, 24, 42],
+    [6, 26, 46],
+    [6, 28, 50],
+    [6, 30, 54],
+    [6, 32, 58],
+    [6, 34, 62],
+    [6, 26, 46, 66],
+    [6, 26, 48, 70],
+    [6, 26, 50, 74],
+    [6, 30, 54, 78],
+    [6, 30, 56, 82],
+    [6, 30, 58, 86],
+    [6, 34, 62, 90],
+    [6, 28, 50, 72, 94],
+    [6, 26, 50, 74, 98],
+    [6, 30, 54, 78, 102],
+    [6, 28, 54, 80, 106],
+    [6, 32, 58, 84, 110],
+    [6, 30, 58, 86, 114],
+    [6, 34, 62, 90, 118],
+    [6, 26, 50, 74, 98, 122],
+    [6, 30, 54, 78, 102, 126],
+    [6, 26, 52, 78, 104, 130],
+    [6, 30, 56, 82, 108, 134],
+    [6, 34, 60, 86, 112, 138],
+    [6, 30, 58, 86, 114, 142],
+    [6, 34, 62, 90, 118, 146],
+    [6, 30, 54, 78, 102, 126, 150],
+    [6, 24, 50, 76, 102, 128, 154],
+    [6, 28, 54, 80, 106, 132, 158],
+    [6, 32, 58, 84, 110, 136, 162],
+    [6, 26, 54, 82, 110, 138, 166],
+    [6, 30, 58, 86, 114, 142, 170]
+  ];
+  const G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+  const G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+  const G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+  const _this = {};
+  const getBCHDigit = function(data) {
+    let digit = 0;
+    while (data != 0) {
+      digit += 1;
+      data >>>= 1;
+    }
+    return digit;
+  };
+  _this.getBCHTypeInfo = function(data) {
+    let d = data << 10;
+    while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+      d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+    }
+    return (data << 10 | d) ^ G15_MASK;
+  };
+  _this.getBCHTypeNumber = function(data) {
+    let d = data << 12;
+    while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+      d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+    }
+    return data << 12 | d;
+  };
+  _this.getPatternPosition = function(typeNumber) {
+    return PATTERN_POSITION_TABLE[typeNumber - 1];
+  };
+  _this.getMaskFunction = function(maskPattern) {
+    switch (maskPattern) {
+      case QRMaskPattern.PATTERN000:
+        return function(i2, j) {
+          return (i2 + j) % 2 == 0;
+        };
+      case QRMaskPattern.PATTERN001:
+        return function(i2, j) {
+          return i2 % 2 == 0;
+        };
+      case QRMaskPattern.PATTERN010:
+        return function(i2, j) {
+          return j % 3 == 0;
+        };
+      case QRMaskPattern.PATTERN011:
+        return function(i2, j) {
+          return (i2 + j) % 3 == 0;
+        };
+      case QRMaskPattern.PATTERN100:
+        return function(i2, j) {
+          return (Math.floor(i2 / 2) + Math.floor(j / 3)) % 2 == 0;
+        };
+      case QRMaskPattern.PATTERN101:
+        return function(i2, j) {
+          return i2 * j % 2 + i2 * j % 3 == 0;
+        };
+      case QRMaskPattern.PATTERN110:
+        return function(i2, j) {
+          return (i2 * j % 2 + i2 * j % 3) % 2 == 0;
+        };
+      case QRMaskPattern.PATTERN111:
+        return function(i2, j) {
+          return (i2 * j % 3 + (i2 + j) % 2) % 2 == 0;
+        };
+      default:
+        throw "bad maskPattern:" + maskPattern;
+    }
+  };
+  _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+    let a = qrPolynomial([1], 0);
+    for (let i2 = 0; i2 < errorCorrectLength; i2 += 1) {
+      a = a.multiply(qrPolynomial([1, QRMath.gexp(i2)], 0));
+    }
+    return a;
+  };
+  _this.getLengthInBits = function(mode, type) {
+    if (1 <= type && type < 10) {
+      switch (mode) {
+        case QRMode.MODE_NUMBER:
+          return 10;
+        case QRMode.MODE_ALPHA_NUM:
+          return 9;
+        case QRMode.MODE_8BIT_BYTE:
+          return 8;
+        case QRMode.MODE_KANJI:
+          return 8;
+        default:
+          throw "mode:" + mode;
+      }
+    } else if (type < 27) {
+      switch (mode) {
+        case QRMode.MODE_NUMBER:
+          return 12;
+        case QRMode.MODE_ALPHA_NUM:
+          return 11;
+        case QRMode.MODE_8BIT_BYTE:
+          return 16;
+        case QRMode.MODE_KANJI:
+          return 10;
+        default:
+          throw "mode:" + mode;
+      }
+    } else if (type < 41) {
+      switch (mode) {
+        case QRMode.MODE_NUMBER:
+          return 14;
+        case QRMode.MODE_ALPHA_NUM:
+          return 13;
+        case QRMode.MODE_8BIT_BYTE:
+          return 16;
+        case QRMode.MODE_KANJI:
+          return 12;
+        default:
+          throw "mode:" + mode;
+      }
+    } else {
+      throw "type:" + type;
+    }
+  };
+  _this.getLostPoint = function(qrcode2) {
+    const moduleCount = qrcode2.getModuleCount();
+    let lostPoint = 0;
+    for (let row = 0; row < moduleCount; row += 1) {
+      for (let col = 0; col < moduleCount; col += 1) {
+        let sameCount = 0;
+        const dark = qrcode2.isDark(row, col);
+        for (let r = -1; r <= 1; r += 1) {
+          if (row + r < 0 || moduleCount <= row + r) {
+            continue;
+          }
+          for (let c = -1; c <= 1; c += 1) {
+            if (col + c < 0 || moduleCount <= col + c) {
+              continue;
+            }
+            if (r == 0 && c == 0) {
+              continue;
+            }
+            if (dark == qrcode2.isDark(row + r, col + c)) {
+              sameCount += 1;
+            }
+          }
+        }
+        if (sameCount > 5) {
+          lostPoint += 3 + sameCount - 5;
+        }
+      }
+    }
+    ;
+    for (let row = 0; row < moduleCount - 1; row += 1) {
+      for (let col = 0; col < moduleCount - 1; col += 1) {
+        let count = 0;
+        if (qrcode2.isDark(row, col)) count += 1;
+        if (qrcode2.isDark(row + 1, col)) count += 1;
+        if (qrcode2.isDark(row, col + 1)) count += 1;
+        if (qrcode2.isDark(row + 1, col + 1)) count += 1;
+        if (count == 0 || count == 4) {
+          lostPoint += 3;
+        }
+      }
+    }
+    for (let row = 0; row < moduleCount; row += 1) {
+      for (let col = 0; col < moduleCount - 6; col += 1) {
+        if (qrcode2.isDark(row, col) && !qrcode2.isDark(row, col + 1) && qrcode2.isDark(row, col + 2) && qrcode2.isDark(row, col + 3) && qrcode2.isDark(row, col + 4) && !qrcode2.isDark(row, col + 5) && qrcode2.isDark(row, col + 6)) {
+          lostPoint += 40;
+        }
+      }
+    }
+    for (let col = 0; col < moduleCount; col += 1) {
+      for (let row = 0; row < moduleCount - 6; row += 1) {
+        if (qrcode2.isDark(row, col) && !qrcode2.isDark(row + 1, col) && qrcode2.isDark(row + 2, col) && qrcode2.isDark(row + 3, col) && qrcode2.isDark(row + 4, col) && !qrcode2.isDark(row + 5, col) && qrcode2.isDark(row + 6, col)) {
+          lostPoint += 40;
+        }
+      }
+    }
+    let darkCount = 0;
+    for (let col = 0; col < moduleCount; col += 1) {
+      for (let row = 0; row < moduleCount; row += 1) {
+        if (qrcode2.isDark(row, col)) {
+          darkCount += 1;
+        }
+      }
+    }
+    const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+    lostPoint += ratio * 10;
+    return lostPoint;
+  };
+  return _this;
+}();
+var QRMath = function() {
+  const EXP_TABLE = new Array(256);
+  const LOG_TABLE = new Array(256);
+  for (let i2 = 0; i2 < 8; i2 += 1) {
+    EXP_TABLE[i2] = 1 << i2;
+  }
+  for (let i2 = 8; i2 < 256; i2 += 1) {
+    EXP_TABLE[i2] = EXP_TABLE[i2 - 4] ^ EXP_TABLE[i2 - 5] ^ EXP_TABLE[i2 - 6] ^ EXP_TABLE[i2 - 8];
+  }
+  for (let i2 = 0; i2 < 255; i2 += 1) {
+    LOG_TABLE[EXP_TABLE[i2]] = i2;
+  }
+  const _this = {};
+  _this.glog = function(n) {
+    if (n < 1) {
+      throw "glog(" + n + ")";
+    }
+    return LOG_TABLE[n];
+  };
+  _this.gexp = function(n) {
+    while (n < 0) {
+      n += 255;
+    }
+    while (n >= 256) {
+      n -= 255;
+    }
+    return EXP_TABLE[n];
+  };
+  return _this;
+}();
+var qrPolynomial = function(num3, shift) {
+  if (typeof num3.length == "undefined") {
+    throw num3.length + "/" + shift;
+  }
+  const _num = function() {
+    let offset = 0;
+    while (offset < num3.length && num3[offset] == 0) {
+      offset += 1;
+    }
+    const _num2 = new Array(num3.length - offset + shift);
+    for (let i2 = 0; i2 < num3.length - offset; i2 += 1) {
+      _num2[i2] = num3[i2 + offset];
+    }
+    return _num2;
+  }();
+  const _this = {};
+  _this.getAt = function(index) {
+    return _num[index];
+  };
+  _this.getLength = function() {
+    return _num.length;
+  };
+  _this.multiply = function(e) {
+    const num4 = new Array(_this.getLength() + e.getLength() - 1);
+    for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
+      for (let j = 0; j < e.getLength(); j += 1) {
+        num4[i2 + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i2)) + QRMath.glog(e.getAt(j)));
+      }
+    }
+    return qrPolynomial(num4, 0);
+  };
+  _this.mod = function(e) {
+    if (_this.getLength() - e.getLength() < 0) {
+      return _this;
+    }
+    const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+    const num4 = new Array(_this.getLength());
+    for (let i2 = 0; i2 < _this.getLength(); i2 += 1) {
+      num4[i2] = _this.getAt(i2);
+    }
+    for (let i2 = 0; i2 < e.getLength(); i2 += 1) {
+      num4[i2] ^= QRMath.gexp(QRMath.glog(e.getAt(i2)) + ratio);
+    }
+    return qrPolynomial(num4, 0).mod(e);
+  };
+  return _this;
+};
+var QRRSBlock = function() {
+  const RS_BLOCK_TABLE = [
+    // L
+    // M
+    // Q
+    // H
+    // 1
+    [1, 26, 19],
+    [1, 26, 16],
+    [1, 26, 13],
+    [1, 26, 9],
+    // 2
+    [1, 44, 34],
+    [1, 44, 28],
+    [1, 44, 22],
+    [1, 44, 16],
+    // 3
+    [1, 70, 55],
+    [1, 70, 44],
+    [2, 35, 17],
+    [2, 35, 13],
+    // 4
+    [1, 100, 80],
+    [2, 50, 32],
+    [2, 50, 24],
+    [4, 25, 9],
+    // 5
+    [1, 134, 108],
+    [2, 67, 43],
+    [2, 33, 15, 2, 34, 16],
+    [2, 33, 11, 2, 34, 12],
+    // 6
+    [2, 86, 68],
+    [4, 43, 27],
+    [4, 43, 19],
+    [4, 43, 15],
+    // 7
+    [2, 98, 78],
+    [4, 49, 31],
+    [2, 32, 14, 4, 33, 15],
+    [4, 39, 13, 1, 40, 14],
+    // 8
+    [2, 121, 97],
+    [2, 60, 38, 2, 61, 39],
+    [4, 40, 18, 2, 41, 19],
+    [4, 40, 14, 2, 41, 15],
+    // 9
+    [2, 146, 116],
+    [3, 58, 36, 2, 59, 37],
+    [4, 36, 16, 4, 37, 17],
+    [4, 36, 12, 4, 37, 13],
+    // 10
+    [2, 86, 68, 2, 87, 69],
+    [4, 69, 43, 1, 70, 44],
+    [6, 43, 19, 2, 44, 20],
+    [6, 43, 15, 2, 44, 16],
+    // 11
+    [4, 101, 81],
+    [1, 80, 50, 4, 81, 51],
+    [4, 50, 22, 4, 51, 23],
+    [3, 36, 12, 8, 37, 13],
+    // 12
+    [2, 116, 92, 2, 117, 93],
+    [6, 58, 36, 2, 59, 37],
+    [4, 46, 20, 6, 47, 21],
+    [7, 42, 14, 4, 43, 15],
+    // 13
+    [4, 133, 107],
+    [8, 59, 37, 1, 60, 38],
+    [8, 44, 20, 4, 45, 21],
+    [12, 33, 11, 4, 34, 12],
+    // 14
+    [3, 145, 115, 1, 146, 116],
+    [4, 64, 40, 5, 65, 41],
+    [11, 36, 16, 5, 37, 17],
+    [11, 36, 12, 5, 37, 13],
+    // 15
+    [5, 109, 87, 1, 110, 88],
+    [5, 65, 41, 5, 66, 42],
+    [5, 54, 24, 7, 55, 25],
+    [11, 36, 12, 7, 37, 13],
+    // 16
+    [5, 122, 98, 1, 123, 99],
+    [7, 73, 45, 3, 74, 46],
+    [15, 43, 19, 2, 44, 20],
+    [3, 45, 15, 13, 46, 16],
+    // 17
+    [1, 135, 107, 5, 136, 108],
+    [10, 74, 46, 1, 75, 47],
+    [1, 50, 22, 15, 51, 23],
+    [2, 42, 14, 17, 43, 15],
+    // 18
+    [5, 150, 120, 1, 151, 121],
+    [9, 69, 43, 4, 70, 44],
+    [17, 50, 22, 1, 51, 23],
+    [2, 42, 14, 19, 43, 15],
+    // 19
+    [3, 141, 113, 4, 142, 114],
+    [3, 70, 44, 11, 71, 45],
+    [17, 47, 21, 4, 48, 22],
+    [9, 39, 13, 16, 40, 14],
+    // 20
+    [3, 135, 107, 5, 136, 108],
+    [3, 67, 41, 13, 68, 42],
+    [15, 54, 24, 5, 55, 25],
+    [15, 43, 15, 10, 44, 16],
+    // 21
+    [4, 144, 116, 4, 145, 117],
+    [17, 68, 42],
+    [17, 50, 22, 6, 51, 23],
+    [19, 46, 16, 6, 47, 17],
+    // 22
+    [2, 139, 111, 7, 140, 112],
+    [17, 74, 46],
+    [7, 54, 24, 16, 55, 25],
+    [34, 37, 13],
+    // 23
+    [4, 151, 121, 5, 152, 122],
+    [4, 75, 47, 14, 76, 48],
+    [11, 54, 24, 14, 55, 25],
+    [16, 45, 15, 14, 46, 16],
+    // 24
+    [6, 147, 117, 4, 148, 118],
+    [6, 73, 45, 14, 74, 46],
+    [11, 54, 24, 16, 55, 25],
+    [30, 46, 16, 2, 47, 17],
+    // 25
+    [8, 132, 106, 4, 133, 107],
+    [8, 75, 47, 13, 76, 48],
+    [7, 54, 24, 22, 55, 25],
+    [22, 45, 15, 13, 46, 16],
+    // 26
+    [10, 142, 114, 2, 143, 115],
+    [19, 74, 46, 4, 75, 47],
+    [28, 50, 22, 6, 51, 23],
+    [33, 46, 16, 4, 47, 17],
+    // 27
+    [8, 152, 122, 4, 153, 123],
+    [22, 73, 45, 3, 74, 46],
+    [8, 53, 23, 26, 54, 24],
+    [12, 45, 15, 28, 46, 16],
+    // 28
+    [3, 147, 117, 10, 148, 118],
+    [3, 73, 45, 23, 74, 46],
+    [4, 54, 24, 31, 55, 25],
+    [11, 45, 15, 31, 46, 16],
+    // 29
+    [7, 146, 116, 7, 147, 117],
+    [21, 73, 45, 7, 74, 46],
+    [1, 53, 23, 37, 54, 24],
+    [19, 45, 15, 26, 46, 16],
+    // 30
+    [5, 145, 115, 10, 146, 116],
+    [19, 75, 47, 10, 76, 48],
+    [15, 54, 24, 25, 55, 25],
+    [23, 45, 15, 25, 46, 16],
+    // 31
+    [13, 145, 115, 3, 146, 116],
+    [2, 74, 46, 29, 75, 47],
+    [42, 54, 24, 1, 55, 25],
+    [23, 45, 15, 28, 46, 16],
+    // 32
+    [17, 145, 115],
+    [10, 74, 46, 23, 75, 47],
+    [10, 54, 24, 35, 55, 25],
+    [19, 45, 15, 35, 46, 16],
+    // 33
+    [17, 145, 115, 1, 146, 116],
+    [14, 74, 46, 21, 75, 47],
+    [29, 54, 24, 19, 55, 25],
+    [11, 45, 15, 46, 46, 16],
+    // 34
+    [13, 145, 115, 6, 146, 116],
+    [14, 74, 46, 23, 75, 47],
+    [44, 54, 24, 7, 55, 25],
+    [59, 46, 16, 1, 47, 17],
+    // 35
+    [12, 151, 121, 7, 152, 122],
+    [12, 75, 47, 26, 76, 48],
+    [39, 54, 24, 14, 55, 25],
+    [22, 45, 15, 41, 46, 16],
+    // 36
+    [6, 151, 121, 14, 152, 122],
+    [6, 75, 47, 34, 76, 48],
+    [46, 54, 24, 10, 55, 25],
+    [2, 45, 15, 64, 46, 16],
+    // 37
+    [17, 152, 122, 4, 153, 123],
+    [29, 74, 46, 14, 75, 47],
+    [49, 54, 24, 10, 55, 25],
+    [24, 45, 15, 46, 46, 16],
+    // 38
+    [4, 152, 122, 18, 153, 123],
+    [13, 74, 46, 32, 75, 47],
+    [48, 54, 24, 14, 55, 25],
+    [42, 45, 15, 32, 46, 16],
+    // 39
+    [20, 147, 117, 4, 148, 118],
+    [40, 75, 47, 7, 76, 48],
+    [43, 54, 24, 22, 55, 25],
+    [10, 45, 15, 67, 46, 16],
+    // 40
+    [19, 148, 118, 6, 149, 119],
+    [18, 75, 47, 31, 76, 48],
+    [34, 54, 24, 34, 55, 25],
+    [20, 45, 15, 61, 46, 16]
+  ];
+  const qrRSBlock = function(totalCount, dataCount) {
+    const _this2 = {};
+    _this2.totalCount = totalCount;
+    _this2.dataCount = dataCount;
+    return _this2;
+  };
+  const _this = {};
+  const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+    switch (errorCorrectionLevel) {
+      case QRErrorCorrectionLevel.L:
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+      case QRErrorCorrectionLevel.M:
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+      case QRErrorCorrectionLevel.Q:
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+      case QRErrorCorrectionLevel.H:
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+      default:
+        return void 0;
+    }
+  };
+  _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+    const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+    if (typeof rsBlock == "undefined") {
+      throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+    }
+    const length = rsBlock.length / 3;
+    const list = [];
+    for (let i2 = 0; i2 < length; i2 += 1) {
+      const count = rsBlock[i2 * 3 + 0];
+      const totalCount = rsBlock[i2 * 3 + 1];
+      const dataCount = rsBlock[i2 * 3 + 2];
+      for (let j = 0; j < count; j += 1) {
+        list.push(qrRSBlock(totalCount, dataCount));
+      }
+    }
+    return list;
+  };
+  return _this;
+}();
+var qrBitBuffer = function() {
+  const _buffer = [];
+  let _length = 0;
+  const _this = {};
+  _this.getBuffer = function() {
+    return _buffer;
+  };
+  _this.getAt = function(index) {
+    const bufIndex = Math.floor(index / 8);
+    return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+  };
+  _this.put = function(num3, length) {
+    for (let i2 = 0; i2 < length; i2 += 1) {
+      _this.putBit((num3 >>> length - i2 - 1 & 1) == 1);
+    }
+  };
+  _this.getLengthInBits = function() {
+    return _length;
+  };
+  _this.putBit = function(bit) {
+    const bufIndex = Math.floor(_length / 8);
+    if (_buffer.length <= bufIndex) {
+      _buffer.push(0);
+    }
+    if (bit) {
+      _buffer[bufIndex] |= 128 >>> _length % 8;
+    }
+    _length += 1;
+  };
+  return _this;
+};
+var qrNumber = function(data) {
+  const _mode = QRMode.MODE_NUMBER;
+  const _data = data;
+  const _this = {};
+  _this.getMode = function() {
+    return _mode;
+  };
+  _this.getLength = function(buffer) {
+    return _data.length;
+  };
+  _this.write = function(buffer) {
+    const data2 = _data;
+    let i2 = 0;
+    while (i2 + 2 < data2.length) {
+      buffer.put(strToNum(data2.substring(i2, i2 + 3)), 10);
+      i2 += 3;
+    }
+    if (i2 < data2.length) {
+      if (data2.length - i2 == 1) {
+        buffer.put(strToNum(data2.substring(i2, i2 + 1)), 4);
+      } else if (data2.length - i2 == 2) {
+        buffer.put(strToNum(data2.substring(i2, i2 + 2)), 7);
+      }
+    }
+  };
+  const strToNum = function(s) {
+    let num3 = 0;
+    for (let i2 = 0; i2 < s.length; i2 += 1) {
+      num3 = num3 * 10 + chatToNum(s.charAt(i2));
+    }
+    return num3;
+  };
+  const chatToNum = function(c) {
+    if ("0" <= c && c <= "9") {
+      return c.charCodeAt(0) - "0".charCodeAt(0);
+    }
+    throw "illegal char :" + c;
+  };
+  return _this;
+};
+var qrAlphaNum = function(data) {
+  const _mode = QRMode.MODE_ALPHA_NUM;
+  const _data = data;
+  const _this = {};
+  _this.getMode = function() {
+    return _mode;
+  };
+  _this.getLength = function(buffer) {
+    return _data.length;
+  };
+  _this.write = function(buffer) {
+    const s = _data;
+    let i2 = 0;
+    while (i2 + 1 < s.length) {
+      buffer.put(
+        getCode(s.charAt(i2)) * 45 + getCode(s.charAt(i2 + 1)),
+        11
+      );
+      i2 += 2;
+    }
+    if (i2 < s.length) {
+      buffer.put(getCode(s.charAt(i2)), 6);
+    }
+  };
+  const getCode = function(c) {
+    if ("0" <= c && c <= "9") {
+      return c.charCodeAt(0) - "0".charCodeAt(0);
+    } else if ("A" <= c && c <= "Z") {
+      return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+    } else {
+      switch (c) {
+        case " ":
+          return 36;
+        case "$":
+          return 37;
+        case "%":
+          return 38;
+        case "*":
+          return 39;
+        case "+":
+          return 40;
+        case "-":
+          return 41;
+        case ".":
+          return 42;
+        case "/":
+          return 43;
+        case ":":
+          return 44;
+        default:
+          throw "illegal char :" + c;
+      }
+    }
+  };
+  return _this;
+};
+var qr8BitByte = function(data) {
+  const _mode = QRMode.MODE_8BIT_BYTE;
+  const _data = data;
+  const _bytes = qrcode.stringToBytes(data);
+  const _this = {};
+  _this.getMode = function() {
+    return _mode;
+  };
+  _this.getLength = function(buffer) {
+    return _bytes.length;
+  };
+  _this.write = function(buffer) {
+    for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
+      buffer.put(_bytes[i2], 8);
+    }
+  };
+  return _this;
+};
+var qrKanji = function(data) {
+  const _mode = QRMode.MODE_KANJI;
+  const _data = data;
+  const stringToBytes2 = qrcode.stringToBytes;
+  !function(c, code) {
+    const test = stringToBytes2(c);
+    if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+      throw "sjis not supported.";
+    }
+  }("友", 38726);
+  const _bytes = stringToBytes2(data);
+  const _this = {};
+  _this.getMode = function() {
+    return _mode;
+  };
+  _this.getLength = function(buffer) {
+    return ~~(_bytes.length / 2);
+  };
+  _this.write = function(buffer) {
+    const data2 = _bytes;
+    let i2 = 0;
+    while (i2 + 1 < data2.length) {
+      let c = (255 & data2[i2]) << 8 | 255 & data2[i2 + 1];
+      if (33088 <= c && c <= 40956) {
+        c -= 33088;
+      } else if (57408 <= c && c <= 60351) {
+        c -= 49472;
+      } else {
+        throw "illegal char at " + (i2 + 1) + "/" + c;
+      }
+      c = (c >>> 8 & 255) * 192 + (c & 255);
+      buffer.put(c, 13);
+      i2 += 2;
+    }
+    if (i2 < data2.length) {
+      throw "illegal char at " + (i2 + 1);
+    }
+  };
+  return _this;
+};
+var byteArrayOutputStream = function() {
+  const _bytes = [];
+  const _this = {};
+  _this.writeByte = function(b) {
+    _bytes.push(b & 255);
+  };
+  _this.writeShort = function(i2) {
+    _this.writeByte(i2);
+    _this.writeByte(i2 >>> 8);
+  };
+  _this.writeBytes = function(b, off, len) {
+    off = off || 0;
+    len = len || b.length;
+    for (let i2 = 0; i2 < len; i2 += 1) {
+      _this.writeByte(b[i2 + off]);
+    }
+  };
+  _this.writeString = function(s) {
+    for (let i2 = 0; i2 < s.length; i2 += 1) {
+      _this.writeByte(s.charCodeAt(i2));
+    }
+  };
+  _this.toByteArray = function() {
+    return _bytes;
+  };
+  _this.toString = function() {
+    let s = "";
+    s += "[";
+    for (let i2 = 0; i2 < _bytes.length; i2 += 1) {
+      if (i2 > 0) {
+        s += ",";
+      }
+      s += _bytes[i2];
+    }
+    s += "]";
+    return s;
+  };
+  return _this;
+};
+var base64EncodeOutputStream = function() {
+  let _buffer = 0;
+  let _buflen = 0;
+  let _length = 0;
+  let _base64 = "";
+  const _this = {};
+  const writeEncoded = function(b) {
+    _base64 += String.fromCharCode(encode(b & 63));
+  };
+  const encode = function(n) {
+    if (n < 0) {
+      throw "n:" + n;
+    } else if (n < 26) {
+      return 65 + n;
+    } else if (n < 52) {
+      return 97 + (n - 26);
+    } else if (n < 62) {
+      return 48 + (n - 52);
+    } else if (n == 62) {
+      return 43;
+    } else if (n == 63) {
+      return 47;
+    } else {
+      throw "n:" + n;
+    }
+  };
+  _this.writeByte = function(n) {
+    _buffer = _buffer << 8 | n & 255;
+    _buflen += 8;
+    _length += 1;
+    while (_buflen >= 6) {
+      writeEncoded(_buffer >>> _buflen - 6);
+      _buflen -= 6;
+    }
+  };
+  _this.flush = function() {
+    if (_buflen > 0) {
+      writeEncoded(_buffer << 6 - _buflen);
+      _buffer = 0;
+      _buflen = 0;
+    }
+    if (_length % 3 != 0) {
+      const padlen = 3 - _length % 3;
+      for (let i2 = 0; i2 < padlen; i2 += 1) {
+        _base64 += "=";
+      }
+    }
+  };
+  _this.toString = function() {
+    return _base64;
+  };
+  return _this;
+};
+var base64DecodeInputStream = function(str) {
+  const _str = str;
+  let _pos = 0;
+  let _buffer = 0;
+  let _buflen = 0;
+  const _this = {};
+  _this.read = function() {
+    while (_buflen < 8) {
+      if (_pos >= _str.length) {
+        if (_buflen == 0) {
+          return -1;
+        }
+        throw "unexpected end of file./" + _buflen;
+      }
+      const c = _str.charAt(_pos);
+      _pos += 1;
+      if (c == "=") {
+        _buflen = 0;
+        return -1;
+      } else if (c.match(/^\s$/)) {
+        continue;
+      }
+      _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+      _buflen += 6;
+    }
+    const n = _buffer >>> _buflen - 8 & 255;
+    _buflen -= 8;
+    return n;
+  };
+  const decode = function(c) {
+    if (65 <= c && c <= 90) {
+      return c - 65;
+    } else if (97 <= c && c <= 122) {
+      return c - 97 + 26;
+    } else if (48 <= c && c <= 57) {
+      return c - 48 + 52;
+    } else if (c == 43) {
+      return 62;
+    } else if (c == 47) {
+      return 63;
+    } else {
+      throw "c:" + c;
+    }
+  };
+  return _this;
+};
+var gifImage = function(width, height) {
+  const _width = width;
+  const _height = height;
+  const _data = new Array(width * height);
+  const _this = {};
+  _this.setPixel = function(x, y, pixel) {
+    _data[y * _width + x] = pixel;
+  };
+  _this.write = function(out) {
+    out.writeString("GIF87a");
+    out.writeShort(_width);
+    out.writeShort(_height);
+    out.writeByte(128);
+    out.writeByte(0);
+    out.writeByte(0);
+    out.writeByte(0);
+    out.writeByte(0);
+    out.writeByte(0);
+    out.writeByte(255);
+    out.writeByte(255);
+    out.writeByte(255);
+    out.writeString(",");
+    out.writeShort(0);
+    out.writeShort(0);
+    out.writeShort(_width);
+    out.writeShort(_height);
+    out.writeByte(0);
+    const lzwMinCodeSize = 2;
+    const raster2 = getLZWRaster(lzwMinCodeSize);
+    out.writeByte(lzwMinCodeSize);
+    let offset = 0;
+    while (raster2.length - offset > 255) {
+      out.writeByte(255);
+      out.writeBytes(raster2, offset, 255);
+      offset += 255;
+    }
+    out.writeByte(raster2.length - offset);
+    out.writeBytes(raster2, offset, raster2.length - offset);
+    out.writeByte(0);
+    out.writeString(";");
+  };
+  const bitOutputStream = function(out) {
+    const _out = out;
+    let _bitLength = 0;
+    let _bitBuffer = 0;
+    const _this2 = {};
+    _this2.write = function(data, length) {
+      if (data >>> length != 0) {
+        throw "length over";
+      }
+      while (_bitLength + length >= 8) {
+        _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+        length -= 8 - _bitLength;
+        data >>>= 8 - _bitLength;
+        _bitBuffer = 0;
+        _bitLength = 0;
+      }
+      _bitBuffer = data << _bitLength | _bitBuffer;
+      _bitLength = _bitLength + length;
+    };
+    _this2.flush = function() {
+      if (_bitLength > 0) {
+        _out.writeByte(_bitBuffer);
+      }
+    };
+    return _this2;
+  };
+  const getLZWRaster = function(lzwMinCodeSize) {
+    const clearCode = 1 << lzwMinCodeSize;
+    const endCode = (1 << lzwMinCodeSize) + 1;
+    let bitLength = lzwMinCodeSize + 1;
+    const table = lzwTable();
+    for (let i2 = 0; i2 < clearCode; i2 += 1) {
+      table.add(String.fromCharCode(i2));
+    }
+    table.add(String.fromCharCode(clearCode));
+    table.add(String.fromCharCode(endCode));
+    const byteOut = byteArrayOutputStream();
+    const bitOut = bitOutputStream(byteOut);
+    bitOut.write(clearCode, bitLength);
+    let dataIndex = 0;
+    let s = String.fromCharCode(_data[dataIndex]);
+    dataIndex += 1;
+    while (dataIndex < _data.length) {
+      const c = String.fromCharCode(_data[dataIndex]);
+      dataIndex += 1;
+      if (table.contains(s + c)) {
+        s = s + c;
+      } else {
+        bitOut.write(table.indexOf(s), bitLength);
+        if (table.size() < 4095) {
+          if (table.size() == 1 << bitLength) {
+            bitLength += 1;
+          }
+          table.add(s + c);
+        }
+        s = c;
+      }
+    }
+    bitOut.write(table.indexOf(s), bitLength);
+    bitOut.write(endCode, bitLength);
+    bitOut.flush();
+    return byteOut.toByteArray();
+  };
+  const lzwTable = function() {
+    const _map = {};
+    let _size = 0;
+    const _this2 = {};
+    _this2.add = function(key2) {
+      if (_this2.contains(key2)) {
+        throw "dup key:" + key2;
+      }
+      _map[key2] = _size;
+      _size += 1;
+    };
+    _this2.size = function() {
+      return _size;
+    };
+    _this2.indexOf = function(key2) {
+      return _map[key2];
+    };
+    _this2.contains = function(key2) {
+      return typeof _map[key2] != "undefined";
+    };
+    return _this2;
+  };
+  return _this;
+};
+var createDataURL = function(width, height, getPixel) {
+  const gif = gifImage(width, height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      gif.setPixel(x, y, getPixel(x, y));
+    }
+  }
+  const b = byteArrayOutputStream();
+  gif.write(b);
+  const base64 = base64EncodeOutputStream();
+  const bytes = b.toByteArray();
+  for (let i2 = 0; i2 < bytes.length; i2 += 1) {
+    base64.writeByte(bytes[i2]);
+  }
+  base64.flush();
+  return "data:image/gif;base64," + base64;
+};
+var qrcode_default = qrcode;
+var stringToBytes = qrcode.stringToBytes;
+
+// js/qr.js
+init_util();
+function qrSVG(text) {
+  const q = qrcode_default(0, "M");
+  q.addData(text, "Byte");
+  q.make();
+  return q.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+}
+function showQR(title, text, hint = "", buttons) {
+  return sheet({ title, body: `<div class="qr-box">${qrSVG(text)}</div>${hint ? `<div class="hint">${hint}</div>` : ""}`, buttons });
+}
+var libP2 = null;
+var lib4 = () => libP2 || (libP2 = new Promise((res, rej) => {
+  if (window.jsQR) return res(window.jsQR);
+  const s = document.createElement("script");
+  s.src = "vendor/qr/jsQR.js";
+  s.onload = () => res(window.jsQR);
+  s.onerror = (e) => {
+    libP2 = null;
+    rej(e);
+  };
+  document.head.append(s);
+}));
+function scanQR(title = "QR-Code scannen", match = () => true) {
+  return new Promise(async (resolve) => {
+    let stream = null, done = false, raf = 0;
+    const sh = sheet({
+      title,
+      body: `<div class="qr-scan"><video playsinline muted autoplay></video><div class="qr-frame"></div></div><div class="hint">Den QR-Code vom anderen Gerät in den Rahmen halten.</div>`,
+      buttons: [{ label: "Abbrechen", onClick: () => finish2(null) }]
+    });
+    const finish2 = (v) => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      stream == null ? void 0 : stream.getTracks().forEach((t) => t.stop());
+      sh.close();
+      resolve(v);
+    };
+    sh.onClose = () => finish2(null);
+    try {
+      const [jsQR, s] = await Promise.all([lib4(), navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false })]);
+      stream = s;
+      if (done) return finish2(null);
+      const v = sh.el.querySelector("video");
+      v.srcObject = s;
+      await v.play().catch(() => {
+      });
+      const c = document.createElement("canvas"), ctx3 = c.getContext("2d", { willReadFrequently: true });
+      const tick3 = () => {
+        if (done) return;
+        if (v.readyState >= 2 && v.videoWidth) {
+          const k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+          c.width = Math.round(v.videoWidth * k);
+          c.height = Math.round(v.videoHeight * k);
+          ctx3.drawImage(v, 0, 0, c.width, c.height);
+          const r = jsQR(ctx3.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: "dontInvert" });
+          if (r == null ? void 0 : r.data) {
+            if (match(r.data)) return finish2(r.data);
+            toast("Das ist nicht der passende QR-Code", 2500);
+          }
+        }
+        raf = requestAnimationFrame(tick3);
+      };
+      tick3();
+    } catch (err) {
+      toast((err == null ? void 0 : err.name) === "NotAllowedError" ? "Kamerazugriff nicht erlaubt – bitte in den Einstellungen erlauben" : "Kamera nicht verfügbar", 5e3);
+      finish2(null);
+    }
+  });
+}
 
 // js/fe2.js
 init_state();
 init_util();
-init_kraefte();
-init_sync();
-init_e2e();
+
+// js/fe2conf.js
+init_state();
+var FIELDS = [
+  ["stichwort", "Stichwort", "stichwort, keyword, kw"],
+  ["schlagwort", "Schlagwort / Meldebild", "schlagwort, abek, keyword_description, keyword_misc, meldebild, beschreibung"],
+  ["strasse", "Straße", "strasse, straße, street, str"],
+  ["hausnr", "Hausnummer", "hausnr, hausnummer, house, housenumber, hnr"],
+  ["plz", "Postleitzahl", "plz, postalcode, zip"],
+  ["ort", "Ort", "ort, city, gemeinde, stadt"],
+  ["ortsteil", "Ortsteil", "ortsteil, district, city_abbr"],
+  ["objekt", "Objekt", "objekt, building, object, objektname"],
+  ["lat", "Breitengrad (Lat)", "lat, latitude, breite"],
+  ["lng", "Längengrad (Lng)", "lng, lon, long, longitude, laenge"],
+  ["x", "Rechtswert / Ostwert (GK/UTM)", "x, rw, rechtswert, ostwert, east"],
+  ["y", "Hochwert / Nordwert (GK/UTM)", "y, hw, hochwert, nordwert, north"],
+  ["einsatzmittel", "Alarmierte Einsatzmittel", "einsatzmittel, units, fahrzeuge, vehicles"],
+  ["nr", "Einsatznummer", "nr, einsatznummer, einsatznr, alarmnr, external_id"],
+  ["prio", "Priorität", "prio, priority, prioritaet"],
+  ["mitteiler", "Mitteiler (freiwillig)", "mitteiler, caller, meldender"],
+  ["bemerkung", "Bemerkung (freiwillig)", "bemerkung, message, info, comment"],
+  ["text", "Kompletter Alarmtext (wird wie ein Fax gelesen)", "text, alarmtext, fax, faxtext"],
+  // Statusmeldungen und nachgebuchte Fahrzeuge (eigene Adressen bzw. Bausteine in FE2)
+  ["art", "Meldungsart (alarm / status / fahrzeug)", "art, typ, type, event"],
+  ["fz", "Fahrzeug (Funkrufname) bei Status / Nachbuchung", "fahrzeug, fz, vehicle, unit, einheit"],
+  ["status", "FMS-Status (Ziffer)", "status, fms, state"]
+];
+var names = (c, f) => {
+  var _a3, _b2;
+  return String((_b2 = (_a3 = c == null ? void 0 : c.map) == null ? void 0 : _a3[f]) != null ? _b2 : FIELDS.find((x) => x[0] === f)[2]).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+};
+var EC = { name: "ECDH", namedCurve: "P-256" };
+async function readCfg(sb4) {
+  const { data, error } = await sb4.rpc("lk_fe2_get", { p_unit: prefs.unit.id });
+  if (error) throw error;
+  return data ? open(data).catch(() => null) : null;
+}
 
 // js/faxocr.js
 var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -16157,16 +15401,16 @@ function findPaper(full) {
   let best = -1, bestN = 0, id = 0;
   for (let s0 = 0; s0 < n; s0++) {
     if (!ok[s0] || lab[s0] >= 0) continue;
-    const st2 = [s0];
+    const st = [s0];
     lab[s0] = id;
     let cnt = 0;
-    while (st2.length) {
-      const p = st2.pop();
+    while (st.length) {
+      const p = st.pop();
       cnt++;
       const px = p % gw, py = p / gw | 0;
       for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok[q] && lab[q] < 0) {
         lab[q] = id;
-        st2.push(q);
+        st.push(q);
       }
     }
     if (cnt > bestN) {
@@ -16334,50 +15578,9 @@ function initFe2(c) {
 }
 var UID = () => ctx2.unit().id;
 var ROOM = () => UID() + ":fe2";
-var EC = { name: "ECDH", namedCurve: "P-256" };
 var enc = new TextEncoder();
-var toB642 = (u8) => {
-  let s = "";
-  for (let i2 = 0; i2 < u8.length; i2 += 32768) s += String.fromCharCode(...u8.subarray(i2, i2 + 32768));
-  return btoa(s);
-};
 var fromB642 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-var b64url = (u8) => toB642(u8).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 var hhmm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-var sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
-var FIELDS = [
-  ["stichwort", "Stichwort", "stichwort, keyword, kw"],
-  ["schlagwort", "Schlagwort / Meldebild", "schlagwort, abek, keyword_description, keyword_misc, meldebild, beschreibung"],
-  ["strasse", "Straße", "strasse, straße, street, str"],
-  ["hausnr", "Hausnummer", "hausnr, hausnummer, house, housenumber, hnr"],
-  ["plz", "Postleitzahl", "plz, postalcode, zip"],
-  ["ort", "Ort", "ort, city, gemeinde, stadt"],
-  ["ortsteil", "Ortsteil", "ortsteil, district, city_abbr"],
-  ["objekt", "Objekt", "objekt, building, object, objektname"],
-  ["lat", "Breitengrad (Lat)", "lat, latitude, breite"],
-  ["lng", "Längengrad (Lng)", "lng, lon, long, longitude, laenge"],
-  ["x", "Rechtswert / Ostwert (GK/UTM)", "x, rw, rechtswert, ostwert, east"],
-  ["y", "Hochwert / Nordwert (GK/UTM)", "y, hw, hochwert, nordwert, north"],
-  ["einsatzmittel", "Alarmierte Einsatzmittel", "einsatzmittel, units, fahrzeuge, vehicles"],
-  ["nr", "Einsatznummer", "nr, einsatznummer, einsatznr, alarmnr, external_id"],
-  ["prio", "Priorität", "prio, priority, prioritaet"],
-  ["mitteiler", "Mitteiler (freiwillig)", "mitteiler, caller, meldender"],
-  ["bemerkung", "Bemerkung (freiwillig)", "bemerkung, message, info, comment"],
-  ["text", "Kompletter Alarmtext (wird wie ein Fax gelesen)", "text, alarmtext, fax, faxtext"],
-  // Statusmeldungen und nachgebuchte Fahrzeuge (eigene Adressen bzw. Bausteine in FE2)
-  ["art", "Meldungsart (alarm / status / fahrzeug)", "art, typ, type, event"],
-  ["fz", "Fahrzeug (Funkrufname) bei Status / Nachbuchung", "fahrzeug, fz, vehicle, unit, einheit"],
-  ["status", "FMS-Status (Ziffer)", "status, fms, state"]
-];
-var TPL = {
-  alarm: ["stichwort", "schlagwort", "strasse", "hausnr", "plz", "ort", "ortsteil", "objekt", "lat", "lng", "einsatzmittel", "nr", "prio", "text"],
-  status: [["art", "status"], "fz", "status", "nr"],
-  fahrzeug: [["art", "fahrzeug"], "fz", "nr"]
-};
-var names = (c, f) => {
-  var _a3, _b2;
-  return String((_b2 = (_a3 = c == null ? void 0 : c.map) == null ? void 0 : _a3[f]) != null ? _b2 : FIELDS.find((x) => x[0] === f)[2]).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-};
 var clean2 = (v) => {
   const s = String(v != null ? v : "").replace(/\s+/g, " ").trim();
   return /^(\{\{.*\}\}|\{.*\}|%[^%]+%|\$\{?[A-Za-z_.]+\}?|\[[^\]]+\]|null|undefined)$/i.test(s) ? "" : s;
@@ -16424,12 +15627,12 @@ function kindOf(p, c = cfg) {
     for (const n of names(c, f)) if (low[n]) return low[n];
     return "";
   };
-  const art = get2("art").toLowerCase(), fz = get2("fz"), st2 = get2("status");
+  const art = get2("art").toLowerCase(), fz = get2("fz"), st = get2("status");
   if (/status|fms/.test(art)) return "status";
   if (/fahrzeug|nach|buch|zusatz|vehicle|unit|einheit/.test(art)) return "book";
   if (/alarm|einsatz/.test(art)) return "alarm";
   const alarmy = ["stichwort", "schlagwort", "strasse", "ort", "text", "lat"].some((f) => get2(f));
-  if (fz && /\d/.test(st2) && !alarmy) return "status";
+  if (fz && /\d/.test(st) && !alarmy) return "status";
   if (fz && !alarmy) return "book";
   return "alarm";
 }
@@ -16449,27 +15652,15 @@ var alarmTitle = (r) => {
 var summary = (r) => [alarmTitle(r) || "Alarm", [r.strasse, r.ort].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
 async function loadCfg(force = false) {
   if (!force && cfg !== void 0 && cfgT && Date.now() - cfgT < 5 * 6e4) return cfg;
-  const { data, error } = await ctx2.sb().rpc("lk_fe2_get", { p_unit: UID() });
-  if (error) {
+  try {
+    cfg = await readCfg(ctx2.sb());
+    cfgT = Date.now();
+  } catch (err) {
     cfg = null;
     cfgT = 0;
-    return { _err: error };
+    return { _err: err };
   }
-  cfg = data ? await open(data).catch(() => null) : null;
-  cfgT = Date.now();
   return cfg;
-}
-async function saveCfg(c) {
-  const pub = c ? { kty: c.priv.kty, crv: c.priv.crv, x: c.priv.x, y: c.priv.y } : null;
-  const { error } = await ctx2.sb().rpc("lk_fe2_setup", { p_unit: UID(), p_hash: c ? await sha256(c.token) : null, p_pub: pub, p_cfg: c ? await seal(c) : null });
-  if (error) throw error;
-  cfg = c;
-  cfgT = Date.now();
-}
-async function newCfg(old) {
-  const kp = await crypto.subtle.generateKey(EC, true, ["deriveBits"]);
-  const priv = await crypto.subtle.exportKey("jwk", kp.privateKey);
-  return { priv, token: b64url(crypto.getRandomValues(new Uint8Array(32))), map: (old == null ? void 0 : old.map) || {}, since: Date.now() };
 }
 async function openAlarm(d, c) {
   if ((d == null ? void 0 : d.e2e) !== 2) throw new Error("Format");
@@ -16764,131 +15955,6 @@ async function onWaitingClick(ev) {
     checkFe2();
   }
 }
-var fnUrl = () => `${prefs.sb.url.replace(/\/+$/, "")}/functions/v1/fe2-alarm`;
-var adminUrl = (c, kind = "alarm") => `${fnUrl()}?k=${c.token}` + TPL[kind].map((f) => Array.isArray(f) ? `&${names(c, f[0])[0] || f[0]}=${f[1]}` : `&${names(c, f)[0] || f}=[${FIELDS.find((x) => x[0] === f)[1].replace(/\s*\(.*\)$/, "").replace(/ bei Status.*$/, "")}]`).join("");
-var allUrls = (c) => `1) Alarm (Hausalarm-Schleife):
-${adminUrl(c)}
-
-2) Statusmeldung eines eigenen Fahrzeugs (bei jedem Statuswechsel):
-${adminUrl(c, "status")}
-
-3) Fahrzeug bucht sich auf den Einsatz (ohne Status):
-${adminUrl(c, "fahrzeug")}`;
-async function fe2Dlg() {
-  if (!(ctx2 == null ? void 0 : ctx2.admin())) return toast("Die FE2-Anbindung kann nur ein Admin einrichten", 4e3);
-  const c = await loadCfg(true);
-  if (c == null ? void 0 : c._err) {
-    const missing = /lk_fe2|function|schema cache|does not exist/i.test(c._err.message || "");
-    return toast(missing ? "Bitte zuerst das aktuelle SQL im Supabase SQL Editor ausführen (⋯ → Supabase-Verbindung einrichten → SQL kopieren)" : sbError(c._err), 9e3);
-  }
-  if (!c) {
-    const sh2 = sheet({
-      title: "FE2-Alarmierung",
-      body: `<div class="hint">Alamos FE2 kann bei jedem Alarm eine Adresse aufrufen (Baustein <b>„URL öffnen“</b>). Damit landet der Alarm automatisch auf den Tablets: Das erste Stammgerät, auf dem die App offen ist, legt den Einsatz an und bucht alle Tablets ein.</div>
-      <div class="hint">Der Alarm wird auf dem Server sofort verschlüsselt. Lesen können ihn nur die Stammgeräte dieser Einheit. Vorher müssen das aktuelle SQL ausgeführt und die Funktion <b>fe2-alarm</b> in Supabase angelegt sein (siehe Anleitung).</div>`,
-      buttons: [{ label: "Abbrechen" }, { label: "Einrichten", cls: "primary", onClick: () => {
-        setup();
-      } }]
-    });
-    return sh2;
-  }
-  const auto = prefs.fe2Auto !== false;
-  const sh = sheet({ title: "FE2-Alarmierung", wide: true, body: `<div class="hint">Eingerichtet seit ${new Date(c.since || Date.now()).toLocaleDateString("de-DE")}. Diese Adressen bekommt der FE2-Admin (Baustein „URL öffnen“): eine für den Alarm, eine für Statusmeldungen der eigenen Fahrzeuge, eine für Fahrzeuge, die sich auf den Einsatz buchen. Die Teile in [eckigen Klammern] ersetzt er durch die passenden FE2-Platzhalter, nicht benötigte Teile darf er weglassen. <b>Die Adressen enthalten den Zugangsschlüssel – nur an den Admin weitergeben.</b></div>
-    <textarea class="input mono fe2-url" rows="12" readonly>${esc(allUrls(c))}</textarea>
-    <div class="row wrap"><button class="btn" data-a="copy">Adresse kopieren</button><button class="btn" data-a="share">Teilen…</button><button class="btn" data-a="test">Testalarm senden</button></div>
-    <div class="list">
-      <button class="list-btn" data-a="auto">Auf diesem Tablet Einsatz automatisch anlegen: <b>${auto ? "an" : "aus"}</b></button>
-      <button class="list-btn" data-a="map">Zuordnung der FE2-Parameter anpassen</button>
-      <button class="list-btn" data-a="renew">Neuen Zugangsschlüssel erzeugen (alte Adresse wird ungültig)</button>
-      <button class="list-btn danger" data-a="off">FE2-Anbindung ausschalten</button></div>` });
-  sh.body.addEventListener("click", async (ev) => {
-    var _a3, _b2, _c;
-    const a = (_a3 = ev.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
-    if (!a) return;
-    const url = allUrls(c);
-    if (a === "copy") return (_b2 = navigator.clipboard) == null ? void 0 : _b2.writeText(url).then(() => toast("Adressen kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
-    if (a === "share") {
-      if (navigator.share) navigator.share({ title: "FE2 → Führungsassistent", text: url }).catch(() => {
-      });
-      else (_c = navigator.clipboard) == null ? void 0 : _c.writeText(url).then(() => toast("Adresse kopiert"));
-      return;
-    }
-    if (a === "test") return sendTest(c);
-    sh.close();
-    if (a === "auto") {
-      prefs.fe2Auto = !auto;
-      savePrefs();
-      toast(`Automatisch anlegen auf diesem Tablet: ${prefs.fe2Auto ? "an" : "aus"}`);
-      fe2Dlg();
-    }
-    if (a === "map") mapDlg(c);
-    if (a === "renew" && await confirmDlg("Neuen Zugangsschlüssel erzeugen? Die bisherige Adresse in FE2 funktioniert dann nicht mehr – der Admin muss die neue Adresse eintragen.", "Erzeugen", true)) setup(c);
-    if (a === "off" && await confirmDlg("FE2-Anbindung ausschalten? Alarme aus FE2 werden dann abgewiesen, offene Alarme gelöscht.", "Ausschalten", true)) {
-      try {
-        await saveCfg(null);
-        toast("FE2-Anbindung ausgeschaltet");
-      } catch (err) {
-        toast(sbError(err), 6e3);
-      }
-    }
-  });
-}
-async function setup(old) {
-  try {
-    const c = await newCfg(old);
-    await saveCfg(c);
-    toast("FE2-Anbindung eingerichtet", 3e3);
-    fe2Dlg();
-  } catch (err) {
-    toast(/lk_fe2|function|schema cache/i.test(err.message || "") ? "Bitte zuerst das aktuelle SQL im Supabase SQL Editor ausführen" : sbError(err), 9e3);
-  }
-}
-async function sendTest(c) {
-  try {
-    const r = await fetch(`${fnUrl()}?k=${encodeURIComponent(c.token)}&test=1`, { cache: "no-store" });
-    if (r.ok) toast("Testalarm gesendet – gleich sollte „FE2-Testalarm empfangen“ erscheinen", 5e3);
-    else if (r.status === 404) toast("Funktion „fe2-alarm“ nicht gefunden – bitte in Supabase anlegen (siehe Anleitung)", 8e3);
-    else if (r.status === 401) toast("Supabase verlangt eine Anmeldung: bei der Funktion „fe2-alarm“ „Verify JWT“ ausschalten", 9e3);
-    else toast(`Testalarm fehlgeschlagen (Fehler ${r.status})`, 6e3);
-  } catch (e) {
-    toast("Funktion nicht erreichbar – Internet oder Supabase prüfen", 6e3);
-  }
-}
-function mapDlg(c) {
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">Je Feld die Namen der Parameter in der FE2-Adresse, durch Komma getrennt (der erste Name wird in der Vorlage verwendet). Gilt für alle Stammgeräte.</div>` + FIELDS.map(([f, l, d]) => {
-    var _a3, _b2;
-    return `<label>${esc(l)}<input class="input mono" name="${f}" value="${esc((_b2 = (_a3 = c.map) == null ? void 0 : _a3[f]) != null ? _b2 : d)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`;
-  }).join("");
-  sheet({ title: "Zuordnung der FE2-Parameter", body, wide: true, buttons: [
-    { label: "Abbrechen" },
-    { label: "Standard", onClick: async () => {
-      try {
-        await saveCfg({ ...c, map: {} });
-        toast("Standard-Zuordnung");
-        fe2Dlg();
-      } catch (err) {
-        toast(sbError(err), 6e3);
-      }
-    } },
-    { label: "Speichern", cls: "primary", onClick: async () => {
-      const f = new FormData(body), map3 = {};
-      for (const [k, , d] of FIELDS) {
-        const v = String(f.get(k) || "").trim();
-        if (v && v !== d) map3[k] = v;
-      }
-      try {
-        await saveCfg({ ...c, map: map3 });
-        toast("Zuordnung gespeichert");
-        fe2Dlg();
-      } catch (err) {
-        toast(sbError(err), 6e3);
-      }
-    } }
-  ] });
-}
 
 // js/unit.js
 var sb3 = null;
@@ -16910,11 +15976,11 @@ if (!prefs.devId) {
   prefs.devId = uid() + uid();
   savePrefs();
 }
-var U = () => prefs.unit;
-var ROOM2 = () => U().id + ":unit";
+var U2 = () => prefs.unit;
+var ROOM2 = () => U2().id + ":unit";
 var unitReady = () => {
   var _a3;
-  return !!(((_a3 = U()) == null ? void 0 : _a3.id) && configured() && ustate === "ok");
+  return !!(((_a3 = U2()) == null ? void 0 : _a3.id) && configured() && ustate === "ok");
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
 var isHost = () => !!active && !!myUid() && active.host === myUid();
@@ -16925,14 +15991,12 @@ var notHost = () => {
 };
 var isFixed = () => {
   var _a3;
-  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a3 = U()) == null ? void 0 : _a3.role);
+  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a3 = U2()) == null ? void 0 : _a3.role);
 };
 var isAdmin = () => {
   var _a3;
-  return ustate === "ok" && ["admin", "fixed"].includes((_a3 = U()) == null ? void 0 : _a3.role);
+  return ustate === "ok" && ["admin", "fixed"].includes((_a3 = U2()) == null ? void 0 : _a3.role);
 };
-var RN = { admin: "Admin", lead: "Führungskraft", fixed: "Stammgerät (alt)", guest: "Gast" };
-var roleName = (r) => RN[r] || "Gerät";
 function myName() {
   var _a3;
   const v = prefs.myVeh;
@@ -16945,9 +16009,8 @@ async function initUnit(hooks4) {
   app = hooks4;
   initFe2({
     sb: () => sb3,
-    unit: U,
+    unit: U2,
     fixed: () => isFixed(),
-    admin: () => isAdmin(),
     active: () => active,
     notify: () => chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "fe2" } }).catch(() => {
     }),
@@ -16978,7 +16041,7 @@ async function initUnit(hooks4) {
 async function connectUnit() {
   var _a3;
   disconnectUnit();
-  if (!((_a3 = U()) == null ? void 0 : _a3.id) || !configured()) return render4();
+  if (!((_a3 = U2()) == null ? void 0 : _a3.id) || !configured()) return render4();
   ustate = "busy";
   uerr = "";
   render4();
@@ -16987,16 +16050,16 @@ async function connectUnit() {
   } catch (err) {
     return fail(sbError(err));
   }
-  if (U().uid && U().uid === sb3._uid) {
-    const { data: me, error: e0 } = await sb3.from("lk_members").select("status").eq("unit", U().id).eq("uid", sb3._uid);
+  if (U2().uid && U2().uid === sb3._uid) {
+    const { data: me, error: e0 } = await sb3.from("lk_members").select("status").eq("unit", U2().id).eq("uid", sb3._uid);
     if (!e0 && !(me == null ? void 0 : me.length)) {
       removed();
       return;
     }
   }
-  const { data, error } = await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() });
+  const { data, error } = await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() });
   if (error) {
-    if (/ungültig|unbekannt/i.test(error.message) && U().role === "guest") {
+    if (/ungültig|unbekannt/i.test(error.message) && U2().role === "guest") {
       guestDone();
       return;
     }
@@ -17009,7 +16072,7 @@ async function connectUnit() {
     }
     return fail(sbError(error));
   }
-  prefs.unit = { ...U(), name: data.name, role: data.role, uid: sb3._uid };
+  prefs.unit = { ...U2(), name: data.name, role: data.role, uid: sb3._uid };
   savePrefs();
   if (data.status === "pending") {
     ustate = "pending";
@@ -17025,7 +16088,7 @@ async function connectUnit() {
     return;
   }
   clearInterval(poll);
-  chU = sb3.channel(`lk:${U().id}:u`, { config: { private: true, broadcast: { self: false }, presence: { key: myUid() } } });
+  chU = sb3.channel(`lk:${U2().id}:u`, { config: { private: true, broadcast: { self: false }, presence: { key: myUid() } } });
   chU.on("broadcast", { event: "unit" }, ({ payload }) => onMsg(payload));
   chU.on("presence", { event: "sync" }, () => {
     online = Object.values(chU.presenceState()).map((a) => a[a.length - 1]).filter(Boolean);
@@ -17058,21 +16121,21 @@ var unitLost = () => window.dispatchEvent(new Event("lk:unitlost"));
 async function checkPending() {
   var _a3;
   if (!sb3 || ustate !== "pending") return clearInterval(poll);
-  const { data } = await sb3.from("lk_members").select("status,role").eq("unit", U().id).eq("uid", myUid());
-  const st2 = (_a3 = data == null ? void 0 : data[0]) == null ? void 0 : _a3.status;
-  if (st2 === "ok") {
+  const { data } = await sb3.from("lk_members").select("status,role").eq("unit", U2().id).eq("uid", myUid());
+  const st = (_a3 = data == null ? void 0 : data[0]) == null ? void 0 : _a3.status;
+  if (st === "ok") {
     clearInterval(poll);
     toast("Freigegeben – dieses Tablet ist jetzt mit der Einheit verbunden", 4e3);
     await connectUnit();
     follow(true);
   }
-  if (st2 === "blocked") {
+  if (st === "blocked") {
     clearInterval(poll);
     unitLost();
     ustate = "blocked";
     render4();
   }
-  if (!st2 && U().role === "guest") {
+  if (!st && U2().role === "guest") {
     clearInterval(poll);
     guestDone();
   }
@@ -17096,9 +16159,9 @@ function disconnectUnit() {
 }
 async function refresh() {
   var _a3;
-  if (!((_a3 = U()) == null ? void 0 : _a3.id) || !configured()) return;
+  if (!((_a3 = U2()) == null ? void 0 : _a3.id) || !configured()) return;
   if (ustate !== "ok") return connectUnit();
-  const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U().id).eq("uid", myUid());
+  const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U2().id).eq("uid", myUid());
   if (!(data == null ? void 0 : data[0]) || data[0].status !== "ok") {
     if (!error) unitLost();
     lostAccess();
@@ -17113,10 +16176,9 @@ async function refresh() {
   pushAccPrefs();
   window.dispatchEvent(new Event("lk:unitok"));
 }
-var ACC_PREFS = ["myVeh", "guestAs", "asU", "devName", "saverMin", "recMin", "einsatzTon", "hydrants", "homeWx", "level"];
 async function pushAccPrefs() {
   var _a3;
-  if (((_a3 = U()) == null ? void 0 : _a3.kind) !== "device" || !sb3 || ustate !== "ok") return;
+  if (((_a3 = U2()) == null ? void 0 : _a3.kind) !== "device" || !sb3 || ustate !== "ok") return;
   const o = {};
   for (const k of ACC_PREFS) if (prefs[k] !== void 0) o[k] = prefs[k];
   const j = JSON.stringify(o);
@@ -17127,41 +16189,31 @@ async function pushAccPrefs() {
   } catch (e) {
     return;
   }
-  const { error } = await sb3.rpc("lk_acc_prefs", { p_unit: U().id, p_blob: enc2 });
+  const { error } = await sb3.rpc("lk_acc_prefs", { p_unit: U2().id, p_blob: enc2 });
   if (!error) {
     prefs.accPrefsSent = j;
     savePrefs();
   }
 }
-async function restoreAccPrefs(blob) {
-  if (!blob) return;
-  try {
-    const o = await open(blob);
-    for (const k of ACC_PREFS) if (o[k] !== void 0) prefs[k] = o[k];
-    prefs.accPrefsSent = JSON.stringify(o);
-    savePrefs();
-  } catch (e) {
-  }
-}
 function guestDone() {
   var _a3, _b2, _c, _d;
-  const n = ((_a3 = U()) == null ? void 0 : _a3.name) || "Einheit";
+  const n = ((_a3 = U2()) == null ? void 0 : _a3.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
-  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U()) == null ? void 0 : _d.id)) app.home();
+  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
   leave(true);
   toast(`Gastzugang bei „${n}“ beendet – die Verbindung wurde getrennt`, 6e3);
 }
 function removed() {
   var _a3, _b2, _c, _d, _e;
-  const n = ((_a3 = U()) == null ? void 0 : _a3.name) || "Einheit";
+  const n = ((_a3 = U2()) == null ? void 0 : _a3.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
-  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U()) == null ? void 0 : _d.id)) app.home();
-  leave(((_e = U()) == null ? void 0 : _e.role) === "guest");
+  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
+  leave(((_e = U2()) == null ? void 0 : _e.role) === "guest");
   toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt oder das Konto wurde gelöscht. Zum erneuten Beitritt bitte mit einem Benutzerkonto anmelden.`, 7e3);
 }
 function lostAccess() {
   var _a3, _b2, _c;
-  if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.unit) === ((_c = U()) == null ? void 0 : _c.id)) {
+  if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.unit) === ((_c = U2()) == null ? void 0 : _c.id)) {
     toast("Zugriff auf die Einheit wurde beendet", 5e3);
     app.home();
   }
@@ -17169,11 +16221,11 @@ function lostAccess() {
 function track2() {
   var _a3, _b2;
   if (!chU || ustate !== "ok") return;
-  chU.track({ uid: myUid(), name: myName(), role: U().role, room: ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
+  chU.track({ uid: myUid(), name: myName(), role: U2().role, room: ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
   });
 }
 async function loadMembers() {
-  const { data } = await sb3.from("lk_members").select("uid,name,role,status,updated").eq("unit", U().id);
+  const { data } = await sb3.from("lk_members").select("uid,name,role,status,updated").eq("unit", U2().id);
   if (data) {
     members = data;
     render4();
@@ -17234,7 +16286,7 @@ async function follow(force = false, forceFull = false) {
   savePrefs();
   toast(`Eingebucht in Einsatz „${active.title}“`, 4e3);
   try {
-    await join(active.room, U().id, (id) => {
+    await join(active.room, U2().id, (id) => {
       app.open(id);
       addAsForce();
     });
@@ -17242,15 +16294,11 @@ async function follow(force = false, forceFull = false) {
     following = null;
   }
 }
-var ROLES = ["KBR", "KBI", "KBM", "Kommandant (KDT)", "stv. Kommandant", "Einsatzleiter", "Verbandsführer", "Zugführer", "Gruppenführer", "Fachberater", "Örtl. Einsatzleiter (ÖEL)", "Pressesprecher", "Sonstige"];
-var WORK = ["Lagekartenführer", "Melder", "Führungsassistent", "Führungsgehilfe", "Dokumentation", "Sachgebiet (S1–S6)", "Sonstige"];
-var AS_KIND = { veh: "Fahrzeug", person: "Person", work: "Nur mitarbeiten" };
-var asText = (g) => g ? `${AS_KIND[g.kind] || ""}: ${[g.label, g.typ].filter(Boolean).filter((x, i2, a) => a.indexOf(x) === i2).join(" · ")}` : "nicht eingetragen";
 function asDlg(opt = {}) {
   return new Promise((res) => {
     let done = false;
     const cur = opt.cur || {};
-    const sh = sheet({ title: opt.assign ? `${opt.who || "Tablet"} zuordnen` : "Als Einheit eintragen", body: `<div class="hint">${opt.assign ? "Das Tablet übernimmt die Zuordnung, sobald es online ist, auch dauerhaft für künftige Einsätze." : opt.guest ? "<b>Gast-Tablet:</b> Bitte zuerst eintragen, wer sich anmeldet. Damit wirst du in der Kräfteübersicht des Einsatzes geführt und kannst freigegeben werden." : "Wofür wird dieses Tablet genutzt? Die Angabe gilt dauerhaft und lässt sich unter <b>Einheit</b> ändern."}</div>
+    const sh = sheet({ title: "Als Einheit eintragen", body: `<div class="hint">${opt.guest ? "<b>Gast-Tablet:</b> Bitte zuerst eintragen, wer sich anmeldet. Damit wirst du in der Kräfteübersicht des Einsatzes geführt und kannst freigegeben werden." : "Wofür wird dieses Tablet genutzt? Die Angabe gilt dauerhaft und lässt sich unter <b>Einheit</b> ändern."}</div>
       <div class="list"><button class="list-btn" data-k="veh">🚒 Als Fahrzeug (Fahrzeugtyp und Funkrufname)</button>
       <button class="list-btn" data-k="person">👤 Als Person / Führungskraft (z. B. KBM, Kommandant)</button>
       <button class="list-btn" data-k="work">🗂️ Nur mitarbeiten (z. B. Lagekartenführer, Melder) – kein Eintrag in den Kräften</button></div>` });
@@ -17265,18 +16313,11 @@ function asDlg(opt = {}) {
       sh.close();
       const key2 = cur.key || Math.random().toString(36).slice(2, 10);
       if (k === "veh") {
-        const value = opt.assign ? cur.kind === "veh" ? { sym: cur.sym, text: cur.typ, label: cur.label, key: key2 } : { key: key2 } : null;
         (_b2 = app.vehicle) == null ? void 0 : _b2.call(app, (v) => {
           if (!v) return res(null);
           if (v === true) v = prefs.myVeh;
           res((v == null ? void 0 : v.label) ? { kind: "veh", typ: v.text || "", label: v.label, key: v.key || key2, sym: v.sym } : null);
-        }, {
-          required: true,
-          title: opt.assign ? `${opt.who || "Tablet"}: Fahrzeug` : "Als Fahrzeug eintragen",
-          ok: "Weiter",
-          hint: "Fahrzeug und Funkrufnamen mit Ort eintragen (z. B. Florian Taufkirchen 40/1).",
-          ...opt.assign ? { value, onSave: (o) => o } : {}
-        });
+        }, { required: true, title: "Als Fahrzeug eintragen", ok: "Weiter", hint: "Fahrzeug und Funkrufnamen mit Ort eintragen (z. B. Florian Taufkirchen 40/1)." });
       } else formDlg(k, cur.kind === k ? cur : {}, key2, res);
     });
   });
@@ -17316,7 +16357,7 @@ function applyAs(as, u = Date.now()) {
 }
 async function announceName() {
   var _a3;
-  if (sb3 && ((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() }).then(() => {
+  if (sb3 && ((_a3 = U2()) == null ? void 0 : _a3.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() }).then(() => {
   }, () => {
   });
   track2();
@@ -17342,27 +16383,6 @@ async function changeAs() {
     addAsForce();
   }
 }
-async function assignAs(m) {
-  const cur = m.uid === myUid() ? prefs.guestAs : await fetchAs(m.uid);
-  const as = await asDlg({ assign: true, cur, who: m.name });
-  if (!as) return;
-  if (m.uid === myUid()) {
-    applyAs(as);
-    await announceName();
-    return toast(`Dieses Tablet: ${asText(as)}`);
-  }
-  let enc2;
-  try {
-    enc2 = await seal(as);
-  } catch (err) {
-    return toast(err.message, 6e3);
-  }
-  const { error } = await sb3.from("lk_items").upsert([{ unit: U().id, room: ROOM2(), id: "as:" + m.uid, kind: "unit", data: enc2, u: Date.now(), deleted: false }]);
-  if (error) return toast(sbError(error), 5e3);
-  chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "as", uid: m.uid } }).catch(() => {
-  });
-  toast(`${m.name}: ${asText(as)} – wird übernommen, sobald das Tablet online ist`, 4500);
-}
 async function fetchAs(id) {
   const { data } = await sb3.from("lk_items").select("data,u,deleted").eq("room", ROOM2()).eq("id", "as:" + id);
   const r = data == null ? void 0 : data[0];
@@ -17387,7 +16407,7 @@ var linkT = null;
 function linkMyVeh() {
   var _a3, _b2;
   const v = prefs.myVeh, e = S.e;
-  if (!(v == null ? void 0 : v.label) || !((_a3 = e == null ? void 0 : e.forces) == null ? void 0 : _a3.length) || e.closed || ((_b2 = U()) == null ? void 0 : _b2.role) === "guest") return;
+  if (!(v == null ? void 0 : v.label) || !((_a3 = e == null ? void 0 : e.forces) == null ? void 0 : _a3.length) || e.closed || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") return;
   if (e.forces.some((f) => f.vehKey === v.key)) return;
   const f0 = matchForce(e, v.label);
   if (!f0) return;
@@ -17409,7 +16429,7 @@ onChange(() => {
 });
 function addAsForce() {
   var _a3, _b2, _c;
-  const g = prefs.guestAs, e = S.e, guest = ((_a3 = U()) == null ? void 0 : _a3.role) === "guest";
+  const g = prefs.guestAs, e = S.e, guest = ((_a3 = U2()) == null ? void 0 : _a3.role) === "guest";
   if (!(g == null ? void 0 : g.label) || !e || e.closed || !((_b2 = e.sync) == null ? void 0 : _b2.room) || g.kind === "work") return;
   if (g.kind === "veh" && !guest) return;
   if (((_c = prefs).asIn || (_c.asIn = {}))[e.id] || (e.forces || []).some((f) => f.guestKey === g.key)) return;
@@ -17441,7 +16461,7 @@ async function writeActive(a) {
     toast(err.message, 6e3);
     return false;
   }
-  const { error } = await sb3.from("lk_items").upsert([{ unit: U().id, room: ROOM2(), id: "active", kind: "unit", data: enc2, u, deleted: !a }]);
+  const { error } = await sb3.from("lk_items").upsert([{ unit: U2().id, room: ROOM2(), id: "active", kind: "unit", data: enc2, u, deleted: !a }]);
   if (error) {
     toast("Einheit nicht erreichbar: " + error.message, 5e3);
     return false;
@@ -17472,7 +16492,7 @@ async function beforeNew() {
   }));
 }
 async function startForUnit(e) {
-  e.sync = { room: U().id + ":" + newRoom(), unit: U().id };
+  e.sync = { room: U2().id + ":" + newRoom(), unit: U2().id };
   saveEinsatz(e);
   prefs.unitFollowed = e.sync.room;
   savePrefs();
@@ -17486,13 +16506,13 @@ async function endForAll() {
   var _a3, _b2;
   if (!active) return;
   if (!await confirmDlg(`Einsatz „${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, "Beenden", true)) return;
-  const t = active.title, room2 = active.room;
+  const t = active.title, room3 = active.room;
   if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
   await new Promise((r) => setTimeout(r, 800));
-  await beforeEnd(room2);
+  await beforeEnd(room3);
   if (await writeActive(null)) {
-    if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U().id });
-    await sb3.from("lk_items").delete().eq("unit", U().id).in("room", [room2, room2 + ":fs"]);
+    if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U2().id });
+    await sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [room3, room3 + ":fs"]);
     notifyMembers();
     toast(`Einsatz „${t}“ beendet`);
     app.home();
@@ -17513,7 +16533,7 @@ async function takeover() {
 }
 async function setMember(m, status) {
   var _a3, _b2;
-  const { error } = await sb3.rpc("lk_set_member", { p_unit: U().id, p_uid: m.uid, p_status: status });
+  const { error } = await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: status });
   if (error) return toast(error.message, 4e3);
   const txt2 = { ok: "freigegeben", blocked: "gesperrt", pending: "Freigabe entzogen" }[status];
   if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
@@ -17521,14 +16541,13 @@ async function setMember(m, status) {
   await loadMembers();
   toast(`${m.name}: ${txt2}`);
 }
-async function inviteLink(kind) {
-  const { data, error } = await sb3.rpc("lk_keys", { p_unit: U().id, p_renew: false });
+async function guestLink() {
+  const { data, error } = await sb3.rpc("lk_keys", { p_unit: U2().id, p_renew: false });
   if (error) {
     toast(error.message, 4e3);
     return null;
   }
-  const key2 = kind === "fixed" ? data.fixed_key : data.guest_key;
-  return `${location.origin + location.pathname}#unit=${encodeURIComponent(U().id)}&k=${key2}&n=${encodeURIComponent(U().name)}&e=${U().ek}${kind === "guest" ? "&g=1" : ""}&sb=${encodeURIComponent(btoa(prefs.sb.url + "|" + prefs.sb.key))}`;
+  return `${location.origin + location.pathname}#unit=${encodeURIComponent(U2().id)}&k=${data.guest_key}&n=${encodeURIComponent(U2().name)}&e=${U2().ek}&g=1&sb=${encodeURIComponent(btoa(prefs.sb.url + "|" + prefs.sb.key))}`;
 }
 async function joinUnit(input) {
   const s = String(input || "").trim();
@@ -17553,40 +16572,20 @@ async function joinUnit(input) {
   active = null;
   activeU = 0;
   savePrefs();
-  if (!configured()) return setupDlg(() => connectUnit());
+  if (!configured()) return toast("Der Einladungslink enthält keine Verbindungsdaten. Bitte einen neuen Link geben lassen.", 5e3);
   await connectUnit();
   if (ustate === "ok") {
-    toast(`Einheit „${U().name}“: dieses Tablet ist als ${U().role === "fixed" ? "Stammgerät" : "Gast"} verbunden`, 4e3);
+    toast(`Einheit „${U2().name}“: dieses Tablet ist als ${U2().role === "fixed" ? "Stammgerät" : "Gast"} verbunden`, 4e3);
     follow(true);
   } else if (ustate === "pending") toast("Beitritt angefragt – ein Stammgerät der Einheit muss dieses Tablet freigeben", 5e3);
   else if (ustate === "invalid") toast("Einladungslink ungültig oder erneuert", 5e3);
-}
-async function createUnit() {
-  if (!configured()) return setupDlg(createUnit);
-  const name = await promptDlg("Neue Einheit", "", "Name, z. B. FF Taufkirchen");
-  if (!name) return;
-  try {
-    sb3 = await api();
-  } catch (err) {
-    return toast("Anmeldung fehlgeschlagen: " + sbError(err), 9e3);
-  }
-  const { data, error } = await sb3.rpc("lk_create_unit", { p_name: name, p_dev: myName() });
-  if (error) return toast("Fehler: " + error.message, 6e3);
-  prefs.unit = { id: data.id, key: data.fixed_key, ek: newKey(), name, role: "fixed" };
-  delete prefs.unitActive;
-  active = null;
-  activeU = 0;
-  savePrefs();
-  await connectUnit();
-  if (ustate === "ok") newAccountDlg({ bootstrap: true });
-  else unitDlg();
 }
 function nameDlg() {
   promptDlg("Name dieses Tablets", prefs.devName || myName(), "z. B. ELW 1 oder Gruppenführer HLF").then(async (v) => {
     if (v == null) return;
     prefs.devName = v;
     savePrefs();
-    if (sb3 && U()) await sb3.rpc("lk_join", { p_unit: U().id, p_key: U().key, p_dev: myName() });
+    if (sb3 && U2()) await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() });
     track2();
     notifyMembers();
     unitDlg();
@@ -17594,10 +16593,10 @@ function nameDlg() {
 }
 function leave(guest = false) {
   var _a3, _b2;
-  if (!guest && sb3 && ((_a3 = U()) == null ? void 0 : _a3.id)) sb3.rpc("lk_leave", { p_unit: U().id }).then(() => {
+  if (!guest && sb3 && ((_a3 = U2()) == null ? void 0 : _a3.id)) sb3.rpc("lk_leave", { p_unit: U2().id }).then(() => {
   }, () => {
   });
-  if (guest || ((_b2 = U()) == null ? void 0 : _b2.role) === "guest") {
+  if (guest || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") {
     delete prefs.sb;
     delete prefs.guestAs;
   }
@@ -17614,18 +16613,16 @@ function leave(guest = false) {
 }
 async function unitDlg() {
   var _a3, _b2, _c;
-  if (!((_a3 = U()) == null ? void 0 : _a3.id)) {
+  if (!((_a3 = U2()) == null ? void 0 : _a3.id)) {
     const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Geräte deiner Feuerwehr. Geräte der Einheit melden sich mit einem <b>Benutzerkonto</b> (Name + Passwort) an, das ein Admin angelegt hat. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) kommen per Gast-Link und müssen freigegeben werden. Startet ein Gerät einen Einsatz, werden alle anderen automatisch eingebucht.</div>
       <div class="list"><button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden (Name + Passwort)</button>
       <button class="list-btn" data-a="scan">📷 Als Gast beitreten: Einladungs-QR-Code scannen</button>
-      <button class="list-btn" data-a="join">Einladungslink einfügen</button>
-      <button class="list-btn" data-a="new">Neue Einheit anlegen (einmalig, auf dem ersten Gerät)</button></div>` });
+      <button class="list-btn" data-a="join">Einladungslink einfügen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a4;
       const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
       if (!a) return;
       sh2.close();
-      if (a === "new") createUnit();
       if (a === "scan") {
         const t = await scanQR("Einladung scannen", (x) => /[#&]unit=/.test(x));
         if (t) joinUnit(t);
@@ -17644,7 +16641,7 @@ async function unitDlg() {
       blocked: "Dieses Tablet wurde für die Einheit gesperrt.",
       invalid: uerr ? esc(uerr) : "Der Einladungslink ist ungültig oder wurde erneuert. Bitte mit einem Benutzerkonto anmelden oder einen neuen Link anfordern."
     }[ustate];
-    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
+    const sh2 = sheet({ title: "Einheit " + U2().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a4;
       const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
@@ -17661,7 +16658,7 @@ async function unitDlg() {
     return;
   }
   if (ustate === "err" || ustate === "offline" || ustate === "busy") {
-    const sh2 = sheet({ title: "Einheit " + U().name, body: `<div class="hint">Dieses Tablet (${roleName(U().role)}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
+    const sh2 = sheet({ title: "Einheit " + U2().name, body: `<div class="hint">Dieses Tablet (${roleName(U2().role)}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
       <div class="hint">Die App versucht es selbst erneut. Die Einheit und die Daten auf diesem Tablet bleiben erhalten.</div>
       <div class="list"><button class="list-btn" data-a="retry">Jetzt erneut verbinden</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
@@ -17678,7 +16675,7 @@ async function unitDlg() {
         } else unitDlg();
       }
       if (a === "name") nameDlg();
-      if (a === "leave" && await confirmDlg(`Einheit „${U().name}“ auf diesem Tablet verlassen?`, "Verlassen", true)) {
+      if (a === "leave" && await confirmDlg(`Einheit „${U2().name}“ auf diesem Tablet verlassen?`, "Verlassen", true)) {
         leave();
         toast("Einheit verlassen");
       }
@@ -17686,29 +16683,29 @@ async function unitDlg() {
     return;
   }
   if (isFixed()) await loadMembers();
-  const host = isHost(), fixed = isFixed(), admin = isAdmin();
+  const host = isHost(), fixed = isFixed();
   let info = {};
   if (fixed) try {
-    info = (await sb3.rpc("lk_info", { p_unit: U().id })).data || {};
+    info = (await sb3.rpc("lk_info", { p_unit: U2().id })).data || {};
   } catch (e) {
   }
-  const canManage = (m) => m.role !== "admin" && (admin || fixed && m.role === "guest");
+  const guestRow = (m) => fixed && m.role === "guest" && m.uid !== myUid();
   const onl = new Set(online.map((o) => o.uid));
   const inE2 = new Set(online.filter((o) => active && o.room === active.room).map((o) => o.uid));
   const list = fixed ? members.slice() : online.map((o) => ({ uid: o.uid, name: o.name, role: o.role, status: "ok" }));
   const order = { pending: 0, ok: 1, blocked: 2 };
   list.sort((a, b) => order[a.status] - order[b.status] || onl.has(b.uid) - onl.has(a.uid) || String(a.name).localeCompare(b.name));
-  const st2 = { ok: "verbunden", busy: "verbinde…", err: "nicht erreichbar", offline: "offline", off: "nicht verbunden" }[ustate];
+  const st = { ok: "verbunden", busy: "verbinde…", err: "nicht erreichbar", offline: "offline", off: "nicht verbunden" }[ustate];
   const row = (m) => `<div class="dev-row ${m.status}" data-uid="${esc(m.uid)}"><span class="sdot ${onl.has(m.uid) ? inE2.has(m.uid) ? "in" : "on" : ""}"></span>
       <b>${esc(m.name || "Tablet")}</b>${m.uid === myUid() ? " <small>(dieses Tablet)</small>" : ""}
       ${active && m.uid === active.host ? '<span class="host-chip">Host</span>' : ""}
       <span class="role-chip ${m.role}">${roleName(m.role)}</span>
       <span class="dev-act">${m.status === "pending" ? '<small class="warn">wartet auf Freigabe</small>' : m.status === "blocked" ? "<small>gesperrt</small>" : `<small>${onl.has(m.uid) ? inE2.has(m.uid) ? "im Einsatz" : "online" : "offline"}</small>`}
-      ${canManage(m) && m.uid !== myUid() ? (m.status === "pending" ? '<button class="btn small primary" data-m="ok">Freigeben</button><button class="btn small" data-m="blocked">Ablehnen</button>' : m.status === "ok" ? '<button class="btn small" data-m="blocked">Sperren</button>' : '<button class="btn small" data-m="ok">Entsperren</button>') + '<button class="btn small danger" data-m="remove">Entfernen</button>' : ""}${fixed && m.status === "ok" ? '<button class="btn small" data-m="as">Zuordnen</button>' : ""}</span></div>`;
+      ${guestRow(m) ? (m.status === "pending" ? '<button class="btn small primary" data-m="ok">Freigeben</button><button class="btn small" data-m="blocked">Ablehnen</button>' : m.status === "ok" ? '<button class="btn small" data-m="blocked">Sperren</button>' : '<button class="btn small" data-m="ok">Entsperren</button>') + '<button class="btn small danger" data-m="remove">Entfernen</button>' : ""}</span></div>`;
   const hostCands = list.filter((m) => ["admin", "lead", "fixed"].includes(m.role) && m.status === "ok" && m.uid !== myUid() && onl.has(m.uid));
-  const legacy = U().role === "fixed";
-  const body = `<div class="hint">Einheit <b>${esc(U().name)}</b> · ${st2} · ${U().acc ? `angemeldet als <b>${esc(U().accName || U().acc)}</b>` : "dieses Tablet"}: ${roleName(U().role)}</div>
-    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst dein persönliches Admin-Konto an. Dieses Gerät wird damit angemeldet. Danach legst du unter „Benutzerkonten“ die Konten für Führungskräfte und Geräte an.</div><button class="btn primary" data-a="boot">Admin-Konto anlegen</button>` : ""}
+  const legacy = U2().role === "fixed";
+  const body = `<div class="hint">Einheit <b>${esc(U2().name)}</b> · ${st} · ${U2().acc ? `angemeldet als <b>${esc(U2().accName || U2().acc)}</b>` : "dieses Tablet"}: ${roleName(U2().role)}</div>
+    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (⋯ › Verwaltung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ""}
     ${legacy && info.has_admin ? '<div class="hint warn-box">Dieses Gerät nutzt noch einen alten Stammgerät-Link. Bitte mit einem Benutzerkonto anmelden – die alten Links werden bald abgeschaltet.</div><button class="btn primary" data-a="relogin">Mit Benutzerkonto anmelden</button>' : ""}
     ${active ? `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}${host ? " (dieses Tablet)" : ""}</span></div>` : '<div class="hint">Kein Einsatz offen. Der nächste „Neuer Einsatz“ wird für alle Tablets gestartet.</div>'}
     <h4 class="sub">${fixed ? "Tablets der Einheit" : "Tablets online"}</h4>${fixed && list.filter((m) => m.status === "pending").length > 1 ? `<button class="btn primary" data-a="okall">Alle ${list.filter((m) => m.status === "pending").length} wartenden Geräte freigeben</button>` : ""}${list.map(row).join("") || '<div class="hint">Keine Tablets.</div>'}
@@ -17717,16 +16714,11 @@ async function unitDlg() {
       ${active && ((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.room) !== active.room ? '<button class="list-btn" data-a="open">Zum laufenden Einsatz</button>' : ""}
       ${active && !host && fixed ? '<button class="list-btn" data-a="take">Host-Rolle übernehmen</button>' : ""}
       ${active && host ? '<button class="list-btn danger" data-a="end">Einsatz für alle beenden</button>' : ""}
-      ${legacy && !info.links_off ? '<button class="list-btn" data-a="inv-fixed">Stammgerät hinzufügen (alter Link – besser Benutzerkonto anlegen)</button>' : ""}
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ""}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
-      ${admin ? '<button class="list-btn" data-a="acc">👤 Benutzerkonten verwalten (anlegen, Rolle, sperren, Passwort)</button>' : ""}
-      ${admin ? '<button class="list-btn" data-a="fe2">FE2-Alarmierung (Alamos) – Alarme automatisch übernehmen</button>' : ""}
-      ${admin ? '<button class="list-btn" data-a="renew">Einladungslinks erneuern (alte Links ungültig)</button>' : ""}
-      ${U().role === "admin" && !info.links_off ? `<button class="list-btn" data-a="linksoff">Alte Stammgerät-Links abschalten${info.legacy ? ` (noch ${info.legacy} Gerät${info.legacy === 1 ? "" : "e"} ohne Konto)` : ""}</button>` : ""}
-      ${U().acc ? '<button class="list-btn" data-a="pw">Eigenes Passwort ändern</button>' : ""}
-      <button class="list-btn danger" data-a="leave">${U().acc ? `Abmelden (${esc(U().accName || U().acc)})` : "Einheit auf diesem Tablet verlassen"}</button>
+      ${U2().acc ? '<button class="list-btn" data-a="pw">Eigenes Passwort ändern</button>' : ""}
+      <button class="list-btn danger" data-a="leave">${U2().acc ? `Abmelden (${esc(U2().accName || U2().acc)})` : "Einheit auf diesem Tablet verlassen"}</button>
     </div>`;
   const sh = sheet({ title: "Einheit", body, wide: true });
   sh.body.addEventListener("click", async (ev) => {
@@ -17735,14 +16727,9 @@ async function unitDlg() {
     if (mb) {
       const m = list.find((x) => x.uid === mb.closest("[data-uid]").dataset.uid);
       if (!m) return;
-      if (mb.dataset.m === "as") {
-        sh.close();
-        await assignAs(m);
-        return;
-      }
       if (mb.dataset.m === "remove") {
-        if (!await confirmDlg(`${m.name} aus der Einheit entfernen? ${m.role === "fixed" ? "Mit einem gültigen Stammgerät-Link kann es wieder beitreten – soll das verhindert werden, vorher „Sperren“ oder danach Links erneuern." : m.role === "guest" ? "Das Gast-Tablet wird getrennt." : "Das Gerät wird abgemeldet. Mit dem Benutzerkonto kann es sich wieder anmelden – soll das verhindert werden, das Konto sperren."}`, "Entfernen", true)) return;
-        const { error } = await sb3.rpc("lk_remove_member", { p_unit: U().id, p_uid: m.uid });
+        if (!await confirmDlg(`${m.name} aus der Einheit entfernen? Das Gast-Tablet wird getrennt.`, "Entfernen", true)) return;
+        const { error } = await sb3.rpc("lk_remove_member", { p_unit: U2().id, p_uid: m.uid });
         if (error) return toast(sbError(error), 5e3);
         if (((_b3 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b3.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
         notifyMembers();
@@ -17766,19 +16753,18 @@ async function unitDlg() {
     }
     const a = (_c2 = ev.target.closest("[data-a]")) == null ? void 0 : _c2.dataset.a;
     if (!a) return;
-    if (a === "inv-fixed" || a === "inv-guest") {
-      const l = await inviteLink(a === "inv-fixed" ? "fixed" : "guest");
+    if (a === "inv-guest") {
+      const l = await guestLink();
       if (!l) return;
-      const title = a === "inv-fixed" ? `Lagekarte – Stammgerät ${U().name}` : `Lagekarte – Gast bei ${U().name}`;
       window.__lastInvite = l;
       showQR(
-        a === "inv-fixed" ? "Stammgerät hinzufügen" : "Gast-Tablet einladen",
+        "Gast-Tablet einladen",
         l,
-        `Auf dem neuen Tablet in der App: „Einheit einrichten“ → „Einladungs-QR-Code scannen“. ${a === "inv-fixed" ? "Der Code gibt vollen Zugriff – nicht fotografieren oder weitergeben." : "Das Gast-Tablet muss danach hier freigegeben werden. Der Gastzugang endet automatisch mit dem Einsatz."}`,
+        "Auf dem neuen Tablet in der App: ⋯ › Einheit › „Einladungs-QR-Code scannen“. Das Gast-Tablet muss danach hier freigegeben werden. Der Gastzugang endet automatisch mit dem Einsatz.",
         [
           { label: "Link teilen…", onClick: () => {
             var _a5;
-            if (navigator.share) navigator.share({ title, url: l }).catch(() => {
+            if (navigator.share) navigator.share({ title: `Lagekarte – Gast bei ${U2().name}`, url: l }).catch(() => {
             });
             else (_a5 = navigator.clipboard) == null ? void 0 : _a5.writeText(l).then(() => toast("Link kopiert"), () => toast(l, 8e3));
             return false;
@@ -17790,7 +16776,7 @@ async function unitDlg() {
     }
     sh.close();
     if (a === "okall") {
-      for (const m of list.filter((x) => x.status === "pending")) await sb3.rpc("lk_set_member", { p_unit: U().id, p_uid: m.uid, p_status: "ok" });
+      for (const m of list.filter((x) => x.status === "pending")) await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: "ok" });
       if (((_e = (_d = S.e) == null ? void 0 : _d.sync) == null ? void 0 : _e.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `${list.filter((x) => x.status === "pending").length} Tablets freigegeben` }));
       notifyMembers();
       await loadMembers();
@@ -17798,291 +16784,46 @@ async function unitDlg() {
       return;
     }
     if (a === "open") follow(true);
-    if (a === "fe2") fe2Dlg();
-    if (a === "acc") accountsDlg();
-    if (a === "boot") newAccountDlg({ bootstrap: true });
     if (a === "relogin") loginDlg(true);
     if (a === "pw") passwdDlg();
-    if (a === "linksoff" && await confirmDlg(`Alte Stammgerät-Links abschalten? ${info.legacy ? `${info.legacy} Gerät${info.legacy === 1 ? "" : "e"} ohne Benutzerkonto verlier${info.legacy === 1 ? "t" : "en"} sofort den Zugriff und muss${info.legacy === 1 ? "" : "en"} sich mit einem Konto anmelden. ` : ""}Neue Geräte kommen danach nur noch über Benutzerkonten (und Gäste über Gast-Links) dazu.`, "Abschalten", true)) {
-      const { error } = await sb3.rpc("lk_links_off", { p_unit: U().id, p_on: true });
-      if (error) return toast(sqlHint(error), 6e3);
-      notifyMembers();
-      toast("Alte Stammgerät-Links abgeschaltet", 4e3);
-    }
     if (a === "take") takeover();
     if (a === "end") endForAll();
     if (a === "name") nameDlg();
     if (a === "as") changeAs();
-    if (a === "renew" && await confirmDlg("Neue Einladungslinks erzeugen? Bisherige Links funktionieren dann nicht mehr. Bereits verbundene Tablets bleiben verbunden.", "Erneuern")) {
-      const { data, error } = await sb3.rpc("lk_keys", { p_unit: U().id, p_renew: true });
-      if (error) return toast(error.message, 4e3);
-      prefs.unit = { ...U(), key: data.fixed_key };
-      savePrefs();
-      toast("Einladungslinks erneuert");
-    }
-    if (a === "leave" && await confirmDlg(U().acc ? `Auf diesem Gerät abmelden? Zum erneuten Anmelden werden Kontoname und Passwort gebraucht.` : `Einheit „${U().name}“ auf diesem Tablet verlassen?`, U().acc ? "Abmelden" : "Verlassen", true)) {
+    if (a === "leave" && await confirmDlg(U2().acc ? `Auf diesem Gerät abmelden? Zum erneuten Anmelden werden Kontoname und Passwort gebraucht.` : `Einheit „${U2().name}“ auf diesem Tablet verlassen?`, U2().acc ? "Abmelden" : "Verlassen", true)) {
       leave();
       toast("Abgemeldet");
     }
   });
 }
-var sqlHint = (e) => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test((e == null ? void 0 : e.message) || "") ? "Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen." : sbError(e);
-var KIND2 = { person: "Person", device: "Gerät" };
-async function accountsDlg() {
-  const { data, error } = await sb3.rpc("lk_acc_list", { p_unit: U().id });
-  if (error) return toast(sqlHint(error), 7e3);
-  const when = (t) => t ? new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "noch nie";
-  const rows = (data || []).map((a) => `<div class="dev-row ${a.disabled ? "blocked" : "ok"}" data-login="${esc(a.login)}"><b>${esc(a.name)}</b>${a.mine ? " <small>(du)</small>" : ""}
-      <span class="role-chip ${a.role}">${roleName(a.role)}</span><span class="role-chip">${KIND2[a.kind] || ""}</span>
-      <span class="dev-act"><small>${a.devices} Gerät${a.devices === 1 ? "" : "e"} · zuletzt ${when(a.last_login)}${a.disabled ? ' · <b class="warn">gesperrt</b>' : ""}${a.must_change ? " · Startpasswort (noch nicht geändert)" : ""}${a.locked ? ' · <b class="warn">Fehlversuche – vorübergehend gesperrt</b>' : ""}</small>
-      ${a.mine ? "" : `<button class="btn small" data-x="role">${a.role === "admin" ? "Zu Führungskraft" : "Zu Admin"}</button>`}
-      <button class="btn small" data-x="pw">Neues Passwort</button>
-      ${a.kind === "device" ? `<button class="btn small" data-x="plans" title="Feuerwehrpläne dauerhaft auf dem Gerät speichern">Pläne offline: ${a.plans_offline === false ? "aus" : "an"}</button>` : ""}
-      ${a.mine ? "" : `<button class="btn small" data-x="${a.disabled ? "on" : "off"}">${a.disabled ? "Entsperren" : "Sperren"}</button><button class="btn small danger" data-x="del">Löschen</button>`}</span></div>`).join("");
-  const sh = sheet({ title: "Benutzerkonten", wide: true, body: `<div class="hint"><b>Personenkonten</b> (z. B. Kommandant) melden sich auf beliebigen Geräten an und ab. <b>Gerätekonten</b> (z. B. HLF-iPad, Großbildschirm) bleiben dauerhaft angemeldet; Fahrzeug und Einstellungen werden verschlüsselt im Konto gesichert, eine Neuinstallation ist nach dem Anmelden sofort eingerichtet.<br><b>Admin</b>: Konten, Rollen, FE2 und Einladungslinks verwalten. <b>Führungskraft</b>: Einsätze anlegen, leiten und beenden, Gäste freigeben.<br><b>Feuerwehrpläne</b> neu anlegen dürfen alle Konten (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto. Alle Geräte der Einheit halten die Pläne offline; bei Gerätekonten lässt sich das mit „Pläne offline“ ausschalten.<br>Anmelden: auf der Startseite <b>Anmelden</b>. Nach 5 falschen Passwörtern wird ein Konto vorübergehend gesperrt.</div>
-    ${rows || '<div class="hint">Noch keine Benutzerkonten.</div>'}
-    <div class="list"><button class="list-btn" data-a="new">+ Benutzerkonto anlegen</button></div>` });
-  sh.body.addEventListener("click", async (ev) => {
-    if (ev.target.closest('[data-a="new"]')) {
-      sh.close();
-      return newAccountDlg();
-    }
-    const b = ev.target.closest("[data-x]"), row = b == null ? void 0 : b.closest("[data-login]");
-    if (!row) return;
-    const a = (data || []).find((x2) => x2.login === row.dataset.login);
-    if (!a) return;
-    const x = b.dataset.x;
-    let err;
-    if (x === "pw") {
-      sh.close();
-      return resetDlg(a);
-    }
-    if (x === "plans") {
-      const on = a.plans_offline === false;
-      if (!on && !await confirmDlg(`Feuerwehrpläne auf „${a.name}“ nicht mehr dauerhaft speichern? Das Gerät löscht die Pläne beim nächsten Abgleich und bekommt dann nur noch den Plan des laufenden Einsatzes (nach Einsatzende wieder gelöscht).`, "Ausschalten", true)) return;
-      const { error: e2 } = await sb3.rpc("lk_acc_plans", { p_unit: U().id, p_login: a.login, p_on: on });
-      if (e2) return toast(sqlHint(e2), 6e3);
-      sh.close();
-      toast(on ? "Pläne werden auf dem Gerät wieder offline gespeichert" : "Pläne werden auf dem Gerät nicht mehr gespeichert");
-      return accountsDlg();
-    }
-    if (x === "del") {
-      if (!await confirmDlg(`Benutzerkonto „${a.name}“ löschen? ${a.devices ? `${a.devices} damit angemeldete${a.devices === 1 ? "s Gerät verliert" : " Geräte verlieren"} sofort den Zugriff.` : ""}`, "Löschen", true)) return;
-      ({ error: err } = await sb3.rpc("lk_acc_delete", { p_unit: U().id, p_login: a.login }));
-    } else {
-      const role = x === "role" ? a.role === "admin" ? "lead" : "admin" : a.role, dis = x === "off" ? true : x === "on" ? false : a.disabled;
-      if (x === "off" && !await confirmDlg(`Benutzerkonto „${a.name}“ sperren? ${a.devices ? "Die damit angemeldeten Geräte verlieren sofort den Zugriff. " : ""}Entsperren ist jederzeit möglich.`, "Sperren", true)) return;
-      if (x === "role" && !await confirmDlg(`„${a.name}“ ${role === "admin" ? "zum Admin machen? Admins können Konten anlegen, sperren und Passwörter vergeben." : "zur Führungskraft machen (keine Kontoverwaltung mehr)?"}`, "Ändern")) return;
-      ({ error: err } = await sb3.rpc("lk_acc_update", { p_unit: U().id, p_login: a.login, p_role: role, p_disabled: dis }));
-    }
-    if (err) return toast(sqlHint(err), 6e3);
-    notifyMembers();
-    sh.close();
-    toast({ del: "Konto gelöscht", off: "Konto gesperrt", on: "Konto entsperrt", role: "Rolle geändert" }[x]);
-    accountsDlg();
-  });
-}
-function pwOk(f, n1 = "pw", n2 = "pw2") {
-  const pw = String(f.get(n1) || "");
-  if (pw.length < 10) {
-    toast("Das Passwort braucht mindestens 10 Zeichen", 4e3);
-    return null;
-  }
-  if (pw !== String(f.get(n2) || "")) {
-    toast("Die Passwörter stimmen nicht überein", 4e3);
-    return null;
-  }
-  return pw;
-}
-var blobFor = (k) => sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
-function newAccountDlg(opt = {}) {
-  const boot = !!opt.bootstrap;
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">${boot ? "Dein persönliches <b>Admin-Konto</b>. Dieses Gerät wird anschließend damit angemeldet. " : ""}Das Passwort schützt den Schlüssel der Einheit – bitte mindestens 10 Zeichen. Es wird nirgends gespeichert. Vergisst jemand sein Passwort, vergibt ein Admin ein neues.</div>
-    ${boot ? "" : `<label>Kontoart<select class="input" name="kind"><option value="person">Person (meldet sich an und ab)</option><option value="device">Gerät (bleibt angemeldet, z. B. HLF-iPad, Großbildschirm)</option></select></label>
-    <label>Rolle<select class="input" name="role"><option value="lead">Führungskraft</option><option value="admin">Admin</option></select></label>`}
-    <label>Kontoname<input class="input" name="name" placeholder="${boot ? "z. B. Simon" : "z. B. Kommandant oder HLF iPad"}" autocomplete="off"></label>
-    <label>${boot ? "Passwort" : "Startpasswort"}<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>${boot ? "Passwort" : "Startpasswort"} wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${boot ? "" : `<label class="check"><input type="checkbox" name="temp" checked> Beim ersten Anmelden ein eigenes Passwort verlangen</label>
-    <label class="check"><input type="checkbox" name="std" ${prefs.accStartPw ? "checked" : ""}> Als Standard-Startpasswort für neue Konten merken (nur auf diesem Gerät)</label>`}`;
-  if (!boot) {
-    if (prefs.accStartPw) for (const n of ["pw", "pw2"]) body.querySelector(`[name="${n}"]`).value = prefs.accStartPw;
-    body.querySelector('[name="kind"]').addEventListener("change", (e) => {
-      body.querySelector('[name="temp"]').checked = e.target.value === "person";
-    });
-  }
-  sheet({ title: boot ? "Admin-Konto anlegen" : "Benutzerkonto anlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Anlegen", cls: "primary", onClick: async (api2) => {
-    var _a3, _b2;
-    const f = new FormData(body), name = String(f.get("name")).trim().replace(/\s+/g, " ");
-    const role = boot ? "admin" : String(f.get("role")), kind = boot ? "person" : String(f.get("kind"));
-    if (accLogin(name).length < 3) {
-      toast("Bitte einen Kontonamen mit mindestens 3 Zeichen eingeben", 4e3);
-      return false;
-    }
-    const pw = pwOk(f);
-    if (!pw) return false;
-    const btn = (_a3 = api2.el) == null ? void 0 : _a3.querySelector(".btn.primary");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Wird angelegt…";
-    }
-    const reset = () => {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "Anlegen";
-      }
-    };
-    try {
-      const k = await accKeys(name, pw);
-      const { error } = await sb3.rpc("lk_acc_create", { p_unit: U().id, p_login: accLogin(name), p_name: name, p_proof: k.proof, p_blob: await blobFor(k), p_role: role, p_kind: kind, p_temp: !boot && !!f.get("temp") });
-      if (error) {
-        toast(sqlHint(error), 6e3);
-        reset();
-        return false;
-      }
-      if (!boot) {
-        if (f.get("std")) prefs.accStartPw = pw;
-        else delete prefs.accStartPw;
-        savePrefs();
-      }
-      (_b2 = api2.close) == null ? void 0 : _b2.call(api2);
-      if (boot) {
-        await accLogin2(name, pw, k);
-        toast(`Admin-Konto „${name}“ angelegt – dieses Gerät ist damit angemeldet`, 5e3);
-        unitDlg();
-      } else {
-        toast(`Benutzerkonto „${name}“ angelegt`, 4e3);
-        accountsDlg();
-      }
-    } catch (err) {
-      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
-      reset();
-    }
-    return false;
-  } }] });
-}
-function resetDlg(a) {
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">Neues Passwort für <b>${esc(a.name)}</b> (mindestens 10 Zeichen). Das alte Passwort gilt danach nicht mehr.</div>
-    <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>
-    ${a.mine ? "" : `<label class="check"><input type="checkbox" name="temp" ${a.kind === "person" ? "checked" : ""}> Beim nächsten Anmelden ein eigenes Passwort verlangen</label>
-    <label class="check"><input type="checkbox" name="out"> Alle Geräte dieses Kontos abmelden (z. B. wenn das Passwort bekannt wurde)</label>`}`;
-  sheet({ title: "Neues Passwort", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (api2) => {
-    var _a3;
-    const f = new FormData(body), pw = pwOk(f);
-    if (!pw) return false;
-    try {
-      const k = await accKeys(a.login, pw);
-      const { error } = await sb3.rpc("lk_acc_reset", { p_unit: U().id, p_login: a.login, p_proof: k.proof, p_blob: await blobFor(k), p_logout: !!f.get("out") || !!f.get("temp"), p_temp: !!f.get("temp") });
-      if (error) {
-        toast(sqlHint(error), 6e3);
-        return false;
-      }
-      if (f.get("out")) notifyMembers();
-      toast(`Neues Passwort für „${a.name}“ gespeichert`, 4e3);
-      (_a3 = api2.close) == null ? void 0 : _a3.call(api2);
-      accountsDlg();
-    } catch (err) {
-      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
-    }
-    return false;
-  } }] });
-}
-function passwdDlg() {
-  const body = document.createElement("form");
-  body.className = "form";
-  body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<label>Bisheriges Passwort<input class="input" name="old" type="password" autocomplete="current-password"></label>
-    <label>Neues Passwort (mind. 10 Zeichen)<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-    <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
-  sheet({ title: "Passwort ändern", body, buttons: [{ label: "Abbrechen" }, { label: "Ändern", cls: "primary", onClick: async (api2) => {
-    var _a3;
-    const f = new FormData(body), pw = pwOk(f);
-    if (!pw) return false;
-    try {
-      const old = await accKeys(U().acc, String(f.get("old"))), k = await accKeys(U().acc, pw);
-      const { error } = await sb3.rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
-      if (error) {
-        toast(sqlHint(error), 6e3);
-        return false;
-      }
-      toast("Passwort geändert", 3500);
-      (_a3 = api2.close) == null ? void 0 : _a3.call(api2);
-    } catch (err) {
-      toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
-    }
-    return false;
-  } }] });
-}
 async function accLogin2(name, pw, k) {
-  var _a3;
   sb3 = await api();
-  k || (k = await accKeys(name, pw));
-  const { data, error } = await sb3.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: prefs.devName || name });
-  if (error) throw new Error(sqlHint(error));
-  if (data == null ? void 0 : data.error) throw new Error(data.error);
-  const inner = await openWith(k.key, data.blob);
-  if (((_a3 = U()) == null ? void 0 : _a3.id) && U().id !== data.unit) {
-    disconnectUnit();
-    delete prefs.unitActive;
-    delete prefs.unitFollowed;
-    active = null;
-    activeU = 0;
-  }
-  prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
-  savePrefs();
-  await restoreAccPrefs(data.prefs);
-  return { mustChange: !!data.must_change, k };
-}
-function firstPwDlg(old) {
-  return new Promise((res) => {
-    let done = false;
-    const body = document.createElement("form");
-    body.className = "form";
-    body.onsubmit = (e) => e.preventDefault();
-    body.innerHTML = `<div class="hint">Du hast dich mit einem <b>Startpasswort</b> angemeldet. Bitte lege jetzt dein eigenes Passwort fest (mindestens 10 Zeichen). Nur du kennst es danach.</div>
-      <label>Neues Passwort<input class="input" name="pw" type="password" autocomplete="new-password"></label>
-      <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
-    const sh = sheet({ title: "Eigenes Passwort festlegen", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: async (api2) => {
-      const f = new FormData(body), pw = pwOk(f);
-      if (!pw) return false;
-      try {
-        const k = await accKeys(U().acc, pw);
-        if (k.proof === old.proof) {
-          toast("Bitte ein anderes Passwort als das Startpasswort wählen", 4e3);
-          return false;
-        }
-        const { error } = await sb3.rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
-        if (error) {
-          toast(sqlHint(error), 6e3);
-          return false;
-        }
-        done = true;
-        toast("Passwort gespeichert", 3e3);
-        res(true);
-      } catch (err) {
-        toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
-        return false;
-      }
-    } }] });
-    sh.onClose = () => {
-      if (!done) res(false);
-    };
+  return signIn(name, pw, k, (unit3) => {
+    var _a3;
+    if (((_a3 = U2()) == null ? void 0 : _a3.id) && U2().id !== unit3) {
+      disconnectUnit();
+      delete prefs.unitActive;
+      delete prefs.unitFollowed;
+      active = null;
+      activeU = 0;
+    }
   });
+}
+var canManage = () => {
+  var _a3;
+  return isAdmin() || isFixed() && ((_a3 = U2()) == null ? void 0 : _a3.kind) === "person";
+};
+function openAdmin() {
+  if (window.__lkLegacy) return toast("Die Verwaltung läuft auf diesem Gerät nicht. Bitte am PC oder iPad öffnen.", 5e3);
+  location.href = "verwaltung/";
 }
 function loginDlg(force = false) {
   var _a3;
-  if (((_a3 = U()) == null ? void 0 : _a3.id) && ustate === "ok" && !force) return unitDlg();
+  if (((_a3 = U2()) == null ? void 0 : _a3.id) && ustate === "ok" && !force) return unitDlg();
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
-  body.innerHTML = `<div class="hint">Mit dem Benutzerkonto anmelden, das ein Admin unter <b>Einheit › Benutzerkonten</b> angelegt hat.</div>
+  body.innerHTML = `<div class="hint">Mit dem Benutzerkonto anmelden, das ein Admin in der <b>Verwaltung</b> angelegt hat.</div>
     <label>Kontoname<input class="input" name="name" autocomplete="username" autocapitalize="off"></label>
     <label>Passwort<input class="input" name="pw" type="password" autocomplete="current-password"></label>
     <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen (Gast)</button></div>`;
@@ -18126,7 +16867,7 @@ function loginDlg(force = false) {
       }
       await connectUnit();
       if (ustate === "ok") {
-        toast(`Angemeldet als ${U().accName} (${roleName(U().role)}) · Einheit „${U().name}“`, 4500);
+        toast(`Angemeldet als ${U2().accName} (${roleName(U2().role)}) · Einheit „${U2().name}“`, 4500);
         follow(true);
       } else unitDlg();
     } catch (err) {
@@ -18155,12 +16896,12 @@ function render4() {
   const chip = $("#unitChip");
   if (chip) {
     const v = prefs.myVeh, vname = v ? v.label || v.text || "" : "", vsub = (v == null ? void 0 : v.label) && v.text && v.text !== v.label ? v.text : "";
-    const label = !((_a3 = U()) == null ? void 0 : _a3.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
-    const sub = [vsub, ((_b2 = U()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U().name)} · ${label}` : label].filter(Boolean).join(" · ");
-    chip.innerHTML = `<div class="unit-show">${((_c = U()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
+    const label = !((_a3 = U2()) == null ? void 0 : _a3.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
+    const sub = [vsub, ((_b2 = U2()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U2().name)} · ${label}` : label].filter(Boolean).join(" · ");
+    chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
   if (bar2) {
-    bar2.innerHTML = ((_d = U()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
+    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
     bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
@@ -18178,10 +16919,23 @@ document.addEventListener("click", (e) => {
 // js/feedback.js
 init_state();
 init_util();
-init_sync();
-init_e2e();
-var QKEY = "lk:fbq";
+
+// js/meldung.js
 var KINDS = { bug: "🐞 Fehler", idea: "💡 Verbesserungsvorschlag", other: "💬 Sonstiges" };
+function asText2(d) {
+  return [
+    `${KINDS[d.kind] || d.kind} – Führungsassistent`,
+    d.area ? `Bereich: ${d.area}` : null,
+    "",
+    d.text,
+    "",
+    d.name ? `Von: ${d.name}` : null,
+    d.ver ? `Version ${d.ver} · ${d.sys}` : null
+  ].filter((x) => x != null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// js/feedback.js
+var QKEY = "lk:fbq";
 var AREAS = {
   menu: "Startmenü",
   map: "Lagekarte",
@@ -18364,17 +17118,6 @@ function feedbackDlg() {
   });
   setTimeout(() => form.querySelector("textarea").focus(), 60);
 }
-function asText2(d) {
-  return [
-    `${KINDS[d.kind] || d.kind} – Führungsassistent`,
-    d.area ? `Bereich: ${d.area}` : null,
-    "",
-    d.text,
-    "",
-    d.name ? `Von: ${d.name}` : null,
-    d.ver ? `Version ${d.ver} · ${d.sys}` : null
-  ].filter((x) => x != null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
 function offerShare(d) {
   const text = asText2(d);
   setTimeout(() => {
@@ -18397,140 +17140,9 @@ function offerShare(d) {
     return sh;
   }, 250);
 }
-var st = { reader: false, any: true, open: 0 };
-var fbState = () => st;
-async function refreshStatus() {
-  if (!isFixed()) {
-    st = { reader: false, any: true, open: 0, why: unitId2() ? "Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist." : "Rückmeldungen empfangen: erst eine Einheit einrichten." };
-    return st;
-  }
-  try {
-    const sb4 = await api();
-    const { data, error } = await sb4.rpc("lk_fb_status", { p_unit: unitId2() });
-    if (error) throw error;
-    if (data) st = { ...data, why: data.reader || !data.any ? "" : data.open === void 0 ? "Rückmeldungen empfangen: Supabase führt dieses Gerät nicht als freigegebenes Stammgerät der Einheit (unter „Einheit“ prüfen)." : "Rückmeldungen empfängt bereits ein anderes Gerät. Dort unter „Rückmeldungen ansehen“ › „Empfänger-Geräte“ dieses Gerät anhaken." };
-  } catch (err) {
-    const m = String((err == null ? void 0 : err.message) || err || "");
-    st = { reader: false, any: true, open: 0, why: /could not find the function|lk_fb_status|schema cache/i.test(m) ? "Rückmeldungen: In Supabase fehlt das aktuelle SQL. Oben „Supabase-Verbindung einrichten…“ › „SQL kopieren“ und im Supabase SQL Editor ausführen." : "Rückmeldungen: Status nicht abrufbar – " + sbError(err) };
-  }
-  return st;
-}
-async function claimReader() {
-  if (!await confirmDlg("Rückmeldungen nur auf diesem Gerät empfangen? Danach kann sie niemand sonst lesen; weitere eigene Geräte kannst du hier freischalten.", "Hier empfangen")) return;
-  try {
-    const sb4 = await api();
-    const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId2(), p_uid: sb4._uid, p_on: true });
-    if (error) throw error;
-    await refreshStatus();
-    toast("Dieses Gerät empfängt jetzt die Rückmeldungen");
-    feedbackList();
-  } catch (err) {
-    toast(sbError(err), 6e3);
-  }
-}
-async function readersDlg() {
-  try {
-    const sb4 = await api();
-    const [{ data: rd, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
-      sb4.rpc("lk_fb_readers_list", { p_unit: unitId2() }),
-      sb4.from("lk_members").select("uid,name,role,status").eq("unit", unitId2()).in("role", ["fixed", "admin", "lead"]).eq("status", "ok")
-    ]);
-    if (e1 || e2) throw e1 || e2;
-    const on = new Set((rd || []).map((r) => r.uid));
-    const sh = sheet({ title: "Empfänger-Geräte", body: `<div class="hint">Nur angehakte Geräte sehen die Rückmeldungen. Hake nur deine eigenen Geräte an.</div>
-      ${(mem || []).map((m) => `<label class="check"><input type="checkbox" data-uid="${esc(m.uid)}" ${on.has(m.uid) ? "checked" : ""}> ${esc(m.name || "Tablet")}${m.uid === sb4._uid ? " <small>(dieses Gerät)</small>" : ""}</label>`).join("")}` });
-    sh.body.addEventListener("change", async (e) => {
-      const u = e.target.dataset.uid;
-      if (!u) return;
-      const { error } = await sb4.rpc("lk_fb_grant", { p_unit: unitId2(), p_uid: u, p_on: e.target.checked });
-      if (error) {
-        e.target.checked = !e.target.checked;
-        toast(sbError(error), 5e3);
-      } else if (u === sb4._uid && !e.target.checked) {
-        sh.close();
-        await refreshStatus();
-      }
-    });
-  } catch (err) {
-    toast(sbError(err), 5e3);
-  }
-}
-async function feedbackList() {
-  if (!st.reader) return toast("Rückmeldungen sind nur auf den Empfänger-Geräten sichtbar");
-  let rows = [], show2 = "open", bad = 0;
-  const sh = sheet({ title: "Rückmeldungen", wide: true, body: '<div class="hint">Wird geladen…</div>' });
-  async function load3() {
-    try {
-      const sb4 = await api();
-      const { data, error } = await sb4.rpc("lk_fb_list", { p_unit: unitId2() });
-      if (error) throw error;
-      const r = await openRows(data);
-      rows = r.rows;
-      bad = r.bad;
-      st.open = rows.filter((x) => x.status === "open").length;
-      draw();
-    } catch (err) {
-      sh.body.innerHTML = `<div class="hint">Laden nicht möglich: ${esc(sbError(err))}</div>`;
-    }
-  }
-  function draw() {
-    const list = rows.filter((r) => r.status === show2);
-    const n = (s) => rows.filter((r) => r.status === s).length;
-    sh.body.innerHTML = `<div class="seg-row fb-tabs"><button type="button" class="seg-btn${show2 === "open" ? " on" : ""}" data-tab="open">Offen (${n("open")})</button><button type="button" class="seg-btn${show2 === "done" ? " on" : ""}" data-tab="done">Erledigt (${n("done")})</button><button type="button" class="btn small" data-a="new">+ Neue Meldung</button><button type="button" class="btn small" data-a="readers">Empfänger-Geräte…</button></div>
-      ${bad ? `<div class="hint">${bad} Meldung(en) mit altem Schlüssel können nicht gelesen werden.</div>` : ""}
-      ${list.length ? list.map((r) => {
-      const d = r.data || {};
-      return `<div class="fb-item" data-id="${esc(r.id)}">
-        <div class="fb-head"><b>${esc(KINDS[d.kind] || "Meldung")}</b>${d.area ? ` <span class="lv-chip">${esc(d.area)}</span>` : ""}<span class="fb-time">${esc(fmtDateTime(new Date(r.created).getTime()))}</span></div>
-        <div class="fb-text">${esc(d.text || "")}</div>
-        ${d.img ? `<a href="${d.img}" target="_blank" rel="noopener"><img class="fb-thumb" src="${d.img}" alt="Bildschirmfoto"></a>` : ""}
-        <div class="fb-meta">${esc([d.name && "Von: " + d.name, d.dev && "Gerät: " + d.dev, d.ver && "Version " + d.ver, d.sys].filter(Boolean).join(" · "))}</div>
-        <div class="fb-act"><button type="button" class="btn small" data-a="copy">Text kopieren</button>
-          <button type="button" class="btn small ${r.status === "open" ? "primary" : ""}" data-a="${r.status === "open" ? "done" : "open"}">${r.status === "open" ? "✓ Erledigt" : "Wieder öffnen"}</button>
-          <button type="button" class="btn small danger" data-a="delete">Löschen</button></div></div>`;
-    }).join("") : `<div class="hint">${show2 === "open" ? "Keine offenen Rückmeldungen." : "Noch nichts erledigt."}</div>`}`;
-  }
-  sh.body.addEventListener("click", async (e) => {
-    var _a3, _b2, _c, _d;
-    const tab = (_a3 = e.target.closest("[data-tab]")) == null ? void 0 : _a3.dataset.tab;
-    if (tab) {
-      show2 = tab;
-      return draw();
-    }
-    const a = (_b2 = e.target.closest("[data-a]")) == null ? void 0 : _b2.dataset.a;
-    if (!a) return;
-    if (a === "new") {
-      sh.close();
-      return feedbackDlg();
-    }
-    if (a === "readers") {
-      sh.close();
-      return readersDlg();
-    }
-    const id = (_c = e.target.closest("[data-id]")) == null ? void 0 : _c.dataset.id, r = rows.find((x) => x.id === id);
-    if (!r) return;
-    if (a === "copy") return (_d = navigator.clipboard) == null ? void 0 : _d.writeText(asText2(r.data || {})).then(() => toast("Text kopiert"), () => toast("Kopieren nicht möglich"));
-    if (a === "delete" && !await confirmDlg("Rückmeldung endgültig löschen?", "Löschen", true)) return;
-    try {
-      const sb4 = await api();
-      const { error } = await sb4.rpc("lk_fb_set", { p_unit: unitId2(), p_id: id, p_status: a });
-      if (error) throw error;
-      if (a === "delete") rows = rows.filter((x) => x.id !== id);
-      else r.status = a;
-      st.open = rows.filter((x) => x.status === "open").length;
-      draw();
-    } catch (err) {
-      toast(sbError(err), 5e3);
-    }
-  });
-  load3();
-}
 function initFeedback(ver) {
   version = ver;
-  window.addEventListener("lk:unit", () => {
-    flush();
-    refreshStatus();
-  });
+  window.addEventListener("lk:unit", () => flush());
   window.addEventListener("online", () => setTimeout(flush, 3e3));
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) flush();
@@ -18539,13 +17151,17 @@ function initFeedback(ver) {
 }
 
 // js/app.js
-init_sync();
 var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 120;
+var BUILD = 121;
 var NEUES = [
+  { v: "2.1.0", d: "22.12.2026", t: [
+    "Neue Verwaltung für Admins und Führungskräfte: Feuerwehrpläne, Zugänge, Fahrzeuge, Rückmeldungen und FE2 an einer Stelle pflegen, auch am PC. Zu finden unter ⋯ › Verwaltung.",
+    "Im Führungsassistenten bleibt nur, was im Einsatz gebraucht wird: Pläne ansehen, Gäste freigeben, Host übergeben. Alles Administrative ist in die Verwaltung umgezogen.",
+    "Bei „Mein Fahrzeug“ lassen sich die Fahrzeuge der Einheit einfach antippen."
+  ] },
   { v: "2.0.0", d: "22.12.2026", t: [
     "Neue Versionsnummern: Die erste Stelle steht für einen großen Umbau, die zweite für eine neue Funktion, die dritte für behobene Fehler.",
     "Diese Liste „Was ist neu“ zeigt ab jetzt, was sich geändert hat.",
@@ -18639,7 +17255,7 @@ $("#newBtn").addEventListener("click", async () => {
     title: "Neuer Einsatz",
     body,
     onOpen: (api2) => {
-      const st2 = api2.body.querySelector(".fax-st"), fm = api2.body.querySelector("form");
+      const st = api2.body.querySelector(".fax-st"), fm = api2.body.querySelector("form");
       warmUp();
       fm.addEventListener("change", (ev) => {
         if (ev.target.name === "art") fm.querySelectorAll("[name=art]").forEach((i2) => i2.closest(".seg-btn").classList.toggle("on", i2.checked));
@@ -18653,12 +17269,12 @@ $("#newBtn").addEventListener("click", async () => {
         raw.querySelector("pre").textContent = text;
         if (r == null ? void 0 : r._unreadable) {
           fax2 = null;
-          st2.textContent = how === "foto" ? "Fax nicht sicher lesbar – nichts übernommen. Bitte erneut fotografieren: Fax flach hinlegen, gerade von oben, formatfüllend, gut ausgeleuchtet, scharf (kurz antippen zum Fokussieren)." : "Text nicht lesbar – nichts übernommen.";
+          st.textContent = how === "foto" ? "Fax nicht sicher lesbar – nichts übernommen. Bitte erneut fotografieren: Fax flach hinlegen, gerade von oben, formatfüllend, gut ausgeleuchtet, scharf (kurz antippen zum Fokussieren)." : "Text nicht lesbar – nichts übernommen.";
           return;
         }
         const n = r ? Object.values(r).filter(Boolean).length : 0;
         if (n < 2) {
-          st2.textContent = how === "foto" ? "Fax nicht lesbar – bitte gerade, formatfüllend und ohne Schatten fotografieren." : "Nichts erkannt – bitte prüfen.";
+          st.textContent = how === "foto" ? "Fax nicht lesbar – bitte gerade, formatfüllend und ohne Schatten fotografieren." : "Nichts erkannt – bitte prüfen.";
           return;
         }
         fax2 = r;
@@ -18669,31 +17285,31 @@ $("#newBtn").addEventListener("click", async () => {
         const dl = api2.body.querySelector(".fax-res");
         dl.hidden = false;
         dl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
-        st2.textContent = `${n} Angaben erkannt – bitte kurz prüfen`;
+        st.textContent = `${n} Angaben erkannt – bitte kurz prüfen`;
         if (r.koord && !(r.strasse || r.ort) && navigator.onLine !== false) {
-          st2.textContent += " · Adresse wird aus den Koordinaten gesucht…";
+          st.textContent += " · Adresse wird aus den Koordinaten gesucht…";
           fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=de&lat=${r.koord.lat.toFixed(5)}&lon=${r.koord.lng.toFixed(5)}`).then((x) => x.json()).then((g) => {
             const a = (g == null ? void 0 : g.address) || {}, str = [a.road, a.house_number].filter(Boolean).join(" "), ort = [a.postcode, a.village || a.town || a.city || a.municipality].filter(Boolean).join(" ");
             if (!fm.elements.ort.value.trim() && (str || ort)) fm.elements.ort.value = [str, ort].filter(Boolean).join(", ");
-            st2.textContent = `${n} Angaben erkannt – Einsatzort aus Koordinaten ergänzt, bitte prüfen`;
+            st.textContent = `${n} Angaben erkannt – Einsatzort aus Koordinaten ergänzt, bitte prüfen`;
           }).catch(() => {
-            st2.textContent = `${n} Angaben erkannt – Einsatzort bitte eintragen`;
+            st.textContent = `${n} Angaben erkannt – Einsatzort bitte eintragen`;
           });
-        } else if (!(r.strasse || r.ort)) st2.textContent = `${n} Angaben erkannt – Einsatzort nicht lesbar, bitte eintragen`;
+        } else if (!(r.strasse || r.ort)) st.textContent = `${n} Angaben erkannt – Einsatzort nicht lesbar, bitte eintragen`;
       };
       api2.body.querySelectorAll("[data-a=faxcam],[data-a=faxpick]").forEach((inp) => inp.addEventListener("change", async (ev) => {
         const file = ev.target.files[0];
         ev.target.value = "";
         if (!file) return;
-        st2.textContent = "Fax wird gelesen…";
+        st.textContent = "Fax wird gelesen…";
         try {
           const text = await readFaxImage(file, (m) => {
-            if (m.status === "recognizing text") st2.textContent = m.retry ? `Schwer lesbar – weiterer Versuch (gedreht/weicher)… ${Math.round(m.progress * 100)} %` : `Fax wird gelesen… ${Math.round(m.progress * 100)} %`;
-            else if (/load/.test(m.status)) st2.textContent = "Texterkennung wird vorbereitet…";
+            if (m.status === "recognizing text") st.textContent = m.retry ? `Schwer lesbar – weiterer Versuch (gedreht/weicher)… ${Math.round(m.progress * 100)} %` : `Fax wird gelesen… ${Math.round(m.progress * 100)} %`;
+            else if (/load/.test(m.status)) st.textContent = "Texterkennung wird vorbereitet…";
           });
           use(bestFax(text), "foto", text);
         } catch (err) {
-          st2.textContent = "Texterkennung fehlgeschlagen: " + err.message;
+          st.textContent = "Texterkennung fehlgeschlagen: " + err.message;
         }
       }));
       api2.body.querySelector("[data-a=fax]").addEventListener("click", () => {
@@ -19179,7 +17795,7 @@ function renderPresPanels(rows) {
   const e = S.e, v = S.view, forces = (v && v.forces || e.forces || []).filter((f) => f.status !== "ab");
   const t = totals(e), secs = sectionsOf(e);
   presLayout(e, v, forces, secs);
-  const st2 = (f) => stText((f.staerke || [0, 0, 0]).map((z) => +z || 0));
+  const st = (f) => stText((f.staerke || [0, 0, 0]).map((z) => +z || 0));
   const groups = [
     ...secs.map((s) => ({ name: s.name, color: s.color, funk: s.funk, units: forces.filter((f) => f.sec === s.id) })),
     { name: "Direkt Einsatzleitung", color: "#ffd500", units: forces.filter((f) => f.sec === "el") },
@@ -19190,7 +17806,7 @@ function renderPresPanels(rows) {
     <div class="pp-scroll">${groups.map((g) => `<div class="pp-sec" style="--c:${g.color}"><b>${esc(g.name)}</b>${g.funk ? `<span>📻 ${esc(g.funk)}</span>` : ""}</div>
       ${g.units.map((f) => {
     var _a4;
-    return `<div class="pp-unit"><i style="background:${((_a4 = STATUS2[f.status]) == null ? void 0 : _a4.color) || "#888"}"></i><span>${esc(f.name || f.typ)}${f.name && f.typ ? ` <small>${esc(f.typ)}</small>` : ""}</span><em>${st2(f)}</em></div>`;
+    return `<div class="pp-unit"><i style="background:${((_a4 = STATUS2[f.status]) == null ? void 0 : _a4.color) || "#888"}"></i><span>${esc(f.name || f.typ)}${f.name && f.typ ? ` <small>${esc(f.typ)}</small>` : ""}</span><em>${st(f)}</em></div>`;
   }).join("")}`).join("") || '<p class="muted">Noch keine Einheiten erfasst.</p>'}</div>`;
   const { svg } = radioSVG();
   $("#presRadio").innerHTML = `<h3>Funkskizze</h3><div class="pp-svg">${svg.replace(/ width="[\d.]+" height="[\d.]+"/, ' preserveAspectRatio="xMidYMid meet"')}</div>`;
@@ -19226,13 +17842,13 @@ function presLayout(e, v, forces, secs) {
   ${vis.map((id, i2) => `${P} ${id} { grid-column: ${n === 1 ? "1 / -1" : n === 3 && i2 === 2 ? "1 / -1" : i2 % 2 + 1}; grid-row: ${3 + Math.floor(i2 / 2)}; }`).join("\n  ")}
 }`;
   }
-  let st2 = document.getElementById("presLayout");
-  if (!st2) {
-    st2 = document.createElement("style");
-    st2.id = "presLayout";
-    document.head.append(st2);
+  let st = document.getElementById("presLayout");
+  if (!st) {
+    st = document.createElement("style");
+    st.id = "presLayout";
+    document.head.append(st);
   }
-  st2.textContent = css;
+  st.textContent = css;
   setTimeout(resizeMap, 50);
 }
 function renderPresAfs(rows) {
@@ -19368,9 +17984,10 @@ function settingsDlg(inE2) {
     <div class="list">
       <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
-      <button class="list-btn" data-a="sb">Supabase-Verbindung einrichten…</button>
+      ${canManage() ? '<button class="list-btn" data-a="admin">Verwaltung öffnen (eigene App)</button>' : ""}
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? "checked" : ""}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? "checked" : ""}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
+      ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? "checked" : ""}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ""}
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map((m) => {
     var _a3;
     return `<option value="${m}" ${((_a3 = prefs.saverMin) != null ? _a3 : 5) === m ? "selected" : ""}>${m ? `nach ${m} min` : "aus"}</option>`;
@@ -19381,17 +17998,9 @@ function settingsDlg(inE2) {
       <button class="list-btn" data-a="help">Kurzanleitung</button>
       <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
-      <div data-fbslot></div>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
       <button class="list-btn" data-a="upd">App aktualisieren (Version ${APP_VERSION})</button>
     </div>` });
-  const fbSlot = () => {
-    const st2 = fbState(), el2 = sh.body.querySelector("[data-fbslot]");
-    if (!el2) return;
-    el2.innerHTML = st2.reader ? `<button class="list-btn" data-a="fblist">Rückmeldungen ansehen${st2.open ? ` <span class="badge">${st2.open} offen</span>` : ""}</button>` : !st2.any ? '<button class="list-btn" data-a="fbclaim">Rückmeldungen auf diesem Gerät empfangen…</button>' : st2.why ? `<div class="hint">${esc(st2.why)}</div>` : "";
-  };
-  fbSlot();
-  refreshStatus().then(fbSlot);
   sh.body.addEventListener("change", (e) => {
     if (e.target.name === "penOnly") {
       prefs.penOnly = e.target.checked;
@@ -19399,6 +18008,10 @@ function settingsDlg(inE2) {
     }
     if (e.target.name === "saverMin") {
       prefs.saverMin = +e.target.value;
+      savePrefs();
+    }
+    if (e.target.name === "fe2Auto") {
+      prefs.fe2Auto = e.target.checked;
       savePrefs();
     }
     if (e.target.name === "einsatzTon") {
@@ -19418,10 +18031,10 @@ function settingsDlg(inE2) {
     const a = (_a3 = e.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
     if (!a) return;
     sh.close();
-    if (a === "sb") setupDlg();
     if (a === "level") levelDlg();
     if (a === "rec") recordDlg();
     if (a === "unit") unitDlg();
+    if (a === "admin") openAdmin();
     if (a === "veh") vehicleDlg((ok) => {
       if (ok) {
         vehAsSaved();
@@ -19436,8 +18049,6 @@ function settingsDlg(inE2) {
     if (a === "upd") hardUpdate();
     if (a === "import") $("#importFile").click();
     if (a === "fb") feedbackDlg();
-    if (a === "fblist") feedbackList();
-    if (a === "fbclaim") claimReader();
   });
 }
 function editMeta() {
@@ -19465,7 +18076,7 @@ function privacy() {
     <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
     <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
-    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Neu anlegen dürfen alle Konten der Einheit (auch Tablets), ändern und löschen nur Admins und Führungskräfte mit Personenkonto; Gäste nichts davon. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
+    <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Anlegen, ändern und löschen dürfen nur Admins und Führungskräfte mit Personenkonto, und zwar in der Verwaltung. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -19515,14 +18126,14 @@ function help() {
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
-    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> unter ⋯ › <b>Einheit</b> › Benutzerkonten an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
-    <li>Rollen: <b>Admin</b> verwaltet Konten, FE2 und Einladungslinks. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
+    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> in der <b>Verwaltung</b> (⋯ › Verwaltung, auch am PC) an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
+    <li>Rollen: <b>Admin</b> verwaltet Konten, Geräte, FE2 und Einladungslinks, alles in der Verwaltung. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
     <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; eine Führungskraft gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
-    <li>Konten und Geräte können gesperrt werden (z. B. bei Verlust). <b>Einladungslinks erneuern</b> macht alte Links ungültig.</li>
+    <li>Bei Verlust eines Geräts sperrt ein Admin das Konto oder Gerät in der Verwaltung.</li>
     <li>Startet ein Tablet einen <b>Neuen Einsatz</b>, werden alle anderen automatisch eingebucht. Läuft schon einer, bietet die App das Beitreten an.</li>
     <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
-    <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname).</li>
+    <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname). Fahrzeuge aus der Verwaltung lassen sich dort einfach antippen.</li>
     <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
     <h4>Präsentation</h4>
     <ul><li>Zeigt Lagekarte und Innenansicht nebeneinander (iPad hochkant: untereinander), mit Einsatzdaten, Uhrzeit und den letzten Meldungen. Nur Ansehen: verschieben und zoomen geht, Bearbeiten nicht.</li>
@@ -19674,7 +18285,7 @@ function checkJoinHash() {
     if (d) {
       prefs.sb = d;
       savePrefs();
-      toast("Supabase-Zugangsdaten übernommen – jetzt „Einheit einrichten“", 5e3);
+      toast("Supabase-Zugangsdaten übernommen – jetzt anmelden", 5e3);
     }
   }
 }
