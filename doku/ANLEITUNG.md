@@ -69,10 +69,9 @@ window.EINSATZDOKU_CONFIG = {
    - iCloud-Fotos aus
    - Live Text an (Einstellungen → Allgemein → Sprache & Region → Live Text)
 2. `https://DEIN-NAME.netlify.app/` in **Safari** öffnen, dann **Teilen → Zum Home-Bildschirm**. Die App ab jetzt immer über das Symbol mit dem Kirchturm starten.
-3. **PIN festlegen** (4 Ziffern). Die PIN braucht nur, wer Einstellungen ändert oder alte Einsätze ansehen bzw. löschen will. Im Einsatz wird sie nicht abgefragt.
-4. **⚙ Einstellungen** öffnen (PIN eingeben) und den **Fahrzeugnamen** eintragen, z. B. `HLF 20`. Er steht später in jedem Ordner- und Dateinamen.
-5. Im Abschnitt **OneDrive** auf **Anmelden** tippen. Mit dem Feuerwehr-Konto anmelden, dessen OneDrive genutzt werden soll, und **„Angemeldet bleiben“** bestätigen.
-6. Zurück in der App steht oben rechts grün **„OneDrive bis …“**. Damit ist die Verbindung hergestellt.
+3. **⚙ Einstellungen** öffnen und den **Fahrzeugnamen** eintragen, z. B. `HLF 20`. Er steht später in jedem Ordner- und Dateinamen.
+4. Im Abschnitt **OneDrive** auf **Anmelden** tippen. Mit dem Feuerwehr-Konto anmelden, dessen OneDrive genutzt werden soll, und **„Angemeldet bleiben“** bestätigen.
+5. Zurück in der App steht oben rechts grün **„OneDrive bis …“**. Damit ist die Verbindung hergestellt.
 
 **Alle iPads mit demselben Feuerwehr-Konto anmelden.** Dann landen die Fahrzeuge eines Einsatzes im selben Einsatzordner.
 
@@ -116,7 +115,7 @@ Alle Dateien beginnen mit Einsatznummer, Datum und Fahrzeug. So lassen sie sich 
 
 1. **+ Neuer Einsatz** tippen. Für Übungen **+ Übung** wählen: Sie landen im Ordner `Übungen`, Fotos und Einsatztagebuch sind mit „ÜBUNG“ gekennzeichnet.
 2. **Fotos:** Zuerst die rot umrandete Kachel mit dem Kennzeichen-/Hausnummer-Symbol antippen und das **Kennzeichen** bzw. die **Hausnummer des Einsatzorts** fotografieren. Das ist Pflicht. Weitere Fotos gehen über **Foto aufnehmen**. Kommentare kannst du tippen oder mit dem Mikrofon der Tastatur diktieren.
-3. **Einsatztagebuch:** Eintrag und optional eine Bemerkung schreiben und speichern. Datum und Uhrzeit kommen automatisch dazu. Mit **Uhrzeit ändern** lassen sich Einträge nachtragen, sie sind dann im PDF als „nachgetragen“ gekennzeichnet.
+3. **Einsatztagebuch:** Eintrag und optional eine Bemerkung schreiben und speichern. Datum und Uhrzeit kommen automatisch dazu. Mit **Uhrzeit ändern** lassen sich Einträge nachtragen, sie sind dann im PDF als „nachgetragen“ gekennzeichnet. Im Führungsassistenten ist es ein gemeinsames Tagebuch: Statusmeldungen und Zeichen der Lagekarte stehen automatisch darin, und jeder Eintrag erscheint auf allen Tablets des Einsatzes.
 4. **Messprotokoll (bei Bedarf, ganz unten):** Gerät und Messenden eintragen, dann jede Messung mit Messort und den Werten O2, CO, H2S und Ex speichern. Bereits verwendete Messorte stehen in der Auswahl „Bereits gemessen an“. Werte über A1 werden gelb markiert, über A2 rot. Das Messprotokoll wird als eigene PDF abgelegt, im Einsatztagebuch stehen nur Beginn und letzte Messung.
    **Alarmschwellen** stehen in den Einstellungen. Voreingestellt sind CO A1 20 / A2 200 ppm (Dräger-Empfehlung für Feuerwehren) und O2 19–23 Vol-%. H2S und Ex bitte mit den Werten eures Geräts füllen.
 5. **Einsatz abschließen:**
@@ -133,14 +132,14 @@ Ohne Internet oder ohne gültige Anmeldung wartet der Einsatz verschlüsselt auf
 
 - **Anmeldung alle 24 Stunden:** Microsoft lässt Web-Apps höchstens 24 Stunden angemeldet. Oben rechts steht, bis wann die Anmeldung gilt. Danach reicht meist ein Tipp auf „Bei OneDrive anmelden“ und auf das Konto. Im Einsatz selbst wird keine Anmeldung gebraucht, der Upload wartet.
 - **Updates:** Neue Version wie in Schritt 3 als ganzen Ordner auf Netlify hochladen. Dabei die eigene `config.js` behalten, also nicht mit der leeren Vorlage überschreiben. Die iPads holen sich die neue Version beim nächsten Start mit Internet.
-- **PIN vergessen:** Im PIN-Fenster „PIN vergessen?“ wählen und eine neue PIN festlegen. Laufende und noch nicht hochgeladene Einsätze bleiben erhalten. Bereits hochgeladene werden vom iPad entfernt, sie liegen ja in OneDrive.
-- **Wie stark schützt die PIN?** In der App sperrt sie nach Fehlversuchen zuverlässig. Gegen jemanden, der die gespeicherten Daten mit Technik aus dem iPad holt, schützen 4 Ziffern aber nur kurz. Der wichtigste Schutz bei Verlust oder Diebstahl bleibt deshalb der Gerätecode des iPads, zusammen mit dem zügigen Upload.
+- **Früher mit PIN gesperrte Einsätze:** Die App hat keine PIN mehr. Liegt noch ein alter, gesperrter Einsatz auf dem iPad, beim Öffnen einmal die bisherige PIN eingeben. PIN vergessen: Der Einsatz lässt sich dort vom iPad löschen, in OneDrive bleibt er erhalten.
+- **Schutz bei Verlust:** Wer das entsperrte iPad in der Hand hat, kann alle Einsätze darauf öffnen. Entscheidend ist deshalb der Gerätecode des iPads, zusammen mit dem zügigen Upload.
 - **Nicht wochenlang liegen lassen:** iPadOS kann Daten von Web-Apps löschen, die lange nicht benutzt wurden.
 
 ## Datenschutz – was die App technisch sicherstellt
 
 - **Verschlüsselung auf dem iPad:** Alle Einsatzdaten (Fotos, Kommentare, Tagebuch, Messungen, Faxdaten) werden mit AES-256 verschlüsselt, jeder Einsatz mit eigenem Schlüssel.
-- **PIN nur bei Bedarf:** Laufende und noch nicht hochgeladene Einsätze sind mit einem Schlüssel geschützt, der an das iPad gebunden ist. Bereits hochgeladene Einsätze lassen sich auf dem iPad nur noch mit der PIN öffnen.
+- **Schlüssel an das iPad gebunden:** Der Schlüssel lässt sich aus der App nicht auslesen oder auf ein anderes Gerät übertragen. Eine zusätzliche PIN gibt es nicht, den Zugang schützt der Gerätecode.
 - **Alarmfax:** Es wird nur auf dem iPad gelesen, mit der Apple-Funktion „Text scannen“. Bild und Text des Fax werden nicht gespeichert, nur die übernommenen Felder.
 - **Fotos:** Sie landen nicht in der Mediathek oder in der iCloud. Standortdaten (GPS) werden beim Speichern entfernt.
 - **Keine fremden Dienste:** Alle Programmteile liegen in der App selbst. Eine Sicherheitsrichtlinie erlaubt nur Verbindungen zu Microsoft 365.

@@ -33,14 +33,6 @@ input[type=text],input[type=password],input[type=number],textarea,select{width:1
 @media(max-width:420px){.top .t{display:none}}
 
 /* Sperrbildschirm */
-.lock{min-height:100vh;display:grid;place-items:center;background:var(--navy);color:#fff;padding:24px}
-.lock .box{width:min(420px,100%);display:grid;gap:16px;text-align:center}
-.lock img{width:min(340px,86%);height:auto;margin:0 auto 10px}
-.lock h1{font-size:34px}.lock p{margin:0;opacity:.85}
-.lock input{font-size:28px;text-align:center;letter-spacing:.4em;background:#fff;color:#0f1c2e;border:0}
-.lock input::placeholder{letter-spacing:normal;font-size:18px;color:#8a96a6}
-.lock .err{color:#ffb3bd;min-height:1.5em;font-weight:650}
-.lock .btn.g{color:#fff;border-color:rgba(255,255,255,.35)}
 
 main{padding:clamp(16px,3vw,32px) max(4vw,16px);max-width:1240px;margin:0 auto}
 .hero{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;background:var(--navy);color:#fff;border-radius:18px;padding:clamp(20px,3vw,34px);margin-bottom:26px;border-left:8px solid var(--red)}
@@ -66,7 +58,7 @@ main{padding:clamp(16px,3vw,32px) max(4vw,16px);max-width:1240px;margin:0 auto}
 .pm{padding:10px;display:grid;gap:8px}
 .tl{list-style:none;margin:14px 0 0;padding:0}
 .tl li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:start}
-.tl li.tl-empty{display:block}
+.tl li.tl-empty{display:block}.tl li.own .tx{font-weight:650}
 .stack{display:grid;gap:18px}.stack[hidden],#messcard[hidden]{display:none}
 .pchoice{display:grid;gap:10px}.pch{display:grid;gap:4px;text-align:left;padding:16px 18px;background:var(--field);border:1px solid var(--line);border-radius:14px;cursor:pointer;color:var(--ink)}.pch b{font-size:18px}.pch:disabled{opacity:.5;cursor:default}
 .prot summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.prot summary::-webkit-details-marker{display:none}.prot summary h3::before{content:'▸ ';color:var(--mut)}.prot[open] summary h3::before{content:'▾ '}

@@ -221,8 +221,9 @@
     // Einsatztagebuch als Tabelle: Lfd. Nr. | Datum / Uhrzeit | Eintrag | Bemerkung
     heading('Einsatztagebuch');
     const rows2 = [
-      { ts: e.start, t: 'Einsatzbeginn – Dokumentation gestartet', b: '', f: B },
-      ...notes.map(n => ({ ts: n.ts, t: n.text, b: [n.bemerkung, n.erfasst && `nachgetragen, erfasst ${new Date(n.erfasst).toDateString() === new Date(n.ts).toDateString() ? fT(n.erfasst) : fDT(n.erfasst)} Uhr`].filter(Boolean).join(' · '), f: R })),
+      // Das gemeinsame Tagebuch der Lagekarte beginnt schon mit „Einsatz angelegt“
+      ...(notes.some(n => !n.local) ? [] : [{ ts: e.start, t: 'Einsatzbeginn – Dokumentation gestartet', b: '', f: B }]),
+      ...notes.map(n => ({ ts: n.ts, t: n.text, b: [n.map && 'Zeichen auf der Lagekarte', n.bemerkung, n.erfasst && `nachgetragen, erfasst ${new Date(n.erfasst).toDateString() === new Date(n.ts).toDateString() ? fT(n.erfasst) : fDT(n.erfasst)} Uhr`].filter(Boolean).join(' · '), f: R })),
       ...fotos.map(f => ({ ts: f.ts, t: `Foto ${p3(f.nr)} aufgenommen`, b: f.kommentar || '', f: R })),
       ...(e.ende ? [{ ts: e.ende + 1, t: 'Einsatz abgeschlossen', b: '', f: B }] : []),
     ].sort((a, b) => a.ts - b.ts);

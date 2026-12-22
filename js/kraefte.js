@@ -88,7 +88,7 @@ export function renderForces() {
         <td>${secName(f.sec) ? `<span class="sec-tag" style="--c:${(e.sections || []).find(s => s.id === f.sec)?.color || '#ffd500'}">${esc(secName(f.sec))}</span>` : '<span class="muted">nicht zugeordnet</span>'}</td>
         <td class="num">${f.ankunft ? fmtTime(f.ankunft) : ''}</td><td>${esc(f.auftrag || '')}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen. Fahrzeuge, die auf der Lagekarte stehen, erscheinen hier automatisch.</p></div>`}
-    <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatzverlauf vermerkt.</p>
+    <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatztagebuch vermerkt.</p>
   </div>`;
 }
 
@@ -415,7 +415,7 @@ export function othersInArea(e, oid) {
 }
 // Einheit nach Rückfrage in einen anderen Abschnitt verschieben (innerhalb von commit)
 export function moveToSection(e, f, sec) {
-  if (f) setSec(e, f, sec);   // inkl. Förderstrecke verlassen und Eintrag im Einsatzverlauf
+  if (f) setSec(e, f, sec);   // inkl. Förderstrecke verlassen und Eintrag im Einsatztagebuch
 }
 // Bereich einem Abschnitt zuordnen oder Zuordnung lösen (innerhalb von commit). Liefert die Zahl der mitgenommenen Einheiten.
 export function setAreaSection(e, oid, sec) {
@@ -591,7 +591,7 @@ function setSectionLead(e, f, from, to) {
   nb.leiter = leadName(f); nb.leiterF = f.id;
   logLead(e, nb, to === 'el', was, nb.leiter);
 }
-// Einsatzverlauf: Einsatzleiter / Abschnittsleiter / BR-Leiter bestimmt, gewechselt oder ausgetragen
+// Einsatztagebuch: Einsatzleiter / Abschnittsleiter / BR-Leiter bestimmt, gewechselt oder ausgetragen
 function logLead(e, box, isEl, was, now) {
   was = (was || '').trim(); now = (now || '').trim(); if (was === now) return;
   const role = isEl ? 'Einsatzleiter' : box.br ? `Leiter ${box.name || 'Bereitstellungsraum'}` : `Abschnittsleiter ${box.name || 'Abschnitt'}`;

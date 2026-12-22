@@ -80,7 +80,7 @@ export async function refreshWeather(manual = false) {
     { // ohne Rückgängig-Eintrag: Wetter ist kein Bearbeitungsschritt
       const ev = S.e, prev = ev.weather?.logged;
       wx.logged = prev || null;
-      // Winddrehung um 45° oder mehr automatisch im Einsatzverlauf vermerken
+      // Winddrehung um 45° oder mehr automatisch im Einsatztagebuch vermerken
       const c = wx.cur;
       if (c?.wdir != null && c.wspd >= 5 && (!prev || Math.abs(((c.wdir - prev.wdir + 540) % 360) - 180) >= 45)) {
         ev.log.push({ id: uid(), t: Date.now(), text: `${prev ? 'Winddrehung' : 'Wind'}: ${windText(wx)}` });
@@ -127,7 +127,7 @@ export function renderWeather() {
     v.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'refresh') refreshWeather(true);
-      if (a === 'log') { const wx = S.e.weather; if (!wx?.cur) return; commit(ev => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx.obs || wx.t)}): ${weatherLine(wx)}` })); toast('Im Einsatzverlauf eingetragen'); }
+      if (a === 'log') { const wx = S.e.weather; if (!wx?.cur) return; commit(ev => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx.obs || wx.t)}): ${weatherLine(wx)}` })); toast('Im Einsatztagebuch eingetragen'); }
     });
     v.addEventListener('change', e => { if (e.target.name === 'windmap') { prefs.windOnMap = e.target.checked; savePrefs(); } });
   }
@@ -137,7 +137,7 @@ export function renderWeather() {
   const de = v2 => (v2 == null ? '–' : String(v2).replace('.', ','));
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Wetter am Einsatzort</h2>
-      <div class="row"><button class="btn" data-a="log" ${c ? '' : 'disabled'}>In Einsatzverlauf</button><button class="btn primary" data-a="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lädt…' : 'Aktualisieren'}</button></div></div>
+      <div class="row"><button class="btn" data-a="log" ${c ? '' : 'disabled'}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lädt…' : 'Aktualisieren'}</button></div></div>
     ${!at ? '<div class="empty-state"><p>Noch kein Einsatzort.</p><p class="hint">Auf der Lagekarte die Adresse suchen oder hinzoomen, dann hier aktualisieren.</p></div>' : ''}
     ${c ? `<div class="wx-main">
       <div class="wx-wind">${windArrow(170, c.wdir)}
@@ -157,6 +157,6 @@ export function renderWeather() {
       ${wx.hours.map(h => `<tr><td class="num">${fmtTime(h.t)}</td><td><span class="mini-arrow" style="transform:rotate(${(h.wdir ?? 0) + 180}deg)">↑</span> ${dirName(h.wdir)} ${h.wspd ?? '–'} km/h</td><td class="num">${h.gust ?? '–'}</td><td class="num">${de(h.temp)} °C</td><td class="num">${de(h.prec ?? 0)} mm${h.pp != null ? ` (${h.pp} %)` : ''}</td><td>${esc(h.cond || '')}</td></tr>`).join('')}
     </tbody></table></div>` : ''}
     <label class="check"><input type="checkbox" name="windmap" ${prefs.windOnMap !== false ? 'checked' : ''}> Windpfeil auf der Lagekarte anzeigen</label>
-    <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? ' · Station ' + esc(wx.station) : ''} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ''}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatzverlauf vermerkt.</p>
+    <p class="hint">${wx ? `Stand ${fmtDateTime(wx.obs || wx.t)}${wx.station ? ' · Station ' + esc(wx.station) : ''} · abgerufen vor ${age} min · Quelle: ${esc(wx.src)}. ` : ''}Wird alle 15 Minuten automatisch aktualisiert, solange Internet da ist; offline bleibt der letzte Stand sichtbar. Dreht der Wind um 45° oder mehr, wird das im Einsatztagebuch vermerkt.</p>
   </div>`;
 }

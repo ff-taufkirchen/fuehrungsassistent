@@ -83,13 +83,19 @@ export function snapshot() {
 export const hooks = { afterPersist: null, reconcile: null };
 export function persist() { saveEinsatz(S.e); hooks.afterPersist?.(); }
 export function commit(fn) { snapshot(); fn(S.e); hooks.reconcile?.(S.e); persist(); emit(); }
+// Von Hand geschriebene Tagebucheinträge gehören nicht zu Rückgängig/Wiederholen: immer den aktuellen Stand behalten
+function keepOwn(now, back) {
+  const own = now.log.filter(l => l.m), ids = new Set(own.map(l => l.id));
+  back.log = [...back.log.filter(l => !l.m && !ids.has(l.id)), ...own].sort((a, b) => a.t - b.t);
+  return back;
+}
 export function undo() {
   if (!S.undo.length) return false;
-  S.redo.push(JSON.stringify(S.e)); S.e = JSON.parse(S.undo.pop()); persist(); emit(); return true;
+  S.redo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.undo.pop())); persist(); emit(); return true;
 }
 export function redo() {
   if (!S.redo.length) return false;
-  S.undo.push(JSON.stringify(S.e)); S.e = JSON.parse(S.redo.pop()); persist(); emit(); return true;
+  S.undo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.redo.pop())); persist(); emit(); return true;
 }
 
 // ---------- Einstellungen ----------

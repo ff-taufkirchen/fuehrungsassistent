@@ -18,26 +18,12 @@
 </head>
 <body>
 
-<section class="lock" id="lock">
-  <div class="box">
-    <img id="llogo" src="icons/logo.png" alt="Taufkirchener Feuerwehr">
-    <h1 id="ltitle">Einsatzdoku</h1>
-    <p id="ltext">PIN eingeben</p>
-    <input type="password" id="pin" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN" placeholder="PIN">
-    <input type="password" id="pin2" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="PIN wiederholen" placeholder="PIN wiederholen" hidden>
-    <div class="err" id="lerr"></div>
-    <button class="btn p xl" id="lok">Entsperren</button>
-    <button class="btn g sm" id="lreset" hidden>PIN vergessen – alle Daten auf diesem iPad löschen</button>
-  </div>
-</section>
-
 <div id="appwrap" hidden>
   <header class="top">
     <button class="btn" id="back" hidden aria-label="Übersicht">‹<span class="hide-m">&nbsp;Übersicht</span></button>
     <img id="hlogo" src="icons/logo.png" alt="Taufkirchener Feuerwehr">
     <div class="t"><h1>Einsatzdoku</h1><small id="hsub"></small></div>
     <span class="chip" id="cloud" hidden></span>
-    <button class="btn" id="lockb" aria-label="PIN-Bereich sperren" hidden>Sperren</button>
     <button class="btn" id="setb" aria-label="Einstellungen">⚙<span class="hide-m">&nbsp;Einstellungen</span></button>
   </header>
   <main id="app"></main>

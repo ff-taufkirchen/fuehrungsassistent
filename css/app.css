@@ -137,6 +137,9 @@ body.log-open .panel { width: min(380px, 42vw); }
 .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,.3); }
 .dot.msg { background: #fff; border: 3px solid var(--dark); }
 .log-text { flex: 1; font-size: 14px; padding-top: 3px; word-break: break-word; }
+.log-text small { display: block; color: var(--muted); }
+.log-row.own .log-text { font-weight: 600; }
+.log-row.own .log-text small { font-weight: 400; }
 .log-add { display: flex; gap: 6px; padding: 8px 10px calc(8px + var(--sab)); border-top: 1px solid var(--line); min-width: 300px; }
 .log-add .input { flex: 1; }
 

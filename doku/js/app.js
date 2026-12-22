@@ -18,8 +18,8 @@
   // H2S und Ex bitte mit den Einstellungen des eigenen Geräts füllen.
   const GASE = [{ k: 'o2', n: 'O2', u: 'Vol-%' }, { k: 'co', n: 'CO', u: 'ppm' }, { k: 'h2s', n: 'H2S', u: 'ppm' }, { k: 'ex', n: 'Ex', u: '%UEG' }];
   const DEF_LIM = { o2min: 19, o2max: 23, coA1: 20, coA2: 200, h2sA1: null, h2sA2: null, exA1: null, exA2: null };
-  let st = { fahrzeug: '', tenant: '', clientId: '', folder: '', lockMin: 5, keepDays: 0, lim: { ...DEF_LIM }, messGeraet: '', messNr: '' };
-  let logoImg = null, view = { name: 'home' }, cur = null, urls = [], pending = null, hiddenAt = 0, busy = {};
+  let st = { fahrzeug: '', tenant: '', clientId: '', folder: '', keepDays: 0, lim: { ...DEF_LIM }, messGeraet: '', messNr: '' };
+  let logoImg = null, view = { name: 'home' }, cur = null, urls = [], pending = null, busy = {};
 
   const cfg = () => ({ tenant: st.tenant || CFG.tenant, clientId: st.clientId || CFG.clientId, folder: st.folder || CFG.folder || 'Einsatzdoku' });
   const toast = (t, ms = 3800) => { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), ms); };
@@ -49,97 +49,47 @@
   const statusPill0 = e => e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
 
   /* ---------- Einstellungen laden (nicht vertraulich, unverschlüsselt) ---------- */
-  async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
+  async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; delete s.lockMin; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
   async function saveSettings() { if (LK && LK.setVehicle && st.fahrzeug) LK.setVehicle(st.fahrzeug); await DB.put('kv', st, 'settings'); Cloud.configure(cfg()); }
   async function loadLogo() {
     if (logoImg) return;
     const i = new Image(); i.src = LOGO; try { await i.decode(); logoImg = i; } catch (e) {}
   }
 
-  /* ---------- Sperre ---------- */
-  async function showLock() {
-    stopViews();
-    $('#appwrap').hidden = true; $('#lock').hidden = false;
-    $('#ltitle').textContent = 'Willkommen';
-    $('#ltext').textContent = 'Lege eine 4-stellige PIN fest. Im Einsatz brauchst du sie nicht – nur für die Einstellungen und für Einsätze, die schon in OneDrive liegen.';
-    $('#pin2').hidden = false; $('#lreset').hidden = true; $('#lok').textContent = 'PIN festlegen';
-    $('#pin').value = ''; $('#pin2').value = ''; $('#lerr').textContent = ''; $('#pin').focus();
-  }
-  let unlocking = false;
-  async function doUnlock() {
-    if (unlocking) return; unlocking = true;
-    try { await doUnlock2(); } finally { unlocking = false; }
-  }
-  async function doUnlock2() {
-    const pin = $('#pin').value.trim(), err = $('#lerr'), btn = $('#lok');
-    if (!/^\d{4}$/.test(pin)) { err.textContent = 'Bitte eine 4-stellige PIN eingeben.'; return; }
-    btn.disabled = true; err.textContent = 'Einen Moment …';
-    try {
-      if (pin !== $('#pin2').value.trim()) { err.textContent = 'Die beiden PINs stimmen nicht überein.'; return; }
-      await C.createVault(pin); C.lock();
-      try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
-      err.textContent = ''; $('#lock').hidden = true; $('#appwrap').hidden = false;
-      await startApp();
-    } catch (e) {
-      $('#pin').value = '';
-      err.textContent = e.wait ? `Zu viele Fehlversuche. Bitte ${Math.ceil(e.wait / 60000)} Min. warten.` : e.message === 'pin' ? `Falsche PIN (${e.fails}. Versuch).` : 'Fehler: ' + e.message;
-    } finally { btn.disabled = false; }
-  }
-  $('#lok').onclick = doUnlock;
-  $('#pin').addEventListener('keydown', ev => { if (ev.key === 'Enter') { if (!$('#pin2').hidden) $('#pin2').focus(); else doUnlock(); } });
-  $('#pin').addEventListener('input', () => { if (!$('#pin2').hidden && $('#pin').value.length === 4) $('#pin2').focus(); });
-  $('#pin2').addEventListener('input', () => { if ($('#pin2').value.length === 4) doUnlock(); });
-  $('#pin2').addEventListener('keydown', ev => { if (ev.key === 'Enter') doUnlock(); });
-  $('#lreset').onclick = async () => {
-    if (!(await ask('Alle Daten auf diesem iPad löschen?', 'Alles löschen', 'Nicht hochgeladene Einsätze gehen verloren. Danach legst du eine neue PIN fest.'))) return;
-    await DB.wipe(); localStorage.clear(); location.reload();
-  };
-  // PIN nur bei Bedarf: Einstellungen, bereits hochgeladene Einsätze, Löschen
-  function requirePin(why) {
-    if (C.unlocked()) return Promise.resolve(true);
+  /* ---------- Altbestand mit PIN ----------
+     Bis Version 2.3 wurden hochgeladene Einsätze mit einer PIN versiegelt. Wer noch so einen Einsatz auf dem
+     iPad hat, gibt die alte PIN einmal ein – danach braucht er sie nie wieder. */
+  function openOld(id) {
     return new Promise(res => {
-      let done = false; const fin = v => { if (!done) { done = true; res(v); } };
-      const m = modal(`<h2>PIN eingeben</h2><p class="m0 mut">${esc(why)}</p>
-        <input type="password" id="rp" inputmode="numeric" maxlength="4" autocomplete="off" class="pinin" aria-label="PIN">
+      let ok = false;
+      const m = modal(`<h2>Einmal die alte PIN eingeben</h2><p class="m0 mut">Dieser Einsatz wurde noch mit der früheren PIN gesperrt. Nach der Eingabe sind alle Einsätze auf diesem iPad ohne PIN offen.</p>
+        <input type="password" id="rp" inputmode="numeric" maxlength="4" autocomplete="off" class="pinin" aria-label="Alte PIN">
         <div class="status err" id="rpe"></div>
-        <div class="row between"><button class="btn g sm" id="rpf">PIN vergessen?</button><span class="row"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="rpok">Entsperren</button></span></div>`);
-      const inp = m.querySelector('#rp'), er = m.querySelector('#rpe');
+        <div class="row between"><button class="btn g sm" id="rpd">PIN vergessen: vom iPad löschen</button><span class="row"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="rpok">Öffnen</button></span></div>`);
+      const inp = m.querySelector('#rp'), er = m.querySelector('#rpe'); let run = false;
       const go = async () => {
-        if (!/^\d{4,12}$/.test(inp.value)) return er.textContent = 'Bitte die PIN eingeben.';
-        er.textContent = 'Einen Moment …';
-        try { await C.unlock(inp.value); m.remove(); updLock(); fin(true); }
+        if (run) return;
+        if (!/^\d{4}$/.test(inp.value)) return er.textContent = 'Bitte die 4-stellige PIN eingeben.';
+        run = true; er.textContent = 'Einen Moment …';
+        try { await C.unlockOld(inp.value); ok = true; m.remove(); }
         catch (e) { inp.value = ''; er.textContent = e.wait ? `Zu viele Fehlversuche. Bitte ${Math.ceil(e.wait / 60000)} Min. warten.` : e.message === 'pin' ? `Falsche PIN (${e.fails}. Versuch).` : 'Fehler: ' + e.message; }
+        run = false;
       };
       m.querySelector('#rpok').onclick = go;
       inp.addEventListener('input', () => { if (inp.value.length === 4) go(); });
-      m.querySelector('#rpf').onclick = async () => { m.remove(); fin(await resetPinDialog()); };
-      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); fin(false); } }).observe(document.body, { childList: true });
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); });
+      m.querySelector('#rpd').onclick = async () => {
+        if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', 'Der Einsatz liegt bereits in OneDrive und bleibt dort erhalten.'))) return;
+        await Repo.deleteEinsatz(id); await C.dropVault(); m.remove(); render();
+      };
+      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); res(ok); } }).observe(document.body, { childList: true });
       setTimeout(() => inp.focus(), 50);
     });
   }
-  function resetPinDialog() {
-    return new Promise(res => {
-      const m = modal(`<h2>Neue PIN festlegen</h2><p class="m0">Laufende Einsätze und Einsätze, die noch auf den Upload warten, bleiben erhalten. Einsätze, die schon in OneDrive liegen, werden vom iPad entfernt – sie sind in OneDrive weiterhin vorhanden.</p>
-        <div class="fg"><label>Neue PIN<input type="password" inputmode="numeric" maxlength="4" id="n1"></label><label>Wiederholen<input type="password" inputmode="numeric" maxlength="4" id="n2"></label></div>
-        <div class="status err" id="ne"></div><div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="nok">PIN festlegen</button></div>`);
-      let ok = false;
-      new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); res(ok); } }).observe(document.body, { childList: true });
-      m.querySelector('#nok').onclick = async () => {
-        const a = m.querySelector('#n1').value, b = m.querySelector('#n2').value, ne = m.querySelector('#ne');
-        if (!/^\d{4}$/.test(a)) return ne.textContent = 'Die PIN muss genau 4 Ziffern haben.'; if (a !== b) return ne.textContent = 'Die PINs stimmen nicht überein.';
-        ne.textContent = 'Einen Moment …'; await C.resetPin(a); ok = true; m.remove(); updLock(); toast('Neue PIN festgelegt.');
-      };
-    });
-  }
-  const updLock = () => { $('#lockb').hidden = !C.unlocked(); };
-  $('#lockb').onclick = () => { C.lock(); updLock(); if (view.name === 'einsatz' && cur && cur.e.status === 'hochgeladen') view = { name: 'home' }; render(); toast('PIN-Bereich gesperrt.'); };
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hiddenAt = Date.now();
-    else if (C.unlocked() && hiddenAt && Date.now() - hiddenAt > (st.lockMin || 5) * 60e3 && !Object.keys(busy).length) $('#lockb').click();
-  });
 
   async function startApp() {
-    updLock();
+    try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) navigator.storage.persist().catch(() => {}); } catch (e) {}
+    await C.dropVault();
     if (pending) {
       const p = pending; pending = null;
       if (p.error) toast('Anmeldung: ' + p.error, 6000);
@@ -152,7 +102,9 @@
     // Schnittstelle für die Lagekarte: Einstellungen, Abschließen und ZIP aus dem Menü der Gesamt-App
     if (LK) {
       window.EDEmbed = {
-        settings: async () => { if (await requirePin('Die Einstellungen der Dokumentation sind mit der PIN geschützt.')) settings(); },
+        settings: () => settings(),
+        // Tagebuch hat sich in der Lagekarte geändert
+        diary: () => { if (view.name === 'einsatz' && cur && isLive(cur.e) && JSON.stringify(allNotes(cur.e, cur.notes)) !== tlShown) renderTL(); },
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
           if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
@@ -186,7 +138,6 @@
   }
 
   /* ---------- Ansichten ---------- */
-  function stopViews() { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; document.querySelectorAll('.ov').forEach(o => o.remove()); }
   // Fahrzeug dieses iPads: gemeinsam mit der Lagekarte (dort „Mein Fahrzeug“)
   function syncVehicle() {
     try {
@@ -211,18 +162,18 @@
 
   async function renderHome() {
     const list = (await Repo.einsaetze()).sort((a, b) => (a.status === 'offen' ? 0 : 1) - (b.status === 'offen' ? 0 : 1) || b.start - a.start);
-    const cnt = await Promise.all(list.map(e => Repo.counts(e.id)));
+    const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, n + shared(e).length]; }));
     const waiting = list.filter(e => e.status === 'abgeschlossen').length;
     app.innerHTML = `${st.fahrzeug ? '' : '<div class="note"><b>Fahrzeugname fehlt.</b> Bitte unter Einstellungen festlegen – er steht im Ordnernamen.</div>'}
     ${Cloud.ready() ? '' : '<div class="note"><b>OneDrive ist noch nicht eingerichtet.</b> Einsätze bleiben verschlüsselt auf dem iPad, bis der Upload eingerichtet ist.</div>'}
     ${waiting ? `<div class="note"><b>${waiting} Einsatz${waiting > 1 ? 'e warten' : ' wartet'} auf den Upload.</b> ${(await Cloud.status()).in ? 'Wird hochgeladen, sobald Internet da ist.' : 'Bitte bei OneDrive anmelden.'}</div>` : ''}
     <div class="hero"><div><h2>Neuer Einsatz</h2><p>Ein Tipp legt den Einsatzordner an. Fotos und Tagebucheinträge werden sofort verschlüsselt gespeichert, die Einsatzdaten kommen beim Abschließen aus dem Alarmfax.</p></div><div class="row"><button class="btn p xl" id="neu">+ Neuer Einsatz</button><button class="btn g" id="neuu">+ Übung</button></div></div>
     <h3>Einsätze auf diesem iPad</h3>
-    ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · nur mit PIN' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
+    ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · mit alter PIN gesperrt' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
       : '<div class="empty">Keine Einsätze auf diesem iPad. Hochgeladene Einsätze werden automatisch entfernt.</div>'}`;
     $('#neuu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen', uebung: true }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
     $('#neu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen' }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
-    app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await requirePin('Dieser Einsatz liegt bereits in OneDrive. Zum Öffnen auf dem iPad brauchst du die PIN.'))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
+    app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await openOld(b.dataset.open))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
   }
 
   async function renderEinsatz(id) {
@@ -256,14 +207,13 @@
     };
     $('#cam').onchange = ev => take(ev, null);
     app.querySelectorAll('[data-shot]').forEach(i => i.onchange = ev => take(ev, SHOTS.find(s => s.k === i.dataset.shot)));
-    $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); cur.notes.push(await Repo.addNotiz(id, t, $('#nb').value.trim())); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
+    $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); await addNote(t, $('#nb').value.trim()); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
     $('#edit').onclick = () => dataDialog(false);
     // In der Gesamt-App läuft der Knopf über denselben Abschluss wie Startmenü/Einstellungen der Lagekarte
     if ($('#close')) $('#close').onclick = () => (LK && e.lk && LK.close ? LK.close() : closeFlow());
     $('#del').onclick = async () => {
       const sub = e.status === 'hochgeladen' ? 'Der Einsatz liegt bereits in OneDrive.' : 'Achtung: Dieser Einsatz ist noch nicht in OneDrive!';
       if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', sub))) return;
-      if (!(await requirePin('Zum Löschen eines Einsatzes brauchst du die PIN.'))) return;
       await Repo.deleteEinsatz(id); view = { name: 'home' }; render();
     };
   }
@@ -282,12 +232,44 @@
     }
     for (const el of g.querySelectorAll('article.ph')) { try { el.querySelector('img').src = url(await Repo.thumb(el.dataset.id)); } catch (e) {} }
   }
+  /* ---------- Einsatztagebuch ----------
+     In der Lagekarte gibt es ein gemeinsames Tagebuch für alle Tablets (LK.diary). Die Doku zeigt es zusammen mit den
+     Einträgen, die nur auf diesem Gerät liegen (ohne Lagekarte oder aus älteren Versionen), und hebt eine Kopie davon
+     im verschlüsselten Einsatz auf (e.verlauf), damit nichts fehlt, wenn der Einsatz in der Lagekarte gelöscht ist. */
+  const isLive = e => !!(LK && LK.diary && e.lk && e.status === 'offen');
+  const shared = e => (isLive(e) && LK.diary(e.lk)) || e.verlauf || [];
+  const allNotes = (e, notes) => [...notes.map(n => ({ ...n, own: true, local: true })), ...shared(e)].sort((a, b) => a.ts - b.ts);
+  async function addNote(text, bem = '') {
+    const e = cur.e, x = isLive(e) ? LK.diaryAdd(e.lk, text, bem) : null;
+    if (x) return x.id;
+    const n = await Repo.addNotiz(e.id, text, bem); cur.notes.push(n); return n.id;
+  }
+  async function editNote(id, v, nachtrag) {
+    const n = cur.notes.find(x => x.id === id);
+    if (!n) return isLive(cur.e) && LK.diaryEdit(cur.e.lk, id, { t: v.ts, text: v.text, bem: v.bemerkung }, nachtrag);
+    if (nachtrag && v.ts !== n.ts && !n.erfasst) n.erfasst = n.ts;
+    Object.assign(n, v); await Repo.saveNotiz(cur.e.id, n); return true;
+  }
+  async function delNote(id) {
+    if (!cur.notes.some(n => n.id === id)) return isLive(cur.e) && LK.diaryDel(cur.e.lk, id);
+    await DB.del('notizen', id); cur.notes = cur.notes.filter(n => n.id !== id); return true;
+  }
+  let keepT = null, tlShown = '';
+  function keepDiary() {
+    clearTimeout(keepT);
+    keepT = setTimeout(async () => {
+      const e = cur && cur.e; if (!e || !isLive(e)) return;
+      const v = LK.diary(e.lk);
+      if (v && JSON.stringify(v) !== JSON.stringify(e.verlauf || [])) { e.verlauf = v; await Repo.saveEinsatz(e); }
+    }, 1000);
+  }
   function renderTL() {
-    const tl = $('#tl');
-    cur.notes.sort((a, b) => a.ts - b.ts);
-    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
-    tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(cur.notes.find(n => n.id === b.dataset.t)));
-    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen'))) return; await DB.del('notizen', b.dataset.n); cur.notes = cur.notes.filter(n => n.id !== b.dataset.n); renderTL(); });
+    const tl = $('#tl'); if (!tl) return;
+    const e = cur.e, list = allNotes(e, cur.notes), can = n => n.local || (!n.map && isLive(e));
+    tlShown = JSON.stringify(list); keepDiary();
+    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.map ? '<br><span class="small mut">Zeichen auf der Lagekarte</span>' : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${n.own && can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(list.find(n => n.id === b.dataset.t)));
+    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen', isLive(e) && !list.find(n => n.id === b.dataset.n).local ? 'Er verschwindet auf allen Tablets dieses Einsatzes.' : ''))) return; await delNote(b.dataset.n); renderTL(); });
   }
 
   /* ---------- Messprotokoll Mehrgasmessgerät ---------- */
@@ -299,11 +281,9 @@
   // Im Einsatztagebuch steht nur ein Eintrag „Letzte Messung“, der mit jeder Messung mitwandert
   async function syncLastNote() {
     const e = cur.e, M = e.mess, last = M.list[M.list.length - 1];
-    let n = M.lastNote && cur.notes.find(x => x.id === M.lastNote);
-    if (!last) { if (M.lastNote) { await DB.del('notizen', M.lastNote); cur.notes = cur.notes.filter(x => x.id !== M.lastNote); M.lastNote = null; } return; }
-    if (!n) { n = await Repo.addNotiz(e.id, ''); cur.notes.push(n); M.lastNote = n.id; }
-    n.ts = last.ts; n.text = `Letzte Messung (Messprotokoll Mehrgasmessgerät): ${last.ort}`; n.bemerkung = `${M.list.length} Messung${M.list.length > 1 ? 'en' : ''} – Werte im separaten Messprotokoll`;
-    await Repo.saveNotiz(e.id, n);
+    if (!last) { if (M.lastNote) { await delNote(M.lastNote); M.lastNote = null; } return; }
+    const text = `Letzte Messung (Messprotokoll Mehrgasmessgerät): ${last.ort}`, bemerkung = `${M.list.length} Messung${M.list.length > 1 ? 'en' : ''} – Werte im separaten Messprotokoll`;
+    if (!M.lastNote || !(await editNote(M.lastNote, { ts: last.ts, text, bemerkung }, false))) M.lastNote = await addNote(text, bemerkung);
   }
   async function renderMess() {
     const c = $('#messcard'), e = cur.e; if (!c) return;
@@ -373,13 +353,13 @@
   async function addProt(k) {
     const e = cur.e;
     if (k === 'mess') {
-      const n = await Repo.addNotiz(e.id, 'Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll'); cur.notes.push(n);
-      e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: n.id, lastNote: null }; await Repo.saveEinsatz(e);
+      const nid = await addNote('Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll');
+      e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: nid, lastNote: null }; await Repo.saveEinsatz(e);
       renderTL(); renderProtCard(); renderMess(); $('#messcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
     }
     const P = PROT[k], ts = Date.now();
-    const n = await Repo.addNotiz(e.id, k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`); cur.notes.push(n);
-    const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: n.id };
+    const nid = await addNote(k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`);
+    const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: nid };
     (e.prots || (e.prots = [])).push(pr); await Repo.saveEinsatz(e);
     renderTL(); renderProtCard(); renderProts(pr.id);
     document.querySelector(`[data-prot="${pr.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -426,7 +406,7 @@
       if (del) del.onclick = async () => {
         if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
         e.prots = e.prots.filter(x => x.id !== pr.id);
-        if (pr.note) { await DB.del('notizen', pr.note); cur.notes = cur.notes.filter(x => x.id !== pr.note); }
+        if (pr.note) { await delNote(pr.note); }
         await Repo.saveEinsatz(e); renderTL(); renderProtCard(); renderProts();
       };
     }
@@ -448,8 +428,7 @@
       const v = m.querySelector('#tts').value, t = v ? new Date(v).getTime() : NaN;
       if (!isFinite(t)) return m.querySelector('#tte').textContent = 'Bitte Datum und Uhrzeit angeben.';
       if (t > Date.now() + 60e3) return m.querySelector('#tte').textContent = 'Der Zeitpunkt darf nicht in der Zukunft liegen.';
-      if (!n.erfasst) n.erfasst = n.ts;
-      n.ts = t; await Repo.saveNotiz(cur.e.id, n); m.remove(); renderTL();
+      await editNote(n.id, { ts: t, text: n.text, bemerkung: n.bemerkung }, true); m.remove(); renderTL();
     };
   }
 
@@ -511,7 +490,7 @@
       if (closing) {
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
-        e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
+        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }
       }
@@ -549,7 +528,7 @@
   async function zipEinsatz(id) {
     const key = 'zip' + id; if (busy[key]) return; busy[key] = 1;
     try {
-      const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
+      const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       if (cur && cur.e.id === id && e.status === 'offen' && e.lk && LK && LK.report) { prog(id, 'Lage aus der Lagekarte wird übernommen …', 0); try { e.lage = await LK.report(); } catch (err) {} }
       const root = folderName(e), files = [], pdfImgs = {}, total = fotos.length + 2; let step = 0;
       for (const f of fotos) {
@@ -578,7 +557,7 @@
     let e = await Repo.einsatz(id);
     try {
       if (cur && cur.e.id === id) renderUpload();
-      const folder = folderName(e), fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
+      const folder = folderName(e), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       e.upload = { ...(e.upload || {}), done: (e.upload && e.upload.done) || {} }; delete e.upload.error;
       const total = fotos.length * 2 + 1; let step = 0;
       const pdfImgs = {};
@@ -611,7 +590,7 @@
       e.status = 'hochgeladen'; e.upload.at = Date.now();
       await Repo.saveEinsatz(e); prog(id, 'Fertig.', 1);
       if (!st.keepDays) { await Repo.deleteEinsatz(id); toast('Einsatz liegt vollständig in OneDrive und wurde vom iPad gelöscht.', 6000); if (cur && cur.e.id === id) view = { name: 'home' }; }
-      else { await Repo.sealAway(id); toast('Einsatz liegt vollständig in OneDrive. Auf dem iPad ist er ab jetzt nur noch mit PIN zu öffnen.', 6000); if (cur && cur.e.id === id && !C.unlocked()) view = { name: 'home' }; }
+      else toast('Einsatz liegt vollständig in OneDrive.', 6000);
     } catch (err) {
       console.error(err); e.upload = { ...(e.upload || {}), error: err.auth ? 'Anmeldung abgelaufen – bitte neu anmelden.' : err.message };
       try { await Repo.saveEinsatz(e); } catch (x) {}
@@ -635,27 +614,17 @@
         <span class="small"><b>Alarmschwellen</b> – bitte mit den Einstellungen eures Geräts abgleichen. Leere Felder = keine Markierung.</span>
         <div class="fg lims">${[['o2min', 'O2 unten (Vol-%)'], ['o2max', 'O2 oben (Vol-%)'], ['coA1', 'CO A1 (ppm)'], ['coA2', 'CO A2 (ppm)'], ['h2sA1', 'H2S A1 (ppm)'], ['h2sA2', 'H2S A2 (ppm)'], ['exA1', 'Ex A1 (%UEG)'], ['exA2', 'Ex A2 (%UEG)']].map(([k, l]) => `<label>${l}<input type="text" inputmode="decimal" id="sl_${k}" value="${lim()[k] == null ? '' : String(lim()[k]).replace('.', ',')}"></label>`).join('')}</div></div>
       <div class="step"><b>Datenschutz</b>
-        <div class="fg"><label>PIN-Bereich wieder sperren nach<select id="slk">${[2, 5, 10, 15].map(v => `<option value="${v}" ${st.lockMin == v ? 'selected' : ''}>${v} Min. im Hintergrund</option>`).join('')}</select></label>
-        <label>Nach dem Upload vom iPad löschen<select id="skd">${[[0, 'sofort'], [1, 'nach 1 Tag'], [3, 'nach 3 Tagen'], [7, 'nach 7 Tagen']].map(([v, l]) => `<option value="${v}" ${st.keepDays == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-        <div class="row"><button class="btn" id="spin">PIN ändern</button><button class="btn g" id="swipe">Alle Daten auf diesem iPad löschen</button></div></div>
+        <div class="fg"><label>Nach dem Upload vom iPad löschen<select id="skd">${[[0, 'sofort'], [1, 'nach 1 Tag'], [3, 'nach 3 Tagen'], [7, 'nach 7 Tagen']].map(([v, l]) => `<option value="${v}" ${st.keepDays == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <div class="row"><button class="btn g" id="swipe">Alle Daten auf diesem iPad löschen</button></div></div>
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ssv">Speichern</button></div>`);
     const q = s => m.querySelector(s);
-    const collect = () => { Object.assign(st, { fahrzeug: q('#sfz').value.trim(), tenant: q('#sten').value.trim(), clientId: q('#scid').value.trim(), folder: q('#sfo').value.trim().replace(/^\/+|\/+$/g, ''), lockMin: +q('#slk').value, keepDays: +q('#skd').value, messGeraet: q('#smg').value.trim(), messNr: q('#smn').value.trim(), lim: Object.fromEntries(Object.keys(DEF_LIM).map(k => [k, num(q('#sl_' + k).value)])) }); };
+    const collect = () => { Object.assign(st, { fahrzeug: q('#sfz').value.trim(), tenant: q('#sten').value.trim(), clientId: q('#scid').value.trim(), folder: q('#sfo').value.trim().replace(/^\/+|\/+$/g, ''), keepDays: +q('#skd').value, messGeraet: q('#smg').value.trim(), messNr: q('#smn').value.trim(), lim: Object.fromEntries(Object.keys(DEF_LIM).map(k => [k, num(q('#sl_' + k).value)])) }); };
     q('#ssv').onclick = async () => { collect(); await saveSettings(); m.remove(); render(); };
     q('#slogin').onclick = async () => { collect(); await saveSettings(); Cloud.login(); };
     if (q('#slogout')) q('#slogout').onclick = async () => { await Cloud.logout(); m.remove(); render(); };
-    q('#spin').onclick = () => pinDialog();
     q('#swipe').onclick = async () => { if (!(await ask('Alle Daten auf diesem iPad löschen?', 'Alles löschen', 'Auch nicht hochgeladene Einsätze und die Anmeldung werden gelöscht.'))) return; await DB.wipe(); localStorage.clear(); location.reload(); };
   }
-  function pinDialog() {
-    const m = modal(`<h2>PIN ändern</h2><div class="fg"><label class="w">Aktuelle PIN<input type="password" inputmode="numeric" id="p0"></label><label>Neue PIN (4 Ziffern)<input type="password" inputmode="numeric" maxlength="4" id="p1"></label><label>Neue PIN wiederholen<input type="password" inputmode="numeric" maxlength="4" id="p2"></label></div><div class="status err" id="pe"></div><div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="pok">Ändern</button></div>`);
-    m.querySelector('#pok').onclick = async () => {
-      const [a, b, c] = ['#p0', '#p1', '#p2'].map(s => m.querySelector(s).value.trim()), pe = m.querySelector('#pe');
-      if (!/^\d{4}$/.test(b)) return pe.textContent = 'Die neue PIN muss genau 4 Ziffern haben.'; if (b !== c) return pe.textContent = 'Die neuen PINs stimmen nicht überein.';
-      try { await C.changePin(a, b); m.remove(); toast('PIN geändert.'); } catch (e) { pe.textContent = 'Aktuelle PIN ist falsch.'; }
-    };
-  }
-  $('#setb').onclick = async () => { if (await requirePin('Die Einstellungen sind mit der PIN geschützt.')) settings(); };
+  $('#setb').onclick = () => settings();
   $('#back').onclick = () => { view = { name: 'home' }; render(); };
 
   /* ---------- Start ---------- */
@@ -665,7 +634,6 @@
   (async () => {
     pending = Cloud.takeRedirect();
     await loadSettings();
-    if (!(await C.hasVault())) await showLock();
-    else { $('#lock').hidden = true; $('#appwrap').hidden = false; await startApp(); }
+    $('#appwrap').hidden = false; await startApp();
   })();
 })();
