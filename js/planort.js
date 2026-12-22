@@ -1,4 +1,4 @@
-// Welcher Feuerwehrplan gehört zum Einsatzort? Reine Rechnung ohne Oberfläche (tools/test-planort.mjs).
+// Feuerwehrpläne: Welcher gehört zum Einsatzort, und welche Plan-Nummer steckt im Namen? Reine Rechnung ohne Oberfläche (tools/test-planort.mjs).
 // Der Plan eines Nachbargebäudes darf nicht erscheinen: Entscheidend ist die Adresse, nicht die Entfernung.
 export function distM(a, b) {
   const R = 6371000, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
@@ -34,4 +34,19 @@ export function planForEinsatz(plans, e) {
   if (hit) return hit.p;
   // Hausnummer fehlt beim Einsatz oder beim Plan (Weiler, Gewerbegebiet): nur der Plan direkt am Einsatzort
   return list.filter(x => x.d != null && x.d <= HIER_M && !(adr.length && x.a)).sort((x, y) => x.d - y.d)[0]?.p || null;
+}
+
+// Plan-Nummer der Kreisbrandinspektion aus Name oder Dateiname lösen: „(ED 61-440) Wohnhaus“ → ED 61-440 und Wohnhaus
+const NR = '([A-ZÄÖÜ]{1,3})[ _]?(\\d{1,3})\\s?-\\s?(\\d{1,4})(?!\\d)';
+export function splitNr(name) {
+  const s = String(name || ''), m = s.match(new RegExp(`\\(\\s*${NR}\\s*\\)`)) || s.match(new RegExp(`^\\s*${NR}(?=\\s|_|$)`));
+  if (!m) return { nr: '', name: s };
+  return { nr: `${m[1]} ${m[2]}-${m[3]}`, name: s.replace(m[0], ' ').replace(/\s+/g, ' ').replace(/^[\s_,:–-]+|[\s_,:–-]+$/g, '') || s };
+}
+// Einmal je Plan ohne eigenes Feld: Nummer übernehmen und aus dem Namen nehmen (ein geleertes Feld bleibt leer)
+export function fillNr(p) {
+  if (p.nr !== undefined) return p;
+  const n = splitNr(p.name);
+  p.nr = n.nr || splitNr(p.fname).nr; if (n.nr) p.name = n.name;
+  return p;
 }

@@ -1,7 +1,7 @@
 // Zuordnung Feuerwehrplan ↔ Einsatzort (js/planort.js): kein Plan für das Nachbargebäude.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const { planForEinsatz, parseAddr, sameAddr } = await import('../js/planort.js');
+const { planForEinsatz, parseAddr, sameAddr, splitNr, fillNr } = await import('../js/planort.js');
 
 const at = [48.34, 12.13], m = n => [48.34 + n / 111195, 12.13];   // n Meter nördlich
 const P = (id, adresse, ll) => ({ id, adresse, ll });
@@ -35,4 +35,12 @@ test('ohne Hausnummer zählt nur der Plan direkt am Einsatzort', () => {
 });
 test('Kartenausschnitt allein ordnet keinen Plan zu', () => {
   assert.equal(plan([P('a', 'Rosenstraße 25', at)], { ort: '', map: { center: at } }), null);
+});
+test('Plan-Nummer aus Name oder Dateiname', () => {
+  assert.deepEqual(splitNr('(ED 61-440) Wohnhaus Süd'), { nr: 'ED 61-440', name: 'Wohnhaus Süd' });
+  assert.deepEqual(splitNr('ED 61-500 Grundschule'), { nr: 'ED 61-500', name: 'Grundschule' });
+  assert.deepEqual(splitNr('Halle (3)'), { nr: '', name: 'Halle (3)' });
+  assert.equal(splitNr('Hauptstraße A 12-16').nr, '');
+  assert.deepEqual(fillNr({ name: 'Schule', fname: '(ED_61-500)_Schule.pdf' }), { name: 'Schule', fname: '(ED_61-500)_Schule.pdf', nr: 'ED 61-500' });
+  assert.equal(fillNr({ name: '(ED 61-440) Haus', nr: '' }).nr, '', 'geleertes Feld bleibt leer');
 });

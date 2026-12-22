@@ -12,7 +12,7 @@ import { attachGestures } from './gestures.js';
 import { api, configured } from './sync.js';
 import * as E2E from './e2e.js';
 import { BASES } from './karten.js';
-import { distM, planForEinsatz } from './planort.js';
+import { distM, planForEinsatz, fillNr } from './planort.js';
 
 const DB = 'lagekarte-plaene', ST = 'plans', NEAR_M = 300;
 let dbp = null, cache = null;
@@ -38,8 +38,9 @@ export async function loadPlans() {
   try {
     cache = ((await tx('readonly', s => s.getAll())) || []);
     // ältere Einträge: Doppelpunkte/getrennte Umlaute aus dem PDF in der Anzeige bereinigen (gespeichert wird beim nächsten „Daten“ › Speichern)
-    for (const p of cache) { p.name = cleanText(p.name) || p.name; if (p.adresse) p.adresse = cleanText(p.adresse); }
-    cache.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    for (const p of cache) { p.name = cleanText(p.name) || p.name; if (p.adresse) p.adresse = cleanText(p.adresse); fillNr(p); }
+    // nach Plan-Nummer, Pläne ohne Nummer dahinter nach Name
+    cache.sort((a, b) => !a.nr - !b.nr || a.nr.localeCompare(b.nr, 'de', { numeric: true }) || a.name.localeCompare(b.name, 'de'));
   }
   catch { cache = []; }
   // Pläne einer Einheit, mit der dieses Gerät nicht (mehr) verbunden ist, sofort löschen
@@ -385,7 +386,7 @@ export function planLibDlg() {
 export function planLib(body, open, filter = () => '') {
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const q = filter(), at = einsatzPos(), list = plans().filter(p => !q || `${p.name} ${p.adresse || ''}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
+    const q = filter(), at = einsatzPos(), list = plans().filter(p => !q || `${p.nr} ${p.name} ${p.adresse || ''}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
     if (at) list.sort((a, b) => (a.ll ? distM(at, a.ll) : 1e9) - (b.ll ? distM(at, b.ll) : 1e9));
     const empty = !ed
       ? `<p class="hint">${!cl || rights().all ? 'Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit.' : 'Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben.'}</p>`
@@ -397,7 +398,7 @@ export function planLib(body, open, filter = () => '') {
         const tag = !cl ? '' : p.pending === 'hold' ? ' · <em>nur auf diesem Gerät</em>' : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ''}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : ' · <em>nur auf diesem Gerät</em>';
         return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ''}" alt="">
-          <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
+          <div class="pc-main">${p.nr ? `<small class="pc-nr">Plan-Nr. ${esc(p.nr)}</small>` : ''}<b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span>
             <small>${p.pages} Seite${p.pages === 1 ? '' : 'n'} · ${(p.size / 1048576).toFixed(1).replace('.', ',')} MB${tag}${p.ll ? '' : ' · <em>keine Position</em>'}${d != null ? ` · ${d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km'} vom Einsatzort` : ''}</small></div>
           ${ed ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ''}</div>`;
       }).join('') || (q ? '<div class="empty-state"><p>Kein Plan gefunden.</p></div>' : `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`)}</div>`;
@@ -427,6 +428,7 @@ function editPlan(id, after) {
   body.innerHTML = `<label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? 'selected' : ''}>Gasschieberplan (ganzer Ort)</option></select></label>
     <label data-gas ${isGas(p) ? '' : 'hidden'}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc(p.trig ?? 'Gas')}" placeholder="z. B. Gas, #T1234#"></label>
     <label>${isGas(p) ? 'Bezeichnung' : 'Objekt'}<input class="input" name="name" value="${esc(p.name)}"></label>
+    <label>Plan-Nr.<input class="input" name="nr" value="${esc(p.nr || '')}" placeholder="z. B. ED 61-440" autocomplete="off"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || '')}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : 'Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte.'}</div>
     ${S.e?.map?.center ? '<button type="button" class="btn small" data-a="here">Position = aktuelle Kartenmitte</button>' : ''}
@@ -459,7 +461,7 @@ function editPlan(id, after) {
     { label: 'Speichern', cls: 'primary', onClick: async () => {
       const d = new FormData(body);
       Object.assign(p, { typ: d.get('typ') === 'gas' ? 'gas' : 'fwp', trig: String(d.get('trig') || '').trim() || 'Gas',
-        name: cleanText(d.get('name')) || p.name, adresse: cleanText(d.get('adresse')), ll,
+        name: cleanText(d.get('name')) || p.name, nr: cleanText(d.get('nr')), adresse: cleanText(d.get('adresse')), ll,
         info: { bma: d.get('bma').trim(), fsd: d.get('fsd').trim(), zufahrt: d.get('zufahrt').trim(), kontakt: d.get('kontakt').trim(), notiz: d.get('notiz').trim() } });
       if (p.cloud || p.pending) await savePlanShared(p, 'meta'); else await savePlan(p);
       after?.();
@@ -506,7 +508,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
   const i = p.info || {};
   const facts = [['BMA', i.bma], ['FSD', i.fsd], ['Zufahrt', i.zufahrt], ['Kontakt', i.kontakt], ['Hinweis', i.notiz]].filter(x => x[1]);
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
-      <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || '')}</span></div>
+      <div class="pv-title"><b>${esc(p.name)}</b><span>${esc([p.nr, p.adresse].filter(Boolean).join(' · '))}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
         : S.e ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
@@ -747,7 +749,7 @@ function objCardInner(e) {
   const key = e.id + ':' + p.id;
   if (hiddenCards.has(key)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
   const i = p.info || {}, small = prefs.objCardSmall;
-  const rows = [['Adresse', p.adresse], ['BMA', i.bma], ['FSD', i.fsd], ['Zufahrt', i.zufahrt], ['Kontakt', i.kontakt], ['Hinweis', i.notiz]].filter(x => x[1]);
+  const rows = [['Plan-Nr.', p.nr], ['Adresse', p.adresse], ['BMA', i.bma], ['FSD', i.fsd], ['Zufahrt', i.zufahrt], ['Kontakt', i.kontakt], ['Hinweis', i.notiz]].filter(x => x[1]);
   const others = nearPlans(e).filter(x => x.id !== p.id);
   return `<div class="obj-card ${small ? 'small' : ''}">
     <div class="oc-head" data-drag><span class="fwp">FwP</span><b>${esc(p.name)}</b>

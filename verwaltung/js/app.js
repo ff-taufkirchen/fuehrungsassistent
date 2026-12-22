@@ -145,7 +145,7 @@ function gate() {
 // ---------------------------------------------------------------- Feuerwehrpläne (js/plaene.js)
 function plansPage(box) {
   box.innerHTML = `<h2>Feuerwehrpläne</h2><p class="hint">Änderungen kommen auf alle Geräte der Einheit. „Daten“ öffnet Adresse, Schlüsseldepot und Ansprechpartner.</p>
-    <div class="vw-bar"><input class="input" type="search" placeholder="Plan oder Adresse suchen" aria-label="Plan suchen" value="${esc(planQ)}"></div><div data-lib></div>`;
+    <div class="vw-bar"><input class="input" type="search" placeholder="Plan, Nummer oder Adresse" aria-label="Plan suchen" value="${esc(planQ)}"></div><div data-lib></div>`;
   drawPlans = planLib(box.querySelector('[data-lib]'), id => openViewer(id), () => planQ.trim().toLowerCase());
   box.querySelector('input').addEventListener('input', e => { planQ = e.target.value; drawPlans?.(); });
 }

@@ -4,8 +4,9 @@
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
 export const BUILD = 123;
 export const NEUES = [
-  { v: '2.2.1', d: '22.12.2026', t: [
+  { v: '2.3.0', d: '22.12.2026', t: [
     'Feuerwehrplan auf der Lagekarte: Die Karte mit den Objektdaten erscheint nur noch, wenn die Adresse des Einsatzes genau passt, nicht mehr beim Nachbargebäude. Andere Pläne öffnest du wie bisher über das FwP-Zeichen und kannst sie dort „Zum Einsatz nehmen“.',
+    'Feuerwehrpläne zeigen ihre Plan-Nummer und lassen sich danach suchen.',
     'Kleine Anpassung für die Sicherung der Feuerwehrpläne in der Verwaltung.',
   ] },
   { v: '2.2.0', d: '22.12.2026', t: [
