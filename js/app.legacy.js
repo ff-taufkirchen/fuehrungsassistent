@@ -126,6 +126,20 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false }) {
   onOpen == null ? void 0 : onOpen(api2);
   return api2;
 }
+function newsUnread(key2, list) {
+  try {
+    return localStorage.getItem(key2) !== mainVer(list[0].v);
+  } catch (e) {
+    return false;
+  }
+}
+function newsDlg(key2, list) {
+  try {
+    localStorage.setItem(key2, mainVer(list[0].v));
+  } catch (e) {
+  }
+  return sheet({ title: "Was ist neu", body: list.map((n) => `<h4>Version ${esc(n.v)} <small>vom ${esc(n.d)}</small></h4><ul class="news">${n.t.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("") });
+}
 function confirmDlg(msg, okLabel = "OK", danger2 = false) {
   return new Promise((res) => {
     const s = sheet({
@@ -227,7 +241,7 @@ function openNav(dest) {
   a.click();
   a.remove();
 }
-var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, tzFont, svgDataUrl, googleNavUrl;
+var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, mainVer, tzFont, svgDataUrl, googleNavUrl;
 var init_util = __esm({
   "js/util.js"() {
     $ = (s, r = document) => r.querySelector(s);
@@ -239,6 +253,7 @@ var init_util = __esm({
     fmtDateTime = (t) => fmtDate(t) + " " + fmtTime(t);
     clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    mainVer = (v) => v.split(".").slice(0, 2).join(".");
     tzFont = null;
     preloadTzFont();
     svgDataUrl = (svg) => {
@@ -18527,6 +18542,31 @@ function initFeedback(ver) {
 init_sync();
 var import_fax = __toESM(require_fax());
 init_util();
+
+// js/neues.js
+var BUILD = 120;
+var NEUES = [
+  { v: "2.0.0", d: "22.12.2026", t: [
+    "Neue Versionsnummern: Die erste Stelle steht für einen großen Umbau, die zweite für eine neue Funktion, die dritte für behobene Fehler.",
+    "Diese Liste „Was ist neu“ zeigt ab jetzt, was sich geändert hat.",
+    "Lagekarte: Ein gezeichneter Bereich lässt sich direkt einem Einsatzabschnitt zuordnen (Stufe „Große Lage“). Fahrzeuge ohne Abschnitt, die darin stehen, kommen automatisch dazu.",
+    "Förderstrecken aus der eigenen App erscheinen im Einsatz auf der Lagekarte.",
+    "Feuerwehrpläne liegen zentral bei der Einheit. Der Gasschieberplan öffnet sich bei Gaseinsätzen von selbst.",
+    "Rettungstreffpunkte im Wald stehen als grüne Schilder auf der Karte.",
+    "Anmeldung mit eigenem Benutzerkonto.",
+    "Navigation öffnet direkt Google Maps, doppelte Knöpfe sind entfernt.",
+    "Behoben: Beim Abgleich zwischen Tablets und bei der Übernahme von Alarmen konnten Daten verloren gehen."
+  ] }
+];
+var APP_VERSION = `${NEUES[0].v} (${BUILD})`;
+
+// js/app.js
+var NEWS_KEY = "lk:neues";
+var showNews = () => {
+  var _a3;
+  newsDlg(NEWS_KEY, NEUES);
+  (_a3 = $("#newsLink .badge")) == null ? void 0 : _a3.remove();
+};
 document.addEventListener("submit", (e) => e.preventDefault(), true);
 function showHome() {
   var _a3;
@@ -19339,6 +19379,7 @@ function settingsDlg(inE2) {
     <h4 class="list-head">Hilfe und App</h4>
     <div class="list">
       <button class="list-btn" data-a="help">Kurzanleitung</button>
+      <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
       <div data-fbslot></div>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
@@ -19389,6 +19430,7 @@ function settingsDlg(inE2) {
     });
     if (a === "json") exportJSON(S.e);
     if (a === "help") help();
+    if (a === "news") showNews();
     if (a === "dsgvo") privacy();
     if (a === "doku") withDoku((ed) => ed.settings());
     if (a === "upd") hardUpdate();
@@ -19503,7 +19545,6 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "119";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -19566,7 +19607,11 @@ async function hardUpdate() {
   }
   location.reload();
 }
-$(".home-foot").insertAdjacentHTML("beforeend", ` · Version ${APP_VERSION} · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$(".home-foot").insertAdjacentHTML("beforeend", ` · Version ${APP_VERSION} · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$("#newsLink").addEventListener("click", (e) => {
+  e.preventDefault();
+  showNews();
+});
 $("#hardUpdate").addEventListener("click", (e) => {
   e.preventDefault();
   hardUpdate();
