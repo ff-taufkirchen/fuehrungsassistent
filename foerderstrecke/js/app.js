@@ -13,7 +13,7 @@ import * as lay from './layview.js';
 import * as free from './freeview.js';
 import { checkRide } from './check.js';
 
-export const APP_VERSION = '11';
+export const APP_VERSION = '12';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -23,6 +23,10 @@ const BASES = {
   basemap: { name: 'basemap.de (amtlich)', layers: [['https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png', 18, '© basemap.de / BKG', false]] },
 };
 const ui = (() => { try { return JSON.parse(localStorage.getItem('fs:ui')) || {}; } catch { return {}; } })();
+// iOS ab 26 rechnet Home-Bildschirm-Apps um die Statusleiste zu niedrig (WebKit 313800): Unten bleibt ein Streifen frei, oben verwischt iOS die erste Zeile.
+// Der untere Rand entfällt dann, dafür rückt die Kopfzeile tiefer (css html.short).
+const fitIos = () => document.documentElement.classList.toggle('short', !!navigator.standalone && innerHeight > innerWidth && innerWidth === screen.width && screen.height - innerHeight >= 30);
+fitIos(); window.addEventListener('resize', fitIos);
 const PAD = { paddingTopLeft: [40, 60], paddingBottomRight: [80, 100] };   // Platz für Hinweis, Knöpfe rechts und unten
 const saveUi = () => { try { localStorage.setItem('fs:ui', JSON.stringify(ui)); } catch { /* nur Bequemlichkeit */ } };
 const num = v => Math.round(v).toLocaleString('de-DE');
@@ -162,7 +166,7 @@ function rideHTML() {
   if (!R.rec || !K?.mat) return ''; if (!W.net) { W.loadNet().then(() => { if (R) renderSide(); }).catch(() => {}); }
   const key = [R.id, R.updated, K.st.len, !!W.net].join(); if (rideC.key !== key) rideC = { key, l: checkRide(R, K, W.net) };
   const bad = rideC.l.filter(x => !x.ok).length;
-  return `<h3>Prüfung der Aufzeichnung</h3><div class="note ${bad ? 'bad' : 'good'}"><b>${bad ? `${pl(bad, 'Punkt', 'Punkte')} ansehen` : 'Aufzeichnung ist plausibel'}</b></div><ul class="chk">${rideC.l.map(x => `<li class="${x.ok ? '' : 'no'}">${esc(x.text)}</li>`).join('')}</ul>`;
+  return `<h3>Prüfung der Aufzeichnung</h3><div class="note ${bad ? 'bad' : 'good'}"><b>${bad ? `${pl(bad, 'Punkt', 'Punkte')} ansehen` : 'Aufzeichnung ist plausibel'}</b></div><ul class="chk">${rideC.l.map(x => `<li class="${x.ok ? '' : 'miss'}">${esc(x.text)}</li>`).join('')}</ul>`;
 }
 async function recalc(persist) {
   const no = ++calcNo, r = R;

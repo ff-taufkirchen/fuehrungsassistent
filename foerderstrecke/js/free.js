@@ -4,6 +4,7 @@ import { HOSE, PIN, loss100, meters, cumLen, pointAt } from './calc.js';
 import { project } from './lay.js';
 import { rdp } from '../../js/util.js';
 export const DEFAULT = { q: 800, pout: 10, dir: 1 };   // dir 1: von der Wasserentnahme zur Einsatzstelle, -1: umgekehrt
+export const SPARE = 2;                    // Schläuche Reserve bis zur Meldung: GPS, Anhalteweg und die Rundung auf ganze Schläuche kosten sonst Eingangsdruck
 const STEP = 20, ON = 15, MAX = 250;       // Abstand der Wegpunkte; bis hier gilt man als auf dem gefahrenen Weg; höchstens geprüfte Schläuche
 const pieces = len => Math.max(0, Math.ceil(len / HOSE - 0.05));
 
@@ -51,7 +52,7 @@ export function reach(h, { q, pout, dir } = DEFAULT) {
   let n = 0; while (n < MAX && ok(n + 1)) n++;
   return { m: Math.max(1, n) * HOSE, steep: n === 0 };
 }
-export const target = (t, h, opt) => { const r = reach(h, opt); return { ...r, m: from(t) + r.m, rest: from(t) + r.m - t.m }; };
+export const target = (t, h, opt) => { const r = reach(h, opt), m = from(t) + Math.max(HOSE, r.m - SPARE * HOSE); return { ...r, m, rest: m - t.m }; };
 // GPS-Lücken in m. Fahrten aus App 10 haben keine Liste: Dort verrät sie der Abstand der Wegpunkte
 export const gapsOf = t => t.gaps || t.pts.slice(1).map((p, i) => Math.round(meters(t.pts[i], p))).filter(d => d > 100);
 // Gefahrener Weg als normale Strecke, immer von der Wasserentnahme zur Einsatzstelle: { pts, way, fixed: Kupplungspunkte der Pumpen, len, marks: gemeldeter Stand je Platz }

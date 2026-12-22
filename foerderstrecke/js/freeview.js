@@ -97,7 +97,7 @@ $('#layBot').addEventListener('click', async e => {
 });
 $('#layCnt').addEventListener('click', () => {
   if (!V || Date.now() < V.lock) return; const v = V, b = (k, x, n, s) => `<button class="list ${V.opt[k] === x ? 'on' : ''}" data-k="${k}" data-x="${x}">${n}${s ? `<small>${s}</small>` : ''}</button>`;
-  const s = sheet({ title: 'Freie Fahrt einstellen', body: `<h4>Du fährst</h4>${b('dir', 1, 'Von der Wasserentnahme zur Einsatzstelle')}${b('dir', -1, 'Von der Einsatzstelle zur Wasserentnahme')}<h4>Wassermenge</h4>${[600, 800, 1000].map(q => b('q', q, `${num(q)} l/min`)).join('')}<p class="fine">Gerechnet wird mit einer B-Leitung und 10 bar Ausgangsdruck nach Merkblatt 5.008. Das Gelände voraus kennt die App nur geradeaus, die Restmeter ändern sich deshalb in Steigungen.</p>` });
+  const s = sheet({ title: 'Freie Fahrt einstellen', body: `<h4>Du fährst</h4>${b('dir', 1, 'Von der Wasserentnahme zur Einsatzstelle')}${b('dir', -1, 'Von der Einsatzstelle zur Wasserentnahme')}<h4>Wassermenge</h4>${[600, 800, 1000].map(q => b('q', q, `${num(q)} l/min`)).join('')}<p class="fine">Gerechnet wird mit einer B-Leitung und 10 bar Ausgangsdruck nach Merkblatt 5.008. Die Meldung kommt ${F.SPARE} Schläuche vor der rechnerischen Grenze, als Reserve für GPS und Anhalteweg. Das Gelände voraus kennt die App nur geradeaus, die Restmeter ändern sich deshalb in Steigungen.</p>` });
   s.body.addEventListener('click', e => { const d = e.target.closest('[data-k]')?.dataset; if (!d) return; s.close(); if (V !== v) return; V.opt[d.k] = +d.x; if (V.stop && !V.early && goal()?.rest > Y.STOP) { V.stop = false; K.hush(); } if (V.t) { save(); check(); } render(); });
 });
 $('#layBack').addEventListener('click', e => {
