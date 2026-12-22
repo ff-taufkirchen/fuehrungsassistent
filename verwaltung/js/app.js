@@ -13,7 +13,8 @@ import { LOAD, loadOf, sameVeh, vehLabel } from '../../foerderstrecke/js/team.js
 import { normOf, moduleOf } from '../../foerderstrecke/js/norm.js';
 import { fbStatus, feedbackPage } from './meldungen.js';
 import { techPage, createUnit, setupDlg } from './technik.js';
-import { assignDlg } from './zuordnen.js';
+import { assignDlg, loadAssigned } from './zuordnen.js';
+import { useOf, waiting, isOld, group, without } from './geraete.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
 const page = $('#page'), U = () => prefs.unit, NEWS_KEY = 'vw:news';
@@ -29,6 +30,11 @@ const allowed = () => isAdmin() || (U()?.role === 'lead' && U()?.kind === 'perso
 const may = t => (['plaene', 'fahrzeuge'].includes(t) ? allowed() : t === 'meldungen' ? isAdmin() || fb.reader : isAdmin());
 const tab = () => { const t = location.hash.slice(1); return TABS[t] && may(t) ? t : Object.keys(TABS).find(may); };
 const when = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+// iOS ab 26 rechnet Home-Bildschirm-Apps um die Statusleiste zu niedrig und verwischt oben die erste Zeile (WebKit 313800, wie in
+// foerderstrecke/js/app.js). Die Kopfzeile rückt dann tiefer. Unten bleibt nichts frei, weil hier das ganze Dokument scrollt.
+const fitIos = () => document.documentElement.classList.toggle('short', !!navigator.standalone && innerHeight > innerWidth && innerWidth === screen.width && screen.height - innerHeight >= 30);
+fitIos(); window.addEventListener('resize', fitIos);
 
 // Der FA kann im selben Browser offen sein und dieselben Einstellungen ändern: Stand übernehmen, damit hier nichts Altes zurückgeschrieben wird
 window.addEventListener('storage', ev => {
@@ -46,11 +52,13 @@ async function start() {
   try {
     if (!configured()) throw new Error('Keine Supabase-Verbindung eingerichtet');
     const sb = await api(); myUid = sb._uid;
-    const { data, error } = await sb.from('lk_members').select('status,role').eq('unit', U().id).eq('uid', myUid);
+    const { data, error } = await sb.from('lk_members').select('status,role,name,updated').eq('unit', U().id).eq('uid', myUid);
     if (error) throw error;
     const me = data?.[0];
     if (me?.status !== 'ok') { if (me?.status !== 'pending') window.dispatchEvent(new Event('lk:unitlost')); st = 'lost'; return render(); }   // Pläne der Einheit löschen wie im FA
     if (me.role && me.role !== U().role) { prefs.unit = { ...U(), role: me.role }; savePrefs(); }
+    // „zuletzt gestartet“ in der Geräteliste: der FA meldet sich bei jedem Start, hier genügt einmal je Stunde
+    if (me.role !== 'guest' && Date.now() - new Date(me.updated) > 36e5) sb.rpc('lk_join', { p_unit: U().id, p_key: U().key, p_dev: me.name }).then(() => {}, () => {});
     const old = JSON.stringify(fb); if (me.role !== 'guest') fb = await fbStatus().catch(() => fb); else fb = { reader: false, any: true, open: 0 };
     const was = st; st = allowed() || fb.reader ? 'ok' : 'denied'; msg = '';
     if (was === 'ok' && st === 'ok' && old !== JSON.stringify(fb)) drawTabs();
@@ -86,7 +94,7 @@ function render() {
   if (drawPlans) { window.removeEventListener('lk:plans', drawPlans); drawPlans = null; }
   $('#who').textContent = U()?.id && st !== 'login' ? `${U().accName || U().acc || 'Dieses Gerät'} · ${roleName(U().role)} · ${U().name}` : 'Pläne, Zugänge, Fahrzeuge und Technik';
   $('#tabs').hidden = !ok; if (ok) drawTabs();
-  page.scrollTop = 0; page.innerHTML = '';
+  window.scrollTo(0, 0); page.innerHTML = '';
   if (!ok) return gate();
   if (st !== 'ok') {
     const n = document.createElement('div'); n.className = 'vw-note'; n.innerHTML = `<span>${st === 'offline' ? 'Keine Internetverbindung.' : esc(msg || 'Server nicht erreichbar.')}</span><button class="btn small">Erneut versuchen</button>`;
@@ -146,27 +154,35 @@ function plansPage(box) {
 // Altes Stammgerät oder neue Einheit ohne Konto: zuerst das Admin-Konto, dieses Gerät meldet sich gleich damit an
 const firstAdmin = () => newAccountDlg({ bootstrap: true, done: async (n, pw, k) => { await signIn(n, pw, k); await start(); render(); } });
 async function accessPage(box, here) {
-  box.innerHTML = `<h2>Zugänge</h2><p class="hint">Wer sich anmelden darf und welche Geräte verbunden sind.</p>
+  box.innerHTML = `<h2>Zugänge</h2><p class="hint">Wer sich anmelden darf und auf welchen Geräten das Konto gerade angemeldet ist. Zum Ändern antippen.</p>
     <div class="vw-bar"><button class="btn primary" data-new>+ Benutzerkonto anlegen</button></div><div data-l><p class="hint">Wird geladen…</p></div>`;
-  const el = box.querySelector('[data-l]'); let acc = [], dev = [], info = {};
+  const el = box.querySelector('[data-l]'); let acc = [], dev = [], info = {}, cars = [], given = {};
   const load = async () => {
     try {
-      const sb = await api(), [a, m, i] = await Promise.all([sb.rpc('lk_acc_list', { p_unit: U().id }), sb.from('lk_members').select('uid,name,role,status').eq('unit', U().id), sb.rpc('lk_info', { p_unit: U().id })]);
+      const sb = await api(), [a, m, i, v, z] = await Promise.all([sb.rpc('lk_acc_list', { p_unit: U().id }), sb.from('lk_members').select('uid,name,role,status,acc,updated').eq('unit', U().id), sb.rpc('lk_info', { p_unit: U().id }), loadFleet().catch(() => null), loadAssigned().catch(() => ({}))]);
       if (a.error || m.error || i.error) throw a.error || m.error || i.error;
-      acc = a.data || []; dev = m.data || []; info = i.data || {};
+      acc = a.data || []; dev = m.data || []; info = i.data || {}; cars = v?.list || []; given = z;
     } catch (err) { if (here()) el.innerHTML = `<div class="vw-note"><span>${esc(sqlHint(err))}</span></div>`; return; }
     if (here()) draw();
   };
-  const accRow = a => `<button class="vw-row ${a.disabled ? 'off' : ''}" data-login="${esc(a.login)}"><span class="t"><b>${esc(a.name)}</b> <span class="role-chip ${a.role}">${roleName(a.role)}</span>
-      <small>${a.mine ? 'Du · ' : ''}${a.devices === 1 ? '1 Gerät' : a.devices + ' Geräte'} angemeldet${a.last_login ? ' · zuletzt ' + when(a.last_login) : ''}${a.kind === 'device' && a.plans_offline === false ? ' · Pläne nicht offline' : ''}${a.disabled ? ' · <span class="warn">gesperrt</span>' : ''}${a.must_change ? ' · <span class="warn">Startpasswort noch nicht geändert</span>' : ''}${a.locked ? ' · <span class="warn">wegen Fehlversuchen vorübergehend gesperrt</span>' : ''}</small></span></button>`;
-  const devRow = m => `<div class="vw-row dev ${m.status === 'blocked' ? 'off' : ''}" data-uid="${esc(m.uid)}"><span class="t"><b>${esc(m.name || 'Gerät')}</b> <span class="role-chip ${m.role}">${roleName(m.role)}</span>
-      <small>${m.uid === myUid ? 'dieses Gerät' : m.status === 'pending' ? '<span class="warn">wartet auf Freigabe</span>' : m.status === 'blocked' ? '<span class="warn">gesperrt</span>' : m.role === 'admin' ? 'Zugriff über das Benutzerkonto ändern' : 'verbunden'}</small></span>
-      <span class="acts">${m.status === 'ok' ? '<button class="btn small" data-m="as">Zuordnen</button>' : ''}${m.uid === myUid || m.role === 'admin' ? '' : `${m.status === 'ok' ? '<button class="btn small" data-m="blocked">Sperren</button>' : `<button class="btn small" data-m="ok">${m.status === 'pending' ? 'Freigeben' : 'Entsperren'}</button>`}<button class="btn small danger" data-m="remove">Entfernen</button>`}</span></div>`;
+  const accRow = (a, l) => `<div class="vw-acc"><button class="vw-row ${a.disabled ? 'off' : ''}" data-login="${esc(a.login)}"><span class="t"><b>${esc(a.name)}</b> <span class="role-chip ${a.role}">${roleName(a.role)}</span>
+      <small>${[a.mine && 'Dein Konto', !l.length && 'nirgends angemeldet', a.kind === 'device' && a.plans_offline === false && 'Pläne nicht offline', a.disabled && '<span class="warn">gesperrt</span>', a.must_change && '<span class="warn">Startpasswort noch nicht geändert</span>',
+        a.locked && '<span class="warn">wegen Fehlversuchen vorübergehend gesperrt</span>', a.kind === 'device' && l.length > 1 && `<span class="warn">${l.length} Anmeldungen, üblich ist eine. Ältere stammen meist von einer Neuinstallation.</span>`].filter(Boolean).join(' · ')}</small></span></button>${l.map(m => devRow(m, a)).join('')}</div>`;
+  const devRow = (m, a) => {
+    const u = useOf(m.name, cars), w = waiting(m, given[m.uid]);
+    const note = w ? `<span class="warn">wartet auf Übernahme: ${esc(w)}</span>` : u.kind === 'veh' && !u.veh && m.role !== 'guest' ? '<span class="warn">nicht in der Fahrzeugliste</span>' : !u.kind && a?.kind === 'device' ? '<span class="warn">keinem Fahrzeug zugeordnet</span>' : '';
+    const st = m.status === 'pending' ? '<span class="warn">wartet auf Freigabe</span>' : m.status === 'blocked' ? '<span class="warn">gesperrt</span>' : '';
+    return `<button class="vw-row dev ${m.status === 'blocked' ? 'off' : ''}" data-uid="${esc(m.uid)}"><span class="ic" aria-hidden="true">${{ veh: '🚒', person: '👤', work: '🗂️', adm: '⚙️' }[u.kind] || '📱'}</span><span class="t"><b>${esc(u.text)}</b>
+      <small>${[m.uid === myUid && 'dieses Gerät', st, note, `zuletzt gestartet ${when(m.updated)}`, isOld(m) && '<span class="warn">lange nicht genutzt</span>'].filter(Boolean).join(' · ')}</small></span></button>`;
+  };
   const draw = () => {
-    const p = acc.filter(a => a.kind === 'person'), d = acc.filter(a => a.kind !== 'person'), o = { pending: 0, ok: 1, blocked: 2 };
-    el.innerHTML = `<h3>Personen</h3>${p.map(accRow).join('') || '<p class="hint">Noch kein Personenkonto.</p>'}
-      <h3>Gerätekonten</h3>${d.map(accRow).join('') || '<p class="hint">Noch kein Gerätekonto, z. B. für das HLF-iPad oder den Großbildschirm.</p>'}
-      <h3>Verbundene Geräte</h3>${dev.sort((a, b) => o[a.status] - o[b.status] || String(a.name).localeCompare(b.name, 'de')).map(devRow).join('') || '<p class="hint">Kein Gerät verbunden.</p>'}
+    const g = group(dev, acc), of = k => acc.filter(a => (a.kind === 'person') === k).map(a => accRow(a, g.byAcc.get(a.login))).join(''), no = without(dev, cars);
+    el.innerHTML = `${g.guests.length ? `<h3>Gäste</h3><div class="vw-acc">${g.guests.map(m => devRow(m)).join('')}</div>` : ''}
+      <h3>Gerätekonten</h3>${of(false) || '<p class="hint">Noch kein Gerätekonto, z. B. für das HLF-iPad oder den Großbildschirm.</p>'}
+      ${no.length ? `<p class="hint">Fahrzeuge ohne angemeldetes Gerät: ${no.map(f => esc(vehLabel(f))).join(', ')}</p>` : ''}
+      <h3>Personen</h3>${of(true) || '<p class="hint">Noch kein Personenkonto.</p>'}
+      ${g.rest.length ? `<h3>Ohne Benutzerkonto</h3><p class="hint">Alte Stammgeräte. Bitte dort mit einem Benutzerkonto anmelden.</p><div class="vw-acc">${g.rest.map(m => devRow(m)).join('')}</div>` : ''}
+      <p class="hint">Jeder Browser und jede App auf dem Home-Bildschirm zählt als eigene Anmeldung. Ein iPhone kann deshalb mehrfach erscheinen.</p>
       <h3>Einladungslinks</h3><p class="hint">Gäste lädt der Führungsassistent im laufenden Einsatz per Link ein. Ist ein Link in falsche Hände geraten, hier neue erzeugen.</p>
       <div class="list"><button class="list-btn" data-k="renew">Einladungslinks erneuern (alte werden ungültig)</button>
       ${U().role === 'admin' && !info.links_off ? `<button class="list-btn" data-k="off">Alte Stammgerät-Links abschalten${info.legacy ? ` (noch ${legacy()} ohne Konto)` : ''}</button>` : ''}</div>`;
@@ -191,18 +207,29 @@ async function accessPage(box, here) {
     const row = e.target.closest('[data-login]');
     if (row) { const a = acc.find(x => x.login === row.dataset.login); if (a) accountDlg(a, changed, load); return; }
     const k = e.target.closest('[data-k]')?.dataset.k; if (k) return links(k);
-    const b = e.target.closest('[data-m]'), m = b && dev.find(x => x.uid === b.closest('[data-uid]').dataset.uid); if (!m) return;
-    const x = b.dataset.m;
-    if (x === 'as') return assignDlg(m, tell);
+    const m = dev.find(x => x.uid === e.target.closest('[data-uid]')?.dataset.uid); if (m) deviceDlg(m, acc.find(a => a.login === m.acc), changed, load);
+  });
+  await load();
+}
+// Ein angemeldetes Gerät: zuordnen, sperren, entfernen. Admin-Geräte entfernt nur derselbe Admin (Server: lk_remove_member)
+function deviceDlg(m, a, changed, reload) {
+  const me = m.uid === myUid, adm = m.role === 'admin', btn = (x, t, c = '') => `<button class="list-btn ${c}" data-m="${x}">${t}</button>`;
+  const s = sheet({ title: m.name || 'Gerät', body: `<p class="hint">${a ? `Angemeldet mit „${esc(a.name)}“` : m.role === 'guest' ? 'Gast, wird beim Einsatzende automatisch entfernt' : 'Altes Stammgerät ohne Benutzerkonto'} · zuletzt gestartet ${when(m.updated)}${me ? ' · dieses Gerät' : ''}</p><div class="list">
+    ${m.status === 'pending' ? btn('ok', 'Freigeben') : m.status === 'blocked' ? btn('ok', 'Entsperren') : btn('as', 'Fahrzeug oder Person zuordnen')}
+    ${me || adm || m.status === 'blocked' ? '' : btn('blocked', m.status === 'pending' ? 'Ablehnen' : 'Sperren (z. B. bei Verlust)')}
+    ${me || (adm && !a?.mine) ? '' : btn('remove', 'Abmelden und entfernen', 'danger')}</div>
+    ${me ? '<p class="hint">Dieses Gerät meldest du unten auf der Seite über „Abmelden“ ab.</p>' : adm && !a?.mine ? '<p class="hint">Geräte eines anderen Admins lassen sich nur über sein Benutzerkonto abmelden.</p>' : ''}` });
+  s.body.addEventListener('click', async e => {
+    const x = e.target.closest('[data-m]')?.dataset.m; if (!x) return;
+    if (x === 'as') { s.close(); return assignDlg(m, p => { tell(p); reload(); }); }
     if (x === 'blocked' && !await confirmDlg(`„${m.name}“ sperren? Das Gerät verliert sofort den Zugriff auf Einheit und Einsätze.`, 'Sperren', true)) return;
     if (x === 'remove' && !await confirmDlg(`„${m.name}“ entfernen? ${m.role === 'guest' ? 'Das Gast-Gerät wird getrennt.' : m.role === 'fixed' ? 'Mit einem gültigen Stammgerät-Link kann es wieder beitreten.' : 'Das Gerät wird abgemeldet, mit dem Benutzerkonto kann es sich wieder anmelden. Soll das nicht möglich sein, das Konto sperren.'}`, 'Entfernen', true)) return;
     try {
       const sb = await api(), { error } = x === 'remove' ? await sb.rpc('lk_remove_member', { p_unit: U().id, p_uid: m.uid }) : await sb.rpc('lk_set_member', { p_unit: U().id, p_uid: m.uid, p_status: x });
       if (error) throw error;
     } catch (err) { return toast(sqlHint(err), 6000); }
-    changed(`${m.name}: ${{ ok: 'freigegeben', blocked: 'gesperrt', remove: 'entfernt' }[x]}`);
+    s.close(); changed(`${m.name}: ${{ ok: 'freigegeben', blocked: 'gesperrt', remove: 'entfernt' }[x]}`);
   });
-  await load();
 }
 function accountDlg(a, changed, reload) {
   const admin = a.role === 'admin', off = a.plans_offline === false;

@@ -1,5 +1,10 @@
 /* Verwaltung: Aufbau der Seite. Knöpfe, Fenster und Listen kommen aus ../../css/app.css */
-body.vw { display: grid; height: 100%; grid-template: "head" auto "tabs" auto "page" minmax(0, 1fr) / minmax(0, 1fr); -webkit-user-select: text; user-select: text; }
+/* Das ganze Dokument scrollt (nicht nur ein Bereich): iOS lässt in Home-Bildschirm-Apps sonst unten einen Streifen frei */
+html, body.vw { height: auto; overflow: visible; }
+html { background: var(--bg); }
+html.short .vw-head { padding-top: calc(var(--sat) + 26px); }
+body.vw::before { content: ""; position: fixed; z-index: 6; top: 0; left: 0; right: 0; height: var(--sat); background: var(--dark); }
+body.vw { display: grid; min-height: 100vh; min-height: 100dvh; grid-template: "head" auto "tabs" auto "page" 1fr / minmax(0, 1fr); -webkit-user-select: text; user-select: text; }
 .vw-head { grid-area: head; display: flex; align-items: center; gap: 14px; background: var(--dark); color: #fff; border-bottom: 4px solid var(--red);
   padding: calc(var(--sat) + 12px) calc(var(--sar) + 20px) 12px calc(var(--sal) + 20px); }
 .vw-head img { height: 42px; width: auto; }
@@ -7,11 +12,11 @@ body.vw { display: grid; height: 100%; grid-template: "head" auto "tabs" auto "p
 .vw-title h1 { margin: 0; font-size: 22px; }
 .vw-title p { margin: 0; font-size: 13px; color: #c3cee0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vw-head .btn { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .35); text-decoration: none; display: inline-flex; align-items: center; }
-.vw-tabs { grid-area: tabs; display: flex; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--line); padding: 0 calc(var(--sar) + 8px) 0 calc(var(--sal) + 8px); }
+.vw-tabs { grid-area: tabs; display: flex; overflow-x: auto; position: sticky; top: var(--sat); z-index: 5; background: #fff; border-bottom: 1px solid var(--line); padding: 0 calc(var(--sar) + 8px) 0 calc(var(--sal) + 8px); }
 .vw-tabs[hidden] { display: none; }
 .vw-tabs a { flex: 1 0 auto; white-space: nowrap; text-align: center; padding: 14px 12px; min-height: 48px; font-weight: 600; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
 .vw-tabs a.on { color: var(--dark); border-bottom-color: var(--red); }
-.vw-page { grid-area: page; overflow: auto; padding: 18px calc(var(--sar) + 18px) calc(var(--sab) + 30px) calc(var(--sal) + 18px); }
+.vw-page { grid-area: page; min-width: 0; padding: 18px calc(var(--sar) + 18px) calc(var(--sab) + 30px) calc(var(--sal) + 18px); }
 .vw-page > * { max-width: 920px; }
 .vw-page h2 { margin: 0 0 4px; font-size: 22px; color: var(--dark); }
 .vw-page h3 { margin: 26px 0 8px; font-size: 16px; color: var(--dark); }
@@ -25,7 +30,15 @@ button.vw-row::after { content: "›"; font-size: 24px; color: var(--muted); }
 .vw-row small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .vw-row.off b { text-decoration: line-through; color: var(--muted); }
 .vw-row .warn { color: #b45309; font-weight: 600; text-decoration: none; }
-.vw-row .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.vw-row b { overflow-wrap: anywhere; }
+/* Konto mit seinen angemeldeten Geräten darunter */
+.vw-acc { background: #fff; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+.vw-acc .vw-row { border: 0; border-radius: 0; margin: 0; }
+.vw-acc .vw-row + .vw-row { border-top: 1px solid var(--line); }
+.vw-acc .vw-row.dev { background: #f8fafc; min-height: 54px; }
+.vw-acc [data-login] + .vw-row.dev, .vw-acc [data-login] ~ .vw-row.dev { padding-left: 22px; }
+.vw-row.dev b { font-size: 15px; }
+.vw-row .ic { width: 24px; text-align: center; font-size: 18px; }
 .vw-note { background: #fff7ed; border: 1px solid #fdba74; color: #7c2d12; border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .vw-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; max-width: 440px; }
 .vw-page .vw-card { margin: 4vh auto 0; }
@@ -42,8 +55,9 @@ button.vw-row::after { content: "›"; font-size: 24px; color: var(--muted); }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 /* Am PC und auf dem quer gehaltenen iPad: Bereiche links */
 @media (min-width: 900px) {
-  body.vw { grid-template: "head head" auto "tabs page" minmax(0, 1fr) / 220px minmax(0, 1fr); }
-  .vw-tabs { flex-direction: column; border-bottom: 0; border-right: 1px solid var(--line); padding: 14px 10px 0 calc(var(--sal) + 10px); gap: 4px; }
+  body.vw { grid-template: "head head" auto "tabs page" 1fr / 220px minmax(0, 1fr); }
+  body.vw { background: linear-gradient(90deg, #fff 219px, var(--line) 219px 220px, var(--bg) 220px); }
+  .vw-tabs { align-self: start; flex-direction: column; border-bottom: 0; background: none; padding: 14px 10px 0 calc(var(--sal) + 10px); gap: 4px; }
   .vw-tabs a { flex: none; text-align: left; padding: 13px 14px; border-bottom: 0; border-radius: 10px; }
   .vw-tabs a.on { background: #e8edf6; }
   .vw-page { padding: 26px calc(var(--sar) + 34px) 40px 34px; }
@@ -52,5 +66,4 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-
   .vw-head { gap: 10px; padding-left: 12px; padding-right: 12px; }
   .vw-head img { display: none; }
   .vw-head .btn { padding: 8px 10px; font-size: 14px; }
-  .vw-row.dev { flex-wrap: wrap; }
 }

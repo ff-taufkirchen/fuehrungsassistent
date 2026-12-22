@@ -138,6 +138,22 @@ function fit() {
   }
 }
 
+// ---------------------------------------------------------------- Farben
+// Blaupause am Bildschirm und im Bildexport. Hell bleibt es unter einem Feuerwehrplan (seine Farben sind genormt)
+// und im Bericht der Doku (wird gedruckt).
+const BLUE = {
+  bg: '#17447f', min: '#285692', maj: '#4774b0', ink: '#f4f8ff', soft: '#c9dcf5', line: '#a9d0ff', sketch: '#9fbbdc', sel: '#ffd23f', head: '#ffffff',
+  area: [['#e5304a', 0.45], ['#ffb020', 0.42], ['#22c55e', 0.42]],
+};
+const PAPER = {
+  bg: '#ffffff', min: '#dfe5ec', maj: '#c3ccd6', ink: '#1b1d21', soft: '#4b5563', line: '#3d7bd9', sketch: '#7d8894', sel: '#c8102e', head: '#c8102e',
+  area: SEARCH.map(x => [x.fill, x.op]),
+};
+const lookOf = fl => (BG(fl) ? PAPER : BLUE);
+let C = BLUE;
+// Zeichen aus reinen Linien (schwarz oder rot) bekommen auf dem Blau ein helles Schild, sonst sieht man sie nicht
+const LINES = /^(brand|rauch|gefahr-|p-|person$|beschaedigt|zerstoert|blockiert|sammel|fw-(fk|trupp|staffel|gruppe|zug|verband)|at-trupp|rd-einheit|thw-einheit)/;
+
 // ---------------------------------------------------------------- Rendern
 export function render() {
   if (!inited || !S.e || !['floor', 'present'].includes(document.body.dataset.mode)) return;
@@ -150,10 +166,12 @@ export function render() {
   const below = idx > 0 ? FL()[idx - 1] : null;
   const x0 = -V.ox / V.s, y0 = -V.oy / V.s, x1 = x0 + r.width / V.s, y1 = y0 + r.height / V.s;
   const minor = V.s >= 14;
+  C = lookOf(fl);
+  svg.style.background = C.bg; svg.style.setProperty('--halo', C.bg);
   svg.innerHTML = `
     <defs>
-      <pattern id="gMin" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#dfe5ec" stroke-width="${1 / V.s}"/></pattern>
-      <pattern id="gMaj" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#c3ccd6" stroke-width="${1.4 / V.s}"/></pattern>
+      <pattern id="gMin" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="${C.min}" stroke-width="${1 / V.s}"/></pattern>
+      <pattern id="gMaj" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="${C.maj}" stroke-width="${1.4 / V.s}"/></pattern>
     </defs>
     <g transform="matrix(${V.s},0,0,${V.s},${V.ox},${V.oy})">
       ${minor ? `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#gMin)"/>` : ''}
@@ -189,12 +207,12 @@ function renderPresFloors() {
     const f = f0;
     const b = bb[i], w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
     const rms = f.items.filter(i => i.type === 'room'), done = rms.filter(r => (r.search?.n || 0) > 0).length;
-    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet">${floorSVG(f, { dims: false })}</svg>
+    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ''}</figcaption></figure>`;
   }).join('');
   V.s = s0; LABK = 1;
   const north = NORTH();
-  $('#presFloorsN').innerHTML = north ? `<svg viewBox="-34 -40 68 74" width="40" height="44">${compassSVG(0, 0, 26)}</svg>` : '';
+  $('#presFloorsN').innerHTML = north ? `<svg viewBox="-34 -40 68 74" width="40" height="44">${compassSVG(0, 0, 26, north, lookOf(fls[Math.min(best, n) - 1]))}</svg>` : '';
 }
 
 function renderTabs() {
@@ -213,7 +231,7 @@ const f3 = v => +v.toFixed(3);
 
 function wallsSVG(fl, { ghost = false, sel } = {}) {
   let out = '';
-  const col = ghost ? '#3d7bd9' : '#1b1d21';
+  const col = ghost ? C.line : C.ink;
   for (const w of fl.walls) {
     const inf = wallInfo(w);
     const ops = fl.openings.filter(o => o.wall === w.id).sort((a, b) => a.pos - b.pos);
@@ -228,9 +246,9 @@ function wallsSVG(fl, { ghost = false, sel } = {}) {
     const isSel = sel && sel.type === 'wall' && sel.id === w.id;
     for (const [s0, s1] of segs) {
       const p = at(w, inf, s0), q = at(w, inf, s1);
-      out += `<line x1="${f3(p[0])}" y1="${f3(p[1])}" x2="${f3(q[0])}" y2="${f3(q[1])}" stroke="${isSel ? '#c8102e' : col}" stroke-width="${WALL}" stroke-linecap="butt"/>`;
+      out += `<line x1="${f3(p[0])}" y1="${f3(p[1])}" x2="${f3(q[0])}" y2="${f3(q[1])}" stroke="${isSel ? C.sel : col}" stroke-width="${WALL}" stroke-linecap="butt"/>`;
     }
-    for (const p of [w.a, w.b]) out += `<rect x="${-WALL / 2}" y="${-WALL / 2}" width="${WALL}" height="${WALL}" fill="${isSel ? '#c8102e' : col}" transform="translate(${f3(p[0])} ${f3(p[1])}) rotate(${f3(inf.deg)})"/>`;
+    for (const p of [w.a, w.b]) out += `<rect x="${-WALL / 2}" y="${-WALL / 2}" width="${WALL}" height="${WALL}" fill="${isSel ? C.sel : col}" transform="translate(${f3(p[0])} ${f3(p[1])}) rotate(${f3(inf.deg)})"/>`;
     if (ghost) continue;
     for (const o of ops) out += openingSVG(w, inf, o, sel && sel.type === 'opening' && sel.id === o.id);
   }
@@ -240,15 +258,15 @@ function wallsSVG(fl, { ghost = false, sel } = {}) {
 function openingSVG(w, inf, o, isSel) {
   const s0 = clamp(o.pos - o.w / 2, 0, inf.L), s1 = clamp(o.pos + o.w / 2, 0, inf.L);
   const A = at(w, inf, s0), B = at(w, inf, s1);
-  const col = isSel ? '#c8102e' : '#1b1d21';
+  const col = isSel ? C.sel : C.ink;
   const n = inf.n.map(v => v * (o.side || 1));
   const P = p => `${f3(p[0])} ${f3(p[1])}`;
   const h = WALL / 2;
   const jamb = (p) => `<line x1="${f3(p[0] - inf.n[0] * h)}" y1="${f3(p[1] - inf.n[1] * h)}" x2="${f3(p[0] + inf.n[0] * h)}" y2="${f3(p[1] + inf.n[1] * h)}" stroke="${col}" stroke-width="0.03"/>`;
   if (o.type === 'window') {
     const c = [A, B, B, A].map((p, i) => [p[0] + inf.n[0] * h * (i < 2 ? 1 : -1), p[1] + inf.n[1] * h * (i < 2 ? 1 : -1)]);
-    return `<polygon points="${c.map(P).join(' ')}" fill="#fff" stroke="${col}" stroke-width="0.03"/>
-      <line x1="${f3(A[0])}" y1="${f3(A[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${isSel ? '#c8102e' : '#3d7bd9'}" stroke-width="0.05"/>`;
+    return `<polygon points="${c.map(P).join(' ')}" fill="${C.bg}" stroke="${col}" stroke-width="0.03"/>
+      <line x1="${f3(A[0])}" y1="${f3(A[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${isSel ? C.sel : C.line}" stroke-width="0.05"/>`;
   }
   if (o.type === 'gate' || o.type === 'opening') {
     return jamb(A) + jamb(B) + (o.type === 'gate' ? `<line x1="${f3(A[0])}" y1="${f3(A[1])}" x2="${f3(B[0])}" y2="${f3(B[1])}" stroke="${col}" stroke-width="0.05" stroke-dasharray="0.2 0.12"/>` : '');
@@ -264,31 +282,32 @@ function openingSVG(w, inf, o, isSel) {
 }
 
 function itemSVG(it, isSel, fl) {
-  const selC = isSel ? 'stroke="#c8102e" stroke-width="0.06"' : '';
+  const selC = isSel ? `stroke="${C.sel}" stroke-width="0.06"` : '';
   if (it.type === 'symbol') {
     const s = it.size || 1.2;
     return `<g>${isSel ? `<rect x="${it.x - s / 2 - 0.08}" y="${it.y - s / 2 - 0.08}" width="${s + 0.16}" height="${s + 0.16}" fill="none" ${selC}/>` : ''}
+      ${C === BLUE && LINES.test(it.sym) ? `<rect x="${it.x - s / 2 - 0.05}" y="${it.y - s / 2 - 0.05}" width="${s + 0.1}" height="${s + 0.1}" rx="${s * 0.1}" fill="#fff" fill-opacity=".94"/>` : ''}
       <svg x="${it.x - s / 2}" y="${it.y - s / 2}" width="${s}" height="${s}" viewBox="0 0 64 64">${symbolInner(it.sym, { text: it.text })}</svg>
-      ${it.label ? `<text x="${it.x}" y="${it.y + s / 2 + 0.32}" font-size="0.3" text-anchor="middle" class="halo" font-weight="700">${esc(it.label)}</text>` : ''}</g>`;
+      ${it.label ? `<text x="${it.x}" y="${it.y + s / 2 + 0.32}" font-size="0.3" text-anchor="middle" class="halo" font-weight="700" fill="${C.ink}">${esc(it.label)}</text>` : ''}</g>`;
   }
   if (it.type === 'text') {
-    return `<text x="${it.x}" y="${it.y}" font-size="${it.size || 0.45}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${it.bold === false ? 400 : 700}" fill="${isSel ? '#c8102e' : '#1b1d21'}">${esc(it.text)}</text>`;
+    return `<text x="${it.x}" y="${it.y}" font-size="${it.size || 0.45}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${it.bold === false ? 400 : 700}" fill="${isSel ? C.sel : C.ink}">${esc(it.text)}</text>`;
   }
   if (it.type === 'room') {
-    const fs = (it.size || 0.45) * LABK, a = fl && prefs.dims ? roomArea(fl, it) : null, col = isSel ? '#c8102e' : '#1b1d21';
+    const fs = (it.size || 0.45) * LABK, a = fl && prefs.dims ? roomArea(fl, it) : null, col = isSel ? C.sel : C.ink;
     const lines = [it.name ? [it.name, fs, 700] : null, [it.nr, fs * (it.name ? 0.72 : 1), it.name ? 600 : 700], a ? [a.toFixed(1).replace('.', ',') + ' m²', fs * 0.62, 400] : null].filter(Boolean);
     const lh = lines.map(l => l[1] * 1.2), tot = lh.reduce((s, v) => s + v, 0);
     let y = it.y - tot / 2;
     const sn = it.search?.n || 0, st = SEARCH[sn], bw = Math.max(String(it.name || '').length, String(it.nr || '').length) * fs * 0.3 + fs * 0.9;
     const badge = sn ? `<g transform="translate(${f3(it.x + bw)} ${f3(it.y - tot / 2 + lh[0] / 2)})"><circle r="${f3(fs * 0.62)}" fill="${st.fill}"/><text font-size="${f3(fs * 0.85)}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${st.mark}</text></g>` : '';
-    return `<g>${badge}${lines.map((l, i) => { const yy = y + lh[i] / 2; y += lh[i]; return `<text x="${it.x}" y="${f3(yy)}" font-size="${f3(l[1])}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${l[2]}" fill="${i === 0 || l[2] > 600 ? col : '#4b5563'}">${esc(l[0])}</text>`; }).join('')}</g>`;
+    return `<g>${badge}${lines.map((l, i) => { const yy = y + lh[i] / 2; y += lh[i]; return `<text x="${it.x}" y="${f3(yy)}" font-size="${f3(l[1])}" text-anchor="middle" dominant-baseline="central" class="halo" font-weight="${l[2]}" fill="${i === 0 || l[2] > 600 ? col : C.soft}">${esc(l[0])}</text>`; }).join('')}</g>`;
   }
   if (it.type === 'stairs') {
     const w = it.w || 1.2, l = it.l || 3, n = Math.max(2, Math.round(l / 0.28));
     let steps = '';
     for (let i = 1; i < n; i++) { const y = -l / 2 + (l / n) * i; steps += `<line x1="${-w / 2}" y1="${f3(y)}" x2="${w / 2}" y2="${f3(y)}" stroke-width="0.025"/>`; }
-    return `<g transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})" stroke="${isSel ? '#c8102e' : '#1b1d21'}">
-      <rect x="${-w / 2}" y="${-l / 2}" width="${w}" height="${l}" fill="#fff" stroke-width="0.05"/>${steps}
+    return `<g transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})" stroke="${isSel ? C.sel : C.ink}">
+      <rect x="${-w / 2}" y="${-l / 2}" width="${w}" height="${l}" fill="${C.bg}" stroke-width="0.05"/>${steps}
       <path d="M0 ${l / 2 - 0.15} V${-l / 2 + 0.2} M-0.18 ${-l / 2 + 0.45} L0 ${-l / 2 + 0.2} L0.18 ${-l / 2 + 0.45}" fill="none" stroke-width="0.05"/></g>`;
   }
   return '';
@@ -310,16 +329,17 @@ function dimsSVG(fl) {
       if (Math.abs(sh * 0.9) > inf.L / 2 - 0.4) continue;
       if (!busy(q)) { m = q; break; }
     }
-    out += `<text x="${f3(m[0])}" y="${f3(m[1])}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#3d7bd9" class="halo" transform="rotate(${f3(deg)} ${f3(m[0])} ${f3(m[1])})">${inf.L.toFixed(2).replace('.', ',')} m</text>`;
+    out += `<text x="${f3(m[0])}" y="${f3(m[1])}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${C.line}" class="halo" transform="rotate(${f3(deg)} ${f3(m[0])} ${f3(m[1])})">${inf.L.toFixed(2).replace('.', ',')} m</text>`;
   }
   return out;
 }
 
-function floorSVG(fl, { dims = false, sel } = {}) {
-  const sk = fl.sketch.map(s => `<polyline points="${s.pts.map(p => p.map(f3).join(',')).join(' ')}" fill="none" stroke="#7d8894" stroke-width="${Math.max(0.05, 2.2 / V.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
+  C = look;
+  const sk = fl.sketch.map(s => `<polyline points="${s.pts.map(p => p.map(f3).join(',')).join(' ')}" fill="none" stroke="${C.sketch}" stroke-width="${Math.max(0.05, 2.2 / V.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
   const items = fl.items.filter(i => i.type === 'stairs').map(i => itemSVG(i, sel?.id === i.id)).join('');
   const items2 = fl.items.filter(i => i.type !== 'stairs').map(i => itemSVG(i, sel?.id === i.id, fl)).join('');
-  const fills = fl.items.filter(i => i.type === 'room').map(i => { const r = roomRegion(fl, i), st = SEARCH[i.search?.n || 0]; return r ? `<path d="${r.path}" fill="${st.fill}" fill-opacity="${st.op}"/>` : ''; }).join('');
+  const fills = fl.items.filter(i => i.type === 'room').map(i => { const r = roomRegion(fl, i), st = C.area[i.search?.n || 0]; return r ? `<path d="${r.path}" fill="${st[0]}" fill-opacity="${st[1]}"/>` : ''; }).join('');
   const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${bg.op ?? 0.7}" preserveAspectRatio="none"/>` : '';
   return `${bgs}${fills}${sk}${items}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ''}${items2}`;
 }
@@ -387,10 +407,10 @@ function bindGestures() {
       }
       if (tool === 'eraser') { drag = { kind: 'erase', snap: false }; eraseAt(w); return; }
       if (tool === 'bgmove') { const bg = BG(F()); if (bg) drag = { kind: 'bg', start: w, orig: [bg.x, bg.y], snap: false }; return; }
-      if (tool === 'calib' || tool === 'room') { preview = [p]; $('#fPreview').innerHTML = tool === 'room' ? '<rect fill="rgba(227,6,19,.12)" stroke="#c8102e" stroke-width="2" stroke-dasharray="6 4"/>' : '<line stroke="#3d7bd9" stroke-width="3" stroke-linecap="round"/>'; return; }
+      if (tool === 'calib' || tool === 'room') { preview = [p]; $('#fPreview').innerHTML = tool === 'room' ? `<rect fill="${C.sel}" fill-opacity=".12" stroke="${C.sel}" stroke-width="2" stroke-dasharray="6 4"/>` : `<line stroke="${C.line}" stroke-width="3" stroke-linecap="round"/>`; return; }
       if (tool === 'sketch' || tool === 'wall') {
         preview = [p];
-        $('#fPreview').innerHTML = `<polyline fill="none" stroke="${tool === 'wall' ? '#1b1d21' : '#7d8894'}" stroke-width="${tool === 'wall' ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        $('#fPreview').innerHTML = `<polyline fill="none" stroke="${tool === 'wall' ? C.ink : C.sketch}" stroke-width="${tool === 'wall' ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     },
     onStrokeMove(p) {
@@ -997,6 +1017,8 @@ export function exportFloorDlg() {
 }
 
 export function floorsReportBlob() { const fls = S.e.floors.filter(f => contentBounds(f)); return fls.length ? exportFloors(fls.slice().reverse(), true) : null; }
+// Meterraster eines Geschosses im Bild, passend zu seinen Wänden
+const exportGrid = (i, x, y, W, top, h, px) => `<defs><pattern id="xg${i}" x="${x}" y="${y}" width="${px}" height="${px}" patternUnits="userSpaceOnUse"><path d="M${px} 0H0V${px}" fill="none" stroke="${BLUE.min}" stroke-width="1.5"/></pattern></defs><rect y="${top}" width="${W}" height="${h}" fill="url(#xg${i})"/>`;
 async function exportFloors(floors, asBlob = false) {
   if (!asBlob) toast('Export wird erstellt…');
   const PX = 50, PAD = 1.2, HEAD = 70, GAP = 50, WIDTH_MIN = 700;
@@ -1005,25 +1027,28 @@ async function exportFloors(floors, asBlob = false) {
     return { fl, b, w: (b[2] - b[0] + PAD * 2) * PX, h: (b[3] - b[1] + PAD * 2) * PX + 40 };
   });
   const W = Math.max(WIDTH_MIN, ...parts.map(p => p.w)), H = HEAD + parts.reduce((s, p) => s + p.h + GAP, 0);
+  // ein Bild, ein Untergrund: sobald ein Feuerwehrplan dabei ist, bleibt alles hell
+  const look = asBlob || floors.some(BG) ? PAPER : BLUE;
   let y = HEAD;
   let body = '';
   for (const p of parts) {
     const { b, fl } = p;
     const tx = (W - p.w) / 2 + (PAD - b[0]) * PX, ty = y + 40 + (PAD - b[1]) * PX;
-    body += `<text x="24" y="${y + 26}" font-size="22" font-weight="700" fill="#c8102e">${esc(fl.name)}</text>
-      <g transform="matrix(${PX},0,0,${PX},${tx},${ty})">${floorSVG(fl, { dims: prefs.dims })}</g>`;
+    if (look === BLUE) body += exportGrid(parts.indexOf(p), tx, ty, W, y, p.h + GAP, PX);
+    body += `<text x="24" y="${y + 26}" font-size="22" font-weight="700" fill="${look.head}">${esc(fl.name)}</text>
+      <g transform="matrix(${PX},0,0,${PX},${tx},${ty})">${floorSVG(fl, { dims: prefs.dims, look })}</g>`;
     y += p.h + GAP;
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Helvetica, Arial, sans-serif">
-    <style>.halo{paint-order:stroke;stroke:#fff;stroke-width:0.08px;stroke-linejoin:round}</style>
-    <rect width="100%" height="100%" fill="#fff"/>
+    <style>.halo{paint-order:stroke;stroke:${look.bg};stroke-width:0.08px;stroke-linejoin:round}</style>
+    <rect width="100%" height="100%" fill="${look.bg}"/>
     <rect width="8" height="${HEAD - 10}" fill="#c8102e"/>
-    <text x="22" y="32" font-size="24" font-weight="700">${esc(S.e.title)} – Grundriss</text>
-    <text x="22" y="54" font-size="14" fill="#555">${esc([S.e.stichwort, S.e.ort].filter(Boolean).join(' · '))}</text>
-    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="#555">Stand ${esc(fmtDateTime(S.view?.t ?? Date.now()))}</text>
-    <text x="${W - 18}" y="54" font-size="12" text-anchor="end" fill="#888">Raster 1 m · Skizze, nicht maßstabsgetreu</text>
-    ${compassSVG(W - 60, HEAD + 40, 30)}
-    ${body}</svg>`;
+    <text x="22" y="32" font-size="24" font-weight="700" fill="${look.ink}">${esc(S.e.title)} – Grundriss</text>
+    <text x="22" y="54" font-size="14" fill="${look.soft}">${esc([S.e.stichwort, S.e.ort].filter(Boolean).join(' · '))}</text>
+    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="${look.soft}">Stand ${esc(fmtDateTime(S.view?.t ?? Date.now()))}</text>
+    <text x="${W - 18}" y="54" font-size="12" text-anchor="end" fill="${look.soft}">Raster 1 m · Skizze, nicht maßstabsgetreu</text>
+    ${body}
+    ${compassSVG(W - 60, HEAD + 40, 30, NORTH(), look)}</svg>`;
   const img = await loadImage(svgDataUrl(svg));
   const SC = Math.min(2, 8000 / Math.max(W, H));
   const cv = document.createElement('canvas'); cv.width = W * SC; cv.height = H * SC;
@@ -1035,16 +1060,16 @@ async function exportFloors(floors, asBlob = false) {
 
 // ---------------------------------------------------------------- Nordpfeil
 // S.e.north: Richtung Norden im Plan, Grad im Uhrzeigersinn ab „oben“ (aus dem Luftbild übernommen oder von Hand gesetzt)
-export function compassSVG(cx, cy, r, deg = NORTH()) {
+export function compassSVG(cx, cy, r, deg = NORTH(), look = PAPER) {
   return `<g transform="translate(${cx} ${cy}) rotate(${deg})">
     <circle r="${r}" fill="rgba(255,255,255,.92)" stroke="#1b1d21" stroke-width="${r * 0.05}"/>
     <path d="M0 ${-r * 0.82} L${r * 0.26} 0 L${-r * 0.26} 0Z" fill="#c8102e"/>
     <path d="M0 ${r * 0.82} L${r * 0.26} 0 L${-r * 0.26} 0Z" fill="#fff" stroke="#1b1d21" stroke-width="${r * 0.04}"/>
-    <text y="${-r * 0.98}" font-size="${r * 0.42}" font-weight="700" text-anchor="middle" dominant-baseline="auto" fill="#1b1d21" class="halo" transform="rotate(${-deg} 0 ${-r * 1.12})">N</text></g>`;
+    <text y="${-r * 0.98}" font-size="${r * 0.42}" font-weight="700" text-anchor="middle" dominant-baseline="auto" fill="${look.ink}" class="halo" style="stroke:${look.bg}" transform="rotate(${-deg} 0 ${-r * 1.12})">N</text></g>`;
 }
 function renderCompass() {
   const c = $('#floorCompass'); if (!c) return;
-  c.innerHTML = `<svg viewBox="-34 -40 68 74" width="68" height="74">${compassSVG(0, 0, 26)}</svg>`;
+  c.innerHTML = `<svg viewBox="-34 -40 68 74" width="68" height="74">${compassSVG(0, 0, 26, NORTH(), lookOf(F()))}</svg>`;
   c.title = `Norden: ${NORTH()}°`;
 }
 function compassDlg() {

@@ -2,8 +2,12 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 121;
+export const BUILD = 122;
 export const NEUES = [
+  { v: '2.2.0', d: '22.12.2026', t: [
+    'Der Grundriss sieht jetzt aus wie eine Blaupause: helle Linien auf blauem Grund, auch in der Präsentation und beim Teilen als Bild. Über einem Feuerwehrplan und in der Doku bleibt er weiß.',
+    'Kleine Anpassung für die neue Geräteliste in der Verwaltung.',
+  ] },
   { v: '2.1.0', d: '22.12.2026', t: [
     'Neue Verwaltung für Admins und Führungskräfte: Feuerwehrpläne, Zugänge, Fahrzeuge, Rückmeldungen und FE2 an einer Stelle pflegen, auch am PC. Zu finden unter ⋯ › Verwaltung.',
     'Im Führungsassistenten bleibt nur, was im Einsatz gebraucht wird: Pläne ansehen, Gäste freigeben, Host übergeben. Alles Administrative ist in die Verwaltung umgezogen.',

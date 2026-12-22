@@ -168,7 +168,9 @@ begin
   if p_uid = auth.uid() then raise exception 'Eigenes Gerät: bitte „Abmelden“'; end if;
   if not lk_admin(p_unit) and exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role <> 'guest')
     then raise exception 'Geräte der Einheit kann nur ein Admin entfernen'; end if;
-  if exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin')
+  -- Admin-Geräte nur, wenn sie mit dem eigenen Konto angemeldet sind (alte Anmeldungen aufräumen)
+  if exists (select 1 from lk_members where unit = p_unit and uid = p_uid and role = 'admin'
+      and acc is distinct from (select acc from lk_members where unit = p_unit and uid = auth.uid()))
     then raise exception 'Admin-Geräte können hier nicht entfernt werden (unter Benutzerkonten verwalten)'; end if;
   delete from lk_members where unit = p_unit and uid = p_uid;
 end $$;

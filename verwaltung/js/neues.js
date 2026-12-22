@@ -1,6 +1,12 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 1;
+export const BUILD = 2;
 export const NEUES = [
+  { v: '1.1.0', d: '22.12.2026', t: [
+    'Zugänge: Angemeldete Geräte stehen jetzt direkt unter ihrem Benutzerkonto, mit Fahrzeug und letztem Start. Zum Ändern antippen.',
+    'Hinweise zeigen fehlende Zuordnungen, doppelte und lange nicht genutzte Anmeldungen. Fahrzeuge ohne Gerät werden aufgelistet.',
+    'Alte eigene Anmeldungen lassen sich entfernen, auch als Admin.',
+    'iPhone: Titel rückt aus dem verwischten Bereich, die Seite nutzt die ganze Höhe.',
+  ] },
   { v: '1.0.0', d: '22.12.2026', t: [
     'Feuerwehrpläne hochladen, Objektdaten ändern und löschen, auch bequem am PC.',
     'Benutzerkonten anlegen, Rollen vergeben, Passwörter zurücksetzen und angemeldete Geräte entfernen (nur Admins).',
