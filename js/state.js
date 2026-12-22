@@ -20,14 +20,25 @@ function migrate(e) {
   e.forces ||= []; e.sections ||= []; e.el ||= {};
   return e;
 }
-export function saveEinsatz(e) {
+// Einsätze, deren letzter Stand nicht gespeichert werden konnte (Speicher voll)
+export const unsaved = new Set();
+let warnT = null;
+// Verzögert, weil alert() die Seite anhält: Vorher soll z. B. ein FE2-Alarm noch für andere Tablets freigegeben werden
+function warnFull() {
+  clearTimeout(warnT);
+  warnT = setTimeout(() => alert('Speichern fehlgeschlagen – Speicher voll? Bitte alte Einsätze exportieren und löschen.'), 1500);
+}
+// quiet: ohne Meldung (der Aufrufer meldet selbst)
+export function saveEinsatz(e, quiet = false) {
   e.updated = Date.now();
   try {
     localStorage.setItem(PRE + e.id, JSON.stringify(e));
   } catch (err) {
-    alert('Speichern fehlgeschlagen – Speicher voll? Bitte alte Einsätze exportieren und löschen.');
+    unsaved.add(e.id);
+    if (!quiet) warnFull();
     throw err;
   }
+  unsaved.delete(e.id);
   const list = listEinsaetze().filter(x => x.id !== e.id);
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || 'gross' });
   writeIndex(list);

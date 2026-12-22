@@ -3,7 +3,7 @@
 // (ECDH P-256 + AES-GCM). Den privaten Schlüssel haben nur die Stammgeräte – er liegt, mit dem
 // Einheitsschlüssel verschlüsselt, in lk_fe2.cfg und ist serverseitig nur für Stammgeräte abrufbar.
 // Das erste Stammgerät, das einen Alarm abholt, legt den Einsatz an und startet ihn für die Einheit;
-// danach ist der Alarm auf dem Server gelöscht.
+// erst danach wird der Alarm auf dem Server gelöscht.
 import { S, prefs, savePrefs, commit } from './state.js';
 import { toast, sheet, esc, confirmDlg, uid } from './util.js';
 import { TYPES, matchForce, funkKey, forceLabel, STATUS, personRole, personFields } from './kraefte.js';
@@ -134,10 +134,29 @@ async function openAlarm(d, c) {
 }
 
 // ---------------------------------------------------------------- Alarme abholen
-// Abholen = Löschen auf dem Server. Wer die Zeile löscht, bekommt sie zurück – so legt genau ein Tablet an.
-async function claim(id) {
+// Status, Testalarme und Verworfenes: abholen = löschen. Wer die Zeile löscht, bekommt sie zurück.
+async function take(id) {
   const { data, error } = await ctx.sb().from('lk_items').delete().eq('unit', UID()).eq('room', ROOM()).eq('id', id).select('id');
   return !error && !!data?.length;
+}
+// Alarme: erst reservieren (kind 'fe2c'), nach dem Anlegen löschen. Der Server ändert die Zeile nur für ein Tablet,
+// so legt genau eines an. Klappt das Anlegen nicht, wird der Alarm wieder frei; fällt das Tablet aus, nach CLAIM_MAX.
+const CLAIM_MAX = 2 * 60e3;
+const made = new Set(), failed = new Set();   // hier angelegt bzw. hier gescheitert (nicht erneut automatisch versuchen)
+let claimT = null;
+async function setKind(id, from, to, u, oldU) {
+  let q = ctx.sb().from('lk_items').update({ kind: to, u }).eq('unit', UID()).eq('room', ROOM()).eq('id', id).eq('kind', from);
+  if (oldU != null) q = q.eq('u', oldU);
+  const { data, error } = await q.select('id');
+  return !error && !!data?.length;
+}
+const claim = id => setKind(id, 'fe2', 'fe2c', Date.now());
+const release = w => setKind(w.id, 'fe2c', 'fe2', w.at);
+// Nach dem Anlegen: Alarm löschen oder, wenn es nicht geklappt hat, für alle wieder freigeben
+async function settle(w, ok) {
+  if (ok) { made.add(w.id); await take(w.id); }
+  else { failed.add(w.id); await release(w); }
+  ctx.notify();
 }
 const inE = () => { const a = ctx.active(); return !!(a && S.e && !S.e.closed && S.e.sync?.room === a.room); };
 const norm = v => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -149,32 +168,43 @@ export async function checkFe2() {
   busy = true;
   try {
     const sb = ctx.sb();
-    const { data: rows, error } = await sb.from('lk_items').select('id,data,u,kind').eq('unit', UID()).eq('room', ROOM()).in('kind', ['fe2', 'fe2u']).order('u');
+    const { data: rows, error } = await sb.from('lk_items').select('id,data,u,kind').eq('unit', UID()).eq('room', ROOM()).in('kind', ['fe2', 'fe2u', 'fe2c']).order('u');
     if (error) return;
+    clearTimeout(claimT);
     if (!rows?.length) { if (waiting.length) { waiting = []; renderWaiting(); } return; }
-    const c = await loadCfg();
+    let c = await loadCfg(), fresh = false;
     if (!c?.priv) return;
     const list = [], updates = [];
     for (const r of rows) {
+      if (made.has(r.id)) { await take(r.id); continue; }   // Einsatz steht schon, nur das Löschen fehlte noch
+      // Von einem anderen Tablet reserviert: warten, bis es fertig ist oder die Reservierung abläuft
+      const left = r.kind === 'fe2c' ? r.u + CLAIM_MAX - Date.now() : 0;
+      if (left > 0) { claimT = setTimeout(checkFe2, Math.min(left, CLAIM_MAX) + 500); continue; }
       let a;
-      try { a = await openAlarm(r.data, c); } catch { await claim(r.id); continue; }   // alter Schlüssel: nicht lesbar, weg damit
+      try { a = await openAlarm(r.data, c); }
+      catch {
+        // Evtl. hat ein anderes Tablet gerade einen neuen Schlüssel erzeugt: einmal neu laden, erst dann als unlesbar löschen
+        if (!fresh) { fresh = true; const n = await loadCfg(true); if (!n?.priv) return; c = n; }
+        try { a = await openAlarm(r.data, c); } catch { await take(r.id); continue; }
+      }
+      if (r.kind === 'fe2c' && !await setKind(r.id, 'fe2c', 'fe2', a.at || r.u, r.u)) continue;
       const kind = kindOf(a.p, c), at = a.at || r.u;
       if (kind === 'test') {
-        if (await claim(r.id)) { toast(`FE2-Testalarm empfangen (${hhmm(at)}) – die Verbindung funktioniert`, 6000); ctx.notify(); }
+        if (await take(r.id)) { toast(`FE2-Testalarm empfangen (${hhmm(at)}) – die Verbindung funktioniert`, 6000); ctx.notify(); }
         continue;
       }
       if (kind === 'status' || kind === 'book') {
         if (!inE()) continue;   // wartet (höchstens 30 min auf dem Server), bis ein Stammgerät im Einsatz ist
         const u = mapUpdate(a.p, c);
         // vor dem Einsatz gemeldet oder zu einem anderen Einsatz (Einsatznummer): verwerfen
-        if (at < (S.e.created || 0) - 10 * 60e3 || (u.nr && S.e.alarm?.nr && norm(u.nr) !== norm(S.e.alarm.nr))) { await claim(r.id); continue; }
-        if (await claim(r.id)) updates.push({ kind, u, at });
+        if (at < (S.e.created || 0) - 10 * 60e3 || (u.nr && S.e.alarm?.nr && norm(u.nr) !== norm(S.e.alarm.nr))) { await take(r.id); continue; }
+        if (await take(r.id)) updates.push({ kind, u, at });
         continue;
       }
       const al = mapAlarm(a.p, c);
       // derselbe Alarm noch einmal (gleiche Einsatznummer, z. B. mit nachalarmierten Fahrzeugen): ergänzen statt neu anlegen
       if (inE() && al.nr && norm(al.nr) === norm(S.e.alarm?.nr)) {
-        if (await claim(r.id)) updates.push({ kind: 'book', u: { fz: al.einsatzmittel.split(/\s*,\s*/).filter(Boolean) }, at });
+        if (await take(r.id)) updates.push({ kind: 'book', u: { fz: al.einsatzmittel.split(/\s*,\s*/).filter(Boolean) }, at });
         continue;
       }
       list.push({ id: r.id, at, r: al });
@@ -183,12 +213,17 @@ export async function checkFe2() {
     waiting = list;
     // Neuester Alarm wird automatisch angelegt, wenn nichts läuft und hier gerade kein Einsatz offen ist
     const last = list[list.length - 1];
-    if (last && prefs.fe2Auto !== false && !ctx.active() && !S.e && Date.now() - last.at < AUTO_MAX) {
+    if (last && !failed.has(last.id) && prefs.fe2Auto !== false && !ctx.active() && !S.e && Date.now() - last.at < AUTO_MAX) {
       waiting = list.slice(0, -1);
       if (await claim(last.id)) {
-        ctx.notify();
         renderWaiting();
-        await ctx.create(last.r, last.at, true);
+        let ok = false;
+        try { ok = await ctx.create(last.r, last.at, true); } catch (err) { console.error('FE2-Alarm anlegen:', err); }
+        await settle(last, ok);
+        if (!ok) {
+          waiting = list; renderWaiting();
+          toast(`FE2-Alarm konnte hier nicht angelegt werden: ${summary(last.r)} – bitte auf der Startseite anlegen`, 15000);
+        }
         return;
       }
     }
@@ -272,10 +307,17 @@ async function onWaitingClick(ev) {
   const w = waiting.find(x => x.id === b.closest('[data-id]').dataset.id); if (!w) return;
   if (b.dataset.f === 'drop') {
     if (!await confirmDlg(`FE2-Alarm „${summary(w.r)}“ verwerfen? Er wird auf allen Tablets entfernt.`, 'Verwerfen', true)) return;
-    await claim(w.id); waiting = waiting.filter(x => x !== w); renderWaiting(); ctx.notify(); return;
+    await take(w.id); waiting = waiting.filter(x => x !== w); renderWaiting(); ctx.notify(); return;
   }
   // Anlegen: erst fragen (läuft schon ein Einsatz?), dann abholen
-  await ctx.create(w.r, w.at, false, async () => { const ok = await claim(w.id); waiting = waiting.filter(x => x !== w); renderWaiting(); ctx.notify(); return ok; });
+  let claimed = false;
+  let ok = false;
+  try {
+    ok = await ctx.create(w.r, w.at, false, async () => { claimed = await claim(w.id); waiting = waiting.filter(x => x !== w); renderWaiting(); return claimed; });
+  } catch (err) { console.error('FE2-Alarm anlegen:', err); }
+  if (!claimed) return;   // abgebrochen oder schon von einem anderen Tablet übernommen
+  await settle(w, ok);
+  if (!ok) { toast('Einsatz konnte nicht angelegt werden – der Alarm steht wieder auf der Startseite', 8000); checkFe2(); }
 }
 
 // ---------------------------------------------------------------- Einrichtung (nur Stammgeräte)
