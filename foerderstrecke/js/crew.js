@@ -307,13 +307,13 @@ export function vehicleHTML(extra = '') {
   const job = ({ r, v }, i) => { const o = orderOf(r, v), h = reported(r, v), f = o?.part && T.follower(r, v); return `<div class="job"><small>${esc(r.name)}</small>
       <b>${o ? `${o.a.name} bis ${o.b.name}` : 'Schlauch verlegen'}</b><span>${o ? `${num(o.m)} m, ${o.hoses} B-Schläuche` : 'Kein fester Abschnitt, Richtung beim Start wählen'}</span>${f ? `<span>Danach übernimmt ${esc(nameOf(r, f))}</span>` : ''}${h ? `<div class="note">Übergabe bei ${num(h.m)} m gemeldet, ${fmtTime(h.h)} Uhr.</div><button class="btn" data-unh="${i}">Meldung zurücknehmen</button>` : `${jobWarn(r, v)}<button class="btn primary" data-start="${i}">Verlegen starten</button>`}
       ${v.ks.map(k => { const s = T.slots(r).find(x => x.k === k); return s ? `<button class="btn" data-op="${i}" data-k="${k}">Deine Pumpe: ${s.name}${s.pout ? `, Ausgang ${de(s.pout)} bar` : ''}</button>` : ''; }).join('')}</div>`; };
-  return `${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
+  return `${cloud.canBack() ? '<button class="btn back" data-lead="2">‹ Zurück zur Übersicht</button>' : ''}${cloud.full ? '<div class="note bad">Der Speicher des Geräts ist voll. Änderungen werden nicht mehr gesichert.</div>' : ''}
     ${a ? `<p class="fine">Einsatz: ${esc(a.title)}${a.ort ? ', ' + esc(a.ort) : ''}</p>` : ''}
     ${name ? `<div class="vh"><span><small>Dieses Fahrzeug</small><b>${esc(name)}</b></span><button class="btn" data-own>Ändern</button></div>
       ${l.map(job).join('') || '<div class="note">Noch kein Auftrag. Sobald die Leitung dieses Fahrzeug einer Strecke zuteilt, erscheint er hier von selbst.</div>'}`
     : '<h2>Welches Fahrzeug ist das?</h2><button class="btn primary" data-own>Fahrzeug wählen</button>'}
     ${extra}${recHTML()}
-    ${guest ? '' : '<button class="btn lead" data-lead="1">Leitung übernehmen</button><p class="fine">Nur für Abschnittsleiter oder Zugführer: Strecken planen, Fahrzeuge und Pumpen zuteilen.</p>'}`;
+    ${guest || cloud.canBack() ? '' : '<button class="btn lead" data-lead="1">Leitung übernehmen</button><p class="fine">Nur für Abschnittsleiter oder Zugführer: Strecken planen, Fahrzeuge und Pumpen zuteilen.</p>'}`;
 }
 function pickOwn() {
   const l = choices(), s = sheet({ title: 'Dieses Fahrzeug', body: `${l.map((v, i) => `<button class="list ${isOwn(v) ? 'on' : ''}" data-i="${i}">${esc(T.vehLabel(v))}</button>`).join('')}<h4>Anderes Fahrzeug</h4><form class="other"><input class="input" name="n" placeholder="Funkrufname, z. B. Florian Taufkirchen 40/1" autocomplete="off"><button class="btn">Übernehmen</button></form>` });
@@ -330,7 +330,7 @@ export function shareRoute(r) {
 export function homeClick(e) {
   const on = e.target.closest('[data-lead]')?.dataset.lead, q = a => e.target.closest(`[data-${a}]`)?.dataset;
   if (on) {
-    (on === '1' ? confirmDlg('Leitung auf diesem Tablet übernehmen? Damit kannst du Strecken ändern und Fahrzeuge zuteilen. Das gilt bis zum Ende des Einsatzes.', 'Leitung übernehmen') : Promise.resolve(true)).then(y => { if (y) { cloud.setLead(on === '1'); X.home(); } });
+    (on === '1' ? confirmDlg('Leitung auf diesem Tablet übernehmen? Damit kannst du Strecken ändern und Fahrzeuge zuteilen. Das gilt bis zum Ende des Einsatzes.', 'Leitung übernehmen') : Promise.resolve(true)).then(y => { if (y) { cloud.setLead(on !== '0'); X.home(); } });
     return true;
   }
   if (!cloud.vehicleMode()) return false;

@@ -1,7 +1,7 @@
 :root { --red: #c8102e; --dark: #1b3360; --dark2: #2c4778; --bg: #eef1f5; --line: #d8dce2; --text: #15171a; --muted: #5d6572; --blue: #0b63ce;
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html.short { --sab: 0px; } html.short .bar { padding-top: calc(var(--sat) + 22px); }
+html.short { --sab: 0px; } html.short .bar { padding-top: calc(var(--sat) + 22px); } html.short .head { padding-top: calc(var(--sat) + 26px); }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
 body { background: var(--dark); }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -79,6 +79,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 .tabs button { padding: 0 2px; }
 
 /* Schlauch verlegen */
+body.temp main { grid-template-columns: minmax(0, 1fr); } body.temp #side { display: none !important; } body.temp #sum, body.temp #tabs { display: none; } body.temp #menuBtn { visibility: hidden; } body.temp #mapPane { padding-bottom: var(--sab); } .btn.back { margin: 0 0 16px; }
 .btn.lay { width: 100%; margin-bottom: 12px; }
 #layTop { background: var(--dark); color: #fff; } #layTop .note { margin: 0; border-radius: 0; color: #111; }
 #layTop .big { display: flex; align-items: center; gap: 16px; padding: 10px 16px; } #layTop .big b { font-size: min(21vw, 104px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; white-space: nowrap; } #layTop .big i { font-style: normal; font-size: .45em; letter-spacing: 0; } #layTop .big span { display: block; font-size: 21px; font-weight: 700; line-height: 1.2; } #layTop .big small { display: block; font-size: 17px; margin-top: 4px; } #layTop .big.old b { opacity: .35; }
