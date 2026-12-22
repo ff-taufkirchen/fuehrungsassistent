@@ -3,7 +3,8 @@
 // live per Broadcast an die anderen Geräte und dauerhaft in einer einzigen Tabelle.
 import { logWeather } from './afspdf.js';
 import { SB_DEFAULT } from './config.js';
-import { S, saveEinsatz, emit, prefs, savePrefs, blankFloor, hooks } from './state.js';
+import { S, saveEinsatz, unsaved, emit, prefs, savePrefs, blankFloor, hooks } from './state.js';
+import { H, fieldMarks, merge, mergeable } from './merge.js';
 import { uid, toast, sheet, esc, $ } from './util.js';
 import * as E2E from './e2e.js';
 import { showQR, scanQR } from './qr.js';
@@ -619,18 +620,32 @@ create policy "lk plans file del" on storage.objects for delete to authenticated
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
+let gen = 0;               // zählt bei jedem Verbinden/Trennen hoch: Antworten aus der Zeit davor gehören zu einem anderen Einsatz
+let sending = new Map();   // Teile, die gerade hochgeladen werden: Kennung → Zeitstempel
+const PAGE = 500;          // Supabase liefert je Abfrage höchstens 1.000 Zeilen, ohne Hinweis auf den Rest
 
 // ---------------------------------------------------------------- Hilfen
-function cyrb(str) {
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
-}
-const H = d => cyrb(JSON.stringify(d));
 const loadHashes = id => { try { return JSON.parse(localStorage.getItem('lk:sync:' + id)) || {}; } catch { return {}; } };
-const saveHashes = () => { if (eid) localStorage.setItem('lk:sync:' + eid, JSON.stringify(hashes)); };
+// Merker nie ohne den Einsatz selbst speichern: Sonst hält das Tablet nach dem nächsten Öffnen fehlende Teile
+// für hier gelöscht und löscht sie für alle.
+const saveHashes = () => {
+  if (!eid || unsaved.has(eid)) return;
+  try { localStorage.setItem('lk:sync:' + eid, JSON.stringify(hashes)); } catch { setState('err', FULL); }
+};
+const FULL = 'Speicher voll – bitte alte Einsätze exportieren und löschen';
+const entry = (kind, data, u, h = H(data)) => (mergeable(kind) ? [h, u, fieldMarks(data)] : [h, u]);
+// Alle Zeilen in Blöcken holen. query() liefert jedes Mal eine neue Abfrage, die auch die Spalte id enthält.
+export async function allRows(query) {
+  const out = [];
+  for (;;) {
+    const q = query();
+    if (out.length) q.gt('id', out[out.length - 1].id);
+    const { data, error } = await q.order('id').limit(PAGE);
+    if (error) return { data: null, error };
+    out.push(...data);
+    if (data.length < PAGE) return { data: out, error: null };
+  }
+}
 export const configured = () => {
   // Ohne eigene Zugangsdaten gilt die fest eingetragene Verbindung der Wehr (js/config.js)
   if (!(prefs.sb && prefs.sb.url && prefs.sb.key) && SB_DEFAULT.url && SB_DEFAULT.key) prefs.sb = { ...SB_DEFAULT };
@@ -759,10 +774,13 @@ export async function connect(e) {
   if (!e?.sync?.room || !e.sync.unit || !configured()) return setState('off');
   eid = e.id; room = e.sync.room; unit = e.sync.unit; hashes = loadHashes(eid);
   setState('busy');
-  try { sb = await api(); } catch (err) { return setState('err', sbError(err)); }
-  if (eid !== e.id) return;
+  const g = gen;
+  let c;
+  try { c = await api(); } catch (err) { if (g === gen) setState('err', sbError(err)); return; }
+  if (g !== gen) return;
+  sb = c;
   chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
-  chan.on('broadcast', { event: 'rows' }, ({ payload }) => receiveSealed(payload.rows));
+  chan.on('broadcast', { event: 'rows' }, ({ payload }) => { if (g === gen) receiveSealed(payload.rows); });
   chan.on('presence', { event: 'sync' }, () => { peers = Object.keys(chan.presenceState()).length; badge(); });
   const ch = chan; let first = true;
   // Bei jeder (Wieder-)Anmeldung am Live-Kanal nachholen, was in der Zwischenzeit verpasst wurde
@@ -771,8 +789,7 @@ export async function connect(e) {
     chan.track({ t: Date.now() }).catch(() => {});
     if (first) first = false; else catchUp();
   });
-  await pull();
-  await push();
+  if (await pull()) await push();
 }
 // Abgleich mit der Tabelle: nur Kennung + Zeitstempel laden, geänderte Teile nachholen. Live-Hinweise können
 // verloren gehen (Standby, Funkloch, neu verbundener Kanal) – ohne diesen Abgleich bliebe ein Tablet dauerhaft
@@ -781,50 +798,67 @@ let checking = false;
 async function catchUp() {
   if (!sb || !S.e || S.e.id !== eid || checking) return;
   checking = true;
+  const g = gen, c = sb, rm = room;
   try {
-    const { data, error } = await sb.from('lk_items').select('id,u').eq('room', room);
-    if (error || !data) return;
+    const { data, error } = await allRows(() => c.from('lk_items').select('id,u').eq('room', rm));
+    if (error || g !== gen) return;
     const ids = data.filter(r => !hashes[r.id] || hashes[r.id][1] !== r.u).map(r => r.id);
-    for (let i = 0; i < ids.length; i += 80) await pull(ids.slice(i, i + 80));
+    for (let i = 0; i < ids.length; i += 80) if (!await pull(ids.slice(i, i + 80))) return;
     await push();
   } finally { checking = false; }
 }
 setInterval(() => { if (document.visibilityState === 'visible') catchUp(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') catchUp(); });
 export function disconnect() {
+  gen++; sending = new Map();
   clearTimeout(timer); clearTimeout(retry);
   dropChannel(chan);
   sb = chan = room = unit = eid = null; peers = 0; setState('off');
 }
 
+// Liefert true, wenn der Stand aus der Tabelle vollständig übernommen ist. Nur dann darf hochgeladen werden.
 async function pull(ids) {
-  if (!sb) return;
-  let q = sb.from('lk_items').select('id,kind,data,u,deleted').eq('room', room);
-  if (ids) q = q.in('id', ids);
-  const { data, error } = await q;
-  if (error) { setState('err', error.message); scheduleRetry(); return; }
-  await receiveSealed(data, true);
+  if (!sb) return false;
+  const g = gen, c = sb, rm = room;
+  const { data, error } = await allRows(() => { const q = c.from('lk_items').select('id,kind,data,u,deleted').eq('room', rm); return ids ? q.in('id', ids) : q; });
+  if (g !== gen) return false;
+  if (error) { setState('err', error.message); scheduleRetry(); return false; }
+  return receiveSealed(data, true);
 }
 async function receiveSealed(rows, fromDb = false) {
+  const g = gen;
   const { rows: plain, bad } = await E2E.openRows(rows);
+  if (g !== gen) return false;   // inzwischen anderer Einsatz geöffnet
   if (bad) setState('err', 'Daten nicht lesbar – Schlüssel der Einheit passt nicht');
   receive(plain, fromDb);
+  return true;
 }
 
 function receive(rows, fromDb = false) {
   if (!S.e || S.e.id !== eid || !rows?.length) return;
   const refs = [];
-  let changed = false;
-  const applied = [];
+  let changed = false, merged = false;
+  const applied = [], lost = [], local = items(S.e);
   for (const r of rows) {
     if (r.ref && !fromDb) { if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id); continue; }
     const k = hashes[r.id];
     // Live: nur Neueres übernehmen. Aus der Tabelle: jeder andere Stand ist der gültige (dort gewinnt das letzte Speichern,
     // auch wenn die Uhr des anderen Geräts etwas nachgeht)
     if (k && (fromDb ? k[1] === r.u : k[1] >= r.u)) continue;
-    applyRow(S.e, r);
-    applied.push(r);
-    hashes[r.id] = [r.deleted ? 'x' : H(r.data), r.u];
+    if (sending.get(r.id) === r.u) continue;   // eigene, gerade hochgeladene Änderung
+    // Hier geändert, aber noch nicht hochgeladen: Feld für Feld zusammenführen statt überschreiben
+    let row = r;
+    const mine = local.get(r.id);
+    if (mine && k && k[0] !== 'x' && H(mine.data) !== k[0] && (r.deleted || H(mine.data) !== H(r.data))) {
+      if (!r.deleted && k[2] && mergeable(mine.kind)) {
+        const m = merge(k[2], mine.data, r.data);
+        row = { ...r, data: m.data }; merged = true;
+        if (m.conflicts.length) lost.push([mine, m.conflicts]);
+      } else lost.push([mine, null]);
+    }
+    applyRow(S.e, row);
+    applied.push(row);
+    hashes[r.id] = r.deleted ? ['x', r.u] : entry(r.kind, r.data, r.u);
     changed = true;
   }
   // Rückgängig-Verlauf auf den neuen Stand heben, damit "Rückgängig" keine fremden Änderungen löscht
@@ -835,9 +869,24 @@ function receive(rows, fromDb = false) {
   if (refs.length) pull(refs);
   if (!changed) return;
   finish(S.e);
-  saveHashes();
-  saveEinsatz(S.e);   // nur lokal, kein erneutes Hochladen
+  // Erst der Einsatz, dann die Merker (siehe saveHashes)
+  try { saveEinsatz(S.e, true); saveHashes(); }
+  catch { setState('err', FULL); toast(FULL, 8000); }
   emit();
+  if (lost.length) lostHint(lost);
+  if (merged) schedule();   // zusammengeführten Stand an die anderen Geräte geben
+}
+const FIELD_NAMES = { name: 'Name', status: 'Status', auftrag: 'Auftrag', funk: 'Funk', sec: 'Abschnitt', staerke: 'Stärke', pa: 'PA', leiter: 'Leiter', walls: 'Wände', openings: 'Türen/Fenster',
+  items: 'Zeichen', title: 'Titel', ort: 'Ort', label: 'Beschriftung', text: 'Text' };
+// Eigene Eingabe ging verloren, weil ein anderes Tablet dieselbe Angabe geändert hat: sagen statt still verwerfen
+function lostHint(list) {
+  const parts = list.map(([it, fields]) => {
+    const f = fields?.map(x => FIELD_NAMES[x]).filter(Boolean);
+    if (fields && !f.length) return '';   // nur interne Angaben (z. B. Zeitstempel)
+    const what = it.data?.name || it.data?.label || it.data?.title || { el: 'Einsatzleitung', meta: 'Einsatzdaten', job: 'Auftrag' }[it.kind] || 'Eintrag';
+    return what + (f ? ` (${f.join(', ')})` : '');
+  }).filter(Boolean);
+  if (parts.length) toast(`Gleichzeitig auf einem anderen Tablet geändert, dessen Stand gilt: ${parts.slice(0, 3).join(', ')}${parts.length > 3 ? ' …' : ''} – bitte prüfen`, 9000);
 }
 
 export function schedule() {
@@ -849,26 +898,31 @@ export function schedule() {
 
 async function push() {
   if (!sb || !S.e || S.e.id !== eid) return;
-  const its = items(S.e), rows = [], now = Date.now();
+  const g = gen, c = sb, its = items(S.e), rows = [], now = Date.now();
   for (const [k, v] of its) {
     const h = H(v.data);
-    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _h: h });
+    if (!hashes[k] || hashes[k][0] !== h) rows.push({ unit, room, id: k, kind: v.kind, data: v.data, u: now, deleted: false, _e: entry(v.kind, v.data, now, h) });
+    else if (!hashes[k][2] && mergeable(v.kind)) hashes[k][2] = fieldMarks(v.data);   // Merker aus Versionen vor v118 ergänzen
   }
-  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== 'x') rows.push({ unit, room, id: k, kind: 'del', data: null, u: now, deleted: true, _h: 'x' });
+  for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== 'x') rows.push({ unit, room, id: k, kind: 'del', data: null, u: now, deleted: true, _e: ['x', now] });
   if (!rows.length) return setState('ok');
   let sealed;
-  try { sealed = await Promise.all(rows.map(async ({ _h, ...r }) => ({ ...r, data: await E2E.seal(r.data) }))); }
-  catch (err) { setState('err', err.message); return; }
-  const { error } = await sb.from('lk_items').upsert(sealed);
+  try { sealed = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await E2E.seal(r.data) }))); }
+  catch (err) { if (g === gen) setState('err', err.message); return; }
+  if (g !== gen) return;
+  for (const r of rows) sending.set(r.id, now);
+  const { error } = await c.from('lk_items').upsert(sealed);
+  if (g !== gen) return;
+  for (const r of rows) if (sending.get(r.id) === now) sending.delete(r.id);
   if (error) { setState(navigator.onLine === false ? 'offline' : 'err', error.message); scheduleRetry(); return; }
-  for (const r of rows) hashes[r.id] = [r._h, r.u];
+  for (const r of rows) hashes[r.id] = r._e;
   saveHashes();
   // Live an die anderen Geräte – große Teile nur als Hinweis
   const live = sealed.map(({ room: _r, unit: _u, ...r }) => (JSON.stringify(r.data || '').length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r));
   for (let i = 0; i < live.length; i += 20) chan?.send({ type: 'broadcast', event: 'rows', payload: { rows: live.slice(i, i + 20) } }).catch(() => {});
   setState('ok');
 }
-function scheduleRetry() { clearTimeout(retry); retry = setTimeout(() => { pull().then(push); }, 15000); }
+function scheduleRetry() { clearTimeout(retry); retry = setTimeout(() => { pull().then(ok => ok && push()); }, 15000); }
 window.addEventListener('online', () => { if (sb) catchUp(); });
 hooks.afterPersist = schedule;
 
@@ -929,7 +983,7 @@ export async function join(code, unitId, openFn) {
   for (const x of listEinsaetze()) { const ex = loadEinsatz(x.id); if (ex?.sync?.room === code) return openFn(ex.id); }
   let c;
   try { c = await api(); } catch (err) { return toast('Anmeldung fehlgeschlagen: ' + sbError(err), 7000); }
-  const { data, error } = await c.from('lk_items').select('id,kind,data,u,deleted').eq('room', code);
+  const { data, error } = await allRows(() => c.from('lk_items').select('id,kind,data,u,deleted').eq('room', code));
   if (error) return toast('Fehler: ' + error.message, 5000);
   if (!data.length) return toast('Einsatz noch nicht verfügbar – bitte gleich erneut versuchen', 4000);
   const { rows: plain, bad } = await E2E.openRows(data);
@@ -937,7 +991,7 @@ export async function join(code, unitId, openFn) {
   const e = { v: 1, id: uid(), title: 'Einsatz', ort: '', stichwort: '', created: Date.now(), updated: Date.now(),
     map: { center: null, zoom: null, base: 'hybrid', objects: [] }, log: [], floors: [], sync: { room: code, unit: unitId } };
   const hs = {};
-  for (const r of plain) { applyRow(e, r); hs[r.id] = [r.deleted ? 'x' : H(r.data), r.u]; }
+  for (const r of plain) { applyRow(e, r); hs[r.id] = r.deleted ? ['x', r.u] : entry(r.kind, r.data, r.u); }
   finish(e);
   saveEinsatz(e);
   localStorage.setItem('lk:sync:' + e.id, JSON.stringify(hs));

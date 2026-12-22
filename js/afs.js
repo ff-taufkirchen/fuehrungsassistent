@@ -13,7 +13,7 @@
 // Live-Hinweise: lk:<room>:x (AFS → Fahrzeuge), lk:<room>:in (Fahrzeuge → AFS), lk:<room>:gps (nur an die AFS).
 import { S, prefs, savePrefs, commit } from './state.js';
 import { uid, toast, sheet, esc, $, $$, confirmDlg, fmtTime, fmtDateTime, shareOrDownload, safeName } from './util.js';
-import { api } from './sync.js';
+import { api, allRows } from './sync.js';
 import * as E2E from './e2e.js';
 import * as PDF from './afspdf.js';
 
@@ -78,7 +78,7 @@ async function putRows(room, rows) {
   if (error) throw error;
 }
 async function getRows(room, q = x => x) {
-  const { data, error } = await q(sb.from('lk_items').select('id,data,u,deleted').eq('room', room));
+  const { data, error } = await allRows(() => q(sb.from('lk_items').select('id,data,u,deleted').eq('room', room)));
   if (error) throw error;
   const out = [];
   for (const r of data || []) { if (r.deleted) continue; try { out.push({ id: r.id, u: r.u, data: await E2E.open(r.data) }); } catch {} }
@@ -529,7 +529,7 @@ async function pullVeh() {
     const qt = rows.find(r => r.id === 'q:' + V.myUid)?.data.t || 0;
     if (V.reg?.sw && qt >= V.reg.sw) { V.reg = { ...V.reg, sw: 0 }; signal.ok(); toast('Sprechwunsch von der AFS quittiert', 4000); }
     // Aufträge mit Kurzbericht sind für das Fahrzeug erledigt und verschwinden (auch nach Neuladen)
-    const { data: reps } = await sb.from('lk_items').select('id').eq('room', XR(V.room)).like('id', 'r:%');
+    const { data: reps } = await allRows(() => sb.from('lk_items').select('id').eq('room', XR(V.room)).like('id', 'r:%'));
     for (const r of reps || []) V.done.add(r.id.slice(2));
     const mine = rows.filter(r => r.id.startsWith('a:') && r.data.veh === V.myUid && !V.done.has(r.data.id)).map(r => r.data);
     const fresh = mine.filter(j => !V.jobs.has(j.id));
