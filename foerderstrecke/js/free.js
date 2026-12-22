@@ -20,10 +20,10 @@ export function move(t, ll, acc, now, fill = null) {
   if (fill && jump > 60) { const w = fill(last, ll), l = w && cumLen(w).pop(); if (l && l < d * 3 + 100) { t.pts.push(...w.filter(p => meters(p, last) > 3 && meters(p, ll) > 3)); t.pts.push(ll); t.m = cumLen(t.pts).pop(); return true; } }
   t.pts.push(ll); return true;
 }
-// Pumpe an der aktuellen Stelle: Hier beginnt der nächste Abschnitt
-export function setPump(t) {
+// Pumpe an der aktuellen Stelle: Hier beginnt der nächste Abschnitt. done = { p: Pumpe gesetzt, l: Leitung bis hier liegt } als Zeitpunkte
+export function setPump(t, done = {}) {
   const cum = cumLen(t.pts), end = cum[cum.length - 1]; if (t.m > end + 1) { t.pts.push(t.ll); t.m = end + meters(t.pts[t.pts.length - 2], t.ll); }
-  t.pumps.push({ m: t.m, ll: pointAt(t.pts, cumLen(t.pts), t.m) }); t.gap = false;
+  t.pumps.push({ m: t.m, ll: pointAt(t.pts, cumLen(t.pts), t.m), p: done.p || null, l: done.l || null }); t.gap = false;
 }
 const from = t => t.pumps[t.pumps.length - 1].m;
 // Fahrtrichtung in Grad, über die letzten 30 m gemittelt; null = noch nicht losgefahren
@@ -54,14 +54,21 @@ export function reach(h, { q, pout, dir } = DEFAULT) {
 export const target = (t, h, opt) => { const r = reach(h, opt); return { ...r, m: from(t) + r.m, rest: from(t) + r.m - t.m }; };
 // GPS-Lücken in m. Fahrten aus App 10 haben keine Liste: Dort verrät sie der Abstand der Wegpunkte
 export const gapsOf = t => t.gaps || t.pts.slice(1).map((p, i) => Math.round(meters(t.pts[i], p))).filter(d => d > 100);
-// Gefahrener Weg als normale Strecke, immer von der Wasserentnahme zur Einsatzstelle: { pts, way, fixed: Kupplungspunkte der Pumpen, len }
+// Gefahrener Weg als normale Strecke, immer von der Wasserentnahme zur Einsatzstelle: { pts, way, fixed: Kupplungspunkte der Pumpen, len, marks: gemeldeter Stand je Platz }
 export function toRoute(t, dir) {
   const pts = [...t.pts], end = cumLen(pts).pop(); if (t.m > end + 1) pts.push(t.ll);
   const kx = 111195 * Math.cos(pts[0][0] * Math.PI / 180), slim = rdp(pts.map(p => [p[1] * kx, p[0] * 111195]), 2).map(p => [+(p[1] / 111195).toFixed(6), +(p[0] / kx).toFixed(6)]);
-  const c0 = cumLen(pts), l0 = c0[c0.length - 1]; let pumps = t.pumps.slice(1).map(p => p.m / l0);                  // Lage als Anteil: Beim Ausdünnen ändert sich die Länge kaum
-  if (dir < 0) { slim.reverse(); pumps = pumps.map(x => 1 - x).reverse(); }
+  const c0 = cumLen(pts), l0 = c0[c0.length - 1]; let pumps = t.pumps.slice(1).map(p => ({ ...p, x: p.m / l0 }));                  // Lage als Anteil: Beim Ausdünnen ändert sich die Länge kaum
+  if (dir < 0) { slim.reverse(); pumps = pumps.map(p => ({ ...p, x: 1 - p.x })).reverse(); }
   const len = cumLen(slim).pop(), n = Math.ceil(len / HOSE - 1e-6);
-  return { pts: slim, way: slim.map((p, i) => ({ p, s: 1, n: i })), fixed: [...new Set(pumps.map(x => Math.round(x * len / HOSE)))].filter(i => i > 0 && i < n), len };
+  for (const p of pumps) p.i = Math.round(p.x * len / HOSE);
+  const fixed = [...new Set(pumps.map(p => p.i))].filter(i => i > 0 && i < n), marks = {}, set = (k, o) => { marks[k] = { ...marks[k], ...o }; };
+  // „Leitung liegt“ steht am Anfang des Abschnitts: vorwärts bei der Pumpe davor, rückwärts bei der neuen Pumpe
+  for (const p of pumps) {
+    const j = p.i <= 0 ? 0 : p.i >= n ? fixed.length + 1 : fixed.indexOf(p.i) + 1, k = j > fixed.length ? 'e' : String(j), a = dir > 0 ? j - 1 : j;
+    if (p.p) set(k, { p: p.p, m: Math.min(len, p.i * HOSE) }); if (p.l && a >= 0 && a <= fixed.length) set(String(a), { l: p.l });
+  }
+  return { pts: slim, way: slim.map((p, i) => ({ p, s: 1, n: i })), fixed, len, marks };
 }
 // Verlegte Schläuche: fertige Abschnitte und der laufende. 0,3: Die ersten Meter sind meist nur GPS-Schwankung
 export function hoses(t) {

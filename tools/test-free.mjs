@@ -65,3 +65,8 @@ test('Prüfung: gute Fahrt ohne Befund, zu große Abstände, Lücken und Abkürz
   assert.ok(chk(ride(undefined, null, [300, 600, 900, 1200, 1500])).some(x => x.ok && /rechnerisch reichen/.test(x.text)));
   const g = F.begin([48.3435, 12.13], 0); F.move(g, [48.3535, 12.143], 5, 60000); assert.ok(chk(g).filter(x => !x.ok).length >= 2, JSON.stringify(chk(g)));
 });
+test('Am Halt Gemeldetes steht in der gespeicherten Strecke', () => {
+  const t = F.begin(way[0], 0), D = [{ p: 1, l: 2 }, { l: 3 }, { p: 4 }]; let k = 0; for (let m = 5; m <= wl; m += 5) { F.move(t, pointAt(way, wc, m), 5, m * 400); if (k < 3 && t.m >= 690 * (k + 1)) F.setPump(t, D[k++]); }
+  const a = F.toRoute(t, 1).marks, b = F.toRoute(t, -1).marks, f = o => Object.entries(o).map(([x, v]) => `${x}:${v.p || ''}/${v.l || ''}`).sort().join(' ');
+  assert.equal(f(a), '0:/2 1:1/3 3:4/'); assert.equal(f(b), '1:4/ 2:/3 3:1/2'); assert.deepEqual(F.toRoute(ride(), 1).marks, {});
+});
