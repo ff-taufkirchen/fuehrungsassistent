@@ -10,6 +10,7 @@ import { prefs } from '../../js/state.js';
 import { uid } from '../../js/util.js';
 import { SB_DEFAULT } from '../../js/config.js';
 import * as E2E from '../../js/e2e.js';
+import { leads } from './team.js';
 
 const KEY = 'fs:routes';
 export const net = { state: 'off', msg: '', active: null, forces: [], sections: [] };   // forces/sections: Kräfte des laufenden Einsatzes; state: off | busy | ok | offline | err | lost
@@ -48,7 +49,22 @@ export function clearMarks(r) { for (const m of list('fp').filter(x => x.id.star
 
 // ---------------------------------------------------------------- Anmeldung
 export const unit = () => prefs.unit?.id ? prefs.unit : null;
-export const canEdit = r => !r || !r.room || prefs.unit?.role !== 'guest';   // Gäste sehen die Strecke des Einsatzes nur an
+// Leitung (Abschnittsleiter, Zugführer) plant und teilt ein, Fahrzeugtablets bekommen nur ihren Auftrag.
+// Personenkonten haben die Leitung. Gerätekonten haben sie, wenn ihr Fahrzeug im FA den Abschnitt führt oder jemand sie dort übernimmt.
+// dev = nur auf diesem Gerät: { veh: eigenes Fahrzeug, lead: { on, room, t } = von Hand gewählt, gilt für den Einsatz, höchstens 24 Stunden }
+let dev = {}; try { dev = JSON.parse(localStorage.getItem('fs:dev')) || {}; } catch { dev = {}; }
+const saveDev = () => { try { localStorage.setItem('fs:dev', JSON.stringify(dev)); } catch { /* gilt dann bis zum Neustart */ } };
+const as = () => prefs.guestAs || null;
+export const own = () => dev.veh || prefs.myVeh?.label || (as()?.kind === 'veh' && as().label) || '';
+export function setOwn(name) { dev.veh = name || undefined; saveDev(); }
+export function setLead(on) { dev.lead = { on, room: net.active?.room || null, t: Date.now() }; saveDev(); }
+export function lead() {
+  const u = unit(), l = dev.lead; if (!u) return true; if (u.role === 'guest') return false;
+  if (l && l.room === (net.active?.room || null) && Date.now() - l.t < 24 * 3600e3) return l.on;
+  return u.kind === 'person' || leads(own(), net.forces, net.sections);
+}
+export const vehicleMode = () => !lead() && !(unit()?.role === 'guest' && as() && as().kind !== 'veh');   // Gäste als Person sehen die Strecken weiter an
+export const canEdit = r => lead() && (!r || !r.room || prefs.unit?.role !== 'guest');
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem('lk:prefs')) || {}; } catch { return {}; } };
 // Nur den Teil „unit“ ändern: die übrigen Einstellungen gehören dem FA, der evtl. gleichzeitig offen ist
 function setUnit(u) {

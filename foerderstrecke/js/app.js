@@ -49,7 +49,10 @@ async function delRoute(r) {
   cloud.remove(r); if (ui.mine?.id === r.id) { delete ui.mine; saveUi(); } return true;
 }
 function renderHome() {
+  const vm = cloud.vehicleMode(); document.body.classList.toggle('veh', vm);
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
+  if (vm) { const h = crew.vehicleHTML(); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
+  renderHome.h = null;
   const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
   const guest = cloud.unit()?.role === 'guest';
   const my = crew.mine();
@@ -63,10 +66,12 @@ function renderHome() {
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
     ${guest ? '' : '<button class="btn" data-fleet>Fahrzeuge und Beladung</button>'}
+    ${cloud.unit() && !guest ? '<button class="btn" data-lead="0">Zur Fahrzeugansicht</button>' : ''}
     ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
     <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
+  if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
   if (del) return delRoute(cloud.get(del)).then(ok => { if (ok) renderHome(); });
@@ -161,6 +166,7 @@ async function recalc(persist) {
 }
 cloud.onCloud(what => {
   crew.flushForces();
+  if (cloud.vehicleMode() && document.body.dataset.screen === 'route') { toast('Die Leitung liegt auf einem anderen Gerät', 4000); return home(); }
   if (document.body.dataset.screen === 'lay') return lay.render();
   if (document.body.dataset.screen === 'pump') { crew.renderPump(); if (!R) return; }
   if (document.body.dataset.screen === 'home') return renderHome();
@@ -433,10 +439,10 @@ $('#menuBtn').addEventListener('click', () => {
   s.body.onclick = async e => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; s.close();
     if (m === 'name') rename();
-    if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; reroute(); }
+    if (m === 'rev') { const w = R.way; R.way = w.map((_, i) => ({ p: w[w.length - 1 - i].p, ...(i && w[w.length - i].s ? { s: 1 } : {}) })); if (R.dz != null) R.dz = -R.dz; delete R.lay; reroute(); }
     if (m === 'road') { for (const w of R.way) delete w.s; reroute(); }
     if (m === 'auto') { R.fixed = null; changed({ keepPumps: true }); }
-    if (m === 'copy') { const { name, pts, way, veh, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); const n = cloud.create({ name, pts, way, veh, opt, fixed, dz, calc, ea: 1, room: a.room, einsatz: a.title }); crew.queueForces(n); openRoute(n); toast('In den Einsatz übernommen'); }
+    if (m === 'copy') { const { name, pts, way, veh, lay: ord, opt, fixed, dz, calc } = JSON.parse(JSON.stringify(R)); const n = cloud.create({ name, pts, way, veh, lay: ord, opt, fixed, dz, calc, ea: 1, room: a.room, einsatz: a.title }); crew.queueForces(n); openRoute(n); toast('In den Einsatz übernommen'); }
     if (m === 'del' && await delRoute(R)) home();
   };
 });
@@ -445,6 +451,6 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
-lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, loads: crew.loads, toggle: crew.toggle });
+lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

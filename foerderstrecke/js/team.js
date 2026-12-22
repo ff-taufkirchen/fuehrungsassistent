@@ -58,6 +58,24 @@ export function crewOf(r, forces = [], sections = [], routes = [r]) {
   return { list, free };
 }
 
+// Verlegeauftrag: r.lay = { [Rufname]: { a: Platz am Anfang, b: Platz am Ende } }. Liegt b vor a, wird Richtung Wasserentnahme verlegt.
+// Ergebnis: { a, b: Plätze, dir, stops: Plätze dazwischen, m, hoses } oder null (kein Auftrag oder Pumpe gibt es nicht mehr)
+export function order(r, v) {
+  const o = v?.name && r.lay?.[vkey(v.name)], sl = slots(r); if (!o) return null;
+  const i = sl.findIndex(s => s.k === o.a), j = sl.findIndex(s => s.k === o.b); if (i < 0 || j < 0 || i === j) return null;
+  const lo = Math.min(i, j), hi = Math.max(i, j);
+  return { a: sl[i], b: sl[j], dir: j > i ? 1 : -1, stops: sl.slice(lo, hi + 1), m: sl[hi].m - sl[lo].m, hoses: sl.slice(lo, hi).reduce((n, s) => n + s.hoses, 0) };
+}
+export function setOrder(r, v, a, b) {
+  const k = vkey(v.name); if (!k) return; r.lay = { ...r.lay };
+  if (a == null || b == null || a === b) delete r.lay[k]; else r.lay[k] = { a, b };
+}
+// Führt dieses Fahrzeug den Abschnitt „Wasserförderung“? Im FA eingetragener Abschnittsleiter: das Fahrzeug selbst oder eine Führungskraft darin
+export function leads(name, forces, sections) {
+  const sec = secOf(sections), l = name && sec?.leiterF && forces.find(f => f.id === sec.leiterF), f = l && l.at ? forces.find(x => x.id === l.at) : l;
+  return !!f && sameVeh({ name: f.name }, { name });
+}
+
 // Weniger Pumpen als vorher: deren Fahrzeuge zu den weiteren Fahrzeugen stellen. Ergebnis: verschobene Fahrzeuge
 export function prune(r) {
   const n = r.calc?.pumps.length, out = []; if (!n || !r.veh) return out;
