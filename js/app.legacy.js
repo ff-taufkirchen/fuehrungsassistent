@@ -218,7 +218,16 @@ async function preloadTzFont() {
 function safeName(s) {
   return String(s || "Lagekarte").replace(/[^\wäöüÄÖÜß\- ]+/g, "").trim().replace(/\s+/g, "_") || "Lagekarte";
 }
-var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, tzFont, svgDataUrl;
+function openNav(dest) {
+  const a = document.createElement("a");
+  a.href = googleNavUrl(dest);
+  a.target = "_blank";
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, tzFont, svgDataUrl, googleNavUrl;
 var init_util = __esm({
   "js/util.js"() {
     $ = (s, r = document) => r.querySelector(s);
@@ -236,6 +245,7 @@ var init_util = __esm({
       if (tzFont && svg.includes("Roboto Slab")) svg = svg.replace(/<svg\b[^>]*>/, (m) => m + tzFont);
       return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
     };
+    googleNavUrl = (dest) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
   }
 });
 
@@ -4864,9 +4874,7 @@ function popJob(j) {
 function navTo(j) {
   const dest = j.ll ? `${j.ll[0]},${j.ll[1]}` : j.adr;
   if (!dest) return toast("Keine Adresse");
-  sheet({ title: "Navigation", body: `<div class="hint">${esc(j.adr || "")}</div><div class="list nav-list">
-    <a class="list-btn" href="https://maps.apple.com/?daddr=${encodeURIComponent(dest)}&dirflg=d" target="_blank" rel="noopener">Apple Karten</a>
-    <a class="list-btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving" target="_blank" rel="noopener">Google Maps</a></div>` });
+  openNav(dest);
 }
 async function pressFms(n) {
   if (!(V == null ? void 0 : V.reg)) return;
@@ -7651,8 +7659,6 @@ function renderForces() {
       var _a3;
       const a = (_a3 = e2.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
       if (a === "add") return editForce(null);
-      if (a === "import") return importFromMap();
-      if (a === "csv") return exportForcesCSV();
       const sw = e2.target.closest("[data-sw]");
       if (sw) {
         const x = vehOf(sw.dataset.sw);
@@ -7665,7 +7671,7 @@ function renderForces() {
       if (row) editForce(row.dataset.force);
     });
   }
-  const e = E(), t = totals(e), open2 = unlinkedVehicles().length;
+  const e = E(), t = totals(e);
   if (e.afs) return renderAfsForces(v, e);
   const fv = (f) => e.afs && f.afsUid ? vehOf(f.afsUid) : null;
   const fk = (f) => {
@@ -7680,11 +7686,10 @@ function renderForces() {
   }
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Kräfteübersicht</h2>
-      <div class="row"><button class="btn" data-a="csv">Liste exportieren</button><button class="btn" data-a="import">Von der Karte übernehmen${open2 ? ` <span class="badge">${open2}</span>` : ""}</button><button class="btn primary" data-a="add">+ Einheit</button></div></div>
+      <div class="row"><button class="btn primary" data-a="add">+ Einheit</button></div></div>
     <div class="kpis">
       <div class="kpi big"><span>Stärke vor Ort</span><b>${stText(t.s)}</b><small>Führer / Unterführer / Mannschaft / Gesamt</small></div>
       <div class="kpi"><span>Atemschutz</span><b>${t.pa}</b><small>Geräteträger</small></div>
-      <div class="kpi"><span>Einheiten</span><b>${t.n}</b><small>vor Ort</small></div>
       <div class="kpi stat">${ORDER2.map((k) => `<span class="st-dot" style="--c:${STATUS2[k].color}">${STATUS2[k].name} <b>${t.by[k] || 0}</b></span>`).join("")}</div>
     </div>
     ${brBlock(e)}
@@ -7699,7 +7704,7 @@ function renderForces() {
         <td>${secName(f.sec) ? `<span class="sec-tag" style="--c:${((_c = (e.sections || []).find((s) => s.id === f.sec)) == null ? void 0 : _c.color) || "#ffd500"}">${esc(secName(f.sec))}</span>` : '<span class="muted">nicht zugeordnet</span>'}</td>
         <td class="num">${f.ankunft ? fmtTime(f.ankunft) : ""}</td><td>${esc(f.auftrag || "")}</td></tr>`;
   }).join("")}
-    </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen oder Fahrzeuge, die schon auf der Lagekarte stehen, mit „Von der Karte übernehmen“ eintragen.</p></div>`}
+    </tbody></table></div>` : `<div class="empty-state"><p>Noch keine Einheiten erfasst.</p><p class="hint">Mit „+ Einheit“ anlegen. Fahrzeuge, die auf der Lagekarte stehen, erscheinen hier automatisch.</p></div>`}
     <p class="hint">Stärke zählt nur Einheiten am Einsatzort, im Einsatz oder in Bereitstellung. Statuswechsel werden mit Uhrzeit im Einsatzverlauf vermerkt.</p>
   </div>`;
 }
@@ -7736,7 +7741,7 @@ function renderAfsForces(v, e) {
   };
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Kräfteübersicht</h2>
-      <div class="row"><button class="btn" data-a="csv">Liste exportieren</button><button class="btn primary" data-a="add">+ Einheit</button></div></div>
+      <div class="row"><button class="btn primary" data-a="add">+ Einheit</button></div></div>
     <div class="kpis">
       <div class="kpi big"><span>Einsatzkräfte gesamt</span><b>${total}</b><small>alle angemeldeten Fahrzeuge${otherCrew ? " + weitere Einheiten" : ""}, z. B. für die Verpflegung</small></div>
       <div class="kpi"><span>Fahrzeuge</span><b>${vs.length}</b><small>davon ${avail.length} verfügbar (Status 1/2)</small></div>
@@ -7893,11 +7898,13 @@ function reconcile(e) {
         f0.ankunft = o.t;
       }
       f0._sync = { n: f0.name || "", t: f0.typ || "" };
+      secFromArea(e, f0, o.ll);
       continue;
     }
     const id = forceFromObj(e, o);
     const f = e.forces.find((x) => x.id === id);
     f._sync = { n: f.name || "", t: f.typ || "" };
+    secFromArea(e, f, o.ll);
   }
   syncLeaders(e);
 }
@@ -8018,6 +8025,67 @@ function leaveBR(e, f, sec = null) {
   if (f.status === "bereit") f.status = "einsatz";
   e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} aus ${br.name} in den Einsatz${sec ? " → " + (sec === "el" ? "Einsatzleitung" : ((_a3 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a3.name) || "Abschnitt") : ""}` });
 }
+function inArea(ll, pts) {
+  const [y, x] = ll;
+  let inside = false;
+  for (let i2 = 0, j = pts.length - 1; i2 < pts.length; j = i2++) {
+    const [yi, xi] = pts[i2], [yj, xj] = pts[j];
+    if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function areaSecAt(e, ll) {
+  if (!ll || e.afs) return null;
+  for (let k = e.map.objects.length - 1; k >= 0; k--) {
+    const o = e.map.objects[k];
+    if (o.kind !== "area" || !o.sec || !(e.sections || []).some((s) => s.id === o.sec && !s.br)) continue;
+    if (inArea(ll, o.pts)) return o.sec;
+  }
+  return null;
+}
+function secFromArea(e, f, ll, log = true) {
+  var _a3;
+  const sec = areaSecAt(e, ll);
+  if (!sec || sec === f.sec || !(unassigned(e, f) || isLeader(f))) return false;
+  if (f.sec && f.sec === ((_a3 = waterSec(e)) == null ? void 0 : _a3.id)) dropFromRoutes(f);
+  f.sec = sec;
+  if (log) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
+  return true;
+}
+function othersInArea(e, oid) {
+  const o = e.map.objects.find((x) => x.id === oid);
+  if (!(o == null ? void 0 : o.sec)) return [];
+  return (e.forces || []).filter((f) => {
+    if (unassigned(e, f) || isLeader(f) || f.sec === o.sec || brOf(e, f.sec)) return false;
+    const so = f.obj && e.map.objects.find((x) => x.id === f.obj);
+    return !!(so == null ? void 0 : so.ll) && inArea(so.ll, o.pts);
+  });
+}
+function moveToSection(e, f, sec) {
+  if (f) setSec(e, f, sec);
+}
+function setAreaSection(e, oid, sec) {
+  const o = e.map.objects.find((x) => x.id === oid);
+  if (!o || o.kind !== "area") return 0;
+  sec || (sec = null);
+  if ((o.sec || null) === sec) return 0;
+  const was = o.sec;
+  if (sec) o.sec = sec;
+  else delete o.sec;
+  const nm = o.label ? `Bereich „${o.label}“` : "Bereich";
+  e.log.push({ id: uid(), t: Date.now(), text: sec ? `${nm} der Lagekarte → ${secNameOf(e, sec)}` : `${nm} der Lagekarte nicht mehr ${secNameOf(e, was)} zugeordnet` });
+  if (!sec) return 0;
+  let n = 0;
+  for (const f of e.forces || []) {
+    if (!unassigned(e, f) || isLeader(f)) continue;
+    const so = f.obj && e.map.objects.find((x) => x.id === f.obj);
+    if (!(so == null ? void 0 : so.ll) || !inArea(so.ll, o.pts)) continue;
+    f.sec = sec;
+    n++;
+    e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (steht im Bereich)` });
+  }
+  return n;
+}
 function dropBRForObj(e, oid) {
   const br = brForObj(e, oid);
   if (!br) return;
@@ -8030,19 +8098,6 @@ function linkForce(fid, oid) {
     f.obj = oid;
     f._sync = { n: f.name || "", t: f.typ || "" };
   }
-}
-function unlinkedVehicles() {
-  const e = E(), linked = new Set((e.forces || []).map((f) => f.obj).filter(Boolean));
-  return e.map.objects.filter((o) => o.kind === "symbol" && !linked.has(o.id) && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym)));
-}
-function importOne(objId) {
-  const o = E().map.objects.find((x) => x.id === objId);
-  if (!o) return null;
-  let nid = null;
-  commit((e) => {
-    nid = forceFromObj(e, o);
-  });
-  return nid;
 }
 function forceFromSym(e, sym2, extra = {}) {
   const id = forceFromObj(e, { id: null, sym: sym2, text: "", label: "", t: Date.now() });
@@ -8081,14 +8136,6 @@ function forceFromObj(e, o) {
   });
   return id;
 }
-function importFromMap() {
-  const list = unlinkedVehicles();
-  if (!list.length) return toast("Alle Fahrzeuge der Lagekarte sind schon in der Übersicht.");
-  commit((e) => {
-    for (const o of list) forceFromObj(e, o);
-  });
-  toast(`${list.length} Einheit${list.length === 1 ? "" : "en"} übernommen – Stärke bitte prüfen`, 3500);
-}
 function exportForcesCSV() {
   var _a3;
   const e = E(), q = (v) => `"${String(v != null ? v : "").replace(/"/g, '""')}"`;
@@ -8112,7 +8159,6 @@ function renderRadio() {
       if (drag == null ? void 0 : drag.moved) return;
       const a = (_a3 = e2.target.closest("[data-a]")) == null ? void 0 : _a3.dataset.a;
       if (a === "addsec") return editSection(null);
-      if (a === "png") return exportRadio();
       if (a === "el") return editEL();
       if (a === "addunit") return editForce(null, { status: "anfahrt" });
       const g = e2.target.closest("[data-k]");
@@ -8121,10 +8167,6 @@ function renderRadio() {
       if (k === "el") editEL();
       else if (k === "sec") editSection(id);
       else if (k === "force") editForce(id);
-      else if (k === "map") {
-        const nid = importOne(id);
-        if (nid) editForce(nid);
-      }
     });
     bindDrag(v);
   }
@@ -8132,7 +8174,7 @@ function renderRadio() {
   const pool = poolItems();
   v.innerHTML = `<div class="page wide radio-page">
     <div class="page-head"><h2>Funkskizze &amp; Einsatzabschnitte</h2>
-      <div class="row"><button class="btn" data-a="png">Als Bild</button><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
+      <div class="row"><button class="btn" data-a="el">Einsatzleitung</button><button class="btn primary" data-a="addsec">+ Abschnitt</button></div></div>
     <div class="radio-grid">
       <aside class="pool" data-drop="pool:">
         <div class="pool-head"><b>Alarmierte Mittel</b><span class="badge">${pool.length}</span><button class="btn small" data-a="addunit">+ Fahrzeug</button></div>
@@ -8146,7 +8188,7 @@ function renderRadio() {
       </aside>
       <div class="radio-wrap">${svg}</div>
     </div>
-    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen (Bereich antippen, Einsatzabschnitt wählen).</p>
+    <p class="hint">Fahrzeuge mit dem Finger aus „Alarmierte Mittel“ auf einen Abschnitt oder die Einsatzleitung ziehen. Zurückziehen in „Alarmierte Mittel“ hebt die Zuordnung auf. Eine Führungskraft (z. B. KBM) auf einem Abschnitt wird dessen Abschnittsleiter, auf der Einsatzleitung Einsatzleiter. Antippen öffnet die Einheit, Abschnitte und Einsatzleitung zum Bearbeiten. Abschnitte lassen sich auf der Lagekarte als Bereich einzeichnen: nach dem Zeichnen eines Bereichs den Abschnitt wählen (oder später Bereich antippen). Fahrzeuge, die im Bereich stehen, kommen automatisch in den Abschnitt; ein Kartensymbol am Abschnitt zeigt, dass er einen Bereich hat.</p>
   </div>`;
 }
 function poolItems() {
@@ -8155,10 +8197,6 @@ function poolItems() {
     var _a3;
     return { k: "force:" + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || "Einheit", sub: [f.name ? f.typ : "", stText((f.staerke || [0, 0, 0]).map((z) => +z || 0)), (_a3 = STATUS2[f.status]) == null ? void 0 : _a3.name].filter(Boolean).join(" · "), status: f.status, t: f.ankunft || f.t };
   });
-  for (const o of unlinkedVehicles()) {
-    const sd = symbolById(o.sym);
-    list.push({ k: "map:" + o.id, sym: o.sym, symText: o.text, title: o.label || o.text || sd.name, sub: [o.label ? o.text || sd.name : "", "auf der Lagekarte"].filter(Boolean).join(" · "), status: "vorort", t: o.t });
-  }
   return list.sort((a, b) => (a.t || 0) - (b.t || 0));
 }
 function bindDrag(root) {
@@ -8211,14 +8249,9 @@ function bindDrag(root) {
   root.addEventListener("pointercancel", end);
 }
 function assign2(key2, target) {
-  let [k, id] = key2.split(":");
+  const [k, id] = key2.split(":");
   const [t, tid] = target.split(":");
   const sec = t === "pool" ? null : t === "el" ? "el" : tid;
-  if (k === "map") {
-    if (!sec) return;
-    id = importOne(id);
-    k = "force";
-  }
   commit((e) => {
     const f = (e.forces || []).find((x) => x.id === id);
     if (f) setSec(e, f, sec);
@@ -8272,10 +8305,11 @@ function wrapText(s, n) {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
 function radioSVG(forExport = false) {
-  var _a3, _b2;
+  var _a3, _b2, _c, _d;
   const e = E(), el2 = e.el || {};
   const forces = forcesOf(e).filter((f) => f.status !== "ab");
-  const secs = sectionsOf(e).map((s) => ({ ...s, units: forces.filter((f) => f.sec === s.id) }));
+  const objs = ((_a3 = S.view) == null ? void 0 : _a3.objects) || ((_b2 = e.map) == null ? void 0 : _b2.objects) || [];
+  const secs = sectionsOf(e).map((s) => ({ ...s, units: forces.filter((f) => f.sec === s.id), area: !s.br && objs.some((o) => o.kind === "area" && o.sec === s.id) }));
   const direct = forces.filter((f) => f.sec === "el");
   if (direct.length) secs.push({ id: "el", name: "Direkt unterstellt", color: "#8a8f98", units: direct, virtual: true });
   if (forExport) {
@@ -8307,7 +8341,8 @@ function radioSVG(forExport = false) {
       g += `<g data-drop="${s.pool ? "pool:" : s.virtual ? "el:" : "sec:" + s.id}" class="col"><rect x="${x - 4}" y="${colY - 4}" width="${CW + 8}" height="${H2 - colY - 10}" rx="12" fill="rgba(0,0,0,0)" class="drop-bg"/>
         <g data-k="${s.virtual ? "el:" : "sec:" + s.id}" class="tap"><rect x="${x}" y="${colY}" width="${CW}" height="${HH}" rx="10" fill="#fff" stroke="${s.color}" stroke-width="3" ${s.pool ? 'stroke-dasharray="6 5"' : ""}/>
         <rect x="${x}" y="${colY}" width="${CW}" height="10" rx="4" fill="${s.color}"/>
-        <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, 24))}</text>
+        <text x="${x + 12}" y="${colY + 32}" font-size="16" font-weight="800">${esc(wrapText(s.name, s.area ? 20 : 24))}</text>
+        ${s.area ? `<g transform="translate(${x + CW - 34} ${colY + 16})"><title>Bereich auf der Lagekarte eingezeichnet</title><path d="M2 5 l7 -3 l7 3 l7 -3 v16 l-7 3 l-7 -3 l-7 3 z" fill="${s.color}" fill-opacity=".22" stroke="${s.color}" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="3 2"/></g>` : ""}
         <text x="${x + 12}" y="${colY + 53}" font-size="13">${esc(wrapText(s.virtual ? "" : (s.br ? "BR-Leiter: " : "EAL: ") + (s.leiter || "–"), 30))}</text>
         <text x="${x + 12}" y="${colY + 73}" font-size="12" fill="#555">${esc(wrapText([s.pool ? "" : stText([0, 1, 2].map((k) => s.units.filter((f) => f.status !== "anfahrt").reduce((a, f) => a + (+(f.staerke || [])[k] || 0), 0))), s.auftrag].filter(Boolean).join(" · "), 34))}</text>
         ${s.pool ? "" : `<path d="M${x + 1.5} ${colY + 86} h${CW - 3} v${HH - 96} a8.5 8.5 0 0 1 -8.5 8.5 h${-(CW - 20)} a8.5 8.5 0 0 1 -8.5 -8.5 z" fill="${s.virtual ? "#f1f2f4" : "#e8f0fb"}"/>
@@ -8326,7 +8361,7 @@ function radioSVG(forExport = false) {
   }
   const head = forExport ? `<rect width="8" height="70" fill="#c8102e"/><text x="22" y="32" font-size="22" font-weight="800">${esc(e.title)} – Funkskizze</text>
     <text x="22" y="56" font-size="13" fill="#555">${esc([e.stichwort, e.ort].filter(Boolean).join(" · "))}</text>
-    <text x="${W - 16}" y="32" font-size="13" text-anchor="end" fill="#555">Stand ${esc(fmtDateTime((_b2 = (_a3 = S.view) == null ? void 0 : _a3.t) != null ? _b2 : Date.now()))}</text>` : "";
+    <text x="${W - 16}" y="32" font-size="13" text-anchor="end" fill="#555">Stand ${esc(fmtDateTime((_d = (_c = S.view) == null ? void 0 : _c.t) != null ? _d : Date.now()))}</text>` : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H2}" width="${W}" height="${H2}" font-family="Helvetica, Arial, sans-serif" class="radio-svg">${forExport ? '<rect width="100%" height="100%" fill="#fff"/>' : ""}${head}${g}</svg>`;
   return { svg, W, H: H2 };
 }
@@ -8404,6 +8439,8 @@ function editSection(id, after, name = "") {
     });
     after == null ? void 0 : after(nid);
   } }];
+  const areas = id && !s.br ? (e.map.objects || []).filter((o) => o.kind === "area" && o.sec === id).length : 0;
+  if (areas) buttons.unshift({ label: areas > 1 ? `${areas} Bereiche auf der Karte` : "Bereich auf der Karte", onClick: () => window.dispatchEvent(new CustomEvent("lk:showSec", { detail: id })) });
   if (id) buttons.unshift({ label: "Löschen", cls: "danger", onClick: async () => {
     if (!await confirmDlg(s.br ? `„${s.name}“ auflösen? Das Zeichen verschwindet von der Lagekarte, die Einheiten kommen zurück zu „Alarmierte Mittel“.` : `Abschnitt „${s.name}“ löschen? Zugeordnete Einheiten werden direkt der Einsatzleitung unterstellt.`, "Löschen", true)) return;
     commit((ev) => {
@@ -8429,7 +8466,7 @@ async function exportRadio(asBlob = false) {
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
 }
-var STATUS2, ORDER2, ORGS, SEC_COLORS, TYPES, E, forcesOf, sectionsOf, sum, stText, symText, forceLabel, secName, forceInit, isVehicleObj, unplacedForces, ROLE_RX, ROLE_ABBR, personFields, isLeader, leadersOn, carrierOf, canCarry, BR_SYM, BR_COLOR, brOf, brSections, brUnits, brForObj, radioInit, drag, poolCount, leadName, radioReportBlob;
+var STATUS2, ORDER2, ORGS, SEC_COLORS, TYPES, E, forcesOf, sectionsOf, sum, stText, symText, forceLabel, secName, forceInit, isVehicleObj, unplacedForces, ROLE_RX, ROLE_ABBR, personFields, isLeader, leadersOn, carrierOf, canCarry, BR_SYM, BR_COLOR, brOf, brSections, brUnits, brForObj, unassigned, secNameOf, radioInit, drag, poolCount, leadName, radioReportBlob;
 var init_kraefte = __esm({
   "js/kraefte.js"() {
     init_state();
@@ -8502,6 +8539,11 @@ var init_kraefte = __esm({
     brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((s) => s.br);
     brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
     brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
+    unassigned = (e, f) => !!f && !f.at && f.status !== "ab" && (!f.sec || !(f.sec === "el" || (e.sections || []).some((s) => s.id === f.sec)));
+    secNameOf = (e, id) => {
+      var _a3;
+      return id === "el" ? "Einsatzleitung" : ((_a3 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a3.name) || "Abschnitt";
+    };
     radioInit = false;
     drag = null;
     poolCount = () => S.e ? poolItems().length : 0;
@@ -8899,217 +8941,6 @@ var init_foerder = __esm({
   }
 });
 
-// js/record.js
-function db2() {
-  return dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" }).createIndex("eid", "eid");
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
-}
-async function tx(mode, fn) {
-  const d = await db2();
-  return new Promise((res, rej) => {
-    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
-    t.oncomplete = () => res(req == null ? void 0 : req.result);
-    t.onerror = t.onabort = () => rej(t.error);
-  });
-}
-async function listSnaps(eid2) {
-  if (cache2.eid === eid2) return cache2.list;
-  const list = (await tx("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
-  cache2 = { eid: eid2, list };
-  return list;
-}
-async function deleteSnaps(eid2) {
-  const list = await listSnaps(eid2).catch(() => []);
-  await tx("readwrite", (s) => {
-    for (const x of list) s.delete(x.id);
-  }).catch(() => {
-  });
-  if (cache2.eid === eid2) cache2 = { eid: null, list: [] };
-}
-async function exportSnaps(eid2) {
-  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
-}
-async function importSnaps(eid2, snaps) {
-  if (!Array.isArray(snaps) || !snaps.length) return;
-  await tx("readwrite", (s) => {
-    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
-  });
-  cache2 = { eid: null, list: [] };
-}
-function hash(str) {
-  let h = 5381;
-  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
-  return h.toString(36) + str.length;
-}
-function stats(objects, floors, forces = []) {
-  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
-  return {
-    zeichen: objects.length,
-    geschosse: floors.length,
-    waende: floors.reduce((s, f) => s + f.walls.length, 0),
-    raeume: rooms.length,
-    durchsucht: rooms.filter((r) => {
-      var _a3;
-      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
-    }).length,
-    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
-  };
-}
-async function capture(manual = false) {
-  const e = S.e;
-  if (!e || busy3) return null;
-  busy3 = true;
-  try {
-    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
-    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
-    if (!manual && last2 && last2.h === h) {
-      lastCheck[e.id] = t;
-      return null;
-    }
-    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
-    snap.stats = stats(snap.objects, snap.floors, snap.forces);
-    await tx("readwrite", (s) => s.put(snap));
-    list.push(snap);
-    lastCheck[e.id] = t;
-    return snap;
-  } catch (err) {
-    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
-    return null;
-  } finally {
-    busy3 = false;
-  }
-}
-async function tick() {
-  const e = S.e;
-  if (!e || !prefs.recMin || S.view) return;
-  try {
-    const list = await listSnaps(e.id);
-    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
-    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
-  } catch (e2) {
-  }
-}
-function startRecording() {
-  setTimeout(tick, 1500);
-}
-function statText(s) {
-  if (!s) return "";
-  return [
-    `${s.zeichen} Zeichen`,
-    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
-    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
-    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
-    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
-  ].filter(Boolean).join(" · ");
-}
-async function recordDlg() {
-  if (!S.e) return;
-  const eid2 = S.e.id;
-  const body = document.createElement("div");
-  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
-  sh.body.append(body);
-  const draw = async () => {
-    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
-    let lastDay = "";
-    body.innerHTML = `<div class="rec-head">
-        <label>Automatisch aufzeichnen
-          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
-        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
-      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
-      <div class="list rec-list">${list.map((s) => {
-      const day = new Date(s.t).toDateString();
-      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
-      lastDay = day;
-      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
-    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
-  };
-  body.addEventListener("change", (e) => {
-    if (e.target.name !== "rec") return;
-    prefs.recMin = +e.target.value;
-    savePrefs();
-    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
-    tick();
-  });
-  body.addEventListener("click", async (e) => {
-    if (e.target.closest("[data-a=now]")) {
-      const s2 = await capture(true);
-      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
-      draw();
-      return;
-    }
-    const r = e.target.closest("[data-t]");
-    if (!r) return;
-    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
-    if (s) {
-      sh.close();
-      showSnap(s);
-    }
-  });
-  draw();
-}
-function showSnap(snap) {
-  var _a3;
-  S.view = snap;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
-}
-function leaveSnap() {
-  var _a3;
-  if (!S.view) return;
-  S.view = null;
-  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
-}
-async function stepSnap(dir) {
-  if (!S.view || !S.e) return;
-  const list = await listSnaps(S.e.id);
-  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
-  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
-  else if (dir > 0) leaveSnap();
-}
-function viewBar() {
-  const s = S.view;
-  if (!s) return "";
-  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
-    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
-    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
-}
-function bindViewBar(el2) {
-  el2.addEventListener("click", (e) => {
-    var _a3;
-    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
-    if (!a) return;
-    if (a === "prev") stepSnap(-1);
-    if (a === "next") stepSnap(1);
-    if (a === "list") recordDlg();
-    if (a === "live") leaveSnap();
-  });
-}
-var DB, ST, INTERVALS, dbp, cache2, busy3, recState, lastCheck, slot, hm2;
-var init_record = __esm({
-  "js/record.js"() {
-    init_state();
-    init_util();
-    DB = "lagekarte";
-    ST = "snaps";
-    INTERVALS = [0, 5, 10, 15, 30, 60];
-    if (prefs.recMin == null) prefs.recMin = 15;
-    dbp = null;
-    cache2 = { eid: null, list: [] };
-    busy3 = false;
-    recState = { onView: null };
-    lastCheck = {};
-    slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
-    setInterval(tick, 2e4);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) tick();
-    });
-    hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  }
-});
-
 // js/wetter.js
 async function getJSON(url) {
   const ctl = new AbortController();
@@ -9447,44 +9278,44 @@ var init_gestures = __esm({
 });
 
 // js/plaene.js
-function db3() {
-  return dbp2 || (dbp2 = new Promise((res, rej) => {
-    const r = indexedDB.open(DB2, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ST2, { keyPath: "id" });
+function db2() {
+  return dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: "id" });
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   }));
 }
-async function tx2(mode, fn) {
-  const d = await db3();
+async function tx(mode, fn) {
+  const d = await db2();
   return new Promise((res, rej) => {
-    const t = d.transaction(ST2, mode), req = fn(t.objectStore(ST2));
+    const t = d.transaction(ST, mode), req = fn(t.objectStore(ST));
     t.oncomplete = () => res(req == null ? void 0 : req.result);
     t.onerror = t.onabort = () => rej(t.error || new Error("Speichern auf dem Gerät fehlgeschlagen (Speicher voll?)"));
   });
 }
 async function loadPlans() {
   try {
-    cache3 = await tx2("readonly", (s) => s.getAll()) || [];
-    for (const p of cache3) {
+    cache2 = await tx("readonly", (s) => s.getAll()) || [];
+    for (const p of cache2) {
       p.name = cleanText(p.name) || p.name;
       if (p.adresse) p.adresse = cleanText(p.adresse);
     }
-    cache3.sort((a, b) => a.name.localeCompare(b.name, "de"));
+    cache2.sort((a, b) => a.name.localeCompare(b.name, "de"));
   } catch (e) {
-    cache3 = [];
+    cache2 = [];
   }
-  const gone2 = cache3.filter((p) => p.cloud && p.unit !== unitId());
+  const gone2 = cache2.filter((p) => p.cloud && p.unit !== unitId());
   if (gone2.length) {
     for (const p of gone2) await dropLocal(p.id);
-    cache3 = cache3.filter((p) => !gone2.includes(p));
+    cache2 = cache2.filter((p) => !gone2.includes(p));
   }
   changed();
-  return cache3;
+  return cache2;
 }
 async function putPlan(rec) {
   if (rec.file) rec = { ...rec, file: new Blob([await rec.file.arrayBuffer()], { type: rec.file.type || "application/pdf" }) };
-  await tx2("readwrite", (s) => s.put(rec));
+  await tx("readwrite", (s) => s.put(rec));
 }
 async function savePlan(p) {
   await putPlan(p);
@@ -9492,12 +9323,12 @@ async function savePlan(p) {
   await loadPlans();
 }
 async function deletePlan(id) {
-  await tx2("readwrite", (s) => s.delete(id));
+  await tx("readwrite", (s) => s.delete(id));
   await loadPlans();
 }
 async function dropLocal(id) {
   try {
-    await tx2("readwrite", (s) => s.delete(id));
+    await tx("readwrite", (s) => s.delete(id));
   } catch (e) {
   }
   docs.delete(id);
@@ -10023,7 +9854,7 @@ async function importBundle(f) {
         rec.pending = "all";
         rec.unit = unitId();
       }
-      await tx2("readwrite", (s) => s.put(rec));
+      await tx("readwrite", (s) => s.put(rec));
       docs.delete(m.id);
       n++;
     }
@@ -10458,7 +10289,7 @@ function bindObjCard(box) {
     box.addEventListener("pointercancel", up, { once: true });
   });
 }
-var DB2, ST2, NEAR_M, dbp2, cache3, changed, plans, BUCKET, LOCAL_ONLY, unitId, cloudOn, rights, canEdit, canAdd, planSyncInfo, path, metaOf, syncing, syncErr, again, planErr, errText, who, shareKey, shareT, pdfjs, docs, PAGE_KINDS, FLOOR_RX, UML, cleanText, libSheet, STALE_MS, planStale, isGas, GAS_PX, focusPos, alarmText, gasTriggers, M_LAT, mLng, geoCache, ovCache, lastAuto, gasOn, gasLayerState, normStr, streetKey, hiddenCards;
+var DB, ST, NEAR_M, dbp, cache2, changed, plans, BUCKET, LOCAL_ONLY, unitId, cloudOn, rights, canEdit, canAdd, planSyncInfo, path, metaOf, syncing, syncErr, again, planErr, errText, who, shareKey, shareT, pdfjs, docs, PAGE_KINDS, FLOOR_RX, UML, cleanText, libSheet, STALE_MS, planStale, isGas, GAS_PX, focusPos, alarmText, gasTriggers, M_LAT, mLng, geoCache, ovCache, lastAuto, gasOn, gasLayerState, normStr, streetKey, hiddenCards;
 var init_plaene = __esm({
   "js/plaene.js"() {
     init_state();
@@ -10466,13 +10297,13 @@ var init_plaene = __esm({
     init_gestures();
     init_sync();
     init_e2e();
-    DB2 = "lagekarte-plaene";
-    ST2 = "plans";
+    DB = "lagekarte-plaene";
+    ST = "plans";
     NEAR_M = 300;
-    dbp2 = null;
-    cache3 = null;
+    dbp = null;
+    cache2 = null;
     changed = () => window.dispatchEvent(new CustomEvent("lk:plans"));
-    plans = () => cache3 || [];
+    plans = () => cache2 || [];
     loadPlans();
     BUCKET = "lk-plans";
     LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
@@ -10642,13 +10473,13 @@ async function query(q, ms) {
   return null;
 }
 function load2() {
-  if (db4) return db4;
+  if (db3) return db3;
   try {
-    db4 = JSON.parse(localStorage.getItem(KEY)) || { cells: {} };
+    db3 = JSON.parse(localStorage.getItem(KEY)) || { cells: {} };
   } catch (e) {
-    db4 = { cells: {} };
+    db3 = { cells: {} };
   }
-  return db4;
+  return db3;
 }
 function save() {
   const d = load2(), keys = Object.keys(d.cells);
@@ -10684,14 +10515,14 @@ function pack(el2) {
   ];
 }
 async function ensure(b) {
-  if (busy4 || navigator.onLine === false) return false;
+  if (busy3 || navigator.onLine === false) return false;
   const d = load2(), now = Date.now();
   const miss = cellsOf(b.s, b.w, b.n, b.e).filter(([i2, j]) => !d.cells[ck(i2, j)] || now - d.cells[ck(i2, j)].t > MAX_AGE);
   if (!miss.length || miss.length > 64) return false;
   const s = Math.min(...miss.map((c) => c[0])) * CELL, n = (Math.max(...miss.map((c) => c[0])) + 1) * CELL;
   const w = Math.min(...miss.map((c) => c[1])) * CELL, e = (Math.max(...miss.map((c) => c[1])) + 1) * CELL;
   const q = `[out:json][timeout:25];${SEL(`(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})`)}out body;`;
-  busy4 = true;
+  busy3 = true;
   try {
     const els = await query(q, 2e4);
     if (!els) return false;
@@ -10706,7 +10537,7 @@ async function ensure(b) {
   } catch (e2) {
     return false;
   } finally {
-    busy4 = false;
+    busy3 = false;
   }
 }
 async function near(ll) {
@@ -10744,7 +10575,7 @@ function within(b) {
   for (const v of Object.values(d.near || {})) v.h.forEach(add);
   return out;
 }
-var KEY, CELL, MAX_AGE, APIS, SEL, db4, ck, KIND, busy4, NEAR_R, NEAR_GRID, nearBusy, KIND_NAME;
+var KEY, CELL, MAX_AGE, APIS, SEL, db3, ck, KIND, busy3, NEAR_R, NEAR_GRID, nearBusy, KIND_NAME;
 var init_hydranten = __esm({
   "js/hydranten.js"() {
     KEY = "lk:hyd2";
@@ -10756,10 +10587,10 @@ var init_hydranten = __esm({
       localStorage.removeItem("lk:hyd");
     } catch (e) {
     }
-    db4 = null;
+    db3 = null;
     ck = (i2, j) => `${i2},${j}`;
     KIND = (t) => t.highway === "emergency_access_point" ? "rtp" : t.emergency === "fire_hydrant" ? { underground: "uh", pillar: "ueh", wall: "wh", pipe: "rohr" }[t["fire_hydrant:type"]] || "h" : t.emergency === "suction_point" ? "saug" : t.emergency === "water_tank" ? "tank" : t.emergency === "fire_water_pond" ? "teich" : "h";
-    busy4 = false;
+    busy3 = false;
     NEAR_R = 350;
     NEAR_GRID = 2e-3;
     nearBusy = /* @__PURE__ */ new Set();
@@ -11160,7 +10991,7 @@ var init_detect = __esm({
 
 // js/planrooms.js
 async function raster(bg) {
-  if (cache4.has(bg.src)) return cache4.get(bg.src);
+  if (cache3.has(bg.src)) return cache3.get(bg.src);
   const img = await loadImage(bg.src);
   const W = img.naturalWidth, H2 = img.naturalHeight;
   const cv = document.createElement("canvas");
@@ -11176,8 +11007,8 @@ async function raster(bg) {
     dark[j] = lum < 120 || lum < 150 && Math.max(r, g, b) - Math.min(r, g, b) < 40 ? 1 : 0;
   }
   const res = { W, H: H2, dark, grown: /* @__PURE__ */ new Map() };
-  if (cache4.size > 4) cache4.delete(cache4.keys().next().value);
-  cache4.set(bg.src, res);
+  if (cache3.size > 4) cache3.delete(cache3.keys().next().value);
+  cache3.set(bg.src, res);
   return res;
 }
 function dilate2(src, W, H2, r) {
@@ -11277,11 +11108,11 @@ async function detectRoom(bg, wx, wy) {
   const poly = outline.map(([x, y]) => [+(bg.x + x / pxm).toFixed(3), +(bg.y + y * bg.h / H2).toFixed(3)]);
   return { poly };
 }
-var cache4, D8;
+var cache3, D8;
 var init_planrooms = __esm({
   "js/planrooms.js"() {
     init_util();
-    cache4 = /* @__PURE__ */ new Map();
+    cache3 = /* @__PURE__ */ new Map();
     D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   }
 });
@@ -11339,7 +11170,7 @@ function resolveRoomVars(text, e, areaFn) {
 }
 function grid(fl, wallW = 0.24) {
   const sig = JSON.stringify(fl.walls.map((w) => [w.a, w.b]));
-  const c = cache5.get(fl);
+  const c = cache4.get(fl);
   if (c && c.sig === sig) return c;
   const xs = fl.walls.flatMap((w) => [w.a[0], w.b[0]]), ys = fl.walls.flatMap((w) => [w.a[1], w.b[1]]);
   if (!xs.length) return null;
@@ -11383,7 +11214,7 @@ function grid(fl, wallW = 0.24) {
     if (i2 < W * (H2 - 1)) push2(i2 + W);
   }
   const res = { sig, x0, y0, W, H: H2, G, out, r, wallW, areas: /* @__PURE__ */ new Map() };
-  cache5.set(fl, res);
+  cache4.set(fl, res);
   return res;
 }
 function outerWallIds(fl) {
@@ -11501,13 +11332,13 @@ function roomAt(fl, x, y) {
   }
   return null;
 }
-var roomLabel, RES, EXTRA, cache5, cell, inPoly, roomArea, SEARCH;
+var roomLabel, RES, EXTRA, cache4, cell, inPoly, roomArea, SEARCH;
 var init_rooms = __esm({
   "js/rooms.js"() {
     roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
     RES = 0.1;
     EXTRA = 0.15;
-    cache5 = /* @__PURE__ */ new WeakMap();
+    cache4 = /* @__PURE__ */ new WeakMap();
     cell = (g, x, y) => {
       const cx = Math.round((x - g.x0) / RES), cy = Math.round((y - g.y0) / RES);
       return cx >= 0 && cy >= 0 && cx < g.W && cy < g.H ? cy * g.W + cx : -1;
@@ -13151,6 +12982,10 @@ __export(mapmode_exports, {
   vehicleDlg: () => vehicleDlg,
   wireRadios: () => wireRadios
 });
+function areaLabelAt(o) {
+  const b = L.polygon(o.pts).getBounds();
+  return L.latLng(b.getNorth(), b.getCenter().lng);
+}
 function eff(o) {
   if (o.kind !== "area" || !o.sec) return o;
   const s = sectionsOf(S.e).find((x) => x.id === o.sec);
@@ -13716,7 +13551,7 @@ function placeForceAt(fid, latlng, sym2, sd) {
     linkForce(fid, oid);
     if (f.at) detachLeader(e, f);
     if (brOf(e, f.sec)) leaveBR(e, f, areaSecAt(e, ll));
-    else if (isLeader(f) && areaSecAt(e, ll)) f.sec = areaSecAt(e, ll);
+    else secFromArea(e, f, ll);
   });
 }
 function dropForceOn(fid, t) {
@@ -13733,19 +13568,6 @@ function dropForceOn(fid, t) {
     commit((e) => attachLeader(e, fid, t.vid));
     toast(`${forceLabel(f)} ist jetzt auf ${forceLabel(v)}${v.sec ? " – " + (v.sec === "el" ? "Einsatzleitung" : ((_b2 = S.e.sections.find((s) => s.id === v.sec)) == null ? void 0 : _b2.name) || "Abschnitt") : ""}`, 3500);
   }
-}
-function areaSecAt(e, ll) {
-  const [y, x] = ll;
-  for (const o of e.map.objects) {
-    if (o.kind !== "area" || !o.sec || !(e.sections || []).some((s) => s.id === o.sec && !s.br)) continue;
-    let inside = false;
-    for (let i2 = 0, j = o.pts.length - 1; i2 < o.pts.length; j = i2++) {
-      const [yi, xi] = o.pts[i2], [yj, xj] = o.pts[j];
-      if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    if (inside) return o.sec;
-  }
-  return null;
 }
 async function takeBuildingAuto(lasso) {
   var _a3;
@@ -13837,6 +13659,51 @@ function addObj(o) {
   o.id = uid();
   o.t = Date.now();
   commit((e) => e.map.objects.push(o));
+  if (o.kind === "area" && secsOn()) areaSecDlg(o.id);
+}
+function assignArea(oid, sec) {
+  const o = find(oid);
+  if (!o || (o.sec || null) === (sec || null)) return;
+  let n = 0;
+  commit((e) => {
+    n = setAreaSection(e, oid, sec);
+  });
+  const s = sec && S.e.sections.find((x) => x.id === sec);
+  if (s) toast(`Bereich → ${s.name}${n ? ` · ${n} ${n === 1 ? "Einheit" : "Einheiten"} im Bereich zugeordnet` : ""}`, 3500);
+  if (s) {
+    const others = othersInArea(S.e, oid);
+    if (others.length) askMove(others.map((f) => f.id), sec);
+  }
+}
+async function askMove(fids, sec) {
+  const secName2 = (id) => {
+    var _a3;
+    return id === "el" ? "Einsatzleitung" : ((_a3 = S.e.sections.find((x) => x.id === id)) == null ? void 0 : _a3.name) || "Abschnitt";
+  };
+  const fs = fids.map((id) => S.e.forces.find((f) => f.id === id)).filter(Boolean);
+  if (!fs.length) return;
+  const msg = fs.length === 1 ? `${forceLabel(fs[0])} gehört zu ${secName2(fs[0].sec)}. In ${secName2(sec)} wechseln?` : `${fs.length} Fahrzeuge im Bereich gehören zu anderen Abschnitten (${fs.map((f) => `${f.name || f.typ} – ${secName2(f.sec)}`).join(", ")}). In ${secName2(sec)} übernehmen?`;
+  if (!await confirmDlg(msg, fs.length === 1 ? "Wechseln" : "Übernehmen")) return;
+  commit((e) => {
+    for (const id of fids) moveToSection(e, e.forces.find((f) => f.id === id), sec);
+  });
+  toast(`${fs.length === 1 ? forceLabel(fs[0]) : fs.length + " Fahrzeuge"} → ${secName2(sec)}`);
+}
+function areaSecDlg(oid) {
+  const secs = (S.e.sections || []).filter((s) => !s.br);
+  const body = document.createElement("div");
+  body.className = "area-sec";
+  body.innerHTML = `<p class="hint">Ordne den Bereich einem Einsatzabschnitt zu. Er bekommt dessen Farbe und Namen; Fahrzeuge, die darin stehen oder hineingesetzt werden, kommen in den Abschnitt.</p>
+    <div class="area-sec-list">${secs.map((s) => `<button type="button" class="btn area-sec-btn" data-sec="${s.id}" style="--c:${s.color}"><i></i>${esc(s.name)}</button>`).join("")}
+    <button type="button" class="btn area-sec-btn new" data-sec="__new">+ Neuer Abschnitt</button></div>`;
+  const sh = sheet({ title: "Einsatzabschnitt für den Bereich?", body, buttons: [{ label: "Ohne Abschnitt" }] });
+  body.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-sec]");
+    if (!b) return;
+    sh.close();
+    if (b.dataset.sec === "__new") editSection(null, (nid) => assignArea(oid, nid));
+    else assignArea(oid, b.dataset.sec);
+  });
 }
 function render2() {
   if (!inited2 || !S.e) return;
@@ -14153,7 +14020,7 @@ function drawObj(o) {
       }
     });
     mk.on("dragend", (ev) => {
-      var _a4;
+      var _a4, _b3;
       (_a4 = hot == null ? void 0 : hot.el) == null ? void 0 : _a4.classList.remove("br-hot");
       if (fid && hot) {
         S.undo.pop();
@@ -14162,18 +14029,15 @@ function drawObj(o) {
         return;
       }
       const ll = ev.target.getLatLng(), lf = fid && S.e.forces.find((x) => x.id === fid);
-      const sec = isLeader(lf) ? areaSecAt(S.e, llArr(ll)) : null;
+      const sec = lf && (isLeader(lf) || unassigned(S.e, lf)) ? areaSecAt(S.e, llArr(ll)) : null;
       if (sec && sec !== lf.sec) {
         S.undo.pop();
-        return commit((e) => {
-          var _a5;
+        commit((e) => {
           const obj2 = find(o.id), f = e.forces.find((x) => x.id === fid);
           if (obj2) obj2.ll = llArr(ll);
-          if (f) {
-            f.sec = sec;
-            e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${((_a5 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a5.name) || "Abschnitt"}` });
-          }
+          if (f) secFromArea(e, f, llArr(ll));
         });
+        return toast(`${forceLabel(lf)} → ${((_b3 = S.e.sections.find((s) => s.id === sec)) == null ? void 0 : _b3.name) || "Abschnitt"}`);
       }
       const obj = find(o.id);
       if (obj) {
@@ -14181,6 +14045,8 @@ function drawObj(o) {
         persist();
         emit();
       }
+      const other = lf && !lf.at && !isLeader(lf) && !brOf(S.e, lf.sec) ? areaSecAt(S.e, llArr(ll)) : null;
+      if (other && lf.sec && other !== lf.sec) askMove([lf.id], other);
     });
     mk.addTo(objLayer);
     return;
@@ -14204,7 +14070,7 @@ function drawObj(o) {
   });
   hit.addTo(objLayer);
   if (o.label && prefs.showLabels) {
-    const at2 = o.kind === "area" ? L.polygon(o.pts).getBounds().getCenter() : o.pts[Math.floor(o.pts.length / 2)];
+    const at2 = o.kind === "area" ? areaLabelAt(o) : o.pts[Math.floor(o.pts.length / 2)];
     L.marker(at2, { icon: L.divIcon({ className: "txt-icon", iconSize: [0, 0], html: `<div class="map-text small" style="color:#111">${esc(o.label)}</div>` }), interactive: false }).addTo(objLayer);
   }
 }
@@ -14251,7 +14117,7 @@ function editObj(id) {
     ${isSym && sdef.editableText ? `<label>Text im Zeichen<input class="input" name="text" value="${esc(o.text || "")}" placeholder="z. B. HLF 20"></label>` : ""}
     <label>${o.kind === "text" ? "Text" : "Beschriftung"}<input class="input" name="label" value="${esc(o.label || "")}" placeholder="${isSym ? "z. B. Florian Musterstadt 1/46-1" : ""}"></label>
     ${isSym || o.kind === "text" ? `<label>Größe${sizeRow(o.size)}</label>` : ""}
-    ${o.kind === "area" ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).map((s) => `<option value="${s.id}" ${s.id === o.sec ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ""}
+    ${o.kind === "area" && (secsOn() || o.sec) ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).filter((s) => !s.br).map((s) => `<option value="${s.id}" ${s.id === o.sec ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ""}
     ${!isSym ? `<label>Farbe${colorRow(o.color)}</label>` : ""}
     ${leadBlock(o)}
     <label>Zeitpunkt<input class="input" type="datetime-local" name="t" value="${toLocalInput(o.t)}"></label>
@@ -14302,15 +14168,9 @@ function editObj(id) {
           }
           x.note = (f.get("note") || "").trim();
           if (newSym) x.sym = newSym;
-          if (f.has("sec") && f.get("sec") !== "__new") {
-            if (f.get("sec")) x.sec = f.get("sec");
-            else delete x.sec;
-          }
         });
-        if (f.get("sec") === "__new") editSection(null, (nid) => commit(() => {
-          const x = find(id);
-          if (x) x.sec = nid;
-        }));
+        if (f.has("sec") && f.get("sec") !== "__new") assignArea(id, f.get("sec"));
+        if (f.get("sec") === "__new") editSection(null, (nid) => assignArea(id, nid));
       } }
     ]
   });
@@ -14323,7 +14183,6 @@ function buildControls() {
     <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
     <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
     <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="rec" title="Aufzeichnungen (alle 15 min)">${ICON.rec}</button>
     <button class="fab" data-act="log" title="Einsatzverlauf">${ICON.list}</button>`;
   c.addEventListener("click", (e) => {
     var _a3;
@@ -14333,7 +14192,6 @@ function buildControls() {
     if (a === "locate") locate();
     if (a === "nav") navDlg();
     if (a === "park") parkVehicle();
-    if (a === "rec") recordDlg();
     if (a === "log") {
       document.body.classList.toggle("log-open");
       setTimeout(() => map.invalidateSize(), 260);
@@ -14435,14 +14293,7 @@ function navDlg(e = S.e) {
   if (!e) return;
   const ll = e.ziel, addr = e.ort || [((_a3 = e.alarm) == null ? void 0 : _a3.strasse) || "", ((_b2 = e.alarm) == null ? void 0 : _b2.ort) || ""].filter(Boolean).join(", ");
   if (!ll && !addr) return toast("Kein Einsatzort bekannt – bitte unter „Einsatzdaten“ eintragen oder auf der Karte suchen.", 4500);
-  const dest = ll ? `${ll[0]},${ll[1]}` : addr;
-  const apple = `https://maps.apple.com/?daddr=${encodeURIComponent(dest)}&dirflg=d`;
-  const google = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
-  sheet({ title: "Navigation zum Einsatzort", body: `<div class="hint">${esc(addr || "Einsatzort")}${ll ? ` · ${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}` : ""}</div>
-    <div class="list nav-list">
-      <a class="list-btn" href="${apple}" target="_blank" rel="noopener">Apple Karten</a>
-      <a class="list-btn" href="${google}" target="_blank" rel="noopener">Google Maps</a></div>
-    <div class="hint">${ll ? "Ziel sind die Koordinaten aus dem Alarmfax bzw. der gefundene Einsatzort." : "Ziel ist die Adresse (keine Koordinaten bekannt)."} Die Route berechnet die Karten-App.</div>` });
+  openNav(ll ? `${ll[0]},${ll[1]}` : addr);
 }
 async function locateEinsatz(q) {
   if (S.e) locTried.add(S.e.id);
@@ -14931,7 +14782,7 @@ async function drawObjectsCanvas(ctx3) {
         ctx3.restore();
       }
       if (o.label && prefs.showLabels) {
-        const at2 = o.kind === "area" ? P(L.polygon(o.pts).getBounds().getCenter()) : pts[Math.floor(pts.length / 2)];
+        const at2 = o.kind === "area" ? P(areaLabelAt(o)) : pts[Math.floor(pts.length / 2)];
         pill(ctx3, o.label, at2[0], at2[1], 13, "#111", "rgba(255,255,255,.9)");
       }
     } else if (o.kind === "text") {
@@ -15073,14 +14924,13 @@ function drawSide(ctx3, W, top, SW, H2, stand) {
     y += l.out.length * 17 + 6;
   }
 }
-var ESRI, BASES, COLORS, TOOLS4, KIND_NAME2, WEIGHT, SYM_PX, map, objLayer, baseLayers, locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer, inited2, tool2, placingSym2, placingForce, placeQueue, stroke, find, OBJ, defaultView, locTried, tileErrors, tileNoticeShown, FAVS, FAV_NAME, llArr, gasLayer, gasKey, presenting2, brMarkers, vehMarkers, skipSave, HYD_MINZ, HYD_SYM, hydTimer;
+var ESRI, BASES, COLORS, TOOLS4, KIND_NAME2, WEIGHT, SYM_PX, map, objLayer, baseLayers, locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer, inited2, tool2, placingSym2, placingForce, placeQueue, stroke, find, OBJ, defaultView, locTried, tileErrors, tileNoticeShown, FAVS, FAV_NAME, llArr, secsOn, gasLayer, gasKey, presenting2, brMarkers, vehMarkers, skipSave, HYD_MINZ, HYD_SYM, hydTimer;
 var init_mapmode = __esm({
   "js/mapmode.js"() {
     init_afs();
     init_foerder();
     init_state();
     init_symbols();
-    init_record();
     init_kraefte();
     init_wetter();
     init_plaene();
@@ -15149,6 +14999,17 @@ var init_mapmode = __esm({
     FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
     FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
     llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
+    secsOn = () => !!S.e && !S.e.afs && document.body.dataset.level === "gross";
+    window.addEventListener("lk:showSec", (ev) => {
+      var _a3;
+      const areas = (((_a3 = S.e) == null ? void 0 : _a3.map.objects) || []).filter((o) => o.kind === "area" && o.sec === ev.detail);
+      window.dispatchEvent(new CustomEvent("lk:mode", { detail: "map" }));
+      if (!areas.length) return;
+      setTimeout(() => {
+        resizeMap();
+        map.fitBounds(L.latLngBounds(areas.flatMap((o) => o.pts)), { padding: [60, 60], maxZoom: 19 });
+      }, 80);
+    });
     gasLayer = null;
     gasKey = "";
     presenting2 = () => document.body.dataset.mode === "present";
@@ -15390,7 +15251,214 @@ function einsatzOpened(id) {
 init_kraefte();
 init_wetter();
 init_plaene();
-init_record();
+
+// js/record.js
+init_state();
+init_util();
+var DB2 = "lagekarte";
+var ST2 = "snaps";
+var INTERVALS = [0, 5, 10, 15, 30, 60];
+if (prefs.recMin == null) prefs.recMin = 15;
+var dbp2 = null;
+var cache5 = { eid: null, list: [] };
+var busy4 = false;
+var recState = { onView: null };
+function db4() {
+  return dbp2 || (dbp2 = new Promise((res, rej) => {
+    const r = indexedDB.open(DB2, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(ST2, { keyPath: "id" }).createIndex("eid", "eid");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+}
+async function tx2(mode, fn) {
+  const d = await db4();
+  return new Promise((res, rej) => {
+    const t = d.transaction(ST2, mode), req = fn(t.objectStore(ST2));
+    t.oncomplete = () => res(req == null ? void 0 : req.result);
+    t.onerror = t.onabort = () => rej(t.error);
+  });
+}
+async function listSnaps(eid2) {
+  if (cache5.eid === eid2) return cache5.list;
+  const list = (await tx2("readonly", (s) => s.index("eid").getAll(eid2)) || []).sort((a, b) => a.t - b.t);
+  cache5 = { eid: eid2, list };
+  return list;
+}
+async function deleteSnaps(eid2) {
+  const list = await listSnaps(eid2).catch(() => []);
+  await tx2("readwrite", (s) => {
+    for (const x of list) s.delete(x.id);
+  }).catch(() => {
+  });
+  if (cache5.eid === eid2) cache5 = { eid: null, list: [] };
+}
+async function exportSnaps(eid2) {
+  return (await listSnaps(eid2).catch(() => [])).map(({ id, eid: _e, ...r }) => r);
+}
+async function importSnaps(eid2, snaps) {
+  if (!Array.isArray(snaps) || !snaps.length) return;
+  await tx2("readwrite", (s) => {
+    for (const r of snaps) if (r && r.t) s.put({ ...r, id: eid2 + ":" + r.t, eid: eid2 });
+  });
+  cache5 = { eid: null, list: [] };
+}
+function hash(str) {
+  let h = 5381;
+  for (let i2 = 0; i2 < str.length; i2++) h = (h * 33 ^ str.charCodeAt(i2)) >>> 0;
+  return h.toString(36) + str.length;
+}
+function stats(objects, floors, forces = []) {
+  const rooms = floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
+  return {
+    zeichen: objects.length,
+    geschosse: floors.length,
+    waende: floors.reduce((s, f) => s + f.walls.length, 0),
+    raeume: rooms.length,
+    durchsucht: rooms.filter((r) => {
+      var _a3;
+      return (((_a3 = r.search) == null ? void 0 : _a3.n) || 0) > 0;
+    }).length,
+    kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
+  };
+}
+async function capture(manual = false) {
+  const e = S.e;
+  if (!e || busy4) return null;
+  busy4 = true;
+  try {
+    const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
+    const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
+    if (!manual && last2 && last2.h === h) {
+      lastCheck[e.id] = t;
+      return null;
+    }
+    const snap = { id: e.id + ":" + t, eid: e.id, t, h, auto: !manual, ...JSON.parse(json) };
+    snap.stats = stats(snap.objects, snap.floors, snap.forces);
+    await tx2("readwrite", (s) => s.put(snap));
+    list.push(snap);
+    lastCheck[e.id] = t;
+    return snap;
+  } catch (err) {
+    if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
+    return null;
+  } finally {
+    busy4 = false;
+  }
+}
+var lastCheck = {};
+var slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
+async function tick() {
+  const e = S.e;
+  if (!e || !prefs.recMin || S.view) return;
+  try {
+    const list = await listSnaps(e.id);
+    const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
+    if (!prev2 || slot(Date.now()) > slot(prev2)) await capture(false);
+  } catch (e2) {
+  }
+}
+setInterval(tick, 2e4);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) tick();
+});
+function startRecording() {
+  setTimeout(tick, 1500);
+}
+var hm2 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+function statText(s) {
+  if (!s) return "";
+  return [
+    `${s.zeichen} Zeichen`,
+    `${s.geschosse} Geschoss${s.geschosse === 1 ? "" : "e"}`,
+    `${s.waende} ${s.waende === 1 ? "Wand" : "Wände"}`,
+    s.raeume ? `${s.durchsucht}/${s.raeume} Räume durchsucht` : "",
+    s.kraefte ? `${s.kraefte} Einsatzkräfte` : ""
+  ].filter(Boolean).join(" · ");
+}
+async function recordDlg() {
+  if (!S.e) return;
+  const eid2 = S.e.id;
+  const body = document.createElement("div");
+  const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
+  sh.body.append(body);
+  const draw = async () => {
+    const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
+    let lastDay = "";
+    body.innerHTML = `<div class="rec-head">
+        <label>Automatisch aufzeichnen
+          <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
+        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
+      <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
+      <div class="list rec-list">${list.map((s) => {
+      const day = new Date(s.t).toDateString();
+      const head = day !== lastDay ? `<div class="log-day">${new Date(s.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
+      lastDay = day;
+      return `${head}<button class="list-btn rec-row" data-t="${s.t}"><b>${hm2(s.t)}</b><span>${esc(statText(s.stats))}</span>${s.auto ? "" : "<i>manuell</i>"}</button>`;
+    }).join("") || '<div class="hint">Noch keine Aufzeichnung.</div>'}</div>`;
+  };
+  body.addEventListener("change", (e) => {
+    if (e.target.name !== "rec") return;
+    prefs.recMin = +e.target.value;
+    savePrefs();
+    toast(prefs.recMin ? `Aufzeichnung alle ${prefs.recMin} Minuten` : "Automatische Aufzeichnung aus");
+    tick();
+  });
+  body.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-a=now]")) {
+      const s2 = await capture(true);
+      if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
+      draw();
+      return;
+    }
+    const r = e.target.closest("[data-t]");
+    if (!r) return;
+    const s = (await listSnaps(eid2)).find((x) => x.t === +r.dataset.t);
+    if (s) {
+      sh.close();
+      showSnap(s);
+    }
+  });
+  draw();
+}
+function showSnap(snap) {
+  var _a3;
+  S.view = snap;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, snap);
+}
+function leaveSnap() {
+  var _a3;
+  if (!S.view) return;
+  S.view = null;
+  (_a3 = recState.onView) == null ? void 0 : _a3.call(recState, null);
+}
+async function stepSnap(dir) {
+  if (!S.view || !S.e) return;
+  const list = await listSnaps(S.e.id);
+  const i2 = list.findIndex((x) => x.t === S.view.t) + dir;
+  if (i2 >= 0 && i2 < list.length) showSnap(list[i2]);
+  else if (dir > 0) leaveSnap();
+}
+function viewBar() {
+  const s = S.view;
+  if (!s) return "";
+  return `<span class="rec-tag">● Aufzeichnung ${esc(fmtDateTime(s.t))}</span>
+    <button class="btn small" data-rec="prev">◀ früher</button><button class="btn small" data-rec="next">später ▶</button>
+    <button class="btn small" data-rec="list">Alle</button><button class="btn small primary" data-rec="live">Zur aktuellen Lage</button>`;
+}
+function bindViewBar(el2) {
+  el2.addEventListener("click", (e) => {
+    var _a3;
+    const a = (_a3 = e.target.closest("[data-rec]")) == null ? void 0 : _a3.dataset.rec;
+    if (!a) return;
+    if (a === "prev") stepSnap(-1);
+    if (a === "next") stepSnap(1);
+    if (a === "list") recordDlg();
+    if (a === "live") leaveSnap();
+  });
+}
+
+// js/app.js
 init_icons();
 init_rooms();
 init_afs();
@@ -19221,13 +19289,13 @@ $("#backBtn").addEventListener("click", () => {
 $("#undoBtn").addEventListener("click", () => undo() || toast("Nichts rückgängig zu machen"));
 $("#redoBtn").addEventListener("click", () => redo());
 $("#exportBtn").addEventListener("click", () => {
-  var _a3, _b2, _c;
+  var _a3;
   const md = document.body.dataset.mode;
   if (md === "floor") return exportFloorDlg();
   if (md === "map") return exportMap();
-  if (md === "forces") return (_a3 = $("#forceView [data-a=csv]")) == null ? void 0 : _a3.click();
-  if (md === "radio") return (_b2 = $("#radioView [data-a=png]")) == null ? void 0 : _b2.click();
-  if (md === "weather") return (_c = $("#weatherView [data-a=log]")) == null ? void 0 : _c.click();
+  if (md === "forces") return exportForcesCSV();
+  if (md === "radio") return exportRadio();
+  if (md === "weather") return (_a3 = $("#weatherView [data-a=log]")) == null ? void 0 : _a3.click();
   if (md === "menu") return exportJSON(S.e);
   const sh = sheet({ title: S.view ? "Aufzeichnung " + fmtDateTime(S.view.t) + " exportieren" : "Exportieren", body: `<div class="list">
     <button class="list-btn" data-a="map">Lagekarte als Bild</button><button class="list-btn" data-a="floor">Grundriss als Bild</button></div>` });
@@ -19246,17 +19314,14 @@ var _a;
 (_a = $("#homeMenuBtn")) == null ? void 0 : _a.addEventListener("click", () => settingsDlg(false));
 window.addEventListener("lk:unit", () => renderMenu());
 function settingsDlg(inE2) {
-  const E1 = inE2 && S.e, endOk = E1 && !notHost();
+  const E1 = inE2 && S.e;
   const sh = sheet({ title: "Einstellungen", body: `
     <h4 class="list-head">${E1 ? "Dieser Einsatz" : "Einsätze"}</h4>
     <div class="list">
-      ${E1 ? `<button class="list-btn" data-a="meta">Einsatzdaten bearbeiten</button>
-      <button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
+      ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
       <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, PIN, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
-      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>
-      ${endOk && !S.e.closed ? '<button class="list-btn" data-a="close">Einsatz abschließen und exportieren…</button>' : ""}
-      ${S.e.closed ? '<button class="list-btn" data-a="closed">Abgeschlossenen Einsatz exportieren…</button>' : ""}` : ""}
+      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ""}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
@@ -19314,7 +19379,6 @@ function settingsDlg(inE2) {
     sh.close();
     if (a === "sb") setupDlg();
     if (a === "level") levelDlg();
-    if (a === "meta") editMeta();
     if (a === "rec") recordDlg();
     if (a === "unit") unitDlg();
     if (a === "veh") vehicleDlg((ok) => {
@@ -19327,8 +19391,6 @@ function settingsDlg(inE2) {
     if (a === "help") help();
     if (a === "dsgvo") privacy();
     if (a === "doku") withDoku((ed) => ed.settings());
-    if (a === "close") closeEinsatz();
-    if (a === "closed") closedDlg();
     if (a === "upd") hardUpdate();
     if (a === "import") $("#importFile").click();
     if (a === "fb") feedbackDlg();
@@ -19367,7 +19429,7 @@ function privacy() {
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
     <li><b>Adresssuche</b> (Nominatim/OpenStreetMap): die eingegebene Adresse bzw. die Objektadresse eines Feuerwehrplans.</li>
     <li><b>Hydranten und Rettungstreffpunkte</b> (Overpass-API/OpenStreetMap, ersatzweise overpass.private.coffee): IP-Adresse und Kartenausschnitt (ca. 2 × 2 km) bzw. Einsatzort auf ca. 200 m gerundet.</li>
-    <li><b>Navigation</b>: Erst beim Antippen von Apple Karten bzw. Google Maps erhält der jeweilige Anbieter das Ziel.</li>
+    <li><b>Navigation</b>: Erst beim Antippen von Navigation erhält Google Maps das Ziel.</li>
     <li><b>Wetter</b> (Bright Sky/DWD, Open-Meteo): Position auf ca. 1 km gerundet.</li>
     <li><b>AFS-Lage</b>: Fahrzeuggeräte senden ihren Standort (Ende-zu-Ende-verschlüsselt, nur an die AFS, bei Bewegung über 50 m bzw. spätestens jede Minute), solange sie angemeldet sind – erkennbar am 📍-Symbol. Die Ortung endet beim Ausbuchen oder Lageende. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert; Kurzberichte und Fotos liegen danach nur bei der AFS.</li>
     <li><b>Rückmeldungen</b> (Fehler melden / Verbesserung vorschlagen): Text, freiwilliger Name, optional ein Bildschirmfoto und – abwählbar – App-Version und Gerätetyp. Ende-zu-Ende-verschlüsselt über Supabase, lesbar nur auf den festgelegten Empfänger-Geräten.</li>
@@ -19397,17 +19459,17 @@ function help() {
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
-    <li><b>Von der Karte übernehmen</b> trägt alle Fahrzeuge und Einheiten ein, die schon auf der Lagekarte stehen.</li>
+    <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
     <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatzverlauf. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
-    <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild.</li>
+    <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
     <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatzverlauf vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
-    <li>Über den Uhr-Knopf auf der Karte oder ⋯ › <b>Aufzeichnungen</b>: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
+    <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
@@ -19441,7 +19503,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "118";
+var APP_VERSION = "119";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
