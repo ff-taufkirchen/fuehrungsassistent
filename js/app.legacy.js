@@ -6921,6 +6921,57 @@ var BASES = {
   basemap: { name: "basemap.de (amtlich)", layers: [{ url: "https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR/{z}/{y}/{x}.png", maxNativeZoom: 18, cors: false, attr: "© basemap.de / BKG" }] }
 };
 
+// js/planort.js
+function distM(a, b) {
+  const R2 = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R2 * Math.asin(Math.sqrt(x));
+}
+var HIER_M = 40;
+var FERN_M = 2e3;
+var norm = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+function parseAddr(a) {
+  const [str, ...rest] = String(a || "").split(",");
+  const m = str.match(/^(.*?\D)\s*(\d+)(?:\s*([a-z])\b)?(?:\s*[-–/]\s*(\d+)(?:\s*[a-z]\b)?)?/i);
+  if (!m || !norm(m[1])) return null;
+  const von = +m[2], bis = m[4] ? +m[4] : von;
+  return { str: norm(m[1]), von, bis: bis > von ? bis : von, zus: (m[3] || "").toLowerCase(), ort: norm(rest.join(" ").replace(/\([^)]*\)|\d{5}/g, " ")) };
+}
+function sameAddr(a, b) {
+  if (!a || !b || a.str !== b.str) return false;
+  if (a.von === a.bis && b.von === b.bis) return a.von === b.von && a.zus === b.zus;
+  if (a.von > b.bis || b.von > a.bis) return false;
+  const seite = (x) => (x.bis - x.von) % 2 ? -1 : x.von % 2, sa = seite(a), sb4 = seite(b);
+  return sa < 0 || sb4 < 0 || sa === sb4;
+}
+var andererOrt = (a, b) => a.ort && b.ort && !a.ort.includes(b.ort) && !b.ort.includes(a.ort);
+function planForEinsatz(plans2, e) {
+  var _a3;
+  if (!e) return null;
+  const al = e.alarm || {}, adr = [al.strasse && `${al.strasse}, ${al.ort || ""}`, e.ort].map(parseAddr).filter(Boolean);
+  const weit = (p) => e.ziel && p.ll ? distM(e.ziel, p.ll) : null;
+  const list = plans2.map((p) => ({ p, a: parseAddr(p.adresse), d: weit(p) }));
+  const hit = list.filter((x) => adr.some((a) => sameAddr(a, x.a) && !(x.d > FERN_M && andererOrt(a, x.a)))).sort((x, y) => {
+    var _a4, _b2;
+    return ((_a4 = x.d) != null ? _a4 : 1e9) - ((_b2 = y.d) != null ? _b2 : 1e9);
+  })[0];
+  if (hit) return hit.p;
+  return ((_a3 = list.filter((x) => x.d != null && x.d <= HIER_M && !(adr.length && x.a)).sort((x, y) => x.d - y.d)[0]) == null ? void 0 : _a3.p) || null;
+}
+var NR = "([A-ZÄÖÜ]{1,3})[ _]?(\\d{1,3})\\s?-\\s?(\\d{1,4})(?!\\d)";
+function splitNr(name) {
+  const s = String(name || ""), m = s.match(new RegExp(`\\(\\s*${NR}\\s*\\)`)) || s.match(new RegExp(`^\\s*${NR}(?=\\s|_|$)`));
+  if (!m) return { nr: "", name: s };
+  return { nr: `${m[1]} ${m[2]}-${m[3]}`, name: s.replace(m[0], " ").replace(/\s+/g, " ").replace(/^[\s_,:–-]+|[\s_,:–-]+$/g, "") || s };
+}
+function fillNr(p) {
+  if (p.nr !== void 0) return p;
+  const n = splitNr(p.name);
+  p.nr = n.nr || splitNr(p.fname).nr;
+  if (n.nr) p.name = n.name;
+  return p;
+}
+
 // js/plaene.js
 var DB = "lagekarte-plaene";
 var ST = "plans";
@@ -6950,8 +7001,9 @@ async function loadPlans() {
     for (const p of cache2) {
       p.name = cleanText(p.name) || p.name;
       if (p.adresse) p.adresse = cleanText(p.adresse);
+      fillNr(p);
     }
-    cache2.sort((a, b) => a.name.localeCompare(b.name, "de"));
+    cache2.sort((a, b) => !a.nr - !b.nr || a.nr.localeCompare(b.nr, "de", { numeric: true }) || a.name.localeCompare(b.name, "de"));
   } catch (e) {
     cache2 = [];
   }
@@ -7216,12 +7268,8 @@ async function share() {
 onChange(shareSoon);
 window.addEventListener("lk:plans", shareSoon);
 window.addEventListener("lk:unit", shareSoon);
-function distM(a, b) {
-  const R2 = 6371e3, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R2 * Math.asin(Math.sqrt(x));
-}
 function einsatzPos(e = S.e) {
+  if (e == null ? void 0 : e.ziel) return e.ziel;
   const m = e == null ? void 0 : e.map;
   if (!m) return null;
   if (m.center) return m.center;
@@ -7423,19 +7471,17 @@ function planLibDlg() {
 function planLib(body, open2, filter = () => "") {
   if (cloudOn()) syncPlans();
   const draw = () => {
-    const q = filter(), at2 = einsatzPos(), list = plans().filter((p) => !q || `${p.name} ${p.adresse || ""}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
+    const q = filter(), at2 = einsatzPos(), list = plans().filter((p) => !q || `${p.nr} ${p.name} ${p.adresse || ""}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
     if (at2) list.sort((a, b) => (a.ll ? distM(at2, a.ll) : 1e9) - (b.ll ? distM(at2, b.ll) : 1e9));
-    const empty = !ed ? `<p class="hint">${!cl || rights().all ? "Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Mit „Alle als Datei weitergeben“ (AirDrop) kommen sie auf die anderen Tablets."}</p>`;
+    const empty = !ed ? `<p class="hint">${!cl || rights().all ? "Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Auf andere Tablets kommen sie über eine Sicherung (Bereich Technik)."}</p>`;
     body.innerHTML = `${syncLine()}${ed ? `<div class="row plan-actions">
-        <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button>
-        <button class="btn" data-a="export" ${plans().length ? "" : "disabled"}>Alle als Datei weitergeben</button>
-        <button class="btn" data-a="import">Pläne-Datei laden</button></div>` : ""}
+        <button class="btn primary" data-a="add">+ Plan hinzufügen (PDF)</button></div>` : ""}
       <div class="plan-list">${list.map((p) => {
       const d = at2 && p.ll ? distM(at2, p.ll) : null;
       const tag = !cl ? "" : p.pending === "hold" ? " · <em>nur auf diesem Gerät</em>" : p.pending ? ` · <em>wartet auf Upload</em>${planErr[p.id] ? `<br><em>Fehler: ${esc(planErr[p.id])}</em>` : ""}` : p.cloud ? ` · Stand ${fmtDate(p.u)}` : " · <em>nur auf diesem Gerät</em>";
       return `<div class="plan-card" data-id="${p.id}">
           <img src="${p.thumb || ""}" alt="">
-          <div class="pc-main"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
+          <div class="pc-main">${p.nr ? `<small class="pc-nr">Plan-Nr. ${esc(p.nr)}</small>` : ""}<b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span>
             <small>${p.pages} Seite${p.pages === 1 ? "" : "n"} · ${(p.size / 1048576).toFixed(1).replace(".", ",")} MB${tag}${p.ll ? "" : " · <em>keine Position</em>"}${d != null ? ` · ${d < 1e3 ? Math.round(d) + " m" : (d / 1e3).toFixed(1).replace(".", ",") + " km"} vom Einsatzort` : ""}</small></div>
           ${ed ? `<button class="btn small" data-edit="${p.id}">Daten</button>` : ""}</div>`;
     }).join("") || (q ? '<div class="empty-state"><p>Kein Plan gefunden.</p></div>' : `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`)}</div>`;
@@ -7448,22 +7494,20 @@ function planLib(body, open2, filter = () => "") {
       return;
     }
     if (a === "up") return uploadLocal();
-    if (a === "add" || a === "import") {
+    if (a === "add") {
       const inp = document.createElement("input");
       inp.type = "file";
-      inp.multiple = a === "add";
-      inp.accept = a === "add" ? "application/pdf,.pdf,image/*" : ".lkplaene,application/octet-stream";
+      inp.multiple = true;
+      inp.accept = "application/pdf,.pdf,image/*";
       inp.onchange = async () => {
         if (!inp.files.length) return;
         toast("Wird geladen…");
-        if (a === "add") await addFiles([...inp.files]);
-        else await importBundle(inp.files[0]);
+        await addFiles([...inp.files]);
         draw();
       };
       inp.click();
       return;
     }
-    if (a === "export") return exportBundle();
     const ed = (_b2 = e.target.closest("[data-edit]")) == null ? void 0 : _b2.dataset.edit;
     if (ed) return editPlan(ed, draw);
     const id = (_c = e.target.closest("[data-id]")) == null ? void 0 : _c.dataset.id;
@@ -7485,6 +7529,7 @@ function editPlan(id, after) {
   body.innerHTML = `<label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? "selected" : ""}>Gasschieberplan (ganzer Ort)</option></select></label>
     <label data-gas ${isGas(p) ? "" : "hidden"}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc((_a3 = p.trig) != null ? _a3 : "Gas")}" placeholder="z. B. Gas, #T1234#"></label>
     <label>${isGas(p) ? "Bezeichnung" : "Objekt"}<input class="input" name="name" value="${esc(p.name)}"></label>
+    <label>Plan-Nr.<input class="input" name="nr" value="${esc(p.nr || "")}" placeholder="z. B. ED 61-440" autocomplete="off"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || "")}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
     <div class="hint" data-pos>${p.ll ? `Position: ${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}` : "Noch keine Position – ohne Position erscheint der Plan nicht auf der Karte."}</div>
     ${((_c = (_b2 = S.e) == null ? void 0 : _b2.map) == null ? void 0 : _c.center) ? '<button type="button" class="btn small" data-a="here">Position = aktuelle Kartenmitte</button>' : ""}
@@ -7537,6 +7582,7 @@ function editPlan(id, after) {
         typ: d.get("typ") === "gas" ? "gas" : "fwp",
         trig: String(d.get("trig") || "").trim() || "Gas",
         name: cleanText(d.get("name")) || p.name,
+        nr: cleanText(d.get("nr")),
         adresse: cleanText(d.get("adresse")),
         ll,
         info: { bma: d.get("bma").trim(), fsd: d.get("fsd").trim(), zufahrt: d.get("zufahrt").trim(), kontakt: d.get("kontakt").trim(), notiz: d.get("notiz").trim() }
@@ -7546,45 +7592,6 @@ function editPlan(id, after) {
       after == null ? void 0 : after();
     } }
   ] });
-}
-async function exportBundle() {
-  const list = plans();
-  if (!list.length) return;
-  toast("Datei wird erstellt…");
-  const head = list.map((p) => ({ ...metaOf(p), bytes: p.file.size, type: p.file.type }));
-  const hb = new TextEncoder().encode(JSON.stringify({ v: 1, plans: head }));
-  const len = new Uint8Array(4);
-  new DataView(len.buffer).setUint32(0, hb.length);
-  const blob = new Blob([new TextEncoder().encode("LKPL"), len, hb, ...list.map((p) => p.file)], { type: "application/octet-stream" });
-  await shareOrDownload(blob, `Feuerwehrplaene_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.lkplaene`);
-}
-async function importBundle(f) {
-  try {
-    const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf);
-    if (new TextDecoder().decode(u8.slice(0, 4)) !== "LKPL") throw new Error("Keine Pläne-Datei");
-    const hl = new DataView(buf).getUint32(4), head = JSON.parse(new TextDecoder().decode(u8.slice(8, 8 + hl)));
-    let off = 8 + hl, n = 0;
-    for (const m of head.plans) {
-      const file = new Blob([u8.slice(off, off + m.bytes)], { type: m.type });
-      off += m.bytes;
-      const { bytes, type, ...rest } = m;
-      const old = plans().find((x) => x.id === m.id);
-      if (old && old.t >= m.t && old.size === m.size) continue;
-      const rec = { ...rest, file };
-      if (cloudOn() && rights().edit) {
-        rec.pending = "all";
-        rec.unit = unitId();
-      }
-      await tx("readwrite", (s) => s.put(rec));
-      docs.delete(m.id);
-      n++;
-    }
-    await loadPlans();
-    if (n && cloudOn()) syncPlans();
-    toast(n ? `${n} ${n === 1 ? "Plan" : "Pläne"} übernommen` : "Alle Pläne waren schon vorhanden", 3500);
-  } catch (err) {
-    toast("Pläne-Datei konnte nicht gelesen werden: " + err.message, 4500);
-  }
 }
 async function openViewer(id, pageNo = 1, opt = {}) {
   var _a3, _b2;
@@ -7597,15 +7604,24 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   const i2 = p.info || {};
   const facts = [["BMA", i2.bma], ["FSD", i2.fsd], ["Zufahrt", i2.zufahrt], ["Kontakt", i2.kontakt], ["Hinweis", i2.notiz]].filter((x) => x[1]);
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
-      <div class="pv-title"><b>${esc(p.name)}</b><span>${esc(p.adresse || "")}</span></div>
+      <div class="pv-title"><b>${esc(p.name)}</b><span>${esc([p.nr, p.adresse].filter(Boolean).join(" · "))}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
-      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? '<button class="btn small" data-a="floor">Auf Grundriss legen</button>' : ""}</header>
+      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? `${S.view ? "" : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ""}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen. Das geht in der Verwaltung."}</span></div>` : ""}
     ${((_b2 = p.titles) == null ? void 0 : _b2.length) > 1 ? `<div class="pv-tabs">${p.titles.map((t, k) => `<button data-pg="${k + 1}">${esc(t)}</button>`).join("")}</div>` : ""}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join("")}</div>` : ""}
     <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
   document.body.append(v);
   const stage = v.querySelector(".pv-stage"), cv = v.querySelector("canvas"), busy8 = v.querySelector(".pv-busy");
+  const linkBtn = () => {
+    var _a4;
+    const b = v.querySelector("[data-a=link]");
+    if (!b) return;
+    const own = S.e.objPlan === p.id;
+    b.hidden = !own && ((_a4 = objPlan()) == null ? void 0 : _a4.id) === p.id;
+    b.textContent = own ? "Vom Einsatz lösen" : "Zum Einsatz nehmen";
+  };
+  linkBtn();
   let page = pageNo, T = { s: 1, x: 0, y: 0 }, base2 = null, fitS = 1;
   const apply = () => {
     cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`;
@@ -7749,6 +7765,15 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       return;
     }
     if (a === "close") v.remove();
+    if (a === "link") {
+      const on = S.e.objPlan !== p.id;
+      commit((ev) => {
+        ev.objPlan = on ? p.id : null;
+      });
+      hiddenCards.delete(S.e.id + ":" + p.id);
+      linkBtn();
+      toast(on ? "Plan gehört jetzt zum Einsatz und steht auf der Lagekarte" : "Plan vom Einsatz gelöst", 3e3);
+    }
     if (a === "geo") calibrate2();
     if (a === "focus") {
       opt.focus = focusPos();
@@ -7941,18 +7966,7 @@ function gasCardHTML(e = S.e) {
       ${st.on ? `<input type="range" min="0.2" max="1" step="0.1" value="${st.op}" data-a="gasop" aria-label="Deckkraft">` : ""}` : "<small>noch nicht eingemessen</small>"}</div></div>`;
 }
 function objPlan(e = S.e) {
-  return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || addrPlan(e) || nearPlans(e)[0] || null;
-}
-var normStr = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
-var streetKey = (a) => {
-  const m = String(a || "").split(",")[0].match(/^(.*?\D)\s*(\d+\s*[a-z]?)\b/i);
-  return m ? normStr(m[1]) + "|" + normStr(m[2]) : "";
-};
-function addrPlan(e = S.e) {
-  var _a3;
-  const keys = [(_a3 = e == null ? void 0 : e.alarm) == null ? void 0 : _a3.strasse, e == null ? void 0 : e.ort].map(streetKey).filter(Boolean);
-  if (!keys.length) return null;
-  return plans().find((p) => !isGas(p) && keys.includes(streetKey(p.adresse))) || null;
+  return (e == null ? void 0 : e.objPlan) && plans().find((p) => p.id === e.objPlan) || planForEinsatz(plans().filter((p) => !isGas(p)), e);
 }
 var hiddenCards = /* @__PURE__ */ new Set();
 function objCardHTML(e = S.e) {
@@ -7964,7 +7978,7 @@ function objCardInner(e) {
   const key2 = e.id + ":" + p.id;
   if (hiddenCards.has(key2)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
   const i2 = p.info || {}, small = prefs.objCardSmall;
-  const rows = [["Adresse", p.adresse], ["BMA", i2.bma], ["FSD", i2.fsd], ["Zufahrt", i2.zufahrt], ["Kontakt", i2.kontakt], ["Hinweis", i2.notiz]].filter((x) => x[1]);
+  const rows = [["Plan-Nr.", p.nr], ["Adresse", p.adresse], ["BMA", i2.bma], ["FSD", i2.fsd], ["Zufahrt", i2.zufahrt], ["Kontakt", i2.kontakt], ["Hinweis", i2.notiz]].filter((x) => x[1]);
   const others = nearPlans(e).filter((x) => x.id !== p.id);
   return `<div class="obj-card ${small ? "small" : ""}">
     <div class="oc-head" data-drag><span class="fwp">FwP</span><b>${esc(p.name)}</b>
@@ -15115,7 +15129,7 @@ async function readCfg(sb4) {
 }
 
 // js/faxocr.js
-var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
+var norm2 = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
 function sim(a, b) {
   if (!a || !b) return 0;
   const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i2) => [i2]);
@@ -15147,7 +15161,7 @@ var LABELS = [
 var DT = /\d{1,2}[.,]\d{1,2}[.,]\d{2,4}\s+\d{1,2}[:.]\d{2}/;
 function sectionOf(line) {
   if (/^[A-Za-zÄÖÜäöüß]{6,15}$/.test(line.trim())) {
-    const w = norm(line);
+    const w = norm2(line);
     let best2 = null, bs2 = 0;
     for (const [k, v] of Object.entries(SECTIONS)) {
       const sc = sim(w, k);
@@ -15159,7 +15173,7 @@ function sectionOf(line) {
     if (bs2 >= 0.75) return best2;
   }
   if (/:\s/.test(line) && !/[-–—_=]{4,}/.test(line)) return null;
-  const words = [...line.match(/[A-ZÄÖÜ]{2,}(?:\s?[A-ZÄÖÜ]{2,})?/g) || [], ...line.match(/[A-ZÄÖÜ]{2,}/g) || []].map(norm).filter((w) => w.length >= 6 && w.length <= 15);
+  const words = [...line.match(/[A-ZÄÖÜ]{2,}(?:\s?[A-ZÄÖÜ]{2,})?/g) || [], ...line.match(/[A-ZÄÖÜ]{2,}/g) || []].map(norm2).filter((w) => w.length >= 6 && w.length <= 15);
   const rest = line.replace(/[A-ZÄÖÜ]{2,}/g, "").replace(/[^a-zäöüß]/g, "");
   if (!words.length) return null;
   let best = null, bs = 0;
@@ -15178,7 +15192,7 @@ function splitLabel(line) {
   else if (c && /[.,]$/.test(c[2])) line = c[1] + ":" + line.slice(c[0].length);
   const m = line.match(/^([A-Za-zÄÖÜäöüß.\- /]{3,18}?)(?:\s*[:;|ı!1]|\s+3)\s+(.*)$/) || line.match(/^([A-Za-zÄÖÜäöüß.\- ]{2,18}?)\s*[:;]()$/) || line.match(/^([A-Za-zÄÖÜäöüß.\-]{3,16})\s{2,}(.*)$/);
   if (!m) return null;
-  const key2 = norm(m[1]);
+  const key2 = norm2(m[1]);
   let best = null, bs = 0;
   for (const [k, l] of LABELS) {
     const s = Math.max(sim(key2, l), key2.length >= 4 && l.startsWith(key2) ? 0.9 : 0);
@@ -15189,7 +15203,7 @@ function splitLabel(line) {
   }
   return bs >= 0.6 ? [best, m[2].trim()] : null;
 }
-var onlyLabel = (v) => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim()) && LABELS.some(([, l]) => sim(norm(v), l) >= 0.75 || norm(v).length >= 4 && l.startsWith(norm(v)));
+var onlyLabel = (v) => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim()) && LABELS.some(([, l]) => sim(norm2(v), l) >= 0.75 || norm2(v).length >= 4 && l.startsWith(norm2(v)));
 var junk = (l) => {
   const t = l.replace(/\s/g, "");
   return !t || /(www\.|https?:|\.(de|com|bayern|net)\b)/i.test(l) || (t.match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length / t.length < 0.7;
@@ -15235,7 +15249,7 @@ function parseAlarmFax(text) {
       const m = v.match(/(\d{5})\s+(.+)/);
       let o = m ? m[1] + " " + m[2] : v;
       const p = o.split(/\s+[-–]\s+/);
-      if (p.length === 2 && sim(norm(p[0].replace(/^\d+/, "")), norm(p[1])) > 0.7) o = p[0];
+      if (p.length === 2 && sim(norm2(p[0].replace(/^\d+/, "")), norm2(p[1])) > 0.7) o = p[0];
       out.ort || (out.ort = clean(o));
     } else if (k === "objekt") out.objekt || (out.objekt = v);
     else if (k === "schlagwort") out.schlagwort || (out.schlagwort = v.includes("#") ? v.slice(v.indexOf("#")) : v);
@@ -15739,7 +15753,7 @@ var inE = () => {
   const a = ctx2.active();
   return !!(a && S.e && !S.e.closed && ((_a3 = S.e.sync) == null ? void 0 : _a3.room) === a.room);
 };
-var norm2 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
+var norm3 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 function onHint(p) {
   if ((p == null ? void 0 : p.s) && !inE()) return;
   checkFe2();
@@ -15812,7 +15826,7 @@ async function checkFe2() {
       if (kind === "status" || kind === "book") {
         if (!inE()) continue;
         const u = mapUpdate(a.p, c);
-        if (at2 < (S.e.created || 0) - 10 * 6e4 || u.nr && ((_a3 = S.e.alarm) == null ? void 0 : _a3.nr) && norm2(u.nr) !== norm2(S.e.alarm.nr)) {
+        if (at2 < (S.e.created || 0) - 10 * 6e4 || u.nr && ((_a3 = S.e.alarm) == null ? void 0 : _a3.nr) && norm3(u.nr) !== norm3(S.e.alarm.nr)) {
           await take(r.id);
           continue;
         }
@@ -15820,7 +15834,7 @@ async function checkFe2() {
         continue;
       }
       const al = mapAlarm(a.p, c);
-      if (inE() && al.nr && norm2(al.nr) === norm2((_b2 = S.e.alarm) == null ? void 0 : _b2.nr)) {
+      if (inE() && al.nr && norm3(al.nr) === norm3((_b2 = S.e.alarm) == null ? void 0 : _b2.nr)) {
         if (await take(r.id)) updates.push({ kind: "book", u: { fz: al.einsatzmittel.split(/\s*,\s*/).filter(Boolean) }, at: at2 });
         continue;
       }
@@ -15874,8 +15888,8 @@ var FMS_NAME = {
 };
 var FUNK_TYP = [[/^10$/, "KdoW"], [/^11$/, "ELW 1"], [/^12$/, "ELW 2"], [/^14$/, "MTW"], [/^2\d$/, "TLF 3000"], [/^3\d$/, "DLK 23-12"], [/^4\d$/, "LF 20"], [/^61$/, "RW"]];
 function findForce2(e, name) {
-  const n = norm2(name), list = (e.forces || []).filter((f) => !f.person);
-  const ex = (e.forces || []).find((f) => norm2(f.fe2) === n || norm2(f.name) === n);
+  const n = norm3(name), list = (e.forces || []).filter((f) => !f.person);
+  const ex = (e.forces || []).find((f) => norm3(f.fe2) === n || norm3(f.name) === n);
   if (ex) return ex;
   const m = matchForce(e, name);
   if (m) return m;
@@ -17190,8 +17204,13 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 122;
+var BUILD = 123;
 var NEUES = [
+  { v: "2.3.0", d: "22.12.2026", t: [
+    "Feuerwehrplan auf der Lagekarte: Die Karte mit den Objektdaten erscheint nur noch, wenn die Adresse des Einsatzes genau passt, nicht mehr beim Nachbargebäude. Andere Pläne öffnest du wie bisher über das FwP-Zeichen und kannst sie dort „Zum Einsatz nehmen“.",
+    "Feuerwehrpläne zeigen ihre Plan-Nummer und lassen sich danach suchen.",
+    "Kleine Anpassung für die Sicherung der Feuerwehrpläne in der Verwaltung."
+  ] },
   { v: "2.2.0", d: "22.12.2026", t: [
     "Der Grundriss sieht jetzt aus wie eine Blaupause: helle Linien auf blauem Grund, auch in der Präsentation und beim Teilen als Bild. Über einem Feuerwehrplan und in der Doku bleibt er weiß.",
     "Kleine Anpassung für die neue Geräteliste in der Verwaltung."
