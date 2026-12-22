@@ -59,6 +59,8 @@ const as = () => prefs.guestAs || null;
 export const own = () => dev.veh || prefs.myVeh?.label || (as()?.kind === 'veh' && as().label) || '';
 export function setOwn(name) { dev.veh = name || undefined; saveDev(); }
 export function setLead(on) { dev.lead = { on, room: net.active?.room || null, t: Date.now() }; saveDev(); }
+// Von Hand in die Fahrzeugansicht gewechselt oder kein Einsatz: zurück ohne Rückfrage
+export const canBack = () => !!unit() && unit().role !== 'guest' && (!net.active || (dev.lead?.on === false && dev.lead.room === net.active.room));
 export function lead() {
   const u = unit(), l = dev.lead; if (!u) return true; if (u.role === 'guest') return false;
   if (l && l.room === (net.active?.room || null) && Date.now() - l.t < 24 * 3600e3) return l.on;

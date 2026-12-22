@@ -1,5 +1,5 @@
-// Ansicht „Freie Fahrt“: ohne Einsatz, Strecke, Ziel und Beladung losfahren. Die App zählt ab dem Start und meldet, wo die nächste Pumpe stehen muss.
-// Während der Fahrt bleibt der Weg auf dem Gerät. Beim Beenden wird er als normale Strecke gespeichert.
+// Ansicht „Freie Fahrt“: aus der Karte einer leeren Strecke (Fahrzeugtablets: aus ihrer Ansicht) ohne Ziel und Beladung losfahren. Die App zählt ab dem Start und meldet, wo die nächste Pumpe stehen muss.
+// Während der Fahrt bleibt der Weg auf dem Gerät. Beim Beenden steht er in der geöffneten Strecke.
 import { $, esc, sheet, toast, confirmDlg, fmtTime } from '../../js/util.js';
 import * as F from './free.js';
 import * as Y from './lay.js';
@@ -10,28 +10,36 @@ import * as cloud from './cloud.js';
 import * as W from './ways.js';
 
 const num = v => Math.round(v).toLocaleString('de-DE'), KEEP = 12 * 3600e3;
-let V = null, X = null;    // V: { t: gefahrener Weg oder null, opt, h: Höhen, src, stop, early: Pumpe von Hand vor der Meldung, done: { p, l } am Halt gemeldet, soon, fix, acc, err, t0, tick, lock, sig }
+let V = null, X = null;    // V: { route: id der Strecke, zu der die Fahrt gehört, oder null, t: gefahrener Weg oder null, opt, h: Höhen, src, stop, early: Pumpe von Hand vor der Meldung, done: { p, l } am Halt gemeldet, soon, fix, acc, err, t0, tick, lock, sig }
 export const initFree = ctx => { X = ctx; };
 const saved = () => { const s = X.ui.free; return s && Date.now() - s.at < KEEP && s.t?.pts?.length ? s : null; };
-export const freeHTML = () => `<button class="btn free" data-free>${saved() ? 'Freie Fahrt fortsetzen' : 'Freie Fahrt starten'}<small>Ohne Strecke und Eingaben: meldet unterwegs, wo die nächste Pumpe stehen muss</small></button>${saved()?.t.pts.length > 1 ? '<button class="btn free" data-freesave>Unterbrochene Fahrt speichern<small>Als Strecke mit den gesetzten Pumpen, ohne weiterzufahren</small></button>' : ''}`;
-export function saveFree() { const s = saved(); if (s) store(s.t, { ...F.DEFAULT, ...s.opt }); }
+// Unterbrochene Fahrt dieser Strecke; Fahrten ohne (noch vorhandene) Strecke lassen sich in jeder leeren Strecke fortsetzen
+const here = r => { const s = saved(); return s && (!r || s.route === r.id || !cloud.get(s.route)) ? s : null; };
+export const interrupted = r => saved()?.route === r.id;
+export const anyOpen = () => !!here(null);
+export const mapHTML = r => (here(r)?.t.pts.length > 1 ? '<button data-d="freesave">Unterbrochene Fahrt speichern</button>' : '') + `<button class="p" data-d="free">${here(r) ? 'Freie Fahrt fortsetzen' : 'Freie Fahrt starten'}</button>`;
+export function saveFree(r = null) { const s = here(r); if (s) X.saved(store(s.t, { ...F.DEFAULT, ...s.opt }, r?.id || s.route)); }
 
-export function startFree() {
+export function startFree(r = null) {
   if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
-  K.sound(); K.resetMap(); W.loadNet().catch(() => {}); const s = saved();
-  V = { t: s ? { ...s.t, odd: null } : null, opt: { ...F.DEFAULT, ...s?.opt }, h: null, src: '', stop: false, early: false, done: {}, soon: false, fix: 0, acc: null, err: '', t0: Date.now(), lock: 0 };
+  K.sound(); K.resetMap(); W.loadNet().catch(() => {});
+  const o = saved(); if (o && !here(r)) { if (o.t.pts.length > 1) X.calc(store(o.t, { ...F.DEFAULT, ...o.opt }, o.route)); delete X.ui.free; }      // Fahrt einer anderen Strecke: dort sichern
+  const s = here(r); V = { route: r?.id || s?.route || null, t: s ? { ...s.t, odd: null } : null, opt: { ...F.DEFAULT, ...(r?.opt.lines === 1 && r.opt.q <= 1200 && { q: r.opt.q, pout: r.opt.pout }), ...s?.opt }, h: null, src: '', stop: false, early: false, done: {}, soon: false, fix: 0, acc: null, err: '', t0: Date.now(), lock: 0 };
   document.body.dataset.screen = 'lay'; K.startGps(onFix, e => { if (V && e) { V.err = e; render(); } }); V.tick = setInterval(render, 1000); render();
 }
-function end() { if (!V) return; clearInterval(V.tick); K.hush(); K.stopGps(); V = null; delete X.ui.free; X.saveUi(); X.home(); }
-// Als Strecke speichern. Im Einsatz gehört sie zum Einsatz, damit die Leitung sie sieht
-function store(t, opt) {
+function stop() { clearInterval(V.tick); K.hush(); K.stopGps(); V = null; }
+function end() { if (!V) return; const id = V.route; stop(); delete X.ui.free; X.saveUi(); X.left(cloud.get(id)); }
+// In die geöffnete, noch leere Strecke eintragen, sonst als neue Strecke. Im Einsatz gehört sie zum Einsatz, damit die Leitung sie sieht
+function store(t, opt, id) {
   const w = F.toRoute(t, opt.dir), a = cloud.net.active, d = new Date(t.t0 || Date.now());
   const name = `Freie Fahrt ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-  const r = cloud.create({ name, pts: w.pts, way: w.way, opt: { ...DEFAULTS, q: opt.q, pout: opt.pout }, fixed: w.fixed, dz: null, room: a?.room || null, einsatz: a?.title || null, rec: { by: cloud.own() || '', t0: t.t0 || null, t1: Date.now(), dir: opt.dir, gaps: F.gapsOf(t) } });
+  const own = cloud.get(id), old = own && !own.way?.length && cloud.canEdit(own) ? own : null;
+  const o = { name: old && !/^Förderstrecke \d+$/.test(old.name) ? old.name : name, pts: w.pts, way: w.way, opt: { ...DEFAULTS, ...old?.opt, extra: 0, q: opt.q, pout: opt.pout, lines: 1 }, fixed: w.fixed, dz: null, rec: { by: cloud.own() || '', t0: t.t0 || null, t1: Date.now(), dir: opt.dir, gaps: F.gapsOf(t) } };
+  const r = old ? Object.assign(old, o) : cloud.create({ ...o, room: a?.room || null, einsatz: a?.title || null }); if (old) cloud.save(r);
   for (const [k, m] of Object.entries(w.marks)) cloud.setMark(r, k, m);
-  if (V) end(); else { delete X.ui.free; X.saveUi(); } X.saved(r);
+  delete X.ui.free; X.saveUi(); return r;
 }
-const save = () => { const { odd, ...t } = V.t; X.ui.free = { t, opt: V.opt, at: Date.now() }; X.saveUi(); };
+const save = () => { const { odd, ...t } = V.t; X.ui.free = { t, opt: V.opt, at: Date.now(), route: V.route }; X.saveUi(); };
 const lock = () => { V.lock = Date.now() + 600; };
 
 // GPS-Lücke: Verlauf entlang der Straßen, wenn beide Enden nah an einem Weg liegen
@@ -102,7 +110,7 @@ $('#layCnt').addEventListener('click', () => {
 });
 $('#layBack').addEventListener('click', e => {
   if (!V) return; e.stopImmediatePropagation(); const v = V; if (!V.t || F.toRoute(V.t, 1).len < 40) return end();
-  const s = sheet({ title: 'Freie Fahrt beenden?', body: `<p>${num(F.toRoute(V.t, 1).len)} m, ${F.hoses(V.t)} B-Schläuche. Der Weg wird mit den gesetzten Pumpen als Strecke gespeichert.</p><button class="btn small" data-drop>Beenden ohne Speichern</button>`, buttons: [{ label: 'Weiterfahren' }, { label: 'Speichern und beenden', cls: 'primary', onClick: () => { if (V === v) store(V.t, V.opt); } }] });
+  const s = sheet({ title: 'Freie Fahrt beenden?', body: `<p>${num(F.toRoute(V.t, 1).len)} m, ${F.hoses(V.t)} B-Schläuche. Der Weg wird mit den gesetzten Pumpen als Strecke gespeichert.</p><button class="btn small" data-drop>Beenden ohne Speichern</button>`, buttons: [{ label: 'Weiterfahren' }, { label: 'Speichern und beenden', cls: 'primary', onClick: () => { if (V === v) { stop(); X.saved(store(v.t, v.opt, v.route)); } } }] });
   s.body.addEventListener('click', async ev => { if (ev.target.closest('[data-drop]') && await confirmDlg('Ohne Speichern beenden? Der gefahrene Weg wird gelöscht.', 'Löschen', true)) { s.close(); if (V === v) end(); } });
 });
 window.addEventListener('resize', () => V && render());

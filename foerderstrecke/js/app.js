@@ -13,7 +13,7 @@ import * as lay from './layview.js';
 import * as free from './freeview.js';
 import { checkRide } from './check.js';
 
-export const APP_VERSION = '12';
+export const APP_VERSION = '13';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -46,7 +46,7 @@ function accLabel() {
   return { ok: u.accName || u.name, busy: 'Verbinden…', offline: 'Offline', err: 'Keine Verbindung', lost: 'Kein Zugriff' }[cloud.net.state] || u.name;
 }
 function item(r) {
-  const c = r.calc, sub = c ? `${num(c.len)} m · ${pl(c.pumps.length * c.perSite, 'Pumpe', 'Pumpen')} · ${pl(c.hoses, 'B-Schlauch', 'B-Schläuche')}` : r.pts?.length > 1 ? 'noch nicht berechnet' : 'noch nicht eingezeichnet';
+  const c = r.calc, sub = c ? `${num(c.len)} m · ${pl(c.pumps.length * c.perSite, 'Pumpe', 'Pumpen')} · ${pl(c.hoses, 'B-Schlauch', 'B-Schläuche')}` : r.pts?.length > 1 ? 'noch nicht berechnet' : free.interrupted(r) ? 'Freie Fahrt unterbrochen' : 'noch nicht eingezeichnet';
   return `<div class="itemrow"><button class="item ${c && !c.ok ? 'warn' : ''}" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span>${sub}</span><small>${fmtDateTime(r.updated)}${r.einsatz && r.room !== cloud.net.active?.room ? ' · Einsatz: ' + esc(r.einsatz) : ''}</small></button>${cloud.canEdit(r) ? `<button class="del" data-del="${esc(r.id)}" aria-label="${esc(r.name)} löschen"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>` : ''}</div>`;
 }
 async function delRoute(r) {
@@ -57,7 +57,7 @@ async function delRoute(r) {
 function renderHome() {
   const vm = cloud.vehicleMode(); document.body.classList.toggle('veh', vm);
   $('#accBtn').textContent = accLabel(); $('#accBtn').dataset.state = cloud.unit() ? cloud.net.state : 'off';
-  if (vm) { const h = crew.vehicleHTML(free.freeHTML()); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
+  if (vm) { const h = crew.vehicleHTML(`<button class="btn free" data-map>Karte öffnen<small>${free.anyOpen() ? 'Unterbrochene Freie Fahrt fortsetzen oder speichern' : 'Freie Fahrt: ohne Auftrag eine Leitung legen'}</small></button>`); if (h !== renderHome.h) $('#homeBody').innerHTML = renderHome.h = h; return; }   // nur bei Änderung, sonst geht ein Tipp verloren
   renderHome.h = null;
   const a = cloud.net.active, all = cloud.list().sort((x, y) => y.updated - x.updated), inA = a ? all.filter(r => r.room === a.room) : [], rest = all.filter(r => !inA.includes(r));
   const guest = cloud.unit()?.role === 'guest';
@@ -68,7 +68,6 @@ function renderHome() {
     ${a ? `<div class="live"><div class="lh"><span>Laufender Einsatz</span><b>${esc(a.title)}</b>${a.ort ? `<small>${esc(a.ort)}</small>` : ''}</div>
       ${inA.map(item).join('')}${guest ? (inA.length ? '' : '<p class="empty">Für diesen Einsatz ist noch keine Strecke geplant.</p>') : '<button class="btn primary" data-new="einsatz">+ Strecke für diesen Einsatz</button>'}
       <p class="fine">Die Strecke erscheint bei allen Geräten im Einsatz auf der Lagekarte.</p></div>` : ''}
-    ${free.freeHTML()}
     <h2>${a ? 'Weitere Strecken' : 'Gespeicherte Strecken'}</h2>
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
@@ -78,8 +77,7 @@ function renderHome() {
     <p class="fine">Berechnung nach Merkblatt 5.008 der Staatlichen Feuerwehrschulen Bayerns. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort.<br>Version ${APP_VERSION} · Höhen und Wege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>, Höhen auf 10 m gemittelt, Wege als Netz aufbereitet</p>`;
 }
 $('#homeBody').addEventListener('click', e => {
-  if (e.target.closest('[data-free]')) return free.startFree();
-  if (e.target.closest('[data-freesave]')) return free.saveFree();
+  if (e.target.closest('[data-map]')) return openMap();
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;
   const del = e.target.closest('[data-del]')?.dataset.del;
@@ -119,11 +117,14 @@ function accDlg() {
 }
 
 // ================================================================= Strecke öffnen / ändern
-const editable = () => !!R && cloud.canEdit(R);
+const editable = () => !!R && !R.temp && cloud.canEdit(R);
+// Karte der Fahrzeugtablets: zeigt die Strecken und startet eine Freie Fahrt, gespeichert wird hier nichts
+function openMap() { const a = cloud.net.active; openRoute({ temp: true, id: '', name: 'Karte', pts: [], way: [], opt: {}, room: a?.room || null }); const p = pool().flatMap(r => r.pts); if (p.length) map.fitBounds(L.latLngBounds(p), { ...PAD, maxZoom: 17, animate: false }); }
+const pool = () => cloud.list().filter(r => r.pts?.length > 1 && (cloud.net.active ? r.room === cloud.net.active.room : !r.room));
 function openRoute(r) {
   if (!r) return;
   R = r; K = null; cur = null; straight = false; R.pts ||= []; fixWay(); W.loadNet().catch(() => {}); R.opt = { ...C.DEFAULTS, ...R.opt };
-  document.body.dataset.screen = 'route'; setTab('map');
+  document.body.dataset.screen = 'route'; document.body.classList.toggle('temp', !!R.temp); setTab('map');
   initMap(); map.invalidateSize();
   drawing = editable() && R.pts.length < 2;
   const a = cloud.net.active;
@@ -189,6 +190,7 @@ async function recalc(persist) {
 }
 cloud.onCloud(what => {
   crew.flushForces();
+  if (R?.temp && document.body.dataset.screen === 'route') { if (!cloud.vehicleMode()) return home(); renderSync(); return drawRoute(); }
   if (cloud.vehicleMode() && document.body.dataset.screen === 'route') { toast('Die Leitung liegt auf einem anderen Gerät', 4000); return home(); }
   if (document.body.dataset.screen === 'lay') return lay.render();
   if (document.body.dataset.screen === 'pump') { crew.renderPump(); if (!R) return; }
@@ -229,6 +231,7 @@ const divI = (cls, html, s0, s = glove() ? s0 + 20 : s0) => L.divIcon({ classNam
 function drawRoute() {
   [lineL, ptL, pumpL, curL].forEach(l => l.clearLayers());
   const pts = R.pts, ed = editable();
+  if (R.temp) for (const r of pool()) { L.polyline(r.pts, { color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(lineL); L.polyline(r.pts, { color: '#0b63ce', weight: 5, interactive: false }).addTo(lineL); r.calc?.pumps.forEach((q, i) => L.marker(q.ll, { icon: divI(i ? 'pu' : 'p0', `<i>${i + 1}</i>`, 44), interactive: false, keyboard: false }).addTo(pumpL)); }
   const z = cloud.net.active; if (z?.ziel && z.room === R.room) {
     L.marker(z.ziel, { icon: divI('ziel', '<i></i>', 30), keyboard: false, title: 'Einsatzort' }).on('click', () => { if (drawing && ed) addPoint(z.ziel); }).addTo(ptL);
   }
@@ -337,6 +340,8 @@ $('#fabs').addEventListener('click', async e => {
 });
 $('#drawBar').addEventListener('click', e => {
   const a = e.target.closest('[data-d]')?.dataset.d;
+  if (a === 'free') return free.startFree(R.temp ? null : R);
+  if (a === 'freesave') return free.saveFree(R.temp ? null : R);
   if (a === 'on') { drawing = true; renderAll(); }
   if (a === 'off') { drawing = false; renderAll(); if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD }); }
   if (a === 'undo' && R.way.length) { R.way.pop(); reroute(); }
@@ -356,8 +361,8 @@ function renderAll() {
   $('#rTitle').innerHTML = `<b>${esc(R.name)}</b><small>${R.room && R.room === cloud.net.active?.room ? 'Einsatz: ' + esc(cloud.net.active.title) : R.einsatz ? 'Früherer Einsatz: ' + esc(R.einsatz) : 'Ohne Einsatz'}</small>`;
   renderSync(); drawRoute();
   const n = R.way.length, a = cloud.net.active, ed = editable();
-  $('#hint').textContent = !drawing ? '' : !n ? 'Tippe auf die Wasserentnahme' : n === 1 ? 'Tippe weiter in Richtung Einsatzstelle' : 'Weiter tippen, Punkte ziehen oder „Fertig“';
-  $('#drawBar').innerHTML = !ed || (drawing && !n) ? '' : drawing
+  $('#hint').textContent = !drawing ? '' : !n ? 'Tippe auf die Wasserentnahme oder starte eine Freie Fahrt' : n === 1 ? 'Tippe weiter in Richtung Einsatzstelle' : 'Weiter tippen, Punkte ziehen oder „Fertig“';
+  $('#drawBar').innerHTML = R.temp ? free.mapHTML(null) : !ed ? '' : !n ? free.mapHTML(R) : drawing
     ? `${W.net ? `<div class="way"><button data-d="road" class="${straight ? '' : 'on'}">Entlang Straßen</button><button data-d="line" class="${straight ? 'on' : ''}">Querfeldein</button></div>` : ''}<button data-d="undo">Punkt zurück</button>${a?.ziel && a.room === R.room ? '<button data-d="ziel">Bis Einsatzort</button>' : ''}<button class="p" data-d="off" ${n > 1 ? '' : 'disabled'}>Fertig</button>`
     : '<button data-d="on">Strecke bearbeiten</button>';
   $('#sum').innerHTML = sumHTML(); $('#sum').classList.toggle('bad', !!K?.res && !K.res.ok);
@@ -456,7 +461,7 @@ function optDlg() {
 }
 
 // ================================================================= Menü
-$('#backBtn').addEventListener('click', () => { if (R && !R.way.length && editable()) cloud.remove(R); home(); });
+$('#backBtn').addEventListener('click', () => { if (R && !R.way.length && editable() && !free.interrupted(R)) cloud.remove(R); home(); });
 async function rename() { if (!editable()) return; const v = await promptDlg('Name der Strecke', R.name); if (v) { R.name = v.slice(0, 80); cloud.save(R); renderAll(); } }
 $('#rTitle').addEventListener('click', rename);
 $('#menuBtn').addEventListener('click', () => {
@@ -482,7 +487,7 @@ function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidat
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
 const addBase = m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); };
-free.initFree({ addBase, home, ui, saveUi, saved: async r => { await calcSaved(r); if (cloud.canEdit(r)) { openRoute(r); setTab('prof'); toast('Als Strecke gespeichert'); } else { renderHome(); toast(cloud.unit()?.role === 'guest' ? 'Auf diesem Gerät gespeichert' : 'Gespeichert, die Leitung sieht die Strecke', 4000); } } });
+free.initFree({ addBase, left: r => (cloud.vehicleMode() ? openMap() : r ? openRoute(r) : home()), calc: calcSaved, ui, saveUi, saved: async r => { await calcSaved(r); if (cloud.canEdit(r)) { openRoute(r); setTab('prof'); toast('Als Strecke gespeichert'); } else { home(); toast(cloud.unit()?.role === 'guest' ? 'Auf diesem Gerät gespeichert' : 'Gespeichert, die Leitung sieht die Strecke', 4000); } } });
 lay.initLay({ addBase, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
