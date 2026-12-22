@@ -103,6 +103,8 @@
     if (LK) {
       window.EDEmbed = {
         settings: () => settings(),
+        // Tagebuch hat sich in der Lagekarte geändert
+        diary: () => { if (view.name === 'einsatz' && cur && isLive(cur.e) && JSON.stringify(allNotes(cur.e, cur.notes)) !== tlShown) renderTL(); },
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
           if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
@@ -160,7 +162,7 @@
 
   async function renderHome() {
     const list = (await Repo.einsaetze()).sort((a, b) => (a.status === 'offen' ? 0 : 1) - (b.status === 'offen' ? 0 : 1) || b.start - a.start);
-    const cnt = await Promise.all(list.map(e => Repo.counts(e.id)));
+    const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, n + shared(e).length]; }));
     const waiting = list.filter(e => e.status === 'abgeschlossen').length;
     app.innerHTML = `${st.fahrzeug ? '' : '<div class="note"><b>Fahrzeugname fehlt.</b> Bitte unter Einstellungen festlegen – er steht im Ordnernamen.</div>'}
     ${Cloud.ready() ? '' : '<div class="note"><b>OneDrive ist noch nicht eingerichtet.</b> Einsätze bleiben verschlüsselt auf dem iPad, bis der Upload eingerichtet ist.</div>'}
@@ -205,7 +207,7 @@
     };
     $('#cam').onchange = ev => take(ev, null);
     app.querySelectorAll('[data-shot]').forEach(i => i.onchange = ev => take(ev, SHOTS.find(s => s.k === i.dataset.shot)));
-    $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); cur.notes.push(await Repo.addNotiz(id, t, $('#nb').value.trim())); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
+    $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); await addNote(t, $('#nb').value.trim()); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
     $('#edit').onclick = () => dataDialog(false);
     // In der Gesamt-App läuft der Knopf über denselben Abschluss wie Startmenü/Einstellungen der Lagekarte
     if ($('#close')) $('#close').onclick = () => (LK && e.lk && LK.close ? LK.close() : closeFlow());
@@ -230,12 +232,44 @@
     }
     for (const el of g.querySelectorAll('article.ph')) { try { el.querySelector('img').src = url(await Repo.thumb(el.dataset.id)); } catch (e) {} }
   }
+  /* ---------- Einsatztagebuch ----------
+     In der Lagekarte gibt es ein gemeinsames Tagebuch für alle Tablets (LK.diary). Die Doku zeigt es zusammen mit den
+     Einträgen, die nur auf diesem Gerät liegen (ohne Lagekarte oder aus älteren Versionen), und hebt eine Kopie davon
+     im verschlüsselten Einsatz auf (e.verlauf), damit nichts fehlt, wenn der Einsatz in der Lagekarte gelöscht ist. */
+  const isLive = e => !!(LK && LK.diary && e.lk && e.status === 'offen');
+  const shared = e => (isLive(e) && LK.diary(e.lk)) || e.verlauf || [];
+  const allNotes = (e, notes) => [...notes.map(n => ({ ...n, own: true, local: true })), ...shared(e)].sort((a, b) => a.ts - b.ts);
+  async function addNote(text, bem = '') {
+    const e = cur.e, x = isLive(e) ? LK.diaryAdd(e.lk, text, bem) : null;
+    if (x) return x.id;
+    const n = await Repo.addNotiz(e.id, text, bem); cur.notes.push(n); return n.id;
+  }
+  async function editNote(id, v, nachtrag) {
+    const n = cur.notes.find(x => x.id === id);
+    if (!n) return isLive(cur.e) && LK.diaryEdit(cur.e.lk, id, { t: v.ts, text: v.text, bem: v.bemerkung }, nachtrag);
+    if (nachtrag && v.ts !== n.ts && !n.erfasst) n.erfasst = n.ts;
+    Object.assign(n, v); await Repo.saveNotiz(cur.e.id, n); return true;
+  }
+  async function delNote(id) {
+    if (!cur.notes.some(n => n.id === id)) return isLive(cur.e) && LK.diaryDel(cur.e.lk, id);
+    await DB.del('notizen', id); cur.notes = cur.notes.filter(n => n.id !== id); return true;
+  }
+  let keepT = null, tlShown = '';
+  function keepDiary() {
+    clearTimeout(keepT);
+    keepT = setTimeout(async () => {
+      const e = cur && cur.e; if (!e || !isLive(e)) return;
+      const v = LK.diary(e.lk);
+      if (v && JSON.stringify(v) !== JSON.stringify(e.verlauf || [])) { e.verlauf = v; await Repo.saveEinsatz(e); }
+    }, 1000);
+  }
   function renderTL() {
-    const tl = $('#tl');
-    cur.notes.sort((a, b) => a.ts - b.ts);
-    tl.innerHTML = cur.notes.length ? cur.notes.slice().reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button></p><button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button></li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
-    tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(cur.notes.find(n => n.id === b.dataset.t)));
-    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen'))) return; await DB.del('notizen', b.dataset.n); cur.notes = cur.notes.filter(n => n.id !== b.dataset.n); renderTL(); });
+    const tl = $('#tl'); if (!tl) return;
+    const e = cur.e, list = allNotes(e, cur.notes), can = n => n.local || (!n.map && isLive(e));
+    tlShown = JSON.stringify(list); keepDiary();
+    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.map ? '<br><span class="small mut">Zeichen auf der Lagekarte</span>' : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${n.own && can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(list.find(n => n.id === b.dataset.t)));
+    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen', isLive(e) && !list.find(n => n.id === b.dataset.n).local ? 'Er verschwindet auf allen Tablets dieses Einsatzes.' : ''))) return; await delNote(b.dataset.n); renderTL(); });
   }
 
   /* ---------- Messprotokoll Mehrgasmessgerät ---------- */
@@ -247,11 +281,9 @@
   // Im Einsatztagebuch steht nur ein Eintrag „Letzte Messung“, der mit jeder Messung mitwandert
   async function syncLastNote() {
     const e = cur.e, M = e.mess, last = M.list[M.list.length - 1];
-    let n = M.lastNote && cur.notes.find(x => x.id === M.lastNote);
-    if (!last) { if (M.lastNote) { await DB.del('notizen', M.lastNote); cur.notes = cur.notes.filter(x => x.id !== M.lastNote); M.lastNote = null; } return; }
-    if (!n) { n = await Repo.addNotiz(e.id, ''); cur.notes.push(n); M.lastNote = n.id; }
-    n.ts = last.ts; n.text = `Letzte Messung (Messprotokoll Mehrgasmessgerät): ${last.ort}`; n.bemerkung = `${M.list.length} Messung${M.list.length > 1 ? 'en' : ''} – Werte im separaten Messprotokoll`;
-    await Repo.saveNotiz(e.id, n);
+    if (!last) { if (M.lastNote) { await delNote(M.lastNote); M.lastNote = null; } return; }
+    const text = `Letzte Messung (Messprotokoll Mehrgasmessgerät): ${last.ort}`, bemerkung = `${M.list.length} Messung${M.list.length > 1 ? 'en' : ''} – Werte im separaten Messprotokoll`;
+    if (!M.lastNote || !(await editNote(M.lastNote, { ts: last.ts, text, bemerkung }, false))) M.lastNote = await addNote(text, bemerkung);
   }
   async function renderMess() {
     const c = $('#messcard'), e = cur.e; if (!c) return;
@@ -321,13 +353,13 @@
   async function addProt(k) {
     const e = cur.e;
     if (k === 'mess') {
-      const n = await Repo.addNotiz(e.id, 'Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll'); cur.notes.push(n);
-      e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: n.id, lastNote: null }; await Repo.saveEinsatz(e);
+      const nid = await addNote('Messprotokoll Mehrgasmessgerät begonnen', 'Messwerte im separaten Messprotokoll');
+      e.mess = { geraet: st.messGeraet || '', nr: st.messNr || '', test: '', messender: '', list: [], startNote: nid, lastNote: null }; await Repo.saveEinsatz(e);
       renderTL(); renderProtCard(); renderMess(); $('#messcard').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
     }
     const P = PROT[k], ts = Date.now();
-    const n = await Repo.addNotiz(e.id, k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`); cur.notes.push(n);
-    const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: n.id };
+    const nid = await addNote(k === 'lb' ? 'Lagebesprechung' : 'Protokoll Hochvoltspeicher begonnen', `Details im separaten Protokoll ${P.name}`);
+    const pr = { id: C.uid(), type: k, ts, v: {}, rows: {}, note: nid };
     (e.prots || (e.prots = [])).push(pr); await Repo.saveEinsatz(e);
     renderTL(); renderProtCard(); renderProts(pr.id);
     document.querySelector(`[data-prot="${pr.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -374,7 +406,7 @@
       if (del) del.onclick = async () => {
         if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
         e.prots = e.prots.filter(x => x.id !== pr.id);
-        if (pr.note) { await DB.del('notizen', pr.note); cur.notes = cur.notes.filter(x => x.id !== pr.note); }
+        if (pr.note) { await delNote(pr.note); }
         await Repo.saveEinsatz(e); renderTL(); renderProtCard(); renderProts();
       };
     }
@@ -396,8 +428,7 @@
       const v = m.querySelector('#tts').value, t = v ? new Date(v).getTime() : NaN;
       if (!isFinite(t)) return m.querySelector('#tte').textContent = 'Bitte Datum und Uhrzeit angeben.';
       if (t > Date.now() + 60e3) return m.querySelector('#tte').textContent = 'Der Zeitpunkt darf nicht in der Zukunft liegen.';
-      if (!n.erfasst) n.erfasst = n.ts;
-      n.ts = t; await Repo.saveNotiz(cur.e.id, n); m.remove(); renderTL();
+      await editNote(n.id, { ts: t, text: n.text, bemerkung: n.bemerkung }, true); m.remove(); renderTL();
     };
   }
 
@@ -459,7 +490,7 @@
       if (closing) {
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
-        e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
+        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }
       }
@@ -497,7 +528,7 @@
   async function zipEinsatz(id) {
     const key = 'zip' + id; if (busy[key]) return; busy[key] = 1;
     try {
-      const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
+      const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       if (cur && cur.e.id === id && e.status === 'offen' && e.lk && LK && LK.report) { prog(id, 'Lage aus der Lagekarte wird übernommen …', 0); try { e.lage = await LK.report(); } catch (err) {} }
       const root = folderName(e), files = [], pdfImgs = {}, total = fotos.length + 2; let step = 0;
       for (const f of fotos) {
@@ -526,7 +557,7 @@
     let e = await Repo.einsatz(id);
     try {
       if (cur && cur.e.id === id) renderUpload();
-      const folder = folderName(e), fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
+      const folder = folderName(e), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       e.upload = { ...(e.upload || {}), done: (e.upload && e.upload.done) || {} }; delete e.upload.error;
       const total = fotos.length * 2 + 1; let step = 0;
       const pdfImgs = {};

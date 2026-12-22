@@ -1,5 +1,6 @@
 import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, prefs, savePrefs } from './state.js';
-import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
+import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob, objText } from './mapmode.js';
+import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
@@ -382,7 +383,7 @@ function closedDlg(fresh = false) {
 // beim Zurückstufen werden die Bereiche nur ausgeblendet. Alte Einsätze ohne Stufe = „Große Lage“.
 const LEVELS = {
   doku: { n: 1, name: 'Doku', sub: 'Nur Dokumentation: Fotos, Einsatztagebuch, Messprotokoll' },
-  karte: { n: 2, name: 'Lagekarte', sub: 'Lagekarte mit Grundriss, Feuerwehrplänen, Einsatzverlauf und Doku' },
+  karte: { n: 2, name: 'Lagekarte', sub: 'Lagekarte mit Grundriss, Feuerwehrplänen und Doku' },
   gross: { n: 3, name: 'Große Lage', sub: 'Alles: zusätzlich Kräfte, Funkskizze, Wetter und Präsentation' },
 };
 const MODE_LV = { afs: 1, afsdone: 1, menu: 1, doku: 1, map: 2, floor: 2, forces: 3, radio: 3, weather: 3, present: 3 };
@@ -444,7 +445,7 @@ function renderMenu() {
   const rooms = e.floors.flatMap(f => f.items.filter(i => i.type === 'room'));
   const done = rooms.filter(r => (r.search?.n || 0) > 0).length;
   const veh = e.map.objects.filter(o => o.kind === 'symbol').length;
-  const pool = poolCount(), last = e.log[e.log.length - 1];
+  const pool = poolCount(), last = e.log.reduce((a, l) => (!a || l.t >= a.t ? l : a), null);
   const start = e.created, dur = Math.max(0, Math.round((Date.now() - start) / 60000));
   const tiles = [
     ...(e.afs ? [['afs', 'Einsatzstellen', (() => { const c = AFS.jobCounts(e); return `${c.open} nicht bearbeitet · ${c.run} laufend · ${AFS.vehicles().length} Fahrzeuge`; })(), '#1b3360'],
@@ -453,10 +454,9 @@ function renderMenu() {
     ['forces', 'Kräfte', e.afs ? `${AFS.crewTotal(e)} Einsatzkräfte · ${AFS.vehicles().length} Fahrzeuge` : t.all ? `Stärke ${stText(t.s)}${t.pa ? ` · PA ${t.pa}` : ''}` : 'Noch keine Einheiten', '#0a84ff'],
     ...(e.afs ? [] : [['radio', 'Funkskizze', `${(e.sections || []).length} Abschnitt${(e.sections || []).length === 1 ? '' : 'e'}${pool ? ` · ${pool} nicht verteilt` : ''}`, '#f5a623']]),
     ['weather', 'Wetter', e.weather?.cur ? `Wind ${windText(e.weather).replace(/ \(\d+°\)/, '').replace(/ \(Bft \d+\)/, '')}` : 'Wind, Temperatur, Warnungen', '#0057b8'],
-    ['doku', 'Dokumentation', 'Fotos, Einsatztagebuch, Messprotokoll', '#5b21b6'],
+    ['doku', 'Doku und Einsatztagebuch', last ? `${hhmm(last.t)} ${last.text}` : 'Einsatztagebuch, Fotos, Protokolle', '#5b21b6'],
     ['present', 'Präsentation', 'Alles auf einen Blick für den großen Bildschirm', '#34c759'],
     ['plans', 'Feuerwehrpläne', (() => { const n = nearPlans(e); return n.length ? `In der Nähe: ${n.map(p => p.name).join(', ')}` : `${allPlans().length} Objekt${allPlans().length === 1 ? '' : 'e'} – keiner in der Nähe`; })(), '#c2185b'],
-    ['log', 'Einsatzverlauf', last ? hhmm(last.t) + ' ' + last.text : '', '#6b7280'],
   ];
   $('#menuView').innerHTML = `<div class="page menu-page">
     <div class="menu-head">
@@ -464,7 +464,7 @@ function renderMenu() {
       <p class="muted">angelegt ${fmtDateTime(start)} · seit ${dur >= 60 ? Math.floor(dur / 60) + ' h ' : ''}${dur % 60} min</p></div>
       <div class="menu-head-btns"><button class="btn" data-menu="nav">${ICON.nav} Navigation</button><button class="btn" data-menu="meta">Einsatzdaten</button>
       ${e.closed ? `<button class="btn" data-menu="closed">Abgeschlossen ${hhmm(e.closed)} · Export</button>` : (notHost() ? '' : '<button class="btn primary" data-menu="close">Einsatz abschließen</button>')}</div></div>
-    <div class="tiles">${tiles.filter(([m]) => allowed(m === 'plans' || m === 'log' ? 'map' : m)).map(([m, name, sub, c]) => `<button class="tile" ${m === 'log' || m === 'plans' ? `data-menu="${m}"` : `data-go="${m}"`} style="--c:${c}"><span class="tile-ic">${TILE_ICONS[m]}</span><b>${name}</b><small>${esc(sub)}</small></button>`).join('')}</div>
+    <div class="tiles">${tiles.filter(([m]) => allowed(m === 'plans' ? 'map' : m)).map(([m, name, sub, c]) => `<button class="tile" ${m === 'plans' ? `data-menu="${m}"` : `data-go="${m}"`} style="--c:${c}"><span class="tile-ic">${TILE_ICONS[m]}</span><b>${name}</b><small>${esc(sub)}</small></button>`).join('')}</div>
     ${allowed('map') ? `<div class="tiles small">
       <button class="tile" data-menu="rec" style="--c:#6b7280"><span class="tile-ic">${TILE_ICONS.rec}</span><b>Aufzeichnungen</b><small>${prefs.recMin ? `automatisch alle ${prefs.recMin} min` : 'automatisch aus'}</small></button>
     </div>` : ''}
@@ -481,7 +481,6 @@ $('#menuView').addEventListener('click', e => {
   if (a === 'plans') planLibDlg();
   if (a === 'close') closeEinsatz();
   if (a === 'closed') closedDlg();
-  if (a === 'log') { setMode('map'); document.body.classList.add('log-open'); setTimeout(resizeMap, 260); }
 });
 
 // ---------------------------------------------------------------- Präsentation
@@ -506,6 +505,10 @@ function renderPresent() {
   $('#presLog').innerHTML = last.length ? `<h4>${v ? 'Meldungen bis ' + hhmm(v.t) : 'Letzte Meldungen'}</h4>` + last.map(r => `<div class="pr"><b>${hhmm(r.t)}</b><span>${esc(r.text)}</span></div>`).join('') : '';
 }
 setInterval(renderPresent, 20000);
+
+// Tagebuch in der geöffneten Doku nachführen (eigene und von anderen Tablets abgeglichene Einträge)
+let diaryT = null;
+onChange(() => { clearTimeout(diaryT); diaryT = setTimeout(() => $('#dokuView iframe')?.contentWindow?.EDEmbed?.diary(), 300); });
 
 // Großbild-Präsentation: Zusammenfassung aller Bereiche (für ca. 40-Zoll-Bildschirm, 16:9)
 function renderPresPanels(rows) {
@@ -735,25 +738,25 @@ function help() {
     <li>Solange ein Fahrzeug angemeldet ist, geht sein Standort an die AFS (📍 auf dem Gerät). Ende beim Ausbuchen oder Lageende.</li>
     <li>„Liste Landkreis (CSV)“ und „Berichte (PDF)“ fassen alle Einsatzstellen zusammen.</li></ul>
     <h4>Umfang (Stufen)</h4>
-    <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne, Einsatzverlauf + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
-    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatzverlauf und gilt für alle verbundenen Tablets.</li></ul>
+    <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
+    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
     <ul><li><b>Zeichen</b>: Taktisches Zeichen wählen, dann auf die Karte tippen (mehrfach möglich).</li>
     <li><b>Pfeil, Linie, Absperrung, Bereich, Freihand</b>: mit Finger oder Apple Pencil zeichnen. Farbe unten in der Werkzeugleiste.</li>
     <li><b>Bewegen</b>: Karte verschieben, Zeichen ziehen, Objekt antippen zum Bearbeiten (Beschriftung, Uhrzeit, Löschen).</li>
     <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen.</li>
-    <li><b>Einsatzverlauf</b> (Listen-Knopf): Meldungen mit Uhrzeit eintragen. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
+    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
     <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
-    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatzverlauf. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
+    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatztagebuch. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
     <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
-    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatzverlauf vermerkt.</li></ul>
+    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatztagebuch vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
     <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
@@ -856,6 +859,11 @@ window.Lagekarte = {
   setVehicle: name => { name = String(name || '').trim(); if (!name) return; prefs.myVeh = { key: prefs.myVeh?.key || Math.random().toString(36).slice(2, 10), sym: prefs.myVeh?.sym || 'fw-hlf', label: prefs.myVeh?.label || '', ...prefs.myVeh, text: name }; savePrefs(); },
   // Lagebericht für das Einsatztagebuch: Lagekarte, Grundriss, Funkskizze als Bilder, Stärkemeldung und Wetter
   report: async () => buildReport(),
+  // Gemeinsames Einsatztagebuch. Schreiben geht nur im geöffneten Einsatz, sonst kommt null/false zurück
+  diary: id => diary(id, objText),
+  diaryAdd: (id, text, bem) => (S.e?.id === id ? addEntry(text, bem) : null),
+  diaryEdit: (id, entry, v, nachtrag) => S.e?.id === id && editEntry(entry, v, nachtrag),
+  diaryDel: (id, entry) => S.e?.id === id && removeEntry(entry),
   // Fax-Foto lesen (für die Doku beim Abschließen)
   readFax: async file => bestFax(await readFaxImage(file)),
   takeFax: id => { const f = pendingFax && pendingFax.id === id ? pendingFax.data : null; pendingFax = null; return f; },

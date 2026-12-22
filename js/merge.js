@@ -11,7 +11,7 @@ export function cyrb(str) {
 }
 export const H = d => cyrb(JSON.stringify(d));
 
-// Bilder und Wetter werden als Ganzes ersetzt, Verlaufseinträge ändern sich nicht
+// Bilder und Wetter werden als Ganzes ersetzt, Tagebucheinträge ebenso
 const WHOLE = new Set(['img', 'fbg', 'wx', 'log']);
 export const mergeable = kind => !WHOLE.has(kind);
 

@@ -5,6 +5,7 @@ import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
+import { addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOverlay, gasLayerState } from './plaene.js';
 import { loadFleet, symForType } from './fahrzeuge.js';
@@ -966,7 +967,7 @@ function buildControls() {
     <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
     <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
     <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="log" title="Einsatzverlauf">${ICON.list}</button>`;
+    <button class="fab" data-act="log" title="Einsatztagebuch">${ICON.list}</button>`;
   c.addEventListener('click', e => {
     const a = e.target.closest('[data-act]')?.dataset.act;
     if (a === 'search') searchDlg();
@@ -1235,8 +1236,8 @@ function locate() {
   }, () => toast('Standort konnte nicht ermittelt werden'), { enableHighAccuracy: true, timeout: 15000 });
 }
 
-// ---------------------------------------------------------------- Einsatzverlauf
-function objText(o) {
+// ---------------------------------------------------------------- Einsatztagebuch (Seitenleiste, gleiche Liste wie in der Doku)
+export function objText(o) {
   if (o.kind === 'symbol') {
     const n = symbolById(o.sym).name;
     return n + (o.text && o.text !== n ? ' ' + o.text : '') + (o.label ? ' – ' + o.label : '');
@@ -1245,15 +1246,14 @@ function objText(o) {
 }
 function buildLog() {
   const p = $('#logPanel');
-  p.innerHTML = `<div class="panel-head"><h3>Einsatzverlauf</h3><button class="icon-btn" data-act="close">✕</button></div>
+  p.innerHTML = `<div class="panel-head"><h3>Einsatztagebuch</h3><button class="icon-btn" data-act="close">✕</button></div>
     <div class="log-list"></div>
     <form class="log-add"><input class="input" placeholder="Lagemeldung / Maßnahme eintragen…" autocomplete="off"><button class="btn primary">+</button></form>`;
   p.querySelector('[data-act=close]').onclick = () => { document.body.classList.remove('log-open'); setTimeout(() => map.invalidateSize(), 260); };
   p.querySelector('form').addEventListener('submit', e => {
     e.preventDefault();
     const i = p.querySelector('form input'); const text = i.value.trim(); if (!text) return;
-    i.value = '';
-    commit(ev => ev.log.push({ id: uid(), t: Date.now(), text }));
+    if (addEntry(text)) i.value = '';
   });
   p.querySelector('.log-list').addEventListener('click', e => {
     const row = e.target.closest('[data-id]'); if (!row) return;
@@ -1267,13 +1267,17 @@ function buildLog() {
 function editLog(id) {
   const l = S.e.log.find(x => x.id === id); if (!l) return;
   const body = `<form class="form"><label>Zeitpunkt<input class="input" type="datetime-local" name="t" value="${toLocalInput(l.t)}"></label>
-    <label>Eintrag<textarea class="input" name="text" rows="3">${esc(l.text)}</textarea></label></form>`;
+    <label>Eintrag<textarea class="input" name="text" rows="3">${esc(l.text)}</textarea></label>
+    <label>Bemerkung<input class="input" name="bem" value="${esc(l.bem || '')}" autocomplete="off"></label></form>
+    ${l.erf ? `<div class="hint">Nachgetragen, erfasst ${fmtDateTime(l.erf)}</div>` : ''}`;
   sheet({
     title: 'Eintrag bearbeiten', body, buttons: [
-      { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { e.log = e.log.filter(x => x.id !== id); }) },
+      { label: 'Löschen', cls: 'danger', onClick: () => removeEntry(id) },
       { label: 'Fertig', cls: 'primary', onClick: api => {
         const f = new FormData(api.body.querySelector('form'));
-        commit(e => { const x = e.log.find(y => y.id === id); x.text = f.get('text').trim(); if (f.get('t') !== toLocalInput(x.t)) { const t = new Date(f.get('t')).getTime(); if (!isNaN(t)) x.t = t; } });
+        const v = { text: f.get('text').trim() || l.text, bem: f.get('bem').trim() }, t = new Date(f.get('t')).getTime();
+        if (f.get('t') !== toLocalInput(l.t) && !isNaN(t)) v.t = t;
+        if (v.t || v.text !== l.text || v.bem !== (l.bem || '')) editEntry(id, v);
       } },
     ],
   });
@@ -1281,7 +1285,7 @@ function editLog(id) {
 export function timelineEntries() {
   const lim = S.view?.t ?? Infinity;
   return [
-    ...S.e.log.filter(l => l.t <= lim).map(l => ({ id: l.id, t: l.t, type: 'log', text: l.text })),
+    ...S.e.log.filter(l => l.t <= lim).map(l => ({ id: l.id, t: l.t, type: 'log', text: l.text, bem: l.bem, own: l.m })),
     ...OBJ().map(o => ({ id: o.id, t: o.t, type: 'obj', text: objText(o), o })),
   ].sort((a, b) => a.t - b.t);
 }
@@ -1296,8 +1300,8 @@ function renderLog() {
     const ic = r.type === 'obj'
       ? (r.o.kind === 'symbol' ? symbolSVG(r.o.sym, { text: r.o.text }) : `<span class="dot" style="background:${r.o.color}"></span>`)
       : '<span class="dot msg"></span>';
-    return `${dayHead}<div class="log-row" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
-      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}</span></div>`;
+    return `${dayHead}<div class="log-row${r.own ? ' own' : ''}" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
+      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ''}</span></div>`;
   }).join('') || '<div class="hint">Noch keine Einträge.</div>';
   list.scrollTop = list.scrollHeight;
 }
@@ -1306,7 +1310,7 @@ function renderLog() {
 export async function exportMap(asBlob = false) {
   if (!asBlob) toast('Export wird erstellt…', 4000);
   const size = map.getSize(), W = size.x, H = size.y;
-  const HEAD = 76, SIDE = Math.round(clamp(W * 0.34, 300, 420)), SC = 2;
+  const HEAD = 76, SIDE = asBlob ? 0 : Math.round(clamp(W * 0.34, 300, 420)), SC = 2;
   const cv = document.createElement('canvas');
   cv.width = (W + SIDE) * SC; cv.height = (H + HEAD) * SC;
   const ctx = cv.getContext('2d');
@@ -1355,8 +1359,8 @@ export async function exportMap(asBlob = false) {
   ctx.fillStyle = '#333'; ctx.fillText(attr, W - aw + 6, HEAD + H - 5);
   if (!tiles && !im && BASES[S.e.map.base].layers.length) { ctx.fillStyle = '#a00'; ctx.fillText('Kartenhintergrund offline nicht verfügbar', 10, HEAD + H - 5); }
 
-  // Seitenleiste Einsatzverlauf
-  drawSide(ctx, W, HEAD, SIDE, H, stand);
+  // Seitenleiste Einsatztagebuch (nicht im Bericht der Doku, dort steht es als Tabelle)
+  if (SIDE) drawSide(ctx, W, HEAD, SIDE, H, stand);
 
   const blob = await new Promise(r => cv.toBlob(r, asBlob ? 'image/jpeg' : 'image/png', 0.85));
   if (asBlob) return blob;
@@ -1490,7 +1494,7 @@ function drawNorthAndScale(ctx, W, H) {
 
 function drawSide(ctx, W, top, SW, H, stand) {
   ctx.fillStyle = '#f5f6f8'; ctx.fillRect(W, top, SW, H);
-  ctx.fillStyle = '#111'; ctx.font = '700 16px Helvetica, Arial'; ctx.fillText('Einsatzverlauf', W + 16, top + 26);
+  ctx.fillStyle = '#111'; ctx.font = '700 16px Helvetica, Arial'; ctx.fillText('Einsatztagebuch', W + 16, top + 26);
   let y = top + 50;
   const rows = timelineEntries().filter(r => r.t <= stand);
   ctx.font = '13px Helvetica, Arial';

@@ -46,9 +46,9 @@ https://<projekt>.supabase.co/functions/v1/fe2-alarm?k=<Zugangsschlüssel>&art=f
 | 1 / 2 | „Abgerückt“, aber nur wenn das Fahrzeug vorher 3 oder 4 gemeldet hatte bzw. vor Ort war |
 | 5 | Hinweis „Sprechwunsch“ |
 | 0 | Großer Hinweis „NOTRUF“ |
-| 6, 7, 8 | Nur ein Eintrag im Einsatzverlauf |
+| 6, 7, 8 | Nur ein Eintrag im Einsatztagebuch |
 
-Jede Statusmeldung steht mit Uhrzeit im Einsatzverlauf. Die letzte FMS-Ziffer erscheint in der Kräfteübersicht beim Fahrzeug. Läuft gerade kein Einsatz, werden Statusmeldungen nach 30 Minuten ungelesen gelöscht. Auch Meldungen von vor Einsatzbeginn werden verworfen.
+Jede Statusmeldung steht mit Uhrzeit im Einsatztagebuch. Die letzte FMS-Ziffer erscheint in der Kräfteübersicht beim Fahrzeug. Läuft gerade kein Einsatz, werden Statusmeldungen nach 30 Minuten ungelesen gelöscht. Auch Meldungen von vor Einsatzbeginn werden verworfen.
 
 **Kosten:** Auch viele Statusmeldungen bleiben deutlich im Gratistarif. Supabase erlaubt 500.000 Funktionsaufrufe im Monat, selbst 100 Statuswechsel am Tag sind nur rund 3.000. Gelesen werden Statusmeldungen nur von Tablets, die gerade im Einsatz sind.
 

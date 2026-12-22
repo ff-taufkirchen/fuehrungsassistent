@@ -2,7 +2,7 @@
 
 PWA fürs iPad zum Erstellen von Lagekarten im Einsatz.
 
-- **Lagekarte:** Satellitenbild (Esri), OSM oder basemap.de, taktische Zeichen (angelehnt an DV 102), Pfeile, Linien, Absperrungen, Bereiche, Text, Einsatzverlauf, PNG-Export.
+- **Lagekarte:** Satellitenbild (Esri), OSM oder basemap.de, taktische Zeichen (angelehnt an DV 102), Pfeile, Linien, Absperrungen, Bereiche, Text, Einsatztagebuch (gemeinsam mit der Doku), PNG-Export.
 - **Kräfteübersicht:** Einheiten mit Stärke (F/UF/M/Σ), PA-Trägern, Status, Abschnitt, Auftrag; Übernahme der Fahrzeuge von der Lagekarte; CSV-Export (`js/kraefte.js`).
 - **Funkskizze & Einsatzabschnitte:** Einsatzleitung, Abschnitte mit Leiter und Funkgruppe, zugeordnete Einheiten; Bereiche auf der Karte einem Abschnitt zuordnen; PNG-Export.
 - **Wetter:** DWD-Daten über Bright Sky (Ersatz Open-Meteo): Wind, Böen, Temperatur, Feuchte, Vorhersage, DWD-Warnungen; Windpfeil auf der Karte; automatische Aktualisierung alle 15 min (`js/wetter.js`).
