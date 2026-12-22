@@ -12,6 +12,21 @@ do $$ declare n int; begin
   update public.lk_items set kind = 'fe2c' where id = 'a1' and kind = 'fe2'; get diagnostics n = row_count; assert n = 1, 'reservieren';
   update public.lk_items set kind = 'fe2c' where id = 'a1' and kind = 'fe2'; get diagnostics n = row_count; assert n = 0, 'doppelt reserviert';
 end $$;
+-- Feuerwehrpläne: Führungskraft mit Personenkonto legt an, Tablet mit Gerätekonto liest nur
+reset role;
+do $$ declare u text := (select j->>'id' from t); begin
+  insert into public.lk_accounts (login, unit, name, proof, blob, role, kind) values ('zf', u, 'ZF', 'x', '{}', 'lead', 'person'), ('hlf', u, 'HLF', 'x', '{}', 'lead', 'device');
+  insert into public.lk_members (unit, uid, name, role, status, acc) values (u, '00000000-0000-0000-0000-000000000003', 'ZF', 'lead', 'ok', 'zf'), (u, '00000000-0000-0000-0000-000000000004', 'HLF', 'lead', 'ok', 'hlf');
+end $$;
+set role authenticated;
+select set_config('test.uid', '00000000-0000-0000-0000-000000000003', false);
+insert into public.lk_plans (unit, id, meta, size, u) select j->>'id', 'p1', '{}', 1, 1 from t;
+select set_config('test.uid', '00000000-0000-0000-0000-000000000004', false);
+do $$ declare n int; begin
+  assert (select count(*) from public.lk_plans) = 1, 'Tablet sieht den Plan nicht';
+  begin insert into public.lk_plans (unit, id, meta, size, u) select j->>'id', 'p2', '{}', 1, 1 from t; raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
+  update public.lk_plans set u = 2; get diagnostics n = row_count; assert n = 0, 'Tablet ändert Pläne';
+end $$;
 -- Fremdes Gerät: sieht und ändert nichts
 select set_config('test.uid', '00000000-0000-0000-0000-000000000002', false);
 do $$ declare n int; begin

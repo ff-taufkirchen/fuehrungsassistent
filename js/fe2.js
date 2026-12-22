@@ -3,12 +3,11 @@
 // (ECDH P-256 + AES-GCM). Den privaten Schlüssel haben nur die Stammgeräte – er liegt, mit dem
 // Einheitsschlüssel verschlüsselt, in lk_fe2.cfg und ist serverseitig nur für Stammgeräte abrufbar.
 // Das erste Stammgerät, das einen Alarm abholt, legt den Einsatz an und startet ihn für die Einheit;
-// erst danach wird der Alarm auf dem Server gelöscht.
-import { S, prefs, savePrefs, commit } from './state.js';
-import { toast, sheet, esc, confirmDlg, uid } from './util.js';
+// erst danach wird der Alarm auf dem Server gelöscht. Eingerichtet wird das in der Verwaltung (Technik).
+import { S, prefs, commit } from './state.js';
+import { toast, esc, confirmDlg, uid } from './util.js';
 import { TYPES, matchForce, funkKey, forceLabel, STATUS, personRole, personFields } from './kraefte.js';
-import { sbError } from './sync.js';
-import * as E2E from './e2e.js';
+import { FIELDS, names, EC, readCfg } from './fe2conf.js';
 import { parseKoord } from './faxocr.js';
 
 let ctx = null, cfg = null, cfgT = 0, busy = false, again = false, waiting = [];
@@ -16,47 +15,11 @@ const AUTO_MAX = 60 * 60e3;   // ältere Alarme (z. B. Tablet war aus) nicht meh
 export function initFe2(c) { ctx = c; }
 const UID = () => ctx.unit().id;
 const ROOM = () => UID() + ':fe2';
-const EC = { name: 'ECDH', namedCurve: 'P-256' };
 const enc = new TextEncoder();
-const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const b64url = u8 => toB64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const hhmm = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-// ---------------------------------------------------------------- Zuordnung der FE2-Parameter
-// Feld der App → mögliche Parameternamen in der Adresse (Groß-/Kleinschreibung egal). In der App änderbar.
-export const FIELDS = [
-  ['stichwort', 'Stichwort', 'stichwort, keyword, kw'],
-  ['schlagwort', 'Schlagwort / Meldebild', 'schlagwort, abek, keyword_description, keyword_misc, meldebild, beschreibung'],
-  ['strasse', 'Straße', 'strasse, straße, street, str'],
-  ['hausnr', 'Hausnummer', 'hausnr, hausnummer, house, housenumber, hnr'],
-  ['plz', 'Postleitzahl', 'plz, postalcode, zip'],
-  ['ort', 'Ort', 'ort, city, gemeinde, stadt'],
-  ['ortsteil', 'Ortsteil', 'ortsteil, district, city_abbr'],
-  ['objekt', 'Objekt', 'objekt, building, object, objektname'],
-  ['lat', 'Breitengrad (Lat)', 'lat, latitude, breite'],
-  ['lng', 'Längengrad (Lng)', 'lng, lon, long, longitude, laenge'],
-  ['x', 'Rechtswert / Ostwert (GK/UTM)', 'x, rw, rechtswert, ostwert, east'],
-  ['y', 'Hochwert / Nordwert (GK/UTM)', 'y, hw, hochwert, nordwert, north'],
-  ['einsatzmittel', 'Alarmierte Einsatzmittel', 'einsatzmittel, units, fahrzeuge, vehicles'],
-  ['nr', 'Einsatznummer', 'nr, einsatznummer, einsatznr, alarmnr, external_id'],
-  ['prio', 'Priorität', 'prio, priority, prioritaet'],
-  ['mitteiler', 'Mitteiler (freiwillig)', 'mitteiler, caller, meldender'],
-  ['bemerkung', 'Bemerkung (freiwillig)', 'bemerkung, message, info, comment'],
-  ['text', 'Kompletter Alarmtext (wird wie ein Fax gelesen)', 'text, alarmtext, fax, faxtext'],
-  // Statusmeldungen und nachgebuchte Fahrzeuge (eigene Adressen bzw. Bausteine in FE2)
-  ['art', 'Meldungsart (alarm / status / fahrzeug)', 'art, typ, type, event'],
-  ['fz', 'Fahrzeug (Funkrufname) bei Status / Nachbuchung', 'fahrzeug, fz, vehicle, unit, einheit'],
-  ['status', 'FMS-Status (Ziffer)', 'status, fms, state'],
-];
-// Vorlagen für den FE2-Admin: Felder, die in die jeweilige Adresse sollen ([art, Wert] wird fest eingetragen)
-const TPL = {
-  alarm: ['stichwort', 'schlagwort', 'strasse', 'hausnr', 'plz', 'ort', 'ortsteil', 'objekt', 'lat', 'lng', 'einsatzmittel', 'nr', 'prio', 'text'],
-  status: [['art', 'status'], 'fz', 'status', 'nr'],
-  fahrzeug: [['art', 'fahrzeug'], 'fz', 'nr'],
-};
-const names = (c, f) => String(c?.map?.[f] ?? FIELDS.find(x => x[0] === f)[2]).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+// ---------------------------------------------------------------- Meldungen aus FE2 lesen
 // nicht ersetzte Platzhalter (z. B. „{{street}}“, „%STREET%“, „$STREET“) gelten als leer
 const clean = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return /^(\{\{.*\}\}|\{.*\}|%[^%]+%|\$\{?[A-Za-z_.]+\}?|\[[^\]]+\]|null|undefined)$/i.test(s) ? '' : s; };
 export function mapAlarm(p, c = cfg) {
@@ -105,21 +68,8 @@ const summary = r => [alarmTitle(r) || 'Alarm', [r.strasse, r.ort].filter(Boolea
 // ---------------------------------------------------------------- Schlüssel
 async function loadCfg(force = false) {
   if (!force && cfg !== undefined && cfgT && Date.now() - cfgT < 5 * 60e3) return cfg;
-  const { data, error } = await ctx.sb().rpc('lk_fe2_get', { p_unit: UID() });
-  if (error) { cfg = null; cfgT = 0; return { _err: error }; }
-  cfg = data ? await E2E.open(data).catch(() => null) : null; cfgT = Date.now();
+  try { cfg = await readCfg(ctx.sb()); cfgT = Date.now(); } catch (err) { cfg = null; cfgT = 0; return { _err: err }; }
   return cfg;
-}
-async function saveCfg(c) {
-  const pub = c ? { kty: c.priv.kty, crv: c.priv.crv, x: c.priv.x, y: c.priv.y } : null;
-  const { error } = await ctx.sb().rpc('lk_fe2_setup', { p_unit: UID(), p_hash: c ? await sha256(c.token) : null, p_pub: pub, p_cfg: c ? await E2E.seal(c) : null });
-  if (error) throw error;
-  cfg = c; cfgT = Date.now();
-}
-async function newCfg(old) {
-  const kp = await crypto.subtle.generateKey(EC, true, ['deriveBits']);
-  const priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  return { priv, token: b64url(crypto.getRandomValues(new Uint8Array(32))), map: old?.map || {}, since: Date.now() };
 }
 async function openAlarm(d, c) {
   if (d?.e2e !== 2) throw new Error('Format');
@@ -318,79 +268,4 @@ async function onWaitingClick(ev) {
   if (!claimed) return;   // abgebrochen oder schon von einem anderen Tablet übernommen
   await settle(w, ok);
   if (!ok) { toast('Einsatz konnte nicht angelegt werden – der Alarm steht wieder auf der Startseite', 8000); checkFe2(); }
-}
-
-// ---------------------------------------------------------------- Einrichtung (nur Stammgeräte)
-const fnUrl = () => `${prefs.sb.url.replace(/\/+$/, '')}/functions/v1/fe2-alarm`;
-export const adminUrl = (c, kind = 'alarm') => `${fnUrl()}?k=${c.token}` + TPL[kind].map(f => Array.isArray(f) ? `&${names(c, f[0])[0] || f[0]}=${f[1]}`
-  : `&${names(c, f)[0] || f}=[${FIELDS.find(x => x[0] === f)[1].replace(/\s*\(.*\)$/, '').replace(/ bei Status.*$/, '')}]`).join('');
-export const allUrls = c => `1) Alarm (Hausalarm-Schleife):\n${adminUrl(c)}\n\n2) Statusmeldung eines eigenen Fahrzeugs (bei jedem Statuswechsel):\n${adminUrl(c, 'status')}\n\n3) Fahrzeug bucht sich auf den Einsatz (ohne Status):\n${adminUrl(c, 'fahrzeug')}`;
-export async function fe2Dlg() {
-  if (!ctx?.admin()) return toast('Die FE2-Anbindung kann nur ein Admin einrichten', 4000);
-  const c = await loadCfg(true);
-  if (c?._err) {
-    const missing = /lk_fe2|function|schema cache|does not exist/i.test(c._err.message || '');
-    return toast(missing ? 'Bitte zuerst das aktuelle SQL im Supabase SQL Editor ausführen (⋯ → Supabase-Verbindung einrichten → SQL kopieren)' : sbError(c._err), 9000);
-  }
-  if (!c) {
-    const sh = sheet({ title: 'FE2-Alarmierung', body: `<div class="hint">Alamos FE2 kann bei jedem Alarm eine Adresse aufrufen (Baustein <b>„URL öffnen“</b>). Damit landet der Alarm automatisch auf den Tablets: Das erste Stammgerät, auf dem die App offen ist, legt den Einsatz an und bucht alle Tablets ein.</div>
-      <div class="hint">Der Alarm wird auf dem Server sofort verschlüsselt. Lesen können ihn nur die Stammgeräte dieser Einheit. Vorher müssen das aktuelle SQL ausgeführt und die Funktion <b>fe2-alarm</b> in Supabase angelegt sein (siehe Anleitung).</div>`,
-      buttons: [{ label: 'Abbrechen' }, { label: 'Einrichten', cls: 'primary', onClick: () => { setup(); } }] });
-    return sh;
-  }
-  const auto = prefs.fe2Auto !== false;
-  const sh = sheet({ title: 'FE2-Alarmierung', wide: true, body: `<div class="hint">Eingerichtet seit ${new Date(c.since || Date.now()).toLocaleDateString('de-DE')}. Diese Adressen bekommt der FE2-Admin (Baustein „URL öffnen“): eine für den Alarm, eine für Statusmeldungen der eigenen Fahrzeuge, eine für Fahrzeuge, die sich auf den Einsatz buchen. Die Teile in [eckigen Klammern] ersetzt er durch die passenden FE2-Platzhalter, nicht benötigte Teile darf er weglassen. <b>Die Adressen enthalten den Zugangsschlüssel – nur an den Admin weitergeben.</b></div>
-    <textarea class="input mono fe2-url" rows="12" readonly>${esc(allUrls(c))}</textarea>
-    <div class="row wrap"><button class="btn" data-a="copy">Adresse kopieren</button><button class="btn" data-a="share">Teilen…</button><button class="btn" data-a="test">Testalarm senden</button></div>
-    <div class="list">
-      <button class="list-btn" data-a="auto">Auf diesem Tablet Einsatz automatisch anlegen: <b>${auto ? 'an' : 'aus'}</b></button>
-      <button class="list-btn" data-a="map">Zuordnung der FE2-Parameter anpassen</button>
-      <button class="list-btn" data-a="renew">Neuen Zugangsschlüssel erzeugen (alte Adresse wird ungültig)</button>
-      <button class="list-btn danger" data-a="off">FE2-Anbindung ausschalten</button></div>` });
-  sh.body.addEventListener('click', async ev => {
-    const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
-    const url = allUrls(c);
-    if (a === 'copy') return navigator.clipboard?.writeText(url).then(() => toast('Adressen kopiert'), () => toast('Kopieren nicht möglich – bitte markieren'));
-    if (a === 'share') { if (navigator.share) navigator.share({ title: 'FE2 → Führungsassistent', text: url }).catch(() => {}); else navigator.clipboard?.writeText(url).then(() => toast('Adresse kopiert')); return; }
-    if (a === 'test') return sendTest(c);
-    sh.close();
-    if (a === 'auto') { prefs.fe2Auto = !auto; savePrefs(); toast(`Automatisch anlegen auf diesem Tablet: ${prefs.fe2Auto ? 'an' : 'aus'}`); fe2Dlg(); }
-    if (a === 'map') mapDlg(c);
-    if (a === 'renew' && await confirmDlg('Neuen Zugangsschlüssel erzeugen? Die bisherige Adresse in FE2 funktioniert dann nicht mehr – der Admin muss die neue Adresse eintragen.', 'Erzeugen', true)) setup(c);
-    if (a === 'off' && await confirmDlg('FE2-Anbindung ausschalten? Alarme aus FE2 werden dann abgewiesen, offene Alarme gelöscht.', 'Ausschalten', true)) {
-      try { await saveCfg(null); toast('FE2-Anbindung ausgeschaltet'); } catch (err) { toast(sbError(err), 6000); }
-    }
-  });
-}
-async function setup(old) {
-  try {
-    const c = await newCfg(old);
-    await saveCfg(c);
-    toast('FE2-Anbindung eingerichtet', 3000);
-    fe2Dlg();
-  } catch (err) {
-    toast(/lk_fe2|function|schema cache/i.test(err.message || '') ? 'Bitte zuerst das aktuelle SQL im Supabase SQL Editor ausführen' : sbError(err), 9000);
-  }
-}
-async function sendTest(c) {
-  try {
-    const r = await fetch(`${fnUrl()}?k=${encodeURIComponent(c.token)}&test=1`, { cache: 'no-store' });
-    if (r.ok) toast('Testalarm gesendet – gleich sollte „FE2-Testalarm empfangen“ erscheinen', 5000);
-    else if (r.status === 404) toast('Funktion „fe2-alarm“ nicht gefunden – bitte in Supabase anlegen (siehe Anleitung)', 8000);
-    else if (r.status === 401) toast('Supabase verlangt eine Anmeldung: bei der Funktion „fe2-alarm“ „Verify JWT“ ausschalten', 9000);
-    else toast(`Testalarm fehlgeschlagen (Fehler ${r.status})`, 6000);
-  } catch { toast('Funktion nicht erreichbar – Internet oder Supabase prüfen', 6000); }
-}
-function mapDlg(c) {
-  const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
-  body.innerHTML = `<div class="hint">Je Feld die Namen der Parameter in der FE2-Adresse, durch Komma getrennt (der erste Name wird in der Vorlage verwendet). Gilt für alle Stammgeräte.</div>`
-    + FIELDS.map(([f, l, d]) => `<label>${esc(l)}<input class="input mono" name="${f}" value="${esc(c.map?.[f] ?? d)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join('');
-  sheet({ title: 'Zuordnung der FE2-Parameter', body, wide: true, buttons: [
-    { label: 'Abbrechen' },
-    { label: 'Standard', onClick: async () => { try { await saveCfg({ ...c, map: {} }); toast('Standard-Zuordnung'); fe2Dlg(); } catch (err) { toast(sbError(err), 6000); } } },
-    { label: 'Speichern', cls: 'primary', onClick: async () => {
-      const f = new FormData(body), map = {};
-      for (const [k, , d] of FIELDS) { const v = String(f.get(k) || '').trim(); if (v && v !== d) map[k] = v; }
-      try { await saveCfg({ ...c, map }); toast('Zuordnung gespeichert'); fe2Dlg(); } catch (err) { toast(sbError(err), 6000); }
-    } }] });
 }

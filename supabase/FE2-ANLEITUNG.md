@@ -65,7 +65,7 @@ Jede Statusmeldung steht mit Uhrzeit im Einsatzverlauf. Die letzte FMS-Ziffer er
 
 **Prüfmodus zum Testen der Kodierung:** Hängt der Admin `&pruefen=1` an eine beliebige Adresse (Alarm oder Status), speichert die Funktion nichts und löst keinen Alarm aus. Stattdessen antwortet sie mit einer Liste, wie jeder Wert angekommen ist, und mit Hinweisen auf typische Fehler: nicht ersetzte Platzhalter, kaputte Umlaute (nicht UTF-8), verlorene Zeilenumbrüche, unbekannte Namen (meist ein nicht kodiertes `&`) oder fehlende Felder (meist ein nicht kodiertes `#`, alles dahinter kommt nie an). So kann er seine Kodierung im Browser oder direkt aus FE2 prüfen, ohne Zugang zu Supabase. Zeilenumbrüche werden in der Antwort als ⏎ angezeigt.
 
-Heißen die Parameter in der Adresse anders (z. B. `keyword` statt `stichwort`), ist das kein Problem: In der App unter **Einheit → FE2-Alarmierung → Zuordnung der FE2-Parameter anpassen** lassen sich die Namen ändern, ohne dass an Supabase etwas angefasst werden muss. Die englischen FE2-Namen wie `keyword`, `street`, `house`, `city`, `lat`, `lng` und `units` werden schon jetzt erkannt.
+Heißen die Parameter in der Adresse anders (z. B. `keyword` statt `stichwort`), ist das kein Problem: In der Verwaltung unter **Technik → Zuordnung der FE2-Parameter anpassen** lassen sich die Namen ändern, ohne dass an Supabase etwas angefasst werden muss. Die englischen FE2-Namen wie `keyword`, `street`, `house`, `city`, `lat`, `lng` und `units` werden schon jetzt erkannt.
 
 ---
 
@@ -75,7 +75,7 @@ Heißen die Parameter in der Adresse anders (z. B. `keyword` statt `stichwort`),
 Auf dem iPad die App öffnen. Unten steht die Version, zum Beispiel „2.0.0 (120)“. Die Zahl in Klammern muss mindestens **63** sein, sonst auf „App aktualisieren“ tippen.
 
 ### 2.2 SQL ausführen
-1. In der App **⋯ → Supabase-Verbindung einrichten → SQL kopieren**.
+1. In der Verwaltung **Technik → Verbindung und SQL anzeigen → SQL kopieren**.
 2. Supabase öffnen → **SQL Editor** → einfügen → **Run**.
    Das SQL kann beliebig oft ausgeführt werden, bestehende Daten bleiben erhalten.
 
@@ -92,7 +92,7 @@ Auf dem iPad die App öffnen. Unten steht die Version, zum Beispiel „2.0.0 (12
 Secrets oder andere Einstellungen braucht die Funktion nicht.
 
 ### 2.4 In der App einschalten
-1. Auf einem **Stammgerät**: **Einheit → FE2-Alarmierung (Alamos) → Einrichten**.
+1. Als Admin in der Verwaltung (im Führungsassistenten **⋯ → Verwaltung öffnen**): **Technik → FE2-Alarmierung → Einrichten**.
 2. **Testalarm senden** antippen. Nach wenigen Sekunden sollte „FE2-Testalarm empfangen“ erscheinen.
 3. **Adresse kopieren** oder **Teilen…** und dem FE2-Admin schicken. **Die Adresse enthält den Zugangsschlüssel.** Sie gehört nur zum Admin und nicht in Gruppenchats.
 4. Wird die Adresse doch bekannt: **Neuen Zugangsschlüssel erzeugen**. Dann ist die alte Adresse sofort ungültig, und der Admin muss die neue eintragen.
@@ -104,7 +104,7 @@ Secrets oder andere Einstellungen braucht die Funktion nicht.
 - **Kein Einsatz offen:** Das erste Stammgerät, auf dem die App offen ist, legt den Einsatz automatisch an und startet ihn für die Einheit. Die anderen Tablets werden wie gewohnt eingebucht.
 - **Es läuft schon ein Einsatz** oder auf dem Tablet ist gerade ein Einsatz geöffnet: Der Alarm erscheint auf der Startseite als roter Kasten mit **„Als Einsatz anlegen“** bzw. **„Verwerfen“**.
 - **Kein Tablet an:** Der Alarm wartet bis zu 24 Stunden. Wird die App innerhalb einer Stunde geöffnet, legt sie ihn automatisch an. Ist er älter, erscheint er nur als roter Kasten.
-- Pro Tablet lässt sich „automatisch anlegen“ unter **Einheit → FE2-Alarmierung** ausschalten, z. B. für ein Tablet im Büro.
+- Pro Tablet lässt sich „automatisch anlegen“ im Führungsassistenten unter **⋯ (Einstellungen)** ausschalten, z. B. für ein Tablet im Büro.
 - Gast-Tablets bekommen keine FE2-Alarme und nie den Schlüssel.
 - Mitteiler und Bemerkung werden wie beim Alarmfax nur an die Einsatzdoku weitergegeben und nicht in der Lagekarte gespeichert.
 - iPads im Ruhezustand führen keine Apps aus. Der Einsatz entsteht also erst, wenn auf einem Stammgerät die App im Vordergrund ist oder geöffnet wird.

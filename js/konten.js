@@ -16,7 +16,7 @@ export const roleName = r => RN[r] || 'Gerät';
 // Admins legen Konten an: Personenkonten (z. B. „Simon“) oder Gerätekonten (z. B. „HLF iPad“, „Großbildschirm“), je mit
 // Rolle Admin oder Führungskraft. Das Passwort verschlüsselt den Einheitsschlüssel auf dem Gerät (Ende-zu-Ende bleibt).
 // Passwort vergessen: Ein Admin vergibt ein neues (er hat den Einheitsschlüssel). Konto sperren/löschen wirkt sofort.
-export const sqlHint = e => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte unter Einstellungen › Supabase-Verbindung das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
+export const sqlHint = e => /lk_acc_|lk_info|lk_links|lk_plan|function .* does not exist|could not find the function/i.test(e?.message || '') ? 'Das SQL der App ist noch nicht aktuell – bitte in der Verwaltung unter „Technik“ das SQL kopieren und im Supabase SQL Editor erneut ausführen.' : sbError(e);
 export const KIND = { person: 'Person', device: 'Gerät' };
 // Passwortfelder prüfen; gibt das Passwort zurück oder null (mit Hinweis)
 function pwOk(f, n1 = 'pw', n2 = 'pw2') {

@@ -73,7 +73,6 @@ function renderHome() {
     <h2>${a ? 'Weitere Strecken' : 'Gespeicherte Strecken'}</h2>
     ${rest.map(item).join('') || '<p class="empty">Noch keine Strecke gespeichert.</p>'}
     <button class="btn ${a ? '' : 'primary'}" data-new="plan">+ Neue Strecke${a ? ' ohne Einsatz' : ''}</button>
-    ${guest ? '' : '<button class="btn" data-fleet>Fahrzeuge und Beladung</button>'}
     ${cloud.unit() && !guest ? '<button class="btn" data-lead="0">Zur Fahrzeugansicht</button>' : ''}
     ${cloud.unit() ? '' : '<div class="note">Ohne Anmeldung bleibt die Strecke nur auf diesem Gerät. Mit deinem Konto aus dem Führungsassistenten sehen sie alle Geräte der Einheit.</div>'}
     ${newsBtn()}
@@ -87,7 +86,6 @@ $('#homeBody').addEventListener('click', e => {
   const del = e.target.closest('[data-del]')?.dataset.del;
   if (del) return delRoute(cloud.get(del)).then(ok => { if (ok) renderHome(); });
   if (id) return openRoute(cloud.get(id));
-  if (e.target.closest('[data-fleet]')) return crew.fleetDlg();
   if (e.target.closest('[data-my]')) { const m = crew.mine()[+e.target.closest('[data-my]').dataset.my]; return m && crew.openPump(m.r, m.k); }
   if (!n) return;
   const a = n === 'einsatz' ? cloud.net.active : null, count = cloud.list().filter(r => (r.room || null) === (a?.room || null)).length + 1;

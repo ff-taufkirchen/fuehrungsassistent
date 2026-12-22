@@ -5,8 +5,8 @@
 export const BUILD = 121;
 export const NEUES = [
   { v: '2.1.0', d: '22.12.2026', t: [
-    'Neue Verwaltung für Admins und Führungskräfte: Feuerwehrpläne, Zugänge und Fahrzeuge an einer Stelle pflegen, auch am PC. Zu finden unter ⋯ › Verwaltung.',
-    'Benutzerkonten werden jetzt in der Verwaltung angelegt und geändert.',
+    'Neue Verwaltung für Admins und Führungskräfte: Feuerwehrpläne, Zugänge, Fahrzeuge, Rückmeldungen und FE2 an einer Stelle pflegen, auch am PC. Zu finden unter ⋯ › Verwaltung.',
+    'Im Führungsassistenten bleibt nur, was im Einsatz gebraucht wird: Pläne ansehen, Gäste freigeben, Host übergeben. Alles Administrative ist in die Verwaltung umgezogen.',
     'Bei „Mein Fahrzeug“ lassen sich die Fahrzeuge der Einheit einfach antippen.',
   ] },
   { v: '2.0.0', d: '22.12.2026', t: [

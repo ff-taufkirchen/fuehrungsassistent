@@ -1,6 +1,6 @@
 // Service Worker der Förderstrecken-App: App und Höhendaten offline, Kartenkacheln gemeinsam mit dem Führungsassistenten.
 // Bei jeder Änderung VERSION hochzählen, gleich wie BUILD in js/neues.js (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'fs-v16';
+const VERSION = 'fs-v17';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/neues.js', 'js/calc.js', 'js/dem.js', 'js/cloud.js', 'js/profile.js', 'js/ways.js', 'js/team.js', 'js/norm.js', 'js/crew.js', 'js/lay.js', 'js/layview.js', 'js/kit.js', 'js/free.js', 'js/check.js', 'js/freeview.js',
   'data/dgm10.bin', 'data/wege.bin', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   '../js/state.js', '../js/util.js', '../js/config.js', '../js/e2e.js', '../js/hydranten.js', '../doku/icons/logo.png',

@@ -7,9 +7,9 @@ body.vw { display: grid; height: 100%; grid-template: "head" auto "tabs" auto "p
 .vw-title h1 { margin: 0; font-size: 22px; }
 .vw-title p { margin: 0; font-size: 13px; color: #c3cee0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vw-head .btn { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .35); text-decoration: none; display: inline-flex; align-items: center; }
-.vw-tabs { grid-area: tabs; display: flex; background: #fff; border-bottom: 1px solid var(--line); padding: 0 calc(var(--sar) + 8px) 0 calc(var(--sal) + 8px); }
+.vw-tabs { grid-area: tabs; display: flex; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--line); padding: 0 calc(var(--sar) + 8px) 0 calc(var(--sal) + 8px); }
 .vw-tabs[hidden] { display: none; }
-.vw-tabs a { flex: 1; text-align: center; padding: 14px 6px; min-height: 48px; font-weight: 600; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+.vw-tabs a { flex: 1 0 auto; white-space: nowrap; text-align: center; padding: 14px 12px; min-height: 48px; font-weight: 600; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
 .vw-tabs a.on { color: var(--dark); border-bottom-color: var(--red); }
 .vw-page { grid-area: page; overflow: auto; padding: 18px calc(var(--sar) + 18px) calc(var(--sab) + 30px) calc(var(--sal) + 18px); }
 .vw-page > * { max-width: 920px; }
@@ -31,6 +31,12 @@ button.vw-row::after { content: "›"; font-size: 24px; color: var(--muted); }
 .vw-page .vw-card { margin: 4vh auto 0; }
 .vw-card h2 { margin-bottom: 8px; }
 .vw-page .plan-card { background: #fff; border: 1px solid var(--line); }
+.vw-page > div > .list, .vw-page [data-l] .list { max-width: 640px; }
+.vw-first { margin-top: 22px; }
+.vw-first summary { cursor: pointer; color: var(--muted); padding: 8px 0; }
+.vw-page img.fb-thumb { cursor: zoom-in; }
+.fb-full { display: block; max-width: 100%; margin: 0 auto; }
+.vw .form[hidden] { display: none; }
 .vw-foot { margin-top: 34px; font-size: 13px; color: var(--muted); }
 .vw-foot a { color: inherit; }
 a:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }

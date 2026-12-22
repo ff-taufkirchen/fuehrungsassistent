@@ -1,15 +1,15 @@
 // Rückmeldungen: Fehler melden und Verbesserungen vorschlagen – direkt aus der App.
 // Die Meldung wird mit dem Schlüssel der Einheit verschlüsselt und in Supabase abgelegt (Tabelle lk_feedback).
-// Melden kann jedes freigegebene Gerät, lesen und abhaken nur Stammgeräte. Ohne Verbindung wartet die Meldung
+// Melden kann jedes freigegebene Gerät, lesen und abhaken nur die Empfänger-Geräte in der Verwaltung. Ohne Verbindung wartet die Meldung
 // auf dem Gerät und wird automatisch gesendet, sobald die Einheit wieder verbunden ist.
 import { S, prefs, savePrefs } from './state.js';
-import { $, esc, sheet, toast, fmtDateTime, confirmDlg, uid } from './util.js';
+import { esc, sheet, toast, uid } from './util.js';
 import { api, sbError } from './sync.js';
-import { unitReady, isFixed } from './unit.js';
+import { unitReady } from './unit.js';
+import { KINDS, asText } from './meldung.js';
 import * as E2E from './e2e.js';
 
 const QKEY = 'lk:fbq';
-const KINDS = { bug: '🐞 Fehler', idea: '💡 Verbesserungsvorschlag', other: '💬 Sonstiges' };
 const AREAS = { menu: 'Startmenü', map: 'Lagekarte', floor: 'Grundriss', forces: 'Kräfte', radio: 'Funkskizze', weather: 'Wetter',
   present: 'Präsentation', afs: 'AFS-Lage', afsdone: 'AFS-Lage', doku: 'Einsatzdoku' };
 let version = '?';
@@ -119,10 +119,6 @@ export function feedbackDlg() {
 }
 
 // Ohne Einheit: Meldung als Text über das Teilen-Menü (Mail, Nachrichten …) weitergeben
-function asText(d) {
-  return [`${KINDS[d.kind] || d.kind} – Führungsassistent`, d.area ? `Bereich: ${d.area}` : null, '', d.text, '',
-    d.name ? `Von: ${d.name}` : null, d.ver ? `Version ${d.ver} · ${d.sys}` : null].filter(x => x != null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
 function offerShare(d) {
   const text = asText(d);
   setTimeout(() => {
@@ -134,109 +130,9 @@ function offerShare(d) {
   }, 250);
 }
 
-// ---------------------------------------------------------------- Übersicht für die Empfänger-Geräte
-// Nur Geräte in lk_fb_readers lesen die Meldungen. Das erste Stammgerät legt sich selbst als Empfänger fest,
-// weitere eigene Geräte gibt ein Empfänger frei. Für alle anderen bleibt die Liste unsichtbar.
-let st = { reader: false, any: true, open: 0 };
-export const fbState = () => st;
-// st.why: warum weder „ansehen“ noch „empfangen“ angeboten wird (wird in den Einstellungen angezeigt)
-export async function refreshStatus() {
-  if (!isFixed()) { st = { reader: false, any: true, open: 0, why: unitId() ? 'Rückmeldungen empfangen: nur auf einem Gerät der Einheit (mit Benutzerkonto), das gerade verbunden ist.' : 'Rückmeldungen empfangen: erst eine Einheit einrichten.' }; return st; }
-  try {
-    const sb = await api();
-    const { data, error } = await sb.rpc('lk_fb_status', { p_unit: unitId() });
-    if (error) throw error;
-    if (data) st = { ...data, why: data.reader || !data.any ? ''
-      : data.open === undefined ? 'Rückmeldungen empfangen: Supabase führt dieses Gerät nicht als freigegebenes Stammgerät der Einheit (unter „Einheit“ prüfen).'
-      : 'Rückmeldungen empfängt bereits ein anderes Gerät. Dort unter „Rückmeldungen ansehen“ › „Empfänger-Geräte“ dieses Gerät anhaken.' };
-  } catch (err) {
-    const m = String(err?.message || err || '');
-    st = { reader: false, any: true, open: 0, why: /could not find the function|lk_fb_status|schema cache/i.test(m)
-      ? 'Rückmeldungen: In Supabase fehlt das aktuelle SQL. Oben „Supabase-Verbindung einrichten…“ › „SQL kopieren“ und im Supabase SQL Editor ausführen.'
-      : 'Rückmeldungen: Status nicht abrufbar – ' + sbError(err) };
-  }
-  return st;
-}
-export async function claimReader() {
-  if (!(await confirmDlg('Rückmeldungen nur auf diesem Gerät empfangen? Danach kann sie niemand sonst lesen; weitere eigene Geräte kannst du hier freischalten.', 'Hier empfangen'))) return;
-  try {
-    const sb = await api();
-    const { error } = await sb.rpc('lk_fb_grant', { p_unit: unitId(), p_uid: sb._uid, p_on: true });
-    if (error) throw error;
-    await refreshStatus(); toast('Dieses Gerät empfängt jetzt die Rückmeldungen'); feedbackList();
-  } catch (err) { toast(sbError(err), 6000); }
-}
-async function readersDlg() {
-  try {
-    const sb = await api();
-    const [{ data: rd, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
-      sb.rpc('lk_fb_readers_list', { p_unit: unitId() }),
-      sb.from('lk_members').select('uid,name,role,status').eq('unit', unitId()).in('role', ['fixed', 'admin', 'lead']).eq('status', 'ok')]);
-    if (e1 || e2) throw e1 || e2;
-    const on = new Set((rd || []).map(r => r.uid));
-    const sh = sheet({ title: 'Empfänger-Geräte', body: `<div class="hint">Nur angehakte Geräte sehen die Rückmeldungen. Hake nur deine eigenen Geräte an.</div>
-      ${(mem || []).map(m => `<label class="check"><input type="checkbox" data-uid="${esc(m.uid)}" ${on.has(m.uid) ? 'checked' : ''}> ${esc(m.name || 'Tablet')}${m.uid === sb._uid ? ' <small>(dieses Gerät)</small>' : ''}</label>`).join('')}` });
-    sh.body.addEventListener('change', async e => {
-      const u = e.target.dataset.uid; if (!u) return;
-      const { error } = await sb.rpc('lk_fb_grant', { p_unit: unitId(), p_uid: u, p_on: e.target.checked });
-      if (error) { e.target.checked = !e.target.checked; toast(sbError(error), 5000); }
-      else if (u === sb._uid && !e.target.checked) { sh.close(); await refreshStatus(); }
-    });
-  } catch (err) { toast(sbError(err), 5000); }
-}
-
-export async function feedbackList() {
-  if (!st.reader) return toast('Rückmeldungen sind nur auf den Empfänger-Geräten sichtbar');
-  let rows = [], show = 'open', bad = 0;
-  const sh = sheet({ title: 'Rückmeldungen', wide: true, body: '<div class="hint">Wird geladen…</div>' });
-  async function load() {
-    try {
-      const sb = await api();
-      const { data, error } = await sb.rpc('lk_fb_list', { p_unit: unitId() });
-      if (error) throw error;
-      const r = await E2E.openRows(data); rows = r.rows; bad = r.bad;
-      st.open = rows.filter(x => x.status === 'open').length;
-      draw();
-    } catch (err) { sh.body.innerHTML = `<div class="hint">Laden nicht möglich: ${esc(sbError(err))}</div>`; }
-  }
-  function draw() {
-    const list = rows.filter(r => r.status === show);
-    const n = s => rows.filter(r => r.status === s).length;
-    sh.body.innerHTML = `<div class="seg-row fb-tabs"><button type="button" class="seg-btn${show === 'open' ? ' on' : ''}" data-tab="open">Offen (${n('open')})</button><button type="button" class="seg-btn${show === 'done' ? ' on' : ''}" data-tab="done">Erledigt (${n('done')})</button><button type="button" class="btn small" data-a="new">+ Neue Meldung</button><button type="button" class="btn small" data-a="readers">Empfänger-Geräte…</button></div>
-      ${bad ? `<div class="hint">${bad} Meldung(en) mit altem Schlüssel können nicht gelesen werden.</div>` : ''}
-      ${list.length ? list.map(r => { const d = r.data || {}; return `<div class="fb-item" data-id="${esc(r.id)}">
-        <div class="fb-head"><b>${esc(KINDS[d.kind] || 'Meldung')}</b>${d.area ? ` <span class="lv-chip">${esc(d.area)}</span>` : ''}<span class="fb-time">${esc(fmtDateTime(new Date(r.created).getTime()))}</span></div>
-        <div class="fb-text">${esc(d.text || '')}</div>
-        ${d.img ? `<a href="${d.img}" target="_blank" rel="noopener"><img class="fb-thumb" src="${d.img}" alt="Bildschirmfoto"></a>` : ''}
-        <div class="fb-meta">${esc([d.name && 'Von: ' + d.name, d.dev && 'Gerät: ' + d.dev, d.ver && 'Version ' + d.ver, d.sys].filter(Boolean).join(' · '))}</div>
-        <div class="fb-act"><button type="button" class="btn small" data-a="copy">Text kopieren</button>
-          <button type="button" class="btn small ${r.status === 'open' ? 'primary' : ''}" data-a="${r.status === 'open' ? 'done' : 'open'}">${r.status === 'open' ? '✓ Erledigt' : 'Wieder öffnen'}</button>
-          <button type="button" class="btn small danger" data-a="delete">Löschen</button></div></div>`; }).join('')
-        : `<div class="hint">${show === 'open' ? 'Keine offenen Rückmeldungen.' : 'Noch nichts erledigt.'}</div>`}`;
-  }
-  sh.body.addEventListener('click', async e => {
-    const tab = e.target.closest('[data-tab]')?.dataset.tab; if (tab) { show = tab; return draw(); }
-    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-    if (a === 'new') { sh.close(); return feedbackDlg(); }
-    if (a === 'readers') { sh.close(); return readersDlg(); }
-    const id = e.target.closest('[data-id]')?.dataset.id, r = rows.find(x => x.id === id); if (!r) return;
-    if (a === 'copy') return navigator.clipboard?.writeText(asText(r.data || {})).then(() => toast('Text kopiert'), () => toast('Kopieren nicht möglich'));
-    if (a === 'delete' && !(await confirmDlg('Rückmeldung endgültig löschen?', 'Löschen', true))) return;
-    try {
-      const sb = await api();
-      const { error } = await sb.rpc('lk_fb_set', { p_unit: unitId(), p_id: id, p_status: a });
-      if (error) throw error;
-      if (a === 'delete') rows = rows.filter(x => x.id !== id); else r.status = a;
-      st.open = rows.filter(x => x.status === 'open').length;
-      draw();
-    } catch (err) { toast(sbError(err), 5000); }
-  });
-  load();
-}
-
 export function initFeedback(ver) {
   version = ver;
-  window.addEventListener('lk:unit', () => { flush(); refreshStatus(); });
+  window.addEventListener('lk:unit', () => flush());
   window.addEventListener('online', () => setTimeout(flush, 3000));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) flush(); });
   setTimeout(flush, 8000);
