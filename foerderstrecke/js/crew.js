@@ -8,7 +8,7 @@ import { startLay } from './layview.js';
 import { de } from './profile.js';
 
 const num = v => Math.round(v).toLocaleString('de-DE');
-export const STEPS = { p: 'Pumpe steht', l: 'Leitung liegt', w: 'Wasser marsch' };
+export const STEPS = { p: 'Pumpe gesetzt', l: 'Leitung liegt', w: 'Wasser marsch' };
 let X = null;      // aus app.js: { route, editable, ui, saveUi, render, home, open }
 export function initCrew(ctx) { X = ctx; }
 export const markOf = r => k => cloud.mark(r.id, k);
@@ -46,13 +46,16 @@ function crew(r) {
   const del = [...(flushing?.del || []), ...(X.ui.kq?.del || [])], here = v => !del.some(x => T.sameVeh(x, v)) || T.allVeh(r).some(x => T.sameVeh(x, v));   // Abgezogene sofort ausblenden
   const c = T.crewOf(r, cloud.net.forces, cloud.net.sections, live()); return { list: c.list.filter(here), free: c.free.filter(here) };
 }
+// Schlauchvorrat je Fahrzeug der Strecke für das Verlegen
+export const loads = r => crew(r).list.map(v => ({ name: v.name || v.typ, b: T.loadOf(v, fleet())?.b || 0, own: !!prefs.myVeh?.label && T.sameVeh({ name: v.name }, { name: prefs.myVeh.label }) })).filter(v => v.b > 0);
 export const vehAt = (r, k) => crew(r).list.filter(v => v.ks.includes(k));
 
 // ---------------------------------------------------------------- Stand abhaken
-async function toggle(r, k, f) {
+// since: Meldungen von danach lassen sich ohne Rückfrage zurücknehmen
+export async function toggle(r, k, f, since = Infinity) {
   const m = cloud.mark(r.id, k), s = T.slots(r).find(x => x.k === k); if (!s || !canMark(r)) return;
   if (m[f] && !(f === 'p' && T.moved(s, m))) {
-    if (!await confirmDlg(`„${STEPS[f]}“ bei ${s.name} (${fmtTime(m[f])} Uhr) zurücknehmen?`, 'Zurücknehmen')) return;
+    if (m[f] < since && !await confirmDlg(`„${STEPS[f]}“ bei ${s.name} (${fmtTime(m[f])} Uhr) zurücknehmen?`, 'Zurücknehmen')) return;
     cloud.setMark(r, k, { [f]: null });
   } else { cloud.setMark(r, k, { [f]: Date.now(), ...(f === 'p' ? { m: s.m } : {}) }); if (f === 'p') queueForces(r, { stand: k }); }
   X.render();
@@ -76,7 +79,7 @@ export function teamHTML() {
     ${ed ? `<div class="chips"><button class="chip add" data-add="x">+ Fahrzeug</button></div>` : ''}
     ${c.free.length && ed ? `<div class="note">Im Abschnitt „${T.SEC}“, aber noch keiner Strecke zugeteilt:<div class="chips">${c.free.map((v, i) => `<button class="chip add" data-free="${i}">+ ${esc(v.name || v.typ)}</button>`).join('')}</div></div>` : ''}
     ${isLive(r) ? `<p class="fine">Entspricht dem Abschnitt „${T.SEC}“ im Führungsassistenten. Du kannst die Fahrzeuge hier oder dort zuteilen.</p>` : ''}
-    <h3>Aufbau</h3><p class="prog"><b>${g.p} von ${g.n}</b> Pumpen stehen · <b>${g.l} von ${g.sections}</b> Leitungen liegen · <b>${g.w} von ${g.n}</b> Wasser marsch</p>
+    <h3>Aufbau</h3><p class="prog"><b>${g.p} von ${g.n}</b> Pumpen gesetzt · <b>${g.l} von ${g.sections}</b> Leitungen liegen · <b>${g.w} von ${g.n}</b> Wasser marsch</p>
     <button class="btn lay" data-lay>Schlauch verlegen mit GPS</button>
     ${sl.map(s => `<div class="slot"><button class="sh" data-pump="${s.k}"><span class="no ${s.k === 'e' ? 'e' : ''}">${s.k === 'e' ? '' : +s.k + 1}</span><span><b>${s.name}</b><small>${num(s.m)} m${s.pout ? ` · Ausgang ${de(s.pout)} bar` : ''}${s.next ? ` · ${s.hoses} B bis ${s.next.name}` : ''}</small></span><i>›</i></button>
       <div class="chips">${chips(s.k)}${ed ? `<button class="chip add" data-add="${s.k}">Betrieben von …</button>` : ''}</div>${steps(r, s)}</div>`).join('')}
@@ -176,7 +179,7 @@ export function renderPump() {
   if (!r.calc) return;                                          // wird gerade neu berechnet
   const s = T.slots(r).find(x => x.k === P.k); if (!s) { toast('Diese Pumpe gibt es nicht mehr'); return X.back(); }
   const mk = markOf(r), pre = s.prev && mk(s.prev.k), nxt = s.next && mk(s.next.k), is = X.ui.mine?.id === r.id && X.ui.mine.k === s.k, dest = `${s.ll[0]},${s.ll[1]}`, n = s.k === 'e' ? 1 : r.calc.perSite;
-  const st = m => [m.p && 'Pumpe steht', m.l && 'Leitung liegt', m.w && 'Wasser marsch'].filter(Boolean).join(', ') || 'noch nichts gemeldet';
+  const st = m => [m.p && 'Pumpe gesetzt', m.l && 'Leitung liegt', m.w && 'Wasser marsch'].filter(Boolean).join(', ') || 'noch nichts gemeldet';
   $('#pumpTitle').innerHTML = `<b>${s.name}</b><small>${esc(r.name)}</small>`;
   $('#pumpBody').innerHTML = `
     ${s.bad || (s.k === 'e' && s.pin < 1.5) ? '<div class="note bad">Nach der Rechnung ist der Eingangsdruck hier zu niedrig.</div>' : ''}

@@ -11,7 +11,7 @@ import * as T from './team.js';
 import * as crew from './crew.js';
 import * as lay from './layview.js';
 
-export const APP_VERSION = '6';
+export const APP_VERSION = '7';
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -174,6 +174,7 @@ cloud.onCloud(what => {
 let map, baseL = [], hydL, lineL, ptL, pumpL, locL, curL, hydT;
 function initMap() {
   if (map) return;
+  L.Draggable.mergeOptions({ clickTolerance: glove() ? 12 : 3 });      // mit Handschuh verrutscht der Finger beim Tippen
   map = L.map('map', { zoomControl: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 21, minZoom: 6, tap: false, boxZoom: false, doubleClickZoom: false });
   map.attributionControl.setPrefix('');
   L.control.scale({ imperial: false, position: 'topleft' }).addTo(map);
@@ -182,8 +183,8 @@ function initMap() {
   setBase(ui.base || 'hybrid');
   map.on('moveend', () => { const c = map.getCenter(); ui.c = [c.lat, c.lng]; ui.z = map.getZoom(); saveUi(); clearTimeout(hydT); hydT = setTimeout(drawHyd, 150); });
   map.on('click', e => { if (drawing && editable()) addPoint([e.latlng.lat, e.latlng.lng]); });
-  $('#fabs').innerHTML = [['search', 'Adresse suchen', '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'], ['layers', 'Kartenart', '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'], ['locate', 'Mein Standort', '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7"/>'], ['fit', 'Ganze Strecke zeigen', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>']]
-    .map(([a, t, p]) => `<button data-a="${a}" title="${t}" aria-label="${t}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg></button>`).join('');
+  $('#fabs').innerHTML = [['in', 'Karte vergrößern', '<path d="M12 5v14M5 12h14"/>'], ['out', 'Karte verkleinern', '<path d="M5 12h14"/>'], ['search', 'Adresse suchen', '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'], ['layers', 'Kartenart', '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'], ['locate', 'Mein Standort', '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7"/>'], ['fit', 'Ganze Strecke zeigen', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>']]
+    .map(([a, t, p]) => `<button ${a === 'in' || a === 'out' ? 'class="zoom"' : ''} data-a="${a}" title="${t}" aria-label="${t}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg></button>`).join('');
 }
 function setBase(k) {
   if (!BASES[k]) k = 'hybrid';
@@ -193,7 +194,9 @@ function setBase(k) {
 }
 const rnd = p => [+p[0].toFixed(6), +p[1].toFixed(6)];
 function addPoint(p) { R.way.push({ p: rnd(p), ...(straight && R.way.length ? { s: 1 } : {}) }); reroute(); }
-const divI = (cls, html, s) => L.divIcon({ className: cls, html, iconSize: [s, s], iconAnchor: [s / 2, s / 2] });
+// Tablet: größere Tippflächen wie in css/app.css
+const glove = () => matchMedia('(min-width: 700px) and (min-height: 600px) and (pointer: coarse)').matches;
+const divI = (cls, html, s0, s = glove() ? s0 + 20 : s0) => L.divIcon({ className: cls, html, iconSize: [s, s], iconAnchor: [s / 2, s / 2] });
 function drawRoute() {
   [lineL, ptL, pumpL, curL].forEach(l => l.clearLayers());
   const pts = R.pts, ed = editable();
@@ -285,6 +288,7 @@ async function drawHyd(load = true) {
 }
 $('#fabs').addEventListener('click', async e => {
   const a = e.target.closest('[data-a]')?.dataset.a;
+  if (a === 'in' || a === 'out') map.setZoom(map.getZoom() + (a === 'in' ? 1 : -1));
   if (a === 'fit') { if (R.pts.length > 1) map.fitBounds(L.latLngBounds(R.pts), { ...PAD }); else toast('Noch keine Strecke eingezeichnet'); }
   if (a === 'layers') { const s = sheet({ title: 'Kartenart', body: Object.entries(BASES).map(([k, b]) => `<button class="list ${k === ui.base ? 'on' : ''}" data-k="${k}">${esc(b.name)}</button>`).join('') }); s.body.onclick = ev => { const k = ev.target.closest('[data-k]')?.dataset.k; if (k) { setBase(k); s.close(); } }; }
   if (a === 'search') {
@@ -441,6 +445,6 @@ let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTime
 function back() { if (R) { document.body.dataset.screen = 'route'; map.invalidateSize(); renderAll(); } else home(); }
 $('#pumpBack').addEventListener('click', back);
 crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => (document.body.dataset.screen === 'pump' ? crew.renderPump() : R ? renderAll() : renderHome()) });
-lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, canMark: crew.canMark });
+lay.initLay({ addBase: m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); }, home, back, ui, saveUi, canMark: crew.canMark, loads: crew.loads, toggle: crew.toggle });
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
