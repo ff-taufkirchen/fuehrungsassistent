@@ -19215,7 +19215,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 window.addEventListener("beforeunload", () => {
   if (S.e) persist();
 });
-var APP_VERSION = "114";
+var APP_VERSION = "115";
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
