@@ -18,9 +18,14 @@ export const QUELLEN = {
 
 // akkus: Nummern zur Auswahl. Matrice 4T: drei Stück (Simon, 23.12.2026). Matrice 300: fliegt mit zwei Akkus als Paar, zwei Paare (Simon, 23.12.2026)
 // Grenzen in m/s und °C laut DJI; regen: leichter Regen ist erlaubt (IP45)
+// bild: Foto auf der Startseite (Datei in flugcheck/bilder/, auch in sw.js eintragen), null = noch keins. daten: laut DJI, abgerufen am 23.12.2026
 export const DROHNEN = {
-  m4t: { name: 'DJI Matrice 4T', kurz: 'Matrice 4T', akku: 'Akku', akkus: [1, 2, 3], wind: 12, windVorsicht: 10, tMin: -10, tMax: 40, regen: false },
-  m300: { name: 'DJI Matrice 300 RTK', kurz: 'Matrice 300 RTK', akku: 'Akkupaar', akkus: [1, 2], wind: 12, windVorsicht: 10, tMin: -20, tMax: 50, regen: true },
+  m4t: { name: 'DJI Matrice 4T', kurz: 'Matrice 4T', akku: 'Akku', akkus: [1, 2, 3], wind: 12, windVorsicht: 10, tMin: -10, tMax: 40, regen: false, bild: 'bilder/m4t.webp',
+    daten: [['Flugzeit', 'bis 49 min'], ['Gewicht', '1,2 kg'], ['Größe ohne Propeller', '31 × 39 × 15 cm'], ['Geschwindigkeit', 'bis 21 m/s (76 km/h)'], ['Wind', 'bis 12 m/s'], ['Temperatur', '−10 bis 40 °C'], ['Regen', 'nicht geschützt'], ['Funkreichweite', 'bis 12 km'],
+      ['Kameras', '3 × 48 MP: Weitwinkel, Tele 70 und 168 mm'], ['Wärmebild', '640 × 512'], ['Entfernungsmesser', 'bis 1800 m']] },
+  m300: { name: 'DJI Matrice 300 RTK', kurz: 'Matrice 300 RTK', akku: 'Akkupaar', akkus: [1, 2], wind: 12, windVorsicht: 10, tMin: -20, tMax: 50, regen: true, bild: 'bilder/m300.webp',
+    daten: [['Flugzeit', 'bis 55 min'], ['Gewicht mit Akkus', '6,3 kg, max. 9 kg'], ['Größe ohne Propeller', '81 × 67 × 43 cm'], ['Geschwindigkeit', 'bis 23 m/s (83 km/h)'], ['Wind', 'bis 12 m/s'], ['Temperatur', '−20 bis 50 °C'], ['Regen', 'leichter Regen (IP45)'], ['Funkreichweite', 'bis 8 km'],
+      ['Kameras', 'je nach angebauter Kamera'], ['Akkus', '2 × TB60 als Paar']] },
 };
 
 export const GEBIETE = {

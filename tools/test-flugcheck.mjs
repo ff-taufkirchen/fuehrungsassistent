@@ -119,3 +119,13 @@ test('Flugprotokoll für die Doku: nur Einsatzflüge mit Einsatz und Landung', (
   assert.ok(p.teile[1].z.some(z => z[1] === '10 min')); assert.deepEqual(p.teile[2].z[0], ['Gelb', 'Propeller in Ordnung: Kratzer']); assert.ok(p.teile.every(t => t.z.every(z => typeof z[1] === 'string')));
   assert.equal(L.protokoll({ ...f, art: 'uebung' }), null); assert.equal(L.protokoll({ ...f, lk: undefined }), null);
 });
+
+test('Flugbuch: löschen trifft nur den abgeschlossenen Eintrag', async () => {
+  const s = new Map(); globalThis.localStorage = { getItem: k => s.get(k) ?? null, setItem: (k, v) => s.set(k, v) };
+  const { KEY, laden, eintraege, loeschen } = await import('../flugcheck/js/flugbuch.js');
+  assert.deepEqual(laden(), []);
+  s.set(KEY, JSON.stringify([{ id: 'a', ende: 5, created: 1 }, { id: 'b', created: 2 }, { id: 'c', ende: 6, created: 3 }]));
+  assert.deepEqual(eintraege().map(x => x.id), ['c', 'a']);
+  loeschen('a'); loeschen('b');
+  assert.deepEqual(laden().map(x => x.id), ['b', 'c']);
+});

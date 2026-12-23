@@ -76,12 +76,17 @@ html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
 .fc-foot { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff; border-top: 1px solid var(--line); padding: 8px calc(var(--sar) + 14px) calc(var(--sab) + 8px) calc(var(--sal) + 14px); }
 .fc-lage { display: flex; align-items: center; gap: 12px; border: 0; background: none; min-height: 64px; text-align: left; padding: 0; min-width: 0; } .fc-lage [data-uhr] { font-size: 26px; font-variant-numeric: tabular-nums; }
 .fc-go { border: 0; border-radius: 12px; background: var(--dark); color: #fff; font-weight: 700; min-height: 64px; padding: 0 24px; margin-left: auto; }
+/* Drohne auf der Startseite */
+.fc-drohne { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 14px; } .fc-drohne.ohne { grid-template-columns: 1fr; }
+.fc-drohne img { width: 100%; height: auto; display: block; } .fc-drohne h2 { margin: 0 0 8px; } .fc-drohne .hint { margin: 10px 0 0; }
+.fc-drohne dl { margin: 0; } .fc-drohne dl div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); } .fc-drohne dt { color: #5a6270; } .fc-drohne dd { margin: 0; font-weight: 600; text-align: right; }
 /* Notfall, Quellen */
 .fc-not details { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; } .fc-not summary { min-height: 64px; display: flex; align-items: center; padding: 8px 14px; font-weight: 700; font-size: 18px; cursor: pointer; list-style: none; } .fc-not summary::-webkit-details-marker { display: none; }
 .fc-not details[open] { border: 2px solid var(--rot); } .fc-not ol { margin: 0; padding: 0 16px 12px 38px; font-size: 18px; } .fc-not li { margin: 8px 0; }
 .fc-q dt { font-weight: 700; margin-top: 14px; } .fc-q dd { margin: 2px 0 0; } .fc-q small { color: #5a6270; }
 .fc :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 @media (max-width: 620px) {
+  .fc-drohne { grid-template-columns: 1fr; padding: 14px; } .fc-drohne img { max-width: 300px; margin: 0 auto; }
   .fc-item { flex-direction: column; align-items: stretch; gap: 10px; } .fc-licht { justify-content: space-between; } .fc-licht button { flex: 1; border-radius: 32px; }
   .fc-form, .fc-zwei { grid-template-columns: 1fr; } .fc-werte { grid-template-columns: 1fr 1fr; } .fc-go { padding: 0 16px; } .fc-frei { padding: 14px; gap: 12px; } .fc-start button { min-height: 96px; font-size: 19px; }
 }

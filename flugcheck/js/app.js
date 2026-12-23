@@ -7,12 +7,13 @@ import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, DROHNEN } from 
 import { HOEHE_MAX, protokoll, typVon, drohne, fassung, wechsel, nachStart, typWechseln, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht, dunkelText } from './umgebung.js';
 import { vorschau, gross } from './karte.js';
+import { KEY, NUR_ADMIN, laden as flugbuch } from './flugbuch.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
-const KEY = 'fc:checks', NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
+const NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
 const page = $('#page'), foot = $('#foot'), steps = $('#steps');
-let list = []; try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
+let list = flugbuch();
 let f = null, ph = 'auftrag', neuTyp = 'm4t', wxBusy = false, umgBusy = false, wake = null;
 function save() {
   if (f) { const p = protokoll(f); if (p) f.prot = p; else delete f.prot; }   // für die Einsatzdoku
@@ -65,10 +66,14 @@ function drawFoot() {
   foot.innerHTML = links + (next ? `<button class="fc-go" data-ph="${next.id}" ${next.id === 'nach' && fliegt ? 'disabled' : ''}>Weiter: ${next.name}</button>` : '<button class="fc-go" data-a="ende">Check abschließen</button>');
 }
 
+// Reichweite und Flugzeit sind Bestwerte von DJI ohne Wind und Hindernisse
+const drohnenKachel = d => `<section class="fc-drohne${d.bild ? '' : ' ohne'}">${d.bild ? `<img src="${d.bild}" alt="Foto der ${d.name}">` : ''}
+  <div><h2>${d.name}</h2><dl>${d.daten.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><p class="hint">Höchstwerte laut DJI, im Einsatz meist weniger.</p></div></section>`;
 function home() {
   const lauf = list.filter(x => !x.ende), alt = list.filter(x => x.ende), offen = offeneMaengel(list);
   const zeile = x => `<button class="fc-row" data-open="${x.id}"><span><b>${esc(x.titel || artName(x))}</b><small>${fmtDate(x.created)} · ${typVon(x) === 'm4t' ? '' : drohne(x).kurz + ' · '}${artName(x)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.fluege.length ? ` · ${x.fluege.length === 1 ? '1 Flug' : x.fluege.length + ' Flüge'}, ${minuten(x)} min` : ''}</small></span></button>`;
   page.innerHTML = `<div class="fc-start"><button class="rot" data-neu="einsatz">Einsatzflug</button><button data-neu="uebung">Übungsflug</button></div>
+    ${drohnenKachel(DROHNEN[neuTyp])}
     ${lauf.length ? `<h2>Läuft gerade</h2>${lauf.map(zeile).join('')}` : ''}
     ${offen.length ? `<h2>Offene Mängel</h2>${offen.map((m, n) => `<div class="fc-row mangel ${m.i.s === 'bad' ? 'rot' : 'gelb'}"><span><b>${esc(m.text)}</b><small>${typVon(m.x) === 'm4t' ? '' : drohne(m.x).kurz + ' · '}${m.i.n ? esc(m.i.n) + ' · ' : ''}${fmtDate(m.i.t || m.x.created)}</small></span><button class="btn" data-fix="${n}">Behoben</button></div>`).join('')}` : ''}
     <h2>Flugbuch</h2>${alt.map(zeile).join('') || '<p class="hint">Abgeschlossene Checks stehen hier. Sie bleiben auf diesem Gerät.</p>'}
@@ -155,7 +160,7 @@ function fertig() {
   page.innerHTML = `<div class="fc-karte"><dl class="fc-dl">${[['Fernpilot', f.pilot], ['Luftraumbeobachter', f.lrb], ['Führung / Kamera', f.leitung], ['Einsatzgebiet', GEBIETE[f.gebiet]?.[0]], ['Flüge', f.fluege.length], ['Flugzeit', f.fluege.length ? minuten(f) + ' min' : '–'], ['Bemerkung', f.notiz]].filter(r => r[1] || r[1] === 0).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
     ${f.fluege.length ? `<h2>Flüge</h2><ul class="fc-fl">${f.fluege.map((y, i) => `<li>Flug ${i + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, ${drohne(f).akku} ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('')}</ul>` : ''}
     ${m.length ? `<h2>Auffälligkeiten</h2><ul class="fc-fl">${m.map(x => `<li>${x.i.s === 'bad' ? 'Rot' : 'Gelb'}: ${esc(x.text)}${x.wo ? ` (${x.wo})` : ''}${x.i.n ? `, ${esc(x.i.n)}` : ''}${x.i.fix ? `, behoben am ${fmtDate(x.i.fix)}` : ''}</li>`).join('')}</ul>` : ''}
-    <div class="fc-knopf"><button class="btn" data-a="auf">Wieder öffnen</button><button class="btn danger" data-a="del">Löschen</button></div>`;
+    <div class="fc-knopf"><button class="btn" data-a="auf">Wieder öffnen</button>${NUR_ADMIN ? '' : '<button class="btn danger" data-a="del">Löschen</button>'}</div>${NUR_ADMIN ? '<p class="hint">Löschen kann diesen Eintrag nur ein Admin in der Verwaltung.</p>' : ''}`;
 }
 
 // ---------------------------------------------------------------- Aktionen
@@ -291,7 +296,7 @@ document.addEventListener('click', async e => {
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
     lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; ortNeu(); save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
-    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
+    del: async () => { const x = f; if (NUR_ADMIN || !await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor
