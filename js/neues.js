@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 126;
+export const BUILD = 128;
 export const NEUES = [
+  { v: '2.4.1', d: '23.12.2026', t: [
+    'In Lagekarte und Grundriss ist der Knopf ⋯ oben rechts wieder auf jedem iPad zu sehen. Hochkant stehen die Bereiche in einer eigenen Zeile.',
+  ] },
   { v: '2.4.0', d: '22.12.2026', t: [
     'Einsatzverlauf und Doku sind zusammengelegt: Es gibt nur noch ein Einsatztagebuch. Statusmeldungen, Zeichen der Lagekarte und eigene Einträge stehen in einer Liste und zusammen im PDF.',
     'Was du in der Doku einträgst, sehen jetzt alle Tablets des Einsatzes. Der Listen-Knopf auf der Lagekarte öffnet dasselbe Tagebuch.',

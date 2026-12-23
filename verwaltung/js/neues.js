@@ -1,5 +1,5 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 4;
+export const BUILD = 6;
 export const NEUES = [
   { v: '1.3.0', d: '22.12.2026', t: [
     'Die Reiter in den Feuerwehrplänen lassen sich umbenennen oder ausblenden: beim Plan auf „Daten“ tippen, ganz unten. Dort legst du auch fest, mit welcher Seite der Plan im Einsatz aufgeht.',
