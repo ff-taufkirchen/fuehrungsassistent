@@ -1,0 +1,78 @@
+/* Flugcheck. Knöpfe, Fenster und Felder kommen aus ../../css/app.css. Tippflächen ab 64 px: Bedienung mit Handschuhen */
+:root { --gruen: #1f8a45; --gelb: #ffc400; --rot: #c8102e; }
+html, body.fc { height: auto; overflow: visible; }
+body.fc { min-height: 100vh; min-height: 100dvh; background: var(--page); display: flex; flex-direction: column; font-size: 17px; }
+html { background: var(--bg); }
+html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
+.fc-head { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 12px; background: var(--dark); color: #fff; border-bottom: 4px solid var(--red); padding: calc(var(--sat) + 8px) calc(var(--sar) + 14px) 8px calc(var(--sal) + 14px); }
+.fc-back { color: #fff; text-decoration: none; font-weight: 600; min-height: 56px; display: flex; align-items: center; padding: 0 8px 0 2px; white-space: nowrap; }
+.fc-title { flex: 1; min-width: 0; }
+.fc-title h1 { margin: 0; font-size: 20px; } .fc-title p { margin: 0; font-size: 13px; color: #c3cee0; }
+.fc-title h1, .fc-title p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-sos { border: 2px solid #fff; background: var(--rot); color: #fff; font-weight: 800; border-radius: 12px; min-height: 56px; padding: 0 18px; }
+.fc-steps { display: flex; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--line); padding: 0 calc(var(--sar) + 6px) 0 calc(var(--sal) + 6px); position: relative; }
+.fc-steps[hidden], .fc-foot[hidden] { display: none; }
+.fc-steps button { flex: 1 0 auto; border: 0; background: none; min-height: 64px; padding: 6px 14px; font-weight: 600; color: var(--muted); border-bottom: 4px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; }
+.fc-steps button.on { color: var(--dark); border-bottom-color: var(--dark); }
+.fc-steps i, .fc-page li > i, .fc-page li button i { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9aa3b0; }
+.fc .gruen > i { background: var(--gruen); border-color: var(--gruen); } .fc .gelb > i { background: var(--gelb); border-color: #a87f00; } .fc .rot > i { background: var(--rot); border-color: var(--rot); }
+.fc-page { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px calc(var(--sar) + 16px) 30px calc(var(--sal) + 16px); }
+.fc-page h2 { font-size: 19px; color: var(--dark); margin: 24px 0 10px; } .fc-page > h2:first-child { margin-top: 6px; }
+.fc-page .hint { font-size: 14px; color: #5a6270; }
+/* Startseite */
+.fc-start { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.fc-start button { border: 0; border-radius: var(--radius); background: var(--dark2); color: #fff; font-size: 21px; font-weight: 700; min-height: 120px; } .fc-start .rot { background: var(--rot); }
+.fc-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; min-height: 72px; }
+.fc-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .fc-row small { display: block; color: #5a6270; font-size: 14px; }
+.fc-row.mangel { border-left: 8px solid var(--rot); } .fc-row.mangel.gelb { border-left-color: var(--gelb); }
+.fc .btn { min-height: 56px; } .fc-csv { margin-top: 6px; }
+.fc-info { margin-top: 34px; font-size: 14px; color: #5a6270; line-height: 1.9; } .fc-info a { color: inherit; }
+/* Punkte mit Ampel */
+.fc-item { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid var(--line); border-left: 8px solid #c6ccd6; border-radius: 12px; padding: 10px 12px 10px 14px; margin-bottom: 10px; }
+.fc-item[data-s=ok] { border-left-color: var(--gruen); } .fc-item[data-s=warn] { border-left-color: var(--gelb); } .fc-item[data-s=bad] { border-left-color: var(--rot); }
+.fc-item .t { flex: 1; min-width: 0; } .fc-item b { display: block; font-size: 18px; } .fc-item span { display: block; color: #4b5361; font-size: 15px; margin-top: 2px; }
+.fc-item a { display: inline-flex; align-items: center; min-height: 44px; color: var(--dark); font-weight: 600; font-size: 15px; }
+.fc-note { border: 0; background: #eef1f5; border-radius: 8px; padding: 8px 12px; margin-top: 6px; min-height: 44px; text-align: left; font-size: 15px; overflow-wrap: anywhere; }
+.fc-licht { flex: none; display: flex; gap: 8px; background: #22262e; border-radius: 42px; padding: 7px; }
+.fc-licht button { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 28px; font-weight: 800; color: #fff; }
+.fc-licht .gruen { background: #1d4a2c; } .fc-licht .gelb { background: #5e4d10; } .fc-licht .rot { background: #571420; }
+.fc-licht .gruen.on { background: #2fb35c; } .fc-licht .gelb.on { background: var(--gelb); color: #1b1d21; } .fc-licht .rot.on { background: #e8203f; }
+.fc-licht .on { box-shadow: 0 0 0 3px #fff; }
+.fc-leg { margin: 0 0 4px; }
+.fc-ampel { flex: none; display: inline-flex; flex-direction: column; gap: 4px; background: #22262e; border-radius: 10px; padding: 5px; }
+.fc-ampel s { width: 13px; height: 13px; border-radius: 50%; background: #565c68; }
+.fc-ampel.rot s:nth-child(1) { background: #ff3b55; } .fc-ampel.gelb s:nth-child(2) { background: var(--gelb); } .fc-ampel.gruen s:nth-child(3) { background: #3ddc74; }
+/* Karten und Eingaben */
+.fc-karte { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; } .fc-karte small { color: #5a6270; font-size: 14px; }
+.fc-wx { border-left: 8px solid #c6ccd6; } .fc-wx.gruen { border-left-color: var(--gruen); } .fc-wx.gelb { border-left-color: var(--gelb); } .fc-wx.rot { border-left-color: var(--rot); }
+.fc-werte { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } .fc-werte small, .fc-werte b { display: block; } .fc-werte b { font-size: 21px; }
+.fc-karte ul, .fc-frei ul { list-style: none; padding: 0; margin: 12px 0 0; } .fc-karte li { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-weight: 600; }
+.fc-knopf { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.fc-lk { display: grid; gap: 10px; margin-bottom: 14px; } .fc-lk .btn { text-align: left; border-color: var(--dark2); color: var(--dark); }
+.fc-form { display: grid; grid-template-columns: 1fr 1fr; } .fc .input { min-height: 56px; }
+.fc-wahl { display: flex; flex-wrap: wrap; gap: 8px; } .fc-wahl button { flex: 1 1 64px; min-height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-weight: 700; padding: 6px 10px; } .fc-wahl button.on { background: var(--dark); color: #fff; border-color: var(--dark); }
+.fc-karte > .fc-wahl { margin-bottom: 14px; }
+.fc-tip { background: #e6ecf6; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+.fc-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .fc-gross { font-size: 19px; margin: 14px 0 0; } .fc-gross b { font-size: 26px; }
+.fc-pm { display: flex; align-items: center; gap: 10px; } .fc-pm b { flex: 1; text-align: center; font-size: 24px; font-variant-numeric: tabular-nums; } .fc-pm button { width: 72px; height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-size: 30px; font-weight: 700; }
+/* Flug */
+.fc-frei { display: flex; gap: 18px; background: #fff; border: 3px solid #9aa3b0; border-radius: 16px; padding: 16px; margin-top: 14px; } .fc-frei > div { flex: 1; min-width: 0; } .fc-page .fc-frei h2 { margin: 0; font-size: 26px; } .fc-frei p { margin: 4px 0; }
+.fc-frei.gruen { border-color: var(--gruen); } .fc-frei.gelb { border-color: var(--gelb); } .fc-frei.rot { border-color: var(--rot); }
+.fc-frei .fc-ampel { align-self: flex-start; gap: 7px; padding: 9px; border-radius: 16px; } .fc-frei .fc-ampel s { width: 34px; height: 34px; }
+.fc-frei li button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; min-height: 56px; text-align: left; padding: 6px 0; }
+.fc-los, .fc-land { width: 100%; min-height: 92px; border: 0; border-radius: 16px; background: var(--gruen); color: #fff; font-size: 24px; font-weight: 800; margin-top: 16px; } .fc-los.gelb { background: var(--gelb); color: #1b1d21; } .fc-los:disabled { background: #c6ccd6; color: #4b5361; opacity: 1; }
+.fc-land { background: var(--dark); } .fc-luft { text-align: center; } .fc-luft > b { display: block; font-size: 76px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fc-fl { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px 10px 34px; } .fc-fl li { margin: 6px 0; overflow-wrap: anywhere; }
+.fc-dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; } .fc-dl dt { color: #5a6270; } .fc-dl dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fc-foot { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff; border-top: 1px solid var(--line); padding: 8px calc(var(--sar) + 14px) calc(var(--sab) + 8px) calc(var(--sal) + 14px); }
+.fc-lage { display: flex; align-items: center; gap: 12px; border: 0; background: none; min-height: 64px; text-align: left; padding: 0; min-width: 0; } .fc-lage [data-uhr] { font-size: 26px; font-variant-numeric: tabular-nums; }
+.fc-go { border: 0; border-radius: 12px; background: var(--dark); color: #fff; font-weight: 700; min-height: 64px; padding: 0 24px; margin-left: auto; }
+/* Notfall, Quellen */
+.fc-not details { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; } .fc-not summary { min-height: 64px; display: flex; align-items: center; padding: 8px 14px; font-weight: 700; font-size: 18px; cursor: pointer; list-style: none; } .fc-not summary::-webkit-details-marker { display: none; }
+.fc-not details[open] { border: 2px solid var(--rot); } .fc-not ol { margin: 0; padding: 0 16px 12px 38px; font-size: 18px; } .fc-not li { margin: 8px 0; }
+.fc-q dt { font-weight: 700; margin-top: 14px; } .fc-q dd { margin: 2px 0 0; } .fc-q small { color: #5a6270; }
+.fc :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 620px) {
+  .fc-item { flex-direction: column; align-items: stretch; gap: 10px; } .fc-licht { justify-content: space-between; } .fc-licht button { flex: 1; border-radius: 32px; }
+  .fc-form, .fc-zwei { grid-template-columns: 1fr; } .fc-werte { grid-template-columns: 1fr 1fr; } .fc-go { padding: 0 16px; } .fc-frei { padding: 14px; gap: 12px; } .fc-start button { min-height: 96px; font-size: 19px; }
+}
