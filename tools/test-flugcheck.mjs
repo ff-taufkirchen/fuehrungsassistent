@@ -87,3 +87,13 @@ test('Umgebung: Entfernung, Richtung und Ampel', () => {
   const f = fertig(); f.umg = { funde: l }; assert.equal(L.ampel(f), 'gelb'); f.umg = { fehler: 'netz' }; assert.equal(L.ampel(f), 'gruen');
   assert.equal(U.auswerten([way({ aeroway: 'aerodrome' }, [-500, -500], [500, -500], [500, 500], [-500, 500], [-500, -500])], ll)[0].d, 0);
 });
+test('Flugzonen: Antwort der dipul lesen, Höhe entscheidet', () => {
+  const b = (k, name, ab) => `Results for FeatureType 'de.dfs.dipul:${k}':\n--------------------------------------------\ngeom = [GEOMETRY (Polygon) with 130 points]\nlower_limit_m_agl = ${ab}\nname = ${name}\ngenerated_name_DE = ${name}\n--------------------------------------------\n`;
+  const z = U.zonenLesen(b('kontrollzonen', 'Muenchen (EDDM) Zone 4', '100.0') + b('flughaefen', 'Verkehrsflughafen München', '0.0') + b('wohngrundstuecke', 'Stadt Erding', '0.0'));
+  assert.deepEqual(z.map(x => [x.k, x.ab]), [['kontrollzonen', 100], ['flughaefen', 0], ['wohngrundstuecke', 0]]);
+  assert.equal(U.zoneText(z[0]), 'Kontrollzone Muenchen (EDDM) Zone 4, ab 100 m über Grund');
+  assert.deepEqual(z.map(x => U.betroffen(x, 50)), [false, true, false]); assert.equal(U.betroffen(z[0], 100), true); assert.equal(U.betroffen({ k: 'flugplaetze', name: '', ab: null }, 10), true);
+  assert.deepEqual(U.zonenLesen('no features were found\n'), []); assert.equal(U.zonenLesen('<ServiceExceptionReport/>'), null);
+  const f = fertig(); f.hoehe = 50; f.umg = { zonen: [z[0]] }; assert.equal(L.ampel(f), 'gruen'); f.hoehe = 110; assert.equal(L.ampel(f), 'gelb');
+  assert.ok(!U.zonenUrl([48.12345, 12.98765]).includes('48.12345'));
+});

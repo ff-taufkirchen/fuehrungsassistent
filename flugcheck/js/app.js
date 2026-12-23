@@ -5,7 +5,7 @@ import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
 import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
-import { suchen, fundText, nah, licht } from './umgebung.js';
+import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht } from './umgebung.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
@@ -87,6 +87,7 @@ const SEITE = {
   luft() {
     const a = abstand(f.hoehe, f.langsam);
     page.innerHTML = `<h2>Wetter</h2>${wetterKarte()}
+      <h2>Flugzonen</h2>${zonenKarte()}
       <h2>Hindernisse und Landeplätze</h2>${umgebungKarte()}
       <h2>Abstand zu Unbeteiligten</h2><div class="fc-karte"><div class="fc-zwei"><div><small>Flughöhe über Grund</small>${plusMinus('hoehe', f.hoehe + ' m')}</div>
       <div><small>Geschwindigkeit</small>${wahl('langsam', [['', 'Normal'], ['1', 'Bis 4 m/s']])}</div></div>
@@ -126,13 +127,21 @@ function wetterKarte() {
     <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : '<p>Noch keine Werte. Erlaubt sind Wind bis 12 m/s und −10 bis 40 °C, kein Regen, Schnee oder Nebel.</p>'}
     <div class="fc-knopf"><button class="btn primary" data-a="wx" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Wird geladen…' : w ? 'Neu laden' : 'Wetter laden'}</button><button class="btn" data-a="wxhand">Selbst eintragen</button></div></div>`;
 }
+const punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
+// Stand einer Suche in Worten: l = Ergebnis (Liste) oder leer
+const suchStand = (l, leer) => (umgBusy ? 'Wird gesucht…' : l ? (l.length ? '' : leer) : f.umg?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : f.umg ? 'Gerade nicht erreichbar. Bitte selbst prüfen.' : 'Noch nicht gesucht.');
+const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fmtTime(f.umg.t)} · ` : ''}${quelle}</p>${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${f.umg ? 'Neu suchen' : 'Suchen'}</button></div>`}`;
+function zonenKarte() {
+  const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
+  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
+    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
+    ${rest.length ? `<p class="hint">Außerdem in der Nähe: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
+}
 function umgebungKarte() {
-  const u = f.umg, l = licht(f.ll || WACHE), punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
+  const u = f.umg?.funde, l = licht(f.ll || WACHE);
   const tag = l.dunkel ? punkt('gelb', 'Es ist dunkel: Die Drohne weicht beim Rückflug nicht aus, Beleuchtung einschalten') : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
-  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p><ul>${tag}${(u?.funde || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul>
-    <p>${umgBusy ? 'Umgebung wird durchsucht…' : u?.funde ? (u.funde.length ? '' : 'In der Karte ist in der Nähe nichts verzeichnet.') : u?.fehler === 'netz' ? 'Die Karte ist gerade nicht erreichbar.' : u?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : 'Noch nicht durchsucht.'}</p>
-    <p class="hint">${u?.funde ? `${esc(u.wo)} · ${fmtTime(u.t)} · © OpenStreetMap-Mitwirkende` : ''}</p>
-    ${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${u ? 'Neu suchen' : 'Umgebung durchsuchen'}</button></div>`}</div>`;
+  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p>
+    <ul>${tag}${(u || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul><p>${suchStand(u, 'In der Karte ist in der Nähe nichts verzeichnet.')}</p>${suchFuss('© OpenStreetMap-Mitwirkende', u)}</div>`;
 }
 function fertig() {
   const m = maengel(f);
@@ -185,10 +194,12 @@ async function laden() {
       if (gilt()) { c.wx = { ...w, wo: o.wo }; save(); }
     } catch { toast(c.wx ? 'Wetter nicht erreichbar, die alten Werte bleiben stehen' : 'Wetter nicht erreichbar. Bitte selbst messen und eintragen.', 5000); } finally { wxBusy = false; if (f) render(); }
   };
+  // Beide Suchen laufen getrennt: Was da ist, wird gleich angezeigt. Fällt eine aus, bleibt ihr letztes Ergebnis für diesen Ort stehen
   const umgebung = async () => {
-    const l = o.genau ? await suchen(o.ll) : null;
-    if (gilt()) { if (l) c.umg = { t: Date.now(), wo: o.wo, funde: l }; else if (!c.umg?.funde) c.umg = { t: Date.now(), fehler: o.genau ? 'netz' : 'ort' }; save(); }
-    umgBusy = false; if (f) render();
+    const alt = c.umg || {}, teil = async (k, p) => { const l = await p; if (l && gilt()) { c.umg = { ...(c.umg || alt), t: Date.now(), wo: o.wo, fehler: undefined, [k]: l }; save(); if (f) render(); } };
+    if (o.genau) await Promise.all([teil('zonen', zonenSuchen(o.ll)), teil('funde', suchen(o.ll))]);
+    if (gilt() && !c.umg) c.umg = { t: Date.now(), wo: o.wo, fehler: o.genau ? undefined : 'ort' };
+    save(); umgBusy = false; if (f) render();
   };
   await Promise.all([wetter(), umgebung()]);
 }

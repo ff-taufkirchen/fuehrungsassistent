@@ -8,6 +8,7 @@ export const QUELLEN = {
   sts: ['BOS-Standardszenarien (STS-BOS) zu den EGRED 2', 'Einsatzgebiete, Höhe und Abstände'],
   dfv: ['Fachempfehlung „Drohnen in den Feuerwehren“ (DFV/AGBF), August 2025', 'Besetzung, Rechtslage'],
   drk: ['DRK-Dienstvorschrift „Einsatz von Drohnen im Bevölkerungsschutz“', 'Kapitel 5.3, folgt den EGRED'],
+  dipul: ['dipul, geografische Gebiete', 'Amtliche Flugzonen am Einsatzort. Quelle Geodaten: DFS, BKG 2026, Lizenz CC BY-ND 4.0'],
   osm: ['OpenStreetMap', 'Hindernisse und Landeplätze in der Umgebung. Gelb ab 100 m, Flugplätze ab 1,5 km (angelehnt an § 21h LuftVO)'],
   luftvo: ['§ 21k LuftVO', 'Ausnahmen für Behörden und Organisationen mit Sicherheitsaufgaben'],
   fa: ['Ergänzung ohne amtliche Quelle', 'Von uns für diese App ergänzt, bitte in der Wehr prüfen'],

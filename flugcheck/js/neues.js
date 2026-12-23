@@ -2,6 +2,7 @@
 export const BUILD = 3;
 export const NEUES = [
   { v: '1.2.0', d: '23.12.2026', t: [
+    'Die App fragt die amtlichen Flugzonen der dipul für den Einsatzort ab, zum Beispiel Kontrollzonen und Flugplätze. Betrifft eine Zone eure Flughöhe, wird sie gelb.',
     'Die App sucht rund um den Einsatzort nach Stromleitungen, Masten, Türmen, Flugplätzen und Hubschrauberlandeplätzen. Was nah ist, wird gelb.',
     'Bei Dunkelheit und kurz vor Sonnenuntergang steht die Ampel auf Gelb.',
   ] },
