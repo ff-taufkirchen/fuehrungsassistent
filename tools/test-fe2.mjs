@@ -74,5 +74,5 @@ test('Echter Einsatz läuft: weiterer Alarm wird nicht von selbst angelegt', asy
 test('Nachalarmierte Löschfahrzeuge werden nicht alle zu LF 20', () => {
   const e = { forces: [], log: [] };
   fe2.applyUpdate(e, { kind: 'book', u: { fz: ['Florian Musterdorf 40/1', 'Florian Musterdorf 43/1', 'Florian Musterdorf 1/1'] }, at: Date.now() });
-  assert.deepEqual(e.forces.map(f => [f.typ, !!f.person]), [['HLF', false], ['LF', false], ['', true]]);
+  assert.deepEqual(e.forces.map(f => [f.typ, !!f.person]), [['HLF 20', false], ['LF 10', false], ['', true]]);
 });

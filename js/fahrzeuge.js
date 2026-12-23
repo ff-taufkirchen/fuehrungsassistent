@@ -43,7 +43,7 @@ export const TYPES = {
   'KdoW': [1, 0, 0, 0], 'ELW 1': [1, 0, 2, 0], 'ELW 2': [1, 1, 4, 0],
   'HLF 10': [0, 1, 8, 4], 'HLF 20': [0, 1, 8, 4], 'LF 10': [0, 1, 8, 4], 'LF 20': [0, 1, 8, 4], 'LF 20 KatS': [0, 1, 8, 4],
   'MLF': [0, 1, 5, 2], 'TSF': [0, 1, 5, 2], 'TSF-W': [0, 1, 5, 2], 'StLF 10': [0, 1, 5, 2],
-  'TLF 3000': [0, 1, 2, 2], 'TLF 4000': [0, 1, 2, 2], 'DLK 23-12': [0, 1, 2, 0], 'RW': [0, 1, 2, 0],
+  'TLF 2000': [0, 1, 2, 2], 'TLF 3000': [0, 1, 2, 2], 'TLF 4000': [0, 1, 2, 2], 'DLK 23-12': [0, 1, 2, 0], 'RW': [0, 1, 2, 0],
   'GW-L': [0, 1, 2, 0], 'GW-G': [0, 1, 2, 0], 'GW-A': [0, 1, 2, 0], 'MTW': [0, 1, 8, 0], 'WLF': [0, 0, 1, 0],
   'RTW': [0, 0, 2, 0], 'NEF': [0, 0, 2, 0], 'KTW': [0, 0, 2, 0], 'NAW': [0, 0, 3, 0],
 };
@@ -60,14 +60,15 @@ function listType(name) {
 }
 globalThis.addEventListener?.('lk:unitlost', () => localStorage.removeItem(KEY));
 
-// Kennzahlen nach der bayerischen Funkrufnamenrichtlinie (Anlagen 2.1 bis 2.9). Unter vielen Zahlen stehen mehrere Typen (40 = HLF 20 oder
-// LF 16/12), deshalb nur so genau, wie es die Zahl hergibt: [Typ, Besatzung wie]. Ohne Typ bleiben Zahlen, die in der Richtlinie fehlen oder
+// Kennzahlen nach der bayerischen Funkrufnamenrichtlinie (Anlagen 2.1 bis 2.9). Bei 20 bis 23 und 40 bis 43 steht die heutige
+// Normbezeichnung auch für ältere Fahrzeuge (40 = HLF 20, auch LF 16/12; Wunsch der Wehr). Sonst nur so genau, wie es die Zahl hergibt:
+// [Typ, Besatzung wie]. Ohne Typ bleiben Zahlen, die in der Richtlinie fehlen oder
 // kein bestimmtes Fahrzeug bedeuten (15 = Luftfahrzeug, Luftbeobachter oder Flughelfer; 39 = Bagger, Stapler …; 74 = Sonstige).
 const FUNK = {
   10: ['KdoW'], 11: ['MZF'], 12: ['ELW 1'], 13: ['ELW 2'], 14: ['MTW'], 16: ['FmKW'], 17: ['Krad', 'WLF'], 18: ['FSW'],
-  20: ['TLF', 'TLF 3000'], 21: ['TLF', 'TLF 3000'], 22: ['TLF', 'TLF 3000'], 23: ['TLF', 'TLF 4000'], 25: ['TroLF', 'TLF 3000'], 27: ['SonLF', 'TLF 3000'], 29: ['TLF', 'TLF 4000'],
+  20: ['TLF 3000'], 21: ['TLF 3000'], 22: ['TLF 2000'], 23: ['TLF 4000'], 25: ['TroLF', 'TLF 3000'], 27: ['SonLF', 'TLF 3000'], 29: ['TLF', 'TLF 4000'],
   30: ['DLK', 'DLK 23-12'], 31: ['DLK', 'DLK 23-12'], 32: ['DLK', 'DLK 23-12'], 33: ['Mast', 'DLK 23-12'], 34: ['Kran'], 35: ['WLF'], 36: ['WLF'], 38: ['Treppe'],
-  40: ['HLF', 'HLF 20'], 41: ['LF', 'LF 20'], 42: ['HLF', 'HLF 10'], 43: ['LF', 'LF 10'],   // 40/42 mit, 41/43 ohne Rettungssatz
+  40: ['HLF 20'], 41: ['LF 20'], 42: ['HLF 10'], 43: ['LF 10'],   // 40/42 mit, 41/43 ohne Rettungssatz
   44: ['TSF'], 45: ['TSA', 'TSA'], 46: ['TSF-W'], 47: ['LF', 'MLF'], 48: ['LF', 'LF 10'], 49: ['LF', 'MLF'],
   50: ['GW'], 51: ['GW-Öl'], 52: ['GW-G'], 53: ['GW-A'], 54: ['GW-San'], 55: ['GW-L'], 56: ['GW-L'], 57: ['SW'], 58: ['SW'], 59: ['GW'],
   60: ['RW'], 61: ['RW'], 62: ['RW'], 63: ['LiMa'], 65: ['KlaF'], 66: ['Mess'], 67: ['Dekon-P'], 68: ['Dekon-V'],

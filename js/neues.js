@@ -5,7 +5,7 @@
 export const BUILD = 139;
 export const NEUES = [
   { v: '2.13.1', d: '23.12.2026', t: [
-    'Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst zeigt sie nur, was der Funkrufname sicher hergibt, zum Beispiel „HLF“, „LF“ oder „TSF“.',
+    'Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst richtet sie sich nach der Zahl im Funkrufnamen, zum Beispiel 40 = HLF 20, 42 = HLF 10, 21 = TLF 3000.',
     'Auch Rüst- und Gerätewagen, Dekon, Messfahrzeuge und andere seltene Fahrzeuge werden am Funkrufnamen erkannt.',
     'THW-Einheiten („Heros“) aus dem Alarmfax erscheinen nicht mehr als Rettungswagen.',
   ] },
