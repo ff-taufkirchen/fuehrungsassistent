@@ -9,6 +9,7 @@ import { api, configured, sbError, dropChannel } from '../../js/sync.js';
 import { KIND, roleName, sqlHint, signIn, firstPwDlg, newAccountDlg, resetDlg, passwdDlg } from '../../js/konten.js';
 import { enableManage, planLib, openViewer, plans } from '../../js/plaene.js';
 import { loadFleet, saveVehicle, removeVehicle } from '../../js/fahrzeuge.js';
+import { readImage, saveImage, removeImage, loadImage } from '../../js/fahrzeugbild.js';
 import { LOAD, loadOf, sameVeh, vehLabel } from '../../foerderstrecke/js/team.js';
 import { normOf, moduleOf } from '../../foerderstrecke/js/norm.js';
 import { fbStatus, feedbackPage } from './meldungen.js';
@@ -285,6 +286,9 @@ function vehicleDlg(f, done) {
   const v = f || {}, b = document.createElement('form'); b.className = 'form'; b.onsubmit = e => e.preventDefault();
   b.innerHTML = `<label>Funkrufname<input class="input" name="name" maxlength="60" value="${esc(v.name || '')}" placeholder="z. B. Florian Taufkirchen 40/1" autocomplete="off"></label>
     <label>Fahrzeugtyp<input class="input" name="typ" maxlength="30" value="${esc(v.typ || '')}" placeholder="z. B. HLF 20" autocomplete="off"></label>
+    <h4 class="list-head">Bild für die Startseite</h4>
+    <div class="vw-img"><div data-img><span class="hint">Kein Bild</span></div><div><button type="button" class="btn small" data-pick>Bild wählen</button> <button type="button" class="btn small danger" data-noimg hidden>Entfernen</button>
+      <p class="hint">Seitenansicht als SVG-Datei, auch PNG oder JPG. Leerer Rand wird abgeschnitten. Zu sehen auf allen Tablets, die diesem Fahrzeug zugeordnet sind.</p></div></div>
     <h4 class="list-head">Beladung für die Wasserförderung</h4>
     <div class="grid2 form">${Object.entries(LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div>
     <p class="hint" data-norm></p><button type="button" class="btn small" data-mod hidden></button>`;
@@ -295,16 +299,34 @@ function vehicleDlg(f, done) {
     mb.hidden = !m; mb.textContent = m ? `${m.name} eintragen (${m.b} B)` : ''; mb.onclick = () => { for (const k of Object.keys(LOAD)) E[k].value = m[k]; };
   };
   E.typ.addEventListener('input', hint); hint();
+  // Bild: undefined = unverändert, null = entfernt, sonst das neue Bild. Gespeichert wird erst mit „Speichern“
+  let pic, reading = false;
+  const drawImg = src => { const el = b.querySelector('[data-img]'); el.innerHTML = '<span class="hint">Kein Bild</span>'; if (src) { const i = new Image(); i.alt = 'Fahrzeugbild'; i.src = src; el.replaceChildren(i); } b.querySelector('[data-noimg]').hidden = !src; };
+  if (v.img) { b.querySelector('[data-img]').innerHTML = '<span class="hint">Wird geladen…</span>'; b.querySelector('[data-noimg]').hidden = false; loadImage(v.img).then(s => { if (pic === undefined) { drawImg(s); b.querySelector('[data-noimg]').hidden = false; } }).catch(() => { if (pic === undefined) b.querySelector('[data-img]').innerHTML = '<span class="hint">Bild nicht geladen</span>'; }); }
+  b.querySelector('[data-noimg]').onclick = () => { pic = null; drawImg(null); };
+  b.querySelector('[data-pick]').onclick = () => {
+    const inp = document.createElement('input'); inp.type = 'file';   // ohne accept: iPhone und iPad lassen SVG-Dateien sonst je nach Ablage nicht auswählen
+    inp.onchange = async () => { const file = inp.files[0]; if (!file) return; reading = true; try { pic = await readImage(file); drawImg(pic); } catch (err) { toast(err.message, 5000); } finally { reading = false; } };
+    inp.click();
+  };
+  // Neues Bild zuerst ablegen, dann das Fahrzeug darauf zeigen lassen, zuletzt das alte löschen
+  const store = async d => {
+    if (pic === undefined) return saveVehicle(d);
+    const id = pic ? await saveImage(pic) : null;
+    try { await saveVehicle({ ...d, img: id }); } catch (err) { removeImage(id).catch(() => {}); throw err; }
+    removeImage(v.img).catch(() => {});
+  };
   const run = async fn => { try { await fn(); } catch (err) { toast(err?.stale ? err.message : sbError(err), 6000); if (err?.stale) { await done(); return true; } return false; } await done(); return true; };
   sheet({ title: f ? 'Fahrzeug ändern' : 'Fahrzeug anlegen', body: b, buttons: [
-    ...(f ? [{ label: 'Löschen', cls: 'danger', onClick: async () => await confirmDlg(`„${vehLabel(f)}“ aus der Fahrzeugliste löschen?`, 'Löschen', true) && run(() => removeVehicle(f)) }] : []),
+    ...(f ? [{ label: 'Löschen', cls: 'danger', onClick: async () => await confirmDlg(`„${vehLabel(f)}“ aus der Fahrzeugliste löschen?`, 'Löschen', true) && run(async () => { await removeVehicle(f); removeImage(f.img).catch(() => {}); }) }] : []),
     { label: 'Abbrechen' },
     { label: 'Speichern', cls: 'primary', onClick: async () => {
       const d = { ...v, name: E.name.value.trim().replace(/\s+/g, ' '), typ: E.typ.value.trim() };
       if (!d.name) { toast('Bitte den Funkrufnamen eintragen', 3500); return false; }
       if (fleet.some(x => x.id !== v.id && sameVeh({ name: x.name }, { name: d.name }))) { toast(`„${d.name}“ gibt es schon in der Liste`, 4000); return false; }
       for (const k of Object.keys(LOAD)) { const n = parseInt(E[k].value, 10); d[k] = isFinite(n) ? Math.max(0, Math.min(999, n)) : null; }
-      return run(() => saveVehicle(d));
+      if (reading) { toast('Das Bild wird noch gelesen', 2500); return false; }
+      return run(() => store(d));
     } }] });
 }
 
