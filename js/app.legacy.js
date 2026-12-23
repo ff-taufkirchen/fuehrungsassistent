@@ -81,7 +81,12 @@ function toast(msg, ms = 2200) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
-function sheet({ title, body = "", buttons = [], onOpen, wide = false }) {
+function sheet({ title, body = "", buttons = [], onOpen, wide = false, edit = false }) {
+  const ro = edit && sheetLock.on();
+  if (ro) {
+    buttons = [{ label: "Schließen", cls: "primary" }];
+    onOpen = null;
+  }
   const root = $("#sheets");
   const wrap = document.createElement("div");
   wrap.className = "sheet-wrap";
@@ -91,6 +96,7 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false }) {
   const bodyEl = wrap.querySelector(".sheet-body");
   if (typeof body === "string") bodyEl.innerHTML = body;
   else bodyEl.append(body);
+  if (ro) for (const x of bodyEl.querySelectorAll("input, select, textarea, button")) x.disabled = true;
   const foot = wrap.querySelector(".sheet-foot");
   let closed = false;
   const api2 = {
@@ -241,7 +247,7 @@ function openNav(dest) {
   a.click();
   a.remove();
 }
-var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, mainVer, tzFont, svgDataUrl, googleNavUrl;
+var $, $$, uid, esc, fmtTime, fmtDate, fmtDateTime, clamp, dist, toastTimer, sheetLock, mainVer, tzFont, svgDataUrl, googleNavUrl;
 var init_util = __esm({
   "js/util.js"() {
     $ = (s, r = document) => r.querySelector(s);
@@ -253,6 +259,7 @@ var init_util = __esm({
     fmtDateTime = (t) => fmtDate(t) + " " + fmtTime(t);
     clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    sheetLock = { on: () => false };
     mainVer = (v) => v.split(".").slice(0, 2).join(".");
     tzFont = null;
     preloadTzFont();
@@ -271,6 +278,8 @@ __export(state_exports, {
   S: () => S,
   blankEinsatz: () => blankEinsatz,
   blankFloor: () => blankFloor,
+  closeByRoom: () => closeByRoom,
+  closeCurrent: () => closeCurrent,
   commit: () => commit,
   createEinsatz: () => createEinsatz,
   deleteEinsatz: () => deleteEinsatz,
@@ -279,10 +288,13 @@ __export(state_exports, {
   importEinsatz: () => importEinsatz,
   listEinsaetze: () => listEinsaetze,
   loadEinsatz: () => loadEinsatz,
+  locked: () => locked,
   onChange: () => onChange,
   persist: () => persist,
   prefs: () => prefs,
   redo: () => redo,
+  refuse: () => refuse,
+  reopenCurrent: () => reopenCurrent,
   saveEinsatz: () => saveEinsatz,
   savePrefs: () => savePrefs,
   setCurrent: () => setCurrent,
@@ -388,22 +400,60 @@ function onChange(fn) {
 function emit() {
   for (const fn of S.listeners) fn();
 }
+function refuse() {
+  if (locked()) toast("Der Einsatz ist abgeschlossen und kann nur noch angesehen werden", 3500);
+  return locked();
+}
+function closeCurrent(text = "Einsatz abgeschlossen") {
+  if (!S.e || locked()) return;
+  commit((e) => {
+    e.closed = Math.max(Date.now(), (e.auf || 0) + 1);
+    e.log.push({ id: uid(), t: e.closed, text });
+  });
+}
+function reopenCurrent(text) {
+  if (!locked()) return;
+  S.e.auf = Math.max(Date.now(), S.e.closed + 1);
+  delete S.e.closed;
+  S.undo = [];
+  S.redo = [];
+  commit((e) => e.log.push({ id: uid(), t: Date.now(), text }));
+}
+function closeByRoom(rooms) {
+  var _a5, _b2;
+  for (const x of listEinsaetze()) {
+    if (x.closed) continue;
+    const cur = ((_a5 = S.e) == null ? void 0 : _a5.id) === x.id, e = cur ? S.e : loadEinsatz(x.id), t = e && !e.closed && rooms[(_b2 = e.sync) == null ? void 0 : _b2.room], auf = (e == null ? void 0 : e.auf) || 0;
+    if (!t || t !== true && t <= auf) continue;
+    e.closed = t === true ? Math.max(Date.now(), auf + 1) : t;
+    try {
+      saveEinsatz(e, true);
+    } catch (e2) {
+    }
+    if (cur) emit();
+  }
+}
 function snapshot() {
+  if (locked()) return;
   S.undo.push(JSON.stringify(S.e));
   if (S.undo.length > 80) S.undo.shift();
   S.redo = [];
 }
-function persist() {
+function store() {
   var _a5;
   saveEinsatz(S.e);
   (_a5 = hooks.afterPersist) == null ? void 0 : _a5.call(hooks);
 }
+function persist() {
+  if (!locked()) store();
+}
 function commit(fn) {
   var _a5;
+  if (refuse()) return;
   snapshot();
   fn(S.e);
   (_a5 = hooks.reconcile) == null ? void 0 : _a5.call(hooks, S.e);
-  persist();
+  store();
   emit();
 }
 function keepOwn(now, back) {
@@ -412,7 +462,7 @@ function keepOwn(now, back) {
   return back;
 }
 function undo() {
-  if (!S.undo.length) return false;
+  if (locked() || !S.undo.length) return false;
   S.redo.push(JSON.stringify(S.e));
   S.e = keepOwn(S.e, JSON.parse(S.undo.pop()));
   persist();
@@ -420,7 +470,7 @@ function undo() {
   return true;
 }
 function redo() {
-  if (!S.redo.length) return false;
+  if (locked() || !S.redo.length) return false;
   S.undo.push(JSON.stringify(S.e));
   S.e = keepOwn(S.e, JSON.parse(S.redo.pop()));
   persist();
@@ -430,7 +480,7 @@ function redo() {
 function savePrefs() {
   localStorage.setItem(PREFS, JSON.stringify(prefs));
 }
-var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, hooks, prefs;
+var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, locked, hooks, prefs;
 var init_state = __esm({
   "js/state.js"() {
     init_util();
@@ -441,6 +491,11 @@ var init_state = __esm({
     unsaved = /* @__PURE__ */ new Set();
     warnT = null;
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
+    locked = () => {
+      var _a5;
+      return !!((_a5 = S.e) == null ? void 0 : _a5.closed);
+    };
+    sheetLock.on = locked;
     hooks = { afterPersist: null, reconcile: null, stempel: null };
     prefs = Object.assign(
       { penOnly: false, showTimes: true, showLabels: true, color: "#c8102e", symSize: "m", dims: true, ghost: true, lastCat: "fzg", recMin: 15 },
@@ -486,12 +541,12 @@ var require_core = __commonJS({
           r.onerror = () => rej(r.error);
         }));
       }
-      async function tx3(store, mode, fn) {
+      async function tx3(store2, mode, fn) {
         const d = await open2();
         return new Promise((res, rej) => {
-          const t = d.transaction(store, mode);
+          const t = d.transaction(store2, mode);
           let out;
-          const r = fn(t.objectStore(store));
+          const r = fn(t.objectStore(store2));
           if (r) r.onsuccess = () => {
             out = r.result;
           };
@@ -1154,7 +1209,10 @@ function signDlg() {
         return false;
       }
       const sign = { name, png: cv.toDataURL("image/png"), t: Date.now() };
-      commit((ev) => {
+      if (S.e.closed) {
+        S.e.afsSign = sign;
+        saveEinsatz(S.e);
+      } else commit((ev) => {
         ev.afsSign = sign;
         ev.log.push({ id: Math.random().toString(36).slice(2), t: sign.t, text: `Gesamtbericht AFS unterschrieben (${name})` });
       });
@@ -1563,7 +1621,7 @@ function newRoom() {
 }
 function items(e) {
   const m = /* @__PURE__ */ new Map();
-  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs, ...e.ueb ? { ueb: e.ueb } : {} } });
+  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs, ...e.ueb ? { ueb: e.ueb } : {}, ...e.closed ? { closed: e.closed } : {}, ...e.auf ? { auf: e.auf } : {} } });
   for (const j of e.jobs || []) m.set("j:" + j.id, { kind: "job", data: j });
   for (const f of e.forces || []) m.set("k:" + f.id, { kind: "force", data: f });
   for (const s of e.sections || []) m.set("s:" + s.id, { kind: "section", data: s });
@@ -1596,6 +1654,10 @@ function applyRow(e, r) {
     if (d.ziel) e.ziel = d.ziel;
     if (d.afs) e.afs = true;
     if (d.ueb) e.ueb = d.ueb;
+    if (d.auf > (e.auf || 0)) e.auf = d.auf;
+    const zu = Math.max(e.closed || 0, d.closed || 0);
+    if (zu > (e.auf || 0)) e.closed = zu;
+    else delete e.closed;
   } else if (p === "o") put(e.map.objects, id, r);
   else if (p === "l") put(e.log, id, r);
   else if (p === "f") put(e.floors, id, r);
@@ -1720,6 +1782,7 @@ function receive(rows, fromDb = false) {
   if (!S.e || S.e.id !== eid || !(rows == null ? void 0 : rows.length)) return;
   const refs = [];
   let changed2 = false, merged = false;
+  const war = S.e.closed;
   const applied = [], lost = [], local = items(S.e);
   for (const r of rows) {
     if (r.ref && !fromDb) {
@@ -1765,6 +1828,13 @@ function receive(rows, fromDb = false) {
     toast(FULL, 8e3);
   }
   emit();
+  if (!!S.e.closed !== !!war) {
+    S.undo = [];
+    S.redo = [];
+    lateHint.delete(eid);
+  }
+  if (war && !S.e.closed) toast("Der Einsatz wurde wieder geöffnet und kann bearbeitet werden.", 6e3);
+  if (S.e.closed && !war) toast("Der Einsatz wurde abgeschlossen. Er kann nur noch angesehen werden.", 6e3);
   if (lost.length) lostHint(lost);
   if (merged) schedule();
 }
@@ -1798,10 +1868,19 @@ function lostHint(list) {
 function schedule() {
   if (!sb) return;
   clearTimeout(timer);
-  timer = setTimeout(push, 500);
+  timer = setTimeout(() => push(), 500);
   setState("busy");
 }
-async function push() {
+async function flushed(ms = 5e3) {
+  for (const t = Date.now(); state === "busy" && Date.now() - t < ms; ) await new Promise((r) => setTimeout(r, 100));
+}
+var sealed = () => {
+  var _a5, _b2;
+  return !!(S.e.closed && ((_b2 = (_a5 = hashes.meta) == null ? void 0 : _a5[2]) == null ? void 0 : _b2.closed));
+};
+var lateHint = /* @__PURE__ */ new Set();
+async function push(checked = false) {
+  var _a5;
   if (!sb || !S.e || S.e.id !== eid) return;
   const g = gen, c = sb, its = items(S.e), rows = [], now = Date.now();
   for (const [k, v] of its) {
@@ -1811,16 +1890,35 @@ async function push() {
   }
   for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== "x") rows.push({ unit, room, id: k, kind: "del", data: null, u: now, deleted: true, _e: ["x", now] });
   if (!rows.length) return setState("ok");
-  let sealed;
+  if (sealed()) {
+    if (rows.some((r) => r.kind !== "wx") && !lateHint.has(eid)) {
+      lateHint.add(eid);
+      toast("Der Einsatz war schon abgeschlossen. Was noch nicht übertragen war, steht nur auf diesem Tablet.", 9e3);
+    }
+    return setState("ok");
+  }
+  if (!checked) {
+    const { data, error: error2 } = await c.from("lk_items").select("id,u").eq("room", room).eq("id", "meta");
+    if (g !== gen) return;
+    if (error2) {
+      setState(navigator.onLine === false ? "offline" : "err", error2.message);
+      scheduleRetry();
+      return;
+    }
+    if (S.e.closed && !data.length && hashes.meta) return setState("ok");
+    if (data[0] && data[0].u !== ((_a5 = hashes.meta) == null ? void 0 : _a5[1]) && !await pull(["meta"])) return;
+    return g === gen ? push(true) : void 0;
+  }
+  let enc2;
   try {
-    sealed = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await seal(r.data) })));
+    enc2 = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await seal(r.data) })));
   } catch (err) {
     if (g === gen) setState("err", err.message);
     return;
   }
   if (g !== gen) return;
   for (const r of rows) sending.set(r.id, now);
-  const { error } = await c.from("lk_items").upsert(sealed);
+  const { error } = await c.from("lk_items").upsert(enc2);
   if (g !== gen) return;
   for (const r of rows) if (sending.get(r.id) === now) sending.delete(r.id);
   if (error) {
@@ -1830,7 +1928,7 @@ async function push() {
   }
   for (const r of rows) hashes[r.id] = r._e;
   saveHashes();
-  const live = sealed.map(({ room: _r, unit: _u, ...r }) => JSON.stringify(r.data || "").length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r);
+  const live = enc2.map(({ room: _r, unit: _u, ...r }) => JSON.stringify(r.data || "").length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r);
   for (let i2 = 0; i2 < live.length; i2 += 20) chan == null ? void 0 : chan.send({ type: "broadcast", event: "rows", payload: { rows: live.slice(i2, i2 + 20) } }).catch(() => {
   });
   setState("ok");
@@ -1958,10 +2056,10 @@ function db() {
     r.onerror = () => rej(r.error);
   }));
 }
-async function idb(store, mode, fn) {
+async function idb(store2, mode, fn) {
   const d = await db();
   return new Promise((res, rej) => {
-    const tx3 = d.transaction(store, mode), st = tx3.objectStore(store);
+    const tx3 = d.transaction(store2, mode), st = tx3.objectStore(store2);
     const r = fn(st);
     tx3.oncomplete = () => res(r == null ? void 0 : r.result);
     tx3.onerror = () => rej(tx3.error);
@@ -1997,9 +2095,9 @@ async function notify(topic, payload) {
   }
 }
 async function putRows(room4, rows) {
-  const sealed = [];
-  for (const r of rows) sealed.push({ unit: prefs.unit.id, room: room4, id: r.id, kind: "afs", data: await seal(r.data), u: Date.now(), deleted: false });
-  const { error } = await sb2.from("lk_items").upsert(sealed);
+  const sealed2 = [];
+  for (const r of rows) sealed2.push({ unit: prefs.unit.id, room: room4, id: r.id, kind: "afs", data: await seal(r.data), u: Date.now(), deleted: false });
+  const { error } = await sb2.from("lk_items").upsert(sealed2);
   if (error) throw error;
 }
 async function getRows(room4, q = (x) => x) {
@@ -2037,7 +2135,7 @@ var hidden = (vs, j, tools = j.tools || []) => {
 async function startAfs(e) {
   var _a5;
   stopAfs();
-  if (!(e == null ? void 0 : e.afs) || !((_a5 = e.sync) == null ? void 0 : _a5.room)) return;
+  if (!(e == null ? void 0 : e.afs) || e.closed || !((_a5 = e.sync) == null ? void 0 : _a5.room)) return;
   const room4 = e.sync.room;
   A = { room: room4, veh: /* @__PURE__ */ new Map(), q: /* @__PURE__ */ new Map(), sw: /* @__PURE__ */ new Map(), lastU: 0, timer: null };
   try {
@@ -2257,7 +2355,7 @@ async function sendJob(j) {
 }
 function jobDlg(j0 = null, geocode3 = null) {
   const e = S.e;
-  if (!(e == null ? void 0 : e.afs)) return;
+  if (!(e == null ? void 0 : e.afs) || !j0 && refuse()) return;
   const j = j0 || {};
   const vs = vehicles();
   const body = document.createElement("form");
@@ -2306,7 +2404,7 @@ function jobDlg(j0 = null, geocode3 = null) {
       st.textContent = "Texterkennung fehlgeschlagen: " + err.message;
     }
   }));
-  sheet({ title: j0 ? `Einsatzstelle ${nr32(j.nr)}` : "Neue Einsatzstelle", body, wide: true, buttons: [
+  sheet({ title: j0 ? `Einsatzstelle ${nr32(j.nr)}` : "Neue Einsatzstelle", body, wide: true, edit: true, buttons: [
     ...j0 ? [{ label: "Löschen", cls: "danger", onClick: async () => {
       if (!await confirmDlg(`Einsatzstelle ${nr32(j.nr)} löschen?`, "Löschen", true)) return false;
       commit((e2) => {
@@ -2376,6 +2474,7 @@ function jobDlg(j0 = null, geocode3 = null) {
   ] });
 }
 function assign(jobId, vehUid) {
+  if (refuse()) return redraw();
   const v = vehicles().find((x2) => x2.uid === vehUid);
   const j0 = S.e.jobs.find((y) => y.id === jobId);
   if (v && (j0 == null ? void 0 : j0.veh) !== vehUid && !canTake(v)) {
@@ -2408,7 +2507,7 @@ var busy2 = (vuid, except) => {
   return (((_a5 = S.e) == null ? void 0 : _a5.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
 };
 async function kick(v) {
-  if (!A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, "Ausbuchen", true)) return;
+  if (refuse() || !A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, "Ausbuchen", true)) return;
   await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(A.room)).eq("id", "v:" + v.uid);
   notify(`lk:${A.room}:x`, { type: "kick", uid: v.uid });
   commit((e) => {
@@ -5840,7 +5939,7 @@ function track() {
 async function load() {
   var _a5;
   const f = F;
-  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
+  if (!(f == null ? void 0 : f.room) || f.busy || locked() || navigator.onLine === false || !hasKey()) return;
   f.busy = true;
   try {
     const sb4 = await api();
@@ -5865,7 +5964,7 @@ async function load() {
         ch = true;
       }
     }
-    if (F !== f || !ch || ((_a5 = S.e) == null ? void 0 : _a5.id) !== f.eid) return;
+    if (F !== f || !ch || ((_a5 = S.e) == null ? void 0 : _a5.id) !== f.eid || locked()) return;
     S.e.fs = Object.fromEntries(f.list);
     saveEinsatz(S.e);
     redraw2();
@@ -5928,7 +6027,7 @@ function waterBox() {
 var crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
 var canWrite = () => {
   var _a5;
-  return !!(F == null ? void 0 : F.room) && ((_a5 = prefs.unit) == null ? void 0 : _a5.role) !== "guest";
+  return !!(F == null ? void 0 : F.room) && !locked() && ((_a5 = prefs.unit) == null ? void 0 : _a5.role) !== "guest";
 };
 var chain = Promise.resolve();
 var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
@@ -6018,7 +6117,7 @@ function infoDlg(r) {
     return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
   }).join("")}</table>
     <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
-    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
+    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view || locked() ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
     if (!await confirmDlg(`„${r.name || "Förderstrecke"}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, "Löschen", true)) return false;
     if (!await removeRoute(r)) {
       toast("Nicht gelöscht: keine Verbindung zum Server", 4e3);
@@ -6182,6 +6281,7 @@ function renderAfsForces(v, e) {
   </div>`;
 }
 function statusDlg(id) {
+  if (refuse()) return;
   const f = E().forces.find((x) => x.id === id);
   if (!f) return;
   const sh = sheet({ title: forceLabel(f), body: `<div class="list">${ORDER2.map((k) => `<button class="list-btn st-pick ${k === f.status ? "on" : ""}" data-k="${k}"><span class="st-dot" style="--c:${STATUS2[k].color}"></span>${STATUS2[k].name}</button>`).join("")}</div>` });
@@ -6203,6 +6303,7 @@ function setStatus2(id, k) {
   });
 }
 function editForce(id, preset = {}) {
+  if (!id && refuse()) return;
   const e = E(), f = id ? e.forces.find((x) => x.id === id) : { status: "vorort", org: "fw", staerke: [0, 1, 8], pa: 0, ...preset };
   if (!f) return;
   const s = f.staerke || [0, 0, 0];
@@ -6282,7 +6383,7 @@ function editForce(id, preset = {}) {
     ev.forces = ev.forces.filter((y) => y.id !== id);
     if (o) ev.map.objects = ev.map.objects.filter((x) => x.id !== o);
   }) });
-  sheet({ title: id ? "Einheit bearbeiten" : "Einheit erfassen", body, buttons, wide: true });
+  sheet({ title: id ? "Einheit bearbeiten" : "Einheit erfassen", body, buttons, wide: true, edit: true });
 }
 var isVehicleObj = (o) => o.kind === "symbol" && (symbolById(o.sym).cat === "fzg" || symbolById(o.sym).cat === "einh" && !["el", "ea"].includes(o.sym));
 function reconcile(e) {
@@ -6649,7 +6750,7 @@ function poolItems() {
 function bindDrag(root) {
   root.addEventListener("pointerdown", (ev) => {
     const src = ev.target.closest("[data-drag]");
-    if (!src || ev.button > 0) return;
+    if (!src || ev.button > 0 || locked()) return;
     drag = { k: src.dataset.drag, x: ev.clientX, y: ev.clientY, src, ghost: null, moved: false, over: null, id: ev.pointerId };
   });
   root.addEventListener("pointermove", (ev) => {
@@ -6827,7 +6928,7 @@ function editEL() {
     <label>Funk zur Leitstelle<input class="input" name="funk" value="${esc(el2.funk || "")}" placeholder="z. B. TMO-Gruppe der ILS"></label>
     <label>Zusammenarbeitsfunkgruppe (aus dem Alarmfax)<input class="input" name="za" value="${esc(el2.za || "")}" placeholder="z. B. TMO BR_ED"></label>
     <label>Standort Einsatzleitung<input class="input" name="ort" value="${esc(el2.ort || "")}" placeholder="z. B. ELW am Marktplatz"></label></form>`;
-  sheet({ title: "Einsatzleitung", body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: (api2) => {
+  sheet({ title: "Einsatzleitung", edit: true, body, buttons: [{ label: "Abbrechen" }, { label: "Speichern", cls: "primary", onClick: (api2) => {
     const d = new FormData(api2.body.querySelector("form"));
     commit((e) => {
       const prev2 = e.el || {}, leiter = d.get("leiter").trim();
@@ -6839,6 +6940,7 @@ function editEL() {
 }
 function editSection(id, after, name = "") {
   var _a5;
+  if (!id && refuse()) return;
   const e = E(), eas = (e.sections || []).filter((x) => !x.br);
   let nr = eas.length + 1;
   while (eas.some((x) => x.name === `EA ${nr}`)) nr++;
@@ -6901,7 +7003,7 @@ function editSection(id, after, name = "") {
       for (const o of ev.map.objects) if (o.sec === id) delete o.sec;
     });
   } });
-  sheet({ title: s.br ? "Bereitstellungsraum" : id ? "Einsatzabschnitt" : "Neuer Einsatzabschnitt", body, buttons });
+  sheet({ title: s.br ? "Bereitstellungsraum" : id ? "Einsatzabschnitt" : "Neuer Einsatzabschnitt", body, buttons, edit: true });
 }
 var radioReportBlob = () => exportRadio(true);
 async function exportRadio(asBlob = false) {
@@ -7312,6 +7414,7 @@ function diary(id, objText2) {
   ].sort((a, b) => a.ts - b.ts);
 }
 function change(fn) {
+  if (refuse()) return false;
   const before = S.e.log;
   S.e.log = fn(before);
   try {
@@ -7461,7 +7564,7 @@ var loading = false;
 async function refreshWeather(manual = false) {
   var _a5, _b2;
   const e = S.e;
-  if (!e || loading) return;
+  if (!e || e.closed || loading) return;
   const at3 = wxPlace(e);
   if (!at3) {
     if (manual) toast("Kein Einsatzort – bitte zuerst auf der Lagekarte die Adresse suchen.", 4e3);
@@ -7471,7 +7574,7 @@ async function refreshWeather(manual = false) {
   renderWeather();
   try {
     const wx = await fetchWeather(at3[0], at3[1]);
-    if (((_a5 = S.e) == null ? void 0 : _a5.id) !== e.id) return;
+    if (((_a5 = S.e) == null ? void 0 : _a5.id) !== e.id || S.e.closed) return;
     {
       const ev = S.e, prev2 = (_b2 = ev.weather) == null ? void 0 : _b2.logged;
       wx.logged = prev2 || null;
@@ -7549,7 +7652,7 @@ function renderWeather() {
   const de = (v2) => v2 == null ? "–" : String(v2).replace(".", ",");
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Wetter am Einsatzort</h2>
-      <div class="row"><button class="btn" data-a="log" ${c ? "" : "disabled"}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? "disabled" : ""}>${loading ? "Lädt…" : "Aktualisieren"}</button></div></div>
+      <div class="row aendern"><button class="btn" data-a="log" ${c ? "" : "disabled"}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? "disabled" : ""}>${loading ? "Lädt…" : "Aktualisieren"}</button></div></div>
     ${!at3 ? '<div class="empty-state"><p>Noch kein Einsatzort.</p><p class="hint">Auf der Lagekarte die Adresse suchen oder hinzoomen, dann hier aktualisieren.</p></div>' : ""}
     ${c ? `<div class="wx-main">
       <div class="wx-wind">${windArrow(170, c.wdir)}
@@ -8515,7 +8618,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc([p.nr, p.adresse].filter(Boolean).join(" · "))}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
       ${manage ? "" : `<button class="btn small pv-draw" data-a="draw">${ICON.free}Notizen</button>`}
-      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? `${S.view ? "" : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ""}</header>
+      ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e && !S.e.closed ? `${S.view ? "" : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ""}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen. Das geht in der Verwaltung."}</span></div>` : ""}
     ${((_b2 = p.titles) == null ? void 0 : _b2.length) > 1 && p.titles.some(Boolean) ? `<div class="pv-tabs">${p.titles.map((t, k) => t ? `<button data-pg="${k + 1}">${esc(t)}</button>` : "").join("")}</div>` : ""}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join("")}</div>` : ""}
@@ -9036,7 +9139,7 @@ function objCardInner(e) {
     <div class="oc-head" data-drag><span class="fwp">FwP</span><b>${esc(p.name)}</b>
       <button class="oc-btn" data-a="small" aria-label="${small ? "Aufklappen" : "Zuklappen"}">${small ? "▾" : "▴"}</button><button class="oc-btn" data-a="hide" aria-label="Ausblenden">✕</button></div>
     ${small ? "" : `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-    <div class="oc-foot"><button class="btn small" data-a="open">Plan öffnen</button>${others.length ? `<select class="input oc-sel" data-a="pick"><option value="">Anderes Objekt…</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : ""}</div>`}
+    <div class="oc-foot"><button class="btn small" data-a="open">Plan öffnen</button>${others.length && !e.closed ? `<select class="input oc-sel" data-a="pick"><option value="">Anderes Objekt…</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : ""}</div>`}
   </div>`;
 }
 function bindObjCard(box) {
@@ -10037,7 +10140,7 @@ function openFloor() {
   if (!inited) init2();
   if (!S.e.floors.length) S.e.floors.push(blankFloor("EG"));
   if (!FL().some((f) => f.id === floorId)) floorId = (FL().find((f) => f.name === "EG") || FL()[0]).id;
-  setTool(F2().walls.length ? "hand" : "wall");
+  setTool(F2().walls.length || locked() ? "hand" : "wall");
   requestAnimationFrame(() => {
     fit();
     render();
@@ -10109,6 +10212,7 @@ function init2() {
 }
 function setTool(t) {
   var _a5;
+  if (t !== "hand" && refuse()) t = "hand";
   tool = t;
   if (t !== "symbol") placingSym = null;
   $$("#floorTools .tool[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
@@ -10496,7 +10600,8 @@ function bindGestures() {
       if (tool === "hand") {
         const ep = endpointAt(w);
         const hit = hitTest(w);
-        if (hit && hit.type !== "wall" && hit.type !== "sketch") drag2 = { kind: "move", hit, start: w, sel: hit, snap: false };
+        if (locked()) drag2 = { kind: "tap", hit, sel: hit };
+        else if (hit && hit.type !== "wall" && hit.type !== "sketch") drag2 = { kind: "move", hit, start: w, sel: hit, snap: false };
         else if (ep) drag2 = { kind: "vertex", p: ep, start: w, snap: false };
         else drag2 = { kind: "tap", hit, sel: hit };
         render();
@@ -10886,6 +10991,7 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   return out;
 }
 function convertSketch() {
+  if (refuse()) return;
   const fl = F2();
   if (!fl.sketch.length) return toast("Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen");
   commit(() => {
@@ -10990,6 +11096,7 @@ function outlineTarget() {
   return S.e.floors.find((f) => f.name === "EG") || F2();
 }
 function importOutline(walls, replace, north = null) {
+  if (refuse()) return;
   const fl = outlineTarget();
   floorId = fl.id;
   commit((e) => {
@@ -11014,6 +11121,7 @@ function editHit(hit) {
       <div class="hint">Ohne Haken wird nur diese Wand vom Startpunkt aus verlängert/verkürzt.</div></form>`;
     return sheet({
       title: "Wand",
+      edit: true,
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
@@ -11078,6 +11186,7 @@ function editHit(hit) {
     });
     return sheet({
       title: OPEN_NAME[o.type],
+      edit: true,
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
@@ -11121,6 +11230,7 @@ function editHit(hit) {
     }));
     return sheet({
       title: it.type === "text" ? "Text" : it.type === "stairs" ? "Treppe" : "Zeichen",
+      edit: true,
       body,
       buttons: [
         { label: "Löschen", cls: "danger", onClick: () => commit(() => {
@@ -11162,6 +11272,7 @@ function suggestName(name, dir) {
   return name + " -1";
 }
 function addFloorDlg() {
+  if (refuse()) return;
   const cur = F2();
   const body = document.createElement("form");
   body.className = "form";
@@ -11212,6 +11323,7 @@ function addFloorDlg() {
   });
 }
 function floorMenu() {
+  if (refuse()) return;
   const cur = F2();
   const i2 = S.e.floors.indexOf(cur);
   const body = `<div class="list">
@@ -11378,7 +11490,7 @@ function compassDlg() {
     if (!b) return;
     upd(b.dataset.set != null ? +b.dataset.set : +inp.value + +b.dataset.d);
   });
-  sheet({ title: "Nordpfeil", body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => commit((e) => {
+  sheet({ title: "Nordpfeil", edit: true, body, buttons: [{ label: "Abbrechen" }, { label: "Übernehmen", cls: "primary", onClick: () => commit((e) => {
     e.north = +inp.value;
   }) }] });
 }
@@ -11386,7 +11498,7 @@ var ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind",
 window.addEventListener("lk:floorbg", (ev) => {
   var _a5;
   const d = ev.detail;
-  if (!S.e) return;
+  if (!S.e || refuse()) return;
   const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
   const body = document.createElement("form");
   body.className = "form";
@@ -11508,6 +11620,7 @@ async function planRoomAt(w, loud = false) {
   return r.poly;
 }
 function roomDlg(it, w, poly) {
+  if (!it && refuse()) return;
   const fl = F2();
   const nr = it ? it.nr : nextRoomNr(S.e, fl);
   const body = document.createElement("form");
@@ -11555,7 +11668,7 @@ function roomDlg(it, w, poly) {
       } else F2().items.push({ id: uid(), type: "room", x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...poly ? { poly } : {} });
     });
   };
-  sheet({ title: it ? `Raum ${it.nr}` : "Neuer Raum", body, onOpen: (api2) => setTimeout(() => api2.body.querySelector("[name=name]").focus(), 60), buttons: [
+  sheet({ title: it ? `Raum ${it.nr}` : "Neuer Raum", body, edit: true, onOpen: (api2) => setTimeout(() => api2.body.querySelector("[name=name]").focus(), 60), buttons: [
     ...it ? [{ label: "Löschen", cls: "danger", onClick: () => commit(() => {
       const f = F2();
       f.items = f.items.filter((x) => x.id !== it.id);
@@ -11601,6 +11714,7 @@ function roomListDlg() {
   });
 }
 function setSearch(rm, n) {
+  if (refuse()) return;
   const fl = F2(), label = roomLabel(rm) || "Raum";
   commit((e) => {
     var _a5;
@@ -11777,6 +11891,7 @@ function init3() {
     if (S.e) render2();
   });
   window.addEventListener("lk:gaslayer", () => drawGas());
+  window.addEventListener("lk:zu", () => setTool2("select"));
   bindObjCard($("#planHint"));
   bindBRPanel();
   $("#placeBox").addEventListener("click", () => {
@@ -11833,6 +11948,7 @@ function buildToolbar() {
   markColor();
 }
 function openMapPalette(cat) {
+  if (refuse()) return;
   openPalette((id) => {
     placeQueue = [];
     placingForce = null;
@@ -11866,6 +11982,7 @@ function clientToLL(x, y) {
   return map.containerPointToLatLng(L.point(x - r.left, y - r.top));
 }
 function dropFromPalette(item, x, y, hot) {
+  if (refuse()) return true;
   const ll = clientToLL(x, y);
   if (!ll) return false;
   const t = hot || dropTargetAt(ll, { clientX: x, clientY: y }, item);
@@ -11942,6 +12059,7 @@ function markColor() {
 }
 function setTool2(t) {
   var _a5, _b2, _c;
+  if (t !== "select" && refuse()) t = "select";
   tool2 = t;
   if (t !== "symbol") {
     placingSym2 = null;
@@ -12348,6 +12466,7 @@ function takeBuilding(pts, auto = false) {
 }
 var llArr = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
 function addObj(o) {
+  if (refuse()) return;
   o.id = uid();
   o.t = Date.now();
   commit((e) => e.map.objects.push(o));
@@ -12426,7 +12545,7 @@ function render2() {
     L.marker(p.ll, { icon: L.divIcon({ className: "fwp-icon", iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 }).on("click", () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
   }
   $("#planHint").innerHTML = objCardHTML();
-  const up = presenting2() || S.view ? [] : unplacedForces();
+  const up = presenting2() || S.view || locked() ? [] : unplacedForces();
   $("#placeBox").innerHTML = up.length ? `<button class="plan-hint" data-a="place"><b>${up.length}</b>&nbsp;Einheit${up.length === 1 ? "" : "en"} noch nicht auf der Karte</button>` : "";
   const wb = $("#windBox");
   if (wb) wb.innerHTML = windBadge(S.e.weather);
@@ -12508,7 +12627,7 @@ function bindBRPanel() {
   });
   el2.addEventListener("pointerdown", (ev) => {
     const u = ev.target.closest("[data-bru]");
-    if (!u || ev.button > 0) return;
+    if (!u || ev.button > 0 || locked()) return;
     d = { fid: u.dataset.bru, x: ev.clientX, y: ev.clientY, src: u, ghost: null, moved: false, id: ev.pointerId };
   });
   el2.addEventListener("pointermove", (ev) => {
@@ -12707,7 +12826,7 @@ function drawObj(o) {
   var _a5, _b2;
   const sel = tool2 === "select" && !presenting2();
   if (o.kind === "symbol" || o.kind === "text") {
-    const mk = L.marker(o.ll, { icon: o.kind === "symbol" ? symIcon(o) : textIcon(o), draggable: sel, keyboard: false, autoPan: false });
+    const mk = L.marker(o.ll, { icon: o.kind === "symbol" ? symIcon(o) : textIcon(o), draggable: sel && !locked(), keyboard: false, autoPan: false });
     mk.on("click", () => {
       if (sel) editObj(o.id);
     });
@@ -12848,6 +12967,7 @@ function editObj(id) {
   const edSh = sheet({
     title: isSym ? "Zeichen bearbeiten" : (KIND_NAME2[o.kind] || "Objekt") + " bearbeiten",
     body,
+    edit: true,
     buttons: [
       { label: "Löschen", cls: "danger", onClick: () => commit((e) => {
         dropBRForObj(e, id);
@@ -12909,8 +13029,8 @@ function buildControls() {
 }
 function layerDlg() {
   var _a5;
-  const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("") + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div><h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>` + (S.e.map.image ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
-         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a5 = S.e.map.image.opacity) != null ? _a5 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label><div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
+  const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("") + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div>` + (locked() ? "" : `<h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>` + (S.e.map.image ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
+         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a5 = S.e.map.image.opacity) != null ? _a5 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`)) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label><div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
   const sh = sheet({ title: "Kartenansicht", body });
   sh.body.addEventListener("click", (e) => {
     var _a6, _b2;
@@ -13020,7 +13140,7 @@ async function locateEinsatz(q) {
         skipSave = false;
         const exact = v === q || v === searchVariants(q)[1];
         map.setView([+x.lat, +x.lon], exact ? 18 : 15, { animate: false });
-        if (exact && !S.e.ziel) {
+        if (exact && !S.e.ziel && !locked()) {
           S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)];
           persist();
           preloadHyd(S.e.ziel);
@@ -13086,8 +13206,8 @@ function searchDlg() {
         if (i2 == null) return;
         const x = list[i2];
         map.setView([+x.lat, +x.lon], 18);
-        if (!S.e.ziel) S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)];
-        if (!S.e.ort) S.e.ort = q;
+        if (!S.e.ziel && !locked()) S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)];
+        if (!S.e.ort && !locked()) S.e.ort = q;
         persist();
         sh.close();
       };
@@ -13161,6 +13281,7 @@ function vehName(v) {
   return v.text || ((_a5 = symbolById(v.sym)) == null ? void 0 : _a5.name) || "Fahrzeug";
 }
 function parkVehicle() {
+  if (refuse()) return;
   if (!prefs.myVeh && !(S.e.ueb && S.e.uebIch !== void 0)) return vehicleDlg(parkVehicle);
   if (S.e.ueb) {
     const p = uebStandort();
@@ -13287,6 +13408,7 @@ function editLog(id) {
     ${l.erf ? `<div class="hint">Nachgetragen, erfasst ${fmtDateTime(l.erf)}</div>` : ""}`;
   sheet({
     title: "Eintrag bearbeiten",
+    edit: true,
     body,
     buttons: [
       { label: "Löschen", cls: "danger", onClick: () => removeEntry(id) },
@@ -13833,7 +13955,7 @@ var lastCheck = {};
 var slot = (t) => Math.floor(t / (prefs.recMin * 6e4));
 async function tick() {
   const e = S.e;
-  if (!e || !prefs.recMin || S.view) return;
+  if (!e || e.closed || !prefs.recMin || S.view) return;
   try {
     const list = await listSnaps(e.id);
     const prev2 = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
@@ -13866,12 +13988,13 @@ async function recordDlg() {
   const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
   sh.body.append(body);
   const draw = async () => {
+    var _a5;
     const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
     let lastDay = "";
     body.innerHTML = `<div class="rec-head">
         <label>Automatisch aufzeichnen
           <select class="input" name="rec">${INTERVALS.map((m) => `<option value="${m}" ${m === prefs.recMin ? "selected" : ""}>${m ? `alle ${m} Minuten` : "aus"}</option>`).join("")}</select></label>
-        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
+        ${((_a5 = S.e) == null ? void 0 : _a5.closed) ? "" : '<button class="btn primary" data-a="now">Jetzt aufzeichnen</button>'}</div>
       <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
       <div class="list rec-list">${list.map((s) => {
       const day = new Date(s.t).toDateString();
@@ -17193,6 +17316,10 @@ var notHost = () => {
   var _a5, _b2;
   return !!active && ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room && !isHost();
 };
+var inActive = () => {
+  var _a5, _b2;
+  return !!(active == null ? void 0 : active.room) && ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room && !S.e.closed;
+};
 var isFixed = () => {
   var _a5;
   return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a5 = U2()) == null ? void 0 : _a5.role);
@@ -17439,12 +17566,61 @@ async function loadMembers() {
 }
 async function fetchActive() {
   if (!sb3 || ustate !== "ok") return;
-  const { data, error } = await sb3.from("lk_items").select("id,data,u,deleted").eq("room", ROOM2()).in("id", ["active", "ueb"]);
+  const { data, error } = await sb3.from("lk_items").select("id,data,u,deleted").eq("room", ROOM2()).in("id", ["active", "ueb", "zu"]);
   if (error) return;
+  const z = data == null ? void 0 : data.find((r2) => r2.id === "zu");
+  if (z && !z.deleted && z.u !== zuU) {
+    const d = await open(z.data).catch(() => null);
+    if (d) {
+      closeByRoom(d);
+      zuU = z.u;
+    }
+  }
+  sendClosed();
   const x = data == null ? void 0 : data.find((r2) => r2.id === "ueb"), r = data == null ? void 0 : data.find((r2) => r2.id === "active");
   if (x && !x.deleted) setUeb(await open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await open(r.data).catch(() => null), r.u);
   else setActive(null, 1);
+}
+var zuU = 0;
+var zuBusy = false;
+function noteClosed(room4, t) {
+  prefs.zuOffen = { ...prefs.zuOffen, [room4]: t };
+  savePrefs();
+  sendClosed();
+}
+var canReopen = () => {
+  var _a5, _b2, _c;
+  return ((_a5 = U2()) == null ? void 0 : _a5.id) ? isAdmin() : !((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.room);
+};
+var reopenName = () => {
+  var _a5;
+  return ((_a5 = U2()) == null ? void 0 : _a5.accName) || myName();
+};
+async function runsForAll(e) {
+  var _a5;
+  await fetchActive();
+  return !!active && ((_a5 = e.sync) == null ? void 0 : _a5.room) === active.room;
+}
+async function sendClosed() {
+  var _a5;
+  const neu = { ...prefs.zuOffen };
+  if (zuBusy || !Object.keys(neu).length || !sb3 || !isFixed()) return;
+  zuBusy = true;
+  try {
+    const { data, error } = await sb3.from("lk_items").select("data,u,deleted").eq("room", ROOM2()).eq("id", "zu");
+    if (error) return;
+    const old = data[0] && !data[0].deleted ? await open(data[0].data) : {};
+    const all = Object.fromEntries(Object.entries({ ...old, ...neu }).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 50));
+    const u = Math.max(Date.now(), (((_a5 = data[0]) == null ? void 0 : _a5.u) || 0) + 1);
+    const r = await sb3.from("lk_items").upsert([{ unit: U2().id, room: ROOM2(), id: "zu", kind: "unit", data: await seal(all), u, deleted: false }]);
+    if (r.error) return;
+    for (const k of Object.keys(neu)) if (prefs.zuOffen[k] === neu[k]) delete prefs.zuOffen[k];
+    savePrefs();
+  } catch (e) {
+  } finally {
+    zuBusy = false;
+  }
 }
 function onMsg(p) {
   if ((p == null ? void 0 : p.type) === "active") open(p.data).then((d) => setActive(d, p.u), () => {
@@ -17478,6 +17654,7 @@ function setActive(a, u) {
     stopVehicle(`Die AFS-Lage „${(prev2 == null ? void 0 : prev2.title) || ""}“ wurde beendet`);
     return;
   }
+  if (!a && (prev2 == null ? void 0 : prev2.room)) closeByRoom({ [prev2.room]: true });
   if (!a && (prev2 == null ? void 0 : prev2.room) && ((_d = (_c = S.e) == null ? void 0 : _c.sync) == null ? void 0 : _d.room) === prev2.room) {
     toast(`„${prev2.title}“ wurde vom Host beendet`, 5e3);
     app.home();
@@ -17774,16 +17951,16 @@ async function still(room4) {
   return false;
 }
 async function endForAll() {
-  var _a5, _b2;
   if (!active) return;
-  const room4 = active.room;
-  if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, "Beenden", true)) return;
+  const room4 = active.room, offen = !active.ueb && inActive();
+  if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.${offen ? " Danach kann niemand mehr etwas ändern. Der Einsatz ist noch nicht abgeschlossen, in der Doku fehlen dann Unterschriften und Einsatzdaten." : " Danach kann niemand mehr etwas ändern."}`, "Beenden", true)) return;
   if (!await still(room4)) return;
   const t = active.title;
-  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
-  await new Promise((r) => setTimeout(r, 800));
+  if (inActive()) closeCurrent(`Einsatz beendet und abgeschlossen (${myName()})`);
+  await flushed();
   await beforeEnd(room4);
   if (await writeActive(null)) {
+    noteClosed(room4, Date.now());
     if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U2().id });
     await sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [room4, room4 + ":fs"]);
     notifyMembers();
@@ -17792,25 +17969,22 @@ async function endForAll() {
   }
 }
 async function handover(d) {
-  var _a5, _b2;
   if (!active || !await still(active.room)) return;
-  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
+  if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
   await writeActive({ ...active, host: d.uid, hostName: d.name });
 }
 async function takeover() {
-  var _a5, _b2;
   if (!active) return;
   const room4 = active.room;
   if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, "Übernehmen") || !await still(room4)) return;
-  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
+  if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
   await writeActive({ ...active, host: myUid(), hostName: myName() });
 }
 async function setMember(m, status) {
-  var _a5, _b2;
   const { error } = await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: status });
   if (error) return toast(error.message, 4e3);
   const txt2 = { ok: "freigegeben", blocked: "gesperrt", pending: "Freigabe entzogen" }[status];
-  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
+  if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
   notifyMembers();
   await loadMembers();
   toast(`${m.name}: ${txt2}`);
@@ -17996,7 +18170,7 @@ async function unitDlg() {
     </div>`;
   const sh = sheet({ title: "Einheit", body, wide: true });
   sh.body.addEventListener("click", async (ev) => {
-    var _a6, _b3, _c2, _d, _e;
+    var _a6;
     const mb = ev.target.closest("[data-m]");
     if (mb) {
       const m = list.find((x) => x.uid === mb.closest("[data-uid]").dataset.uid);
@@ -18005,7 +18179,7 @@ async function unitDlg() {
         if (!await confirmDlg(`${m.name} aus der Einheit entfernen? Das Gast-Tablet wird getrennt.`, "Entfernen", true)) return;
         const { error } = await sb3.rpc("lk_remove_member", { p_unit: U2().id, p_uid: m.uid });
         if (error) return toast(sbError(error), 5e3);
-        if (((_b3 = (_a6 = S.e) == null ? void 0 : _a6.sync) == null ? void 0 : _b3.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
+        if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
         notifyMembers();
         sh.close();
         await loadMembers();
@@ -18025,7 +18199,7 @@ async function unitDlg() {
       if (d) handover(d);
       return;
     }
-    const a = (_c2 = ev.target.closest("[data-a]")) == null ? void 0 : _c2.dataset.a;
+    const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
     if (!a) return;
     if (a === "inv-guest") {
       const l = await guestLink();
@@ -18051,7 +18225,7 @@ async function unitDlg() {
     sh.close();
     if (a === "okall") {
       for (const m of list.filter((x) => x.status === "pending")) await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: "ok" });
-      if (((_e = (_d = S.e) == null ? void 0 : _d.sync) == null ? void 0 : _e.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `${list.filter((x) => x.status === "pending").length} Tablets freigegeben` }));
+      if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `${list.filter((x) => x.status === "pending").length} Tablets freigegeben` }));
       notifyMembers();
       await loadMembers();
       unitDlg();
@@ -18476,8 +18650,13 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 139;
+var BUILD = 140;
 var NEUES = [
+  { v: "2.14.0", d: "23.12.2026", t: [
+    "Abgeschlossene Einsätze lassen sich nicht mehr ändern. Lagekarte, Grundriss, Kräfte, Funkskizze, Einsatztagebuch und Doku sind dann nur noch zum Ansehen da, und zwar auf allen Tablets. Das gilt auch, wenn der Einsatz nur für alle Tablets beendet wurde. PDF und Export gehen weiterhin.",
+    "War ein Tablet beim Abschluss ohne Netz, sperrt es den Einsatz, sobald es wieder verbunden ist.",
+    "Versehentlich abgeschlossen? Ein Admin kann den Einsatz unter „Abgeschlossen · Export“ wieder öffnen. Das steht dann im Einsatztagebuch."
+  ] },
   { v: "2.13.1", d: "23.12.2026", t: [
     "Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst richtet sie sich nach der Zahl im Funkrufnamen, zum Beispiel 40 = HLF 20, 42 = HLF 10, 21 = TLF 3000.",
     "Auch Rüst- und Gerätewagen, Dekon, Messfahrzeuge und andere seltene Fahrzeuge werden am Funkrufnamen erkannt.",
@@ -18580,6 +18759,7 @@ function showHome() {
   S.e = null;
   S.view = null;
   document.body.classList.remove("afs");
+  applyLock();
   uebBalken();
   track2();
   render4();
@@ -18634,8 +18814,7 @@ $("#uebBar").addEventListener("click", async (ev) => {
   if ((_a5 = S.e.sync) == null ? void 0 : _a5.room) return endForAll();
   const id = S.e.id;
   if (!await confirmDlg("Übung beenden?", "Beenden") || ((_b2 = S.e) == null ? void 0 : _b2.id) !== id) return;
-  S.e.closed = Date.now();
-  persist();
+  closeCurrent();
   showHome();
 });
 $("#einsatzList").addEventListener("click", async (e) => {
@@ -18872,7 +19051,7 @@ var uebHost = () => {
 };
 function setMode(m) {
   var _a5, _b2, _c, _d, _e, _f;
-  if (S.e && !allowed(m)) {
+  if (S.e && !allowed(m) && !locked()) {
     setLevel(MODE_LV[m] === 2 ? "karte" : "gross", false);
     toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`);
   }
@@ -19062,20 +19241,52 @@ async function withDoku(fn) {
   }
   return fn(ed);
 }
-function closeEinsatz() {
+async function closeEinsatz() {
+  var _a5;
+  const run = ((_a5 = S.e) == null ? void 0 : _a5.afs) ? jobCounts(S.e).run : 0;
+  if (run && !await confirmDlg(`${run === 1 ? "Eine Einsatzstelle ist" : `${run} Einsatzstellen sind`} noch in Arbeit. Kurzberichte, die nach dem Abschluss kommen, werden nicht mehr übernommen.`, "Trotzdem abschließen", true)) return;
   withDoku((ed) => ed.close());
 }
 async function onClosed(id) {
+  var _a5;
   if (!S.e || S.e.id !== id) return;
   if (!S.e.closed) {
-    commit((x) => {
-      x.closed = Date.now();
-      x.log.push({ id: uid(), t: Date.now(), text: "Einsatz abgeschlossen" });
-    });
+    closeCurrent();
+    if (((_a5 = S.e.sync) == null ? void 0 : _a5.room) === activeRoom()) noteClosed(S.e.sync.room, S.e.closed);
     capture(true).catch(() => {
     });
   }
   closedDlg(true);
+}
+var lockId = null;
+function applyLock() {
+  var _a5;
+  const on = locked(), id = on ? S.e.id : null;
+  document.body.classList.toggle("zu", on);
+  if (id === lockId) return;
+  const war = lockId;
+  lockId = id;
+  if (!on) {
+    if (((_a5 = S.e) == null ? void 0 : _a5.afs) && S.e.id === war) startAfs(S.e);
+    return;
+  }
+  $("#zuBar").textContent = `Abgeschlossen am ${fmtDateTime(S.e.closed)} – nur noch ansehen`;
+  stopAfs();
+  window.dispatchEvent(new Event("lk:zu"));
+}
+onChange(applyLock);
+async function reopen() {
+  var _a5, _b2, _c;
+  const id = S.e.id, alle = ((_a5 = S.e.sync) == null ? void 0 : _a5.room) && await runsForAll(S.e);
+  if (!await confirmDlg(`Einsatz wieder öffnen? ${alle ? "Alle Tablets können dann wieder Änderungen eintragen." : ((_b2 = S.e.sync) == null ? void 0 : _b2.room) ? "Er wurde schon für alle Tablets beendet und lässt sich deshalb nur noch auf diesem Tablet bearbeiten." : "Danach lässt er sich wieder bearbeiten."} Beim nächsten Abschließen wird neu unterschrieben.`, "Wieder öffnen", true)) return;
+  if (((_c = S.e) == null ? void 0 : _c.id) !== id || !locked() || !canReopen()) return;
+  if (alle) noteClosed(S.e.sync.room, 0);
+  else if (S.e.sync) {
+    disconnect();
+    delete S.e.sync;
+  }
+  reopenCurrent(`Einsatz wieder geöffnet (${reopenName()})`);
+  toast("Der Einsatz ist wieder geöffnet", 4e3);
 }
 function closedDlg(fresh = false) {
   const forAll = unitReady() && isHost();
@@ -19085,7 +19296,8 @@ function closedDlg(fresh = false) {
       <button class="list-btn" data-a="zip">Einsatzordner als ZIP speichern (Tagebuch-PDF, Fotos, Protokolle)</button>
       <button class="list-btn" data-a="json">Einsatzdatei sichern (zum späteren Öffnen/Teilen)</button>
       ${forAll ? '<button class="list-btn danger" data-a="end">Einsatz für alle Tablets beenden</button>' : ""}
-    </div>`, buttons: [{ label: "Fertig", cls: "primary" }] });
+      ${canReopen() ? '<button class="list-btn" data-a="auf">Einsatz wieder öffnen…</button>' : ""}
+    </div>${canReopen() ? "" : '<div class="hint">Versehentlich abgeschlossen? Ein Admin kann den Einsatz auf seinem Tablet wieder öffnen.</div>'}`, buttons: [{ label: "Fertig", cls: "primary" }] });
   sh.body.addEventListener("click", (ev) => {
     var _a5;
     const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
@@ -19095,6 +19307,10 @@ function closedDlg(fresh = false) {
     if (a === "end") {
       sh.close();
       endForAll();
+    }
+    if (a === "auf") {
+      sh.close();
+      reopen();
     }
   });
 }
@@ -19122,7 +19338,7 @@ function applyLevel() {
   if (document.body.dataset.screen === "editor" && md && !allowed(md)) setMode(lv === "doku" ? "doku" : "menu");
 }
 function setLevel(lv, go = true) {
-  if (!S.e || !LEVELS[lv] || lvOf(S.e) === lv) return;
+  if (!S.e || !LEVELS[lv] || lvOf(S.e) === lv || refuse()) return;
   const up = LEVELS[lv].n > LEVELS[lvOf(S.e)].n;
   commit((x) => {
     x.level = lv;
@@ -19132,7 +19348,7 @@ function setLevel(lv, go = true) {
   if (go) setMode(lv === "doku" ? "doku" : "menu");
 }
 function levelDlg() {
-  if (!S.e) return;
+  if (!S.e || refuse()) return;
   const cur = lvOf(S.e);
   const sh = sheet({ title: "Umfang des Einsatzes", body: `
     <div class="hint">Für kleine Einsätze reicht oft die Doku oder die Lagekarte. Bei größeren Lagen schaltest du weitere Module dazu. Es geht nichts verloren: beim Zurückstufen werden Bereiche nur ausgeblendet.</div>
@@ -19205,7 +19421,7 @@ function renderMenu() {
     ${allowed("map") ? `<div class="tiles small">
       <button class="tile" data-menu="rec" style="--c:#6b7280"><span class="tile-ic">${TILE_ICONS.rec}</span><b>Aufzeichnungen</b><small>${prefs.recMin ? `automatisch alle ${prefs.recMin} min` : "automatisch aus"}</small></button>
     </div>` : ""}
-    ${lvOf(e) !== "gross" ? `<button class="lv-more" data-menu="level">${lvBars(lvOf(e))}<span><b>Lage größer? Weitere Module zuschalten</b><small>${lvOf(e) === "doku" ? "Lagekarte mit Grundriss und Feuerwehrplänen, später Kräfte, Funkskizze, Wetter, Präsentation" : "Kräfte, Funkskizze, Wetter und Präsentation"} – alle Daten bleiben erhalten</small></span><b class="lv-plus">+</b></button>` : ""}
+    ${lvOf(e) !== "gross" && !e.closed ? `<button class="lv-more" data-menu="level">${lvBars(lvOf(e))}<span><b>Lage größer? Weitere Module zuschalten</b><small>${lvOf(e) === "doku" ? "Lagekarte mit Grundriss und Feuerwehrplänen, später Kräfte, Funkskizze, Wetter, Präsentation" : "Kräfte, Funkskizze, Wetter und Präsentation"} – alle Daten bleiben erhalten</small></span><b class="lv-plus">+</b></button>` : ""}
     <p class="hint">Zwischen den Bereichen wechselst du jederzeit oben in der Leiste; das Kachel-Symbol ganz links bringt dich hierher zurück.</p></div>`;
 }
 $("#menuView").addEventListener("click", (e) => {
@@ -19438,7 +19654,7 @@ function settingsDlg(inE2) {
   const sh = sheet({ title: "Einstellungen", body: `
     <h4 class="list-head">${E1 ? "Dieser Einsatz" : "Einsätze"}</h4>
     <div class="list">
-      ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
+      ${E1 ? `${locked() ? "" : `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>`}
       <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ""}
@@ -19521,6 +19737,7 @@ function editMeta() {
   const e = S.e;
   sheet({
     title: "Einsatzdaten",
+    edit: true,
     body: `<form class="form">
       <label>Einsatz / Stichwort<input class="input" name="title" value="${esc(e.title)}"></label>
       <label>Einsatzort<input class="input" name="ort" value="${esc(e.ort || "")}"></label>
@@ -19720,7 +19937,7 @@ window.Lagekarte = {
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
   einsatz: () => {
     var _a5, _b2;
-    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a5 = S.e.alarm) == null ? void 0 : _a5.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, ueb: !!S.e.ueb };
+    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a5 = S.e.alarm) == null ? void 0 : _a5.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb };
   },
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => prefs.myVeh ? prefs.myVeh.text || prefs.myVeh.label || "" : "",
@@ -19780,7 +19997,14 @@ function checkJoinHash() {
     }
   }
 }
-initUnit({ open: (id) => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+async function endHome() {
+  var _a5, _b2, _c, _d;
+  const id = (_a5 = S.e) == null ? void 0 : _a5.id, ed = (_c = (_b2 = $("#dokuView iframe")) == null ? void 0 : _b2.contentWindow) == null ? void 0 : _c.EDEmbed;
+  if (ed == null ? void 0 : ed.fertig) await Promise.race([ed.fertig().catch(() => {
+  }), new Promise((r) => setTimeout(r, 8e3))]);
+  if (((_d = S.e) == null ? void 0 : _d.id) === id) showHome();
+}
+initUnit({ open: (id) => openEinsatz(id), home: () => endHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 initUebung(uebHost, () => {
   var _a5;
   return !((_a5 = S.e.sync) == null ? void 0 : _a5.room) || S.e.sync.room === activeRoom();
