@@ -742,6 +742,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? 'checked' : ''}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+      <label class="check"><input type="checkbox" name="rad" ${prefs.rad ? 'checked' : ''}> Werkzeugrad auf der Lagekarte <small>(Karte gedrückt halten öffnet ein Rad statt der großen Auswahl)</small></label>
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? 'checked' : ''}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
       ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? 'checked' : ''}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ''}
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map(m => `<option value="${m}" ${(prefs.saverMin ?? 5) === m ? 'selected' : ''}>${m ? `nach ${m} min` : 'aus'}</option>`).join('')}</select></label>
@@ -755,7 +756,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
       <button class="list-btn" data-a="upd">App aktualisieren (Version ${APP_VERSION})</button>
     </div>` });
-  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } if (e.target.name === 'fe2Auto') { prefs.fe2Auto = e.target.checked; savePrefs(); } if (e.target.name === 'einsatzTon') { prefs.einsatzTon = e.target.checked; savePrefs(); } });
+  sh.body.addEventListener('change', e => { if (e.target.name === 'penOnly') { prefs.penOnly = e.target.checked; savePrefs(); } if (e.target.name === 'rad') { prefs.rad = e.target.checked; savePrefs(); } if (e.target.name === 'saverMin') { prefs.saverMin = +e.target.value; savePrefs(); } if (e.target.name === 'fe2Auto') { prefs.fe2Auto = e.target.checked; savePrefs(); } if (e.target.name === 'einsatzTon') { prefs.einsatzTon = e.target.checked; savePrefs(); } });
   sh.body.querySelector('[data-tone]').addEventListener('click', ev => { ev.preventDefault(); const on = prefs.einsatzTon; prefs.einsatzTon = true; playFiveTone(); prefs.einsatzTon = on; });
   sh.body.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
@@ -832,10 +833,12 @@ function help() {
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
     <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
-    <ul><li><b>Zeichen</b>: Taktisches Zeichen wählen, dann auf die Karte tippen (mehrfach möglich).</li>
-    <li><b>Pfeil, Linie, Absperrung, Bereich, Freihand</b>: mit Finger oder Apple Pencil zeichnen. Farbe unten in der Werkzeugleiste.</li>
-    <li><b>Bewegen</b>: Karte verschieben, Zeichen ziehen, Objekt antippen zum Bearbeiten (Beschriftung, Uhrzeit, Löschen).</li>
-    <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen.</li>
+    <ul><li>Unten: <b>Kräfte</b> (alarmierte Fahrzeuge), <b>Zeichen</b>, <b>Bereich</b>, <b>Weg / Linie</b> und <b>Mehr</b> (Text, Adresse suchen, Navigation, Fahrzeug abstellen). Zeichen oder Fahrzeug wählen, dann einmal auf die Karte tippen, oder direkt auf die Karte ziehen.</li>
+    <li>Danach stehen kurz <b>Rückgängig</b>, <b>Verschieben</b> und <b>Noch einmal</b> bereit. Weiterarbeiten geht jederzeit.</li>
+    <li>Bereiche, Absperrungen und Wege mit Finger oder Apple Pencil zeichnen. Die Farbe richtet sich danach, was du wählst.</li>
+    <li>Karte <b>gedrückt halten</b>: „Was ist hier?“ setzt das Gewählte genau dort. In den Einstellungen gibt es dafür auch ein <b>Werkzeugrad</b>.</li>
+    <li>Zeichen ziehen verschiebt es, antippen öffnet Beschriftung, Uhrzeit, Farbe und Löschen.</li>
+    <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig.</li>
     <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
@@ -862,7 +865,7 @@ function help() {
     <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
     <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname). Fahrzeuge aus der Verwaltung lassen sich dort einfach antippen.</li>
-    <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
+    <li>Am Einsatzort am Fahrzeug auf der Karte <b>Mehr</b> › <b>Fahrzeug abstellen</b> drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
     <h4>Präsentation</h4>
     <ul><li>Zeigt Lagekarte und Innenansicht nebeneinander (iPad hochkant: untereinander), mit Einsatzdaten, Uhrzeit und den letzten Meldungen. Nur Ansehen: verschieben und zoomen geht, Bearbeiten nicht.</li>
     <li>Ideal für die Lagebesprechung oder per AirPlay auf einem Bildschirm. Mit Mehrgeräte-Sync aktualisiert sich die Präsentation live.</li>

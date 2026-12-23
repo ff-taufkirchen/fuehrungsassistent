@@ -2,7 +2,7 @@
 import { drawAfs } from './afs.js';
 import { drawUebung, uebStandort, stempel } from './uebung.js';
 import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
-import { S, commit, snapshot, persist, emit, prefs, savePrefs, locked, refuse } from './state.js';
+import { S, commit, snapshot, persist, emit, undo, prefs, savePrefs, locked, refuse } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
@@ -12,6 +12,7 @@ import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOver
 import { loadFleet, symForType } from './fahrzeuge.js';
 import { BASES } from './karten.js';
 import { ICON } from './icons.js';
+import { barHTML, swatch, BARRIER, openHere, mapGestures } from './kartenmenu.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
 import { detectRoof } from './detect.js';
@@ -27,23 +28,13 @@ export const COLORS = [
   ['#c8102e', 'Rot'], ['#0057b8', 'Blau'], ['#ffd500', 'Gelb'], ['#009640', 'Grün'],
   ['#ff7f00', 'Orange'], ['#7a1fa2', 'Violett'], ['#111111', 'Schwarz'], ['#ffffff', 'Weiß'],
 ];
-const TOOLS = [
-  { id: 'select', icon: 'hand', label: 'Bewegen' },
-  { id: 'symbol', icon: 'symbol', label: 'Zeichen' },
-  { id: 'arrow', icon: 'arrow', label: 'Pfeil' },
-  { id: 'line', icon: 'line', label: 'Linie' },
-  { id: 'barrier', icon: 'barrier', label: 'Absperrung' },
-  { id: 'area', icon: 'area', label: 'Bereich' },
-  { id: 'free', icon: 'free', label: 'Freihand' },
-  { id: 'building', icon: 'wall', label: 'Gebäude' },
-  { id: 'text', icon: 'text', label: 'Text' },
-];
 const KIND_NAME = { arrow: 'Pfeil', line: 'Linie', barrier: 'Absperrung', area: 'Bereich', free: 'Skizze', text: 'Text' };
 const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
 let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, uebLayer, foerderLayer, imgLayer = null;
 let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
+let ink = null, moving = null;   // ink: Farbe/Name dessen, was gerade gezeichnet wird; moving: Zeichen, das versetzt wird
 let stroke = null;
 
 const find = id => S.e.map.objects.find(o => o.id === id);
@@ -127,7 +118,6 @@ function init() {
   window.addEventListener('lk:zu', () => setTool('select'));
   bindObjCard($('#planHint'));
   bindBRPanel();
-  $('#placeBox').addEventListener('click', () => { if (unplacedForces().length) openMapPalette('kr'); });
   map.on('moveend', () => {
     if (!S.e || skipSave) return;
     // nur speichern, solange die Karte sichtbar ist (sonst könnte der Ausschnitt eines anderen Einsatzes hineinrutschen)
@@ -136,7 +126,7 @@ function init() {
     S.e.map.center = [c.lat, c.lng]; S.e.map.zoom = map.getZoom();
     persist();
   });
-  buildToolbar();
+  buildBar();
   buildControls();
   bindOverlay();
   buildLog();
@@ -158,37 +148,152 @@ function setBase(key) {
   S.e.map.base = key;
 }
 
-// ---------------------------------------------------------------- Toolbar
-function buildToolbar() {
-  const tb = $('#mapTools');
-  tb.innerHTML = TOOLS.map(t => `<button class="tool" data-tool="${t.id}" title="${t.label}">${ICON[t.icon]}<span>${t.label}</span></button>`).join('')
-    + `<div class="swatches">${COLORS.map(([c, n]) => `<button class="sw" data-color="${c}" title="${n}" style="--c:${c}"></button>`).join('')}</div>`;
-  tb.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.tool === 'symbol') return openMapPalette();
-    if (b.dataset.tool) setTool(b.dataset.tool);
-    if (b.dataset.color) { prefs.color = b.dataset.color; savePrefs(); markColor(); if (tool === 'select' || tool === 'symbol') setTool('line'); }
-  });
-  markColor();
+// ---------------------------------------------------------------- Leiste unten
+// Zustände: 'main' (Grundleiste), eine Unterauswahl aus MENU, 'tool' (es wird gerade gesetzt/gezeichnet), 'done' (eben gesetzt)
+let bar = 'main', done = null, doneTimer = 0, here = null;
+const RED = '#c8102e', BLUE = '#0057b8', ORANGE = '#ff7f00';
+// Zeichnen nach Bedeutung: die Farbe kommt von selbst, ändern geht später durch Antippen
+const DRAW = {
+  gefahr: { kind: 'area', l: 'Gefahren\u00adbereich', color: RED, label: 'Gefahrenbereich', i: swatch(RED), hint: 'Gefahrenbereich mit dem Finger umfahren' },
+  abschnitt: { kind: 'area', l: 'Einsatz\u00adabschnitt', color: BLUE, sec: true, i: swatch(BLUE), hint: 'Einsatzabschnitt mit dem Finger umfahren' },
+  bereich: { kind: 'area', l: 'Anderer Bereich', color: ORANGE, i: swatch(ORANGE), hint: 'Bereich mit dem Finger umfahren' },
+  sperre: { kind: 'barrier', l: 'Ab\u00adsperrung', color: RED, i: BARRIER, hint: 'Absperrung mit dem Finger ziehen' },
+  gebaeude: { kind: 'building', l: 'Gebäude', i: ICON.wall, hint: 'Gebäude mit dem Finger umfahren' },
+  angriff: { kind: 'arrow', l: 'Angriffs\u00adweg', color: RED, hint: 'Angriffsweg mit dem Finger ziehen' },
+  anfahrt: { kind: 'arrow', l: 'Anfahrts\u00adweg', color: BLUE, hint: 'Anfahrtsweg mit dem Finger ziehen' },
+  schlauch: { kind: 'line', l: 'Schlauch\u00adleitung', color: BLUE, hint: 'Schlauchleitung mit dem Finger ziehen' },
+  frei: { kind: 'free', l: 'Freihand', i: ICON.free, hint: 'Freihand zeichnen' },
+};
+const tint = (svg, c) => svg.replace('<svg ', `<svg style="color:${c}" `);
+DRAW.angriff.i = tint(ICON.arrow, RED); DRAW.anfahrt.i = tint(ICON.arrow, BLUE); DRAW.schlauch.i = tint(ICON.line, BLUE);
+const dr = k => ({ a: 'd:' + k, l: DRAW[k].l, i: DRAW[k].i });
+const sy = (id, l) => ({ a: 's:' + id, l, i: symbolSVG(id) });
+// Knöpfe je Auswahl. 'here' und 'zeichen' gibt es nur beim Gedrückthalten der Karte
+function menu(name) {
+  const n = unplacedForces().length, rad = !!prefs.rad;
+  const kr = { a: 'kr', l: 'Kräfte', i: symbolSVG('fw-hlf'), n }, weg = { a: 'm:weg', l: 'Weg / Linie', i: ICON.arrow }, area = { a: 'm:bereich', l: 'Bereich', i: ICON.area };
+  const search = { a: 'search', l: 'Adresse suchen', i: ICON.search }, nav = { a: 'nav', l: 'Navi\u00adgation', i: ICON.nav };
+  if (name === 'bereich') return [dr('gefahr'), ...(secsOn() ? [dr('abschnitt')] : []), dr('bereich'), dr('sperre'), dr('gebaeude')];
+  if (name === 'weg') return [dr('angriff'), dr('anfahrt'), dr('schlauch'), dr('frei')];
+  if (name === 'mehr') return [{ a: 'text', l: 'Text', i: ICON.text }, search, nav, { a: 'park', l: 'Fahrzeug abstellen', i: ICON.park }];
+  if (name === 'zeichen') return [sy('el', 'Einsatz\u00adleitung'), sy(BR_SYM, 'Bereit\u00adstellung'), sy('brand', 'Brand'), sy('schadenstelle', 'Schadensort'), sy('hydrant-u', 'Hydrant'), { a: 'pal', l: 'Alle Zeichen', i: ICON.more }];
+  if (name === 'here') return rad
+    ? [kr, { a: 'm:zeichen', l: 'Zeichen', i: ICON.symbol }, area, weg, dr('sperre'), { a: 'm:mehr', l: 'Mehr', i: ICON.more }]
+    : [{ ...kr, l: 'Fahrzeug' }, sy('el', 'Einsatz\u00adleitung'), sy(BR_SYM, 'Bereit\u00adstellung'), sy('brand', 'Brand'), area, dr('sperre'), weg, { a: 'pal', l: 'Alle Zeichen', i: ICON.symbol }];
+  if (locked()) return [search, nav];
+  return [kr, { a: 'pal', l: 'Zeichen', i: ICON.symbol }, area, weg, { a: 'm:mehr', l: 'Mehr', i: ICON.more }];
 }
-// Zeichen-Menü der Lagekarte: taktische Zeichen + Bereich „Alarmierte Kräfte“
-function openMapPalette(cat) {
+const CANCEL = { a: 'x', l: 'Ab\u00adbrechen', cls: 'leer' };
+function barList() {
+  if (locked()) return menu('main');
+  if (bar === 'tool') {
+    if (tool === 'free') return [...[RED, BLUE, '#ffd500', '#111111'].map((c, i) => ({ a: 'c:' + c, c, l: ['Rot', 'Blau', 'Gelb', 'Schwarz'][i], cls: 'farbe' + (prefs.color === c ? ' on' : '') })), { a: 'x', l: 'Fertig', cls: 'voll' }];
+    return [...(placeQueue.length ? [{ a: 'skip', l: 'Über\u00adspringen' }] : []),
+      ...(tool === 'building' ? [{ a: 'auto', l: `Dach erkennen: ${prefs.autoDetect !== false ? 'an' : 'aus'}`, cls: prefs.autoDetect !== false ? 'on' : '' }] : []), CANCEL];
+  }
+  if (bar === 'done' && done) return [{ a: 'undo', l: 'Rück\u00adgängig', i: ICON.undo }, find(done.id)?.ll ? { a: 'move', l: 'Ver\u00adschieben', i: ICON.hand } : { a: 'edit', l: 'Ändern', i: ICON.free },
+    ...(done.again ? [{ a: 'again', l: 'Noch einmal', i: ICON.plus }] : []), { a: 'x', l: 'Fertig', cls: 'voll' }];
+  return bar === 'main' || bar === 'done' ? menu('main') : [...menu(bar), CANCEL];
+}
+let barHtml = '';
+function renderBar() {
+  if (!inited || !S.e) return;
+  if (bar === 'done' && !find(done?.id)) { bar = 'main'; done = null; }
+  const h = barHTML(barList());
+  if (h !== barHtml) $('#mapTools').innerHTML = barHtml = h;   // nur bei Änderung, sonst ginge ein Tippen während eines Abgleichs verloren
+  const chip = $('#mapChip'), t = bar === 'tool' ? toolHint() : bar === 'done' ? `✓ ${esc(done.text)}` : bar === 'main' ? '' : 'Was willst du einzeichnen?';
+  if (chip.innerHTML !== t) chip.innerHTML = t;
+  chip.classList.toggle('hidden', !t || bar === 'mehr');
+}
+function setBar(b) { bar = b; if (b !== 'done') { done = null; clearTimeout(doneTimer); } renderBar(); }
+function toolHint() {
+  if (tool === 'symbol' && placingSym) {
+    const f = placingForce && S.e.forces.find(x => x.id === placingForce);
+    return `<span class="chip-sym">${symbolSVG(placingSym, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym).name)}: auf die Karte tippen${placeQueue.length ? ` <span class="chip-more">noch ${placeQueue.length}</span>` : ''}`;
+  }
+  if (moving) return 'Auf die neue Stelle tippen';
+  return tool === 'text' ? 'Auf die Karte tippen, um Text zu setzen' : esc(ink?.hint || '');
+}
+// Eben gesetzt: kurz anbieten, was man damit meist noch will. Verschwindet von selbst, sobald man weiterarbeitet
+function showDone(id, text, again = null, moved = false) {
+  if (!find(id)) return;
+  done = { id, text, again, moved }; setBar('done');
+  clearTimeout(doneTimer); doneTimer = setTimeout(() => { if (bar === 'done') setBar('main'); }, 8000);
+}
+function buildBar() {
+  $('#mapTools').addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) act(a); });
+  map.on('dragstart zoomstart click', () => { if (bar === 'done') setBar('main'); });
+  mapGestures($('#mapView .map-wrap'), {
+    canHold: () => tool === 'select' && !here && !presenting() && !S.view && !locked(),
+    onHold(x, y, held) {
+      const ll = map.containerPointToLatLng(L.point(x, y));
+      map.dragging.disable(); setBar('main');
+      here = openHere({ wrap: $('#mapView .map-wrap'), x, y, held, rad: !!prefs.rad, menus: menu, pick: a => act(a, ll), onClose() { here = null; map.dragging.enable(); } });
+    },
+    onTwoTap() {
+      if (here || presenting() || S.view || locked()) return;
+      if (bar === 'done') return act('undo');
+      toast(undo() ? 'Rückgängig gemacht' : 'Nichts rückgängig zu machen');
+    },
+  });
+}
+// at: Kartenposition, wenn die Aktion beim Gedrückthalten gewählt wurde – Zeichen landen dann direkt dort
+function act(a, at = null) {
+  const v = a.slice(2);
+  if (a === 'search') { setBar('main'); return searchDlg(); }
+  if (a === 'nav') { setBar('main'); return navDlg(); }
   if (refuse()) return;
-  openPalette(id => { placeQueue = []; placingForce = null; placingSym = id; setTool('symbol'); }, {
-    cat,
+  if (a.startsWith('m:')) return setBar(v);
+  if (a.startsWith('d:')) return startDraw(v);
+  if (a.startsWith('s:')) return at ? placeSym(v, at) : startSym(v);
+  if (a.startsWith('c:')) { prefs.color = v; savePrefs(); return renderBar(); }
+  if (a === 'kr' || a === 'pal') return openMapPalette(a === 'kr', at);
+  if (a === 'text') return at ? textAt(at) : setTool('text');
+  if (a === 'park') { setBar('main'); return parkVehicle(); }
+  if (a === 'skip') return nextForce();
+  if (a === 'auto') { prefs.autoDetect = prefs.autoDetect === false; savePrefs(); return renderBar(); }
+  if (a === 'x') { placeQueue = []; return setTool('select'); }
+  const d = done; if (!d) return;
+  if (a === 'undo') { let n = 0; do undo(); while (!d.moved && find(d.id) && ++n < 4); setBar('main'); toast('Rückgängig gemacht'); }
+  if (a === 'move') { setTool('symbol', { moving: d }); }
+  if (a === 'edit') { setBar('main'); editObj(d.id); }
+  if (a === 'again') d.again();
+}
+function startDraw(k) { placeQueue = []; setTool(DRAW[k].kind, { ink: { ...DRAW[k], k } }); }
+function startSym(id) { placeQueue = []; placingForce = null; placingSym = id; setTool('symbol'); }
+function placeSym(sym, ll) {
+  const id = addObj({ kind: 'symbol', sym, ll: llArr(ll), size: prefs.symSize, label: '', text: '' });
+  if (id) showDone(id, `${symbolById(sym).name} gesetzt`, () => startSym(sym));
+}
+function textAt(ll) {
+  promptDlg('Text auf der Karte', '', 'z. B. Abschnitt Nord').then(t => {
+    const id = t && addObj({ kind: 'text', ll: llArr(ll), label: t, color: prefs.color, size: 'm' });
+    if (id) showDone(id, 'Text gesetzt');
+  });
+}
+// Zeichen-Menü der Lagekarte. nurKraefte: nur die alarmierten Kräfte, sonst alle taktischen Zeichen
+function openMapPalette(nurKraefte = false, at = null) {
+  if (refuse()) return;
+  setTool('select');
+  openPalette(id => (at ? placeSym(id, at) : startSym(id)), {
+    only: nurKraefte ? 'kr' : 'zeichen',
     forces: {
-      place(ids) { placeQueue = ids.slice(1); startForce(ids[0]); },
+      at,
+      place(ids) {
+        if (at) { placeForceAt(ids[0], at); return forceDone(ids[0]); }
+        placeQueue = ids.slice(1); startForce(ids[0]);
+      },
       target(item, x, y) { const ll = clientToLL(x, y); return ll ? dropTargetAt(ll, { clientX: x, clientY: y }, item) : null; },
       drop: dropFromPalette,
       show(oid) {
         const o = find(oid); if (!o) return;
-        setTool('select');
         map.flyTo(o.ll, Math.max(map.getZoom(), 18), { duration: 0.6 });
         toast('Schon auf der Karte – zum Verschieben das Zeichen ziehen');
       },
     },
   });
 }
+function forceDone(fid) { const f = S.e.forces.find(x => x.id === fid); if (f?.obj) showDone(f.obj, `${forceLabel(f)} gesetzt`); }
 // Bildschirmpunkt -> Kartenposition (null außerhalb der Karte)
 function clientToLL(x, y) {
   const r = $('#map').getBoundingClientRect();
@@ -206,10 +311,10 @@ function dropFromPalette(item, x, y, hot) {
     if (t) { dropForceOn(f.id, t); return true; }
     const o = f.obj && find(f.obj);
     if (o) { commit(() => { o.ll = llArr(ll); }); return true; }   // schon auf der Karte: verschieben
-    placeForceAt(f.id, ll); return true;
+    placeForceAt(f.id, ll); forceDone(f.id); return true;
   }
   const sym = item.sym; if (!sym) return false;
-  if (!t) { addObj({ kind: 'symbol', sym, ll: llArr(ll), size: prefs.symSize, label: '', text: '' }); return true; }
+  if (!t) { placeSym(sym, ll); return true; }
   // Neues Fahrzeug / neue Person ohne Kartenzeichen: direkt in den Bereitstellungsraum bzw. auf das Fahrzeug
   let nf = null;
   commit(e => {
@@ -240,41 +345,20 @@ function nextForce() {
   }
   endTool();
 }
-function markColor() { $$('#mapTools .sw').forEach(b => b.classList.toggle('on', b.dataset.color === prefs.color)); }
 
-function setTool(t) {
+function setTool(t, o = {}) {
   if (t !== 'select' && refuse()) t = 'select';
-  tool = t;
-  if (t !== 'symbol') { placingSym = null; placingForce = null; }
-  $$('#mapTools .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  tool = t; ink = o.ink || null; moving = o.moving || null;
+  if (t !== 'symbol' || moving) { placingSym = null; placingForce = null; }
   $('#mapDraw').classList.toggle('active', t !== 'select');
-  const chip = $('#mapChip');
-  const hint = {
-    symbol: placingSym ? (() => {
-      const f = placingForce && S.e.forces.find(x => x.id === placingForce);
-      const head = `<span class="chip-sym">${symbolSVG(placingSym, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym).name)}: auf die Karte tippen`;
-      return placeQueue.length ? `${head} <span class="chip-more">noch ${placeQueue.length}</span><button class="chip-opt" data-skip>Überspringen</button>` : head;
-    })() : '',
-    arrow: 'Pfeil zeichnen (Vormarsch, Angriffsweg)', line: 'Linie zeichnen (z. B. Schlauchleitung)',
-    barrier: 'Absperrung zeichnen', area: 'Bereich umfahren (z. B. Gefahrenbereich)', building: 'Gebäude mit dem Lasso umfahren', free: 'Freihand zeichnen',
-    text: 'Tippen, um Text zu setzen',
-  }[t];
-  const autoBtn = t === 'building' ? `<button class="chip-opt ${prefs.autoDetect !== false ? 'on' : ''}" data-auto>Erkennung ${prefs.autoDetect !== false ? 'an' : 'aus'}</button>` : '';
-  chip.innerHTML = hint ? `${hint} ${autoBtn}<button class="chip-x" aria-label="Beenden">✕</button>` : '';
-  chip.classList.toggle('hidden', !hint);
-  chip.querySelector('.chip-x')?.addEventListener('click', () => setTool('select'));
-  chip.querySelector('[data-skip]')?.addEventListener('click', () => nextForce());
-  chip.querySelector('[data-auto]')?.addEventListener('click', () => {
-    prefs.autoDetect = prefs.autoDetect === false; savePrefs(); setTool('building');
-    toast(prefs.autoDetect ? 'Dach wird im Luftbild erkannt' : 'Lasso-Linie wird direkt als Umriss verwendet');
-  });
+  setBar(t === 'select' ? 'main' : 'tool');
   render();
 }
 
 // Nach dem Setzen zurück zu „Bewegen“. Ein versehentlicher Doppeltipp soll das neue Zeichen nicht gleich öffnen.
 let placedAt = 0;
 function endTool() { setTool('select'); placedAt = Date.now(); }
-const justPlaced = () => Date.now() - placedAt < 500;
+const justPlaced = () => !!here || Date.now() - placedAt < 500;
 
 // ---------------------------------------------------------------- Palette
 const FAVS = ['el', BR_SYM, 'schadenstelle', 'brand-entst', 'brand', 'brand-voll'];
@@ -284,25 +368,23 @@ export function openPalette(onPick, opt = {}) {
   const live = () => (opt.forces && S.e && !S.view ? (S.e.forces || []).filter(f => f.status !== 'ab') : []);
   const onMap = f => !!(f.obj && S.e.map.objects.some(o => o.id === f.obj));
   const parked = f => !!brOf(S.e, f.sec) || !!carrierOf(S.e, f);   // im Bereitstellungsraum oder auf einem Fahrzeug
-  const nOpen = () => live().filter(f => !onMap(f) && !parked(f)).length;
   // Lagekarte: Reiter „Favoriten“ (häufige Zeichen + alarmierte Kräfte) steht vorn und ist Standard
-  const fav = !!opt.forces && !!S.e && !S.view;
-  const catList = fav ? [{ id: 'kr', name: '★ Favoriten' }, ...CATEGORIES] : CATEGORIES;
+  // opt.only 'kr': nur die alarmierten Kräfte; 'zeichen': Favoriten ohne Kräfte
+  const fav = !!opt.forces && !!S.e && !S.view, onlyKr = opt.only === 'kr';
+  const catList = fav ? [{ id: 'kr', name: onlyKr ? 'Kräfte' : '★ Favoriten' }, ...(onlyKr ? [] : CATEGORIES)] : CATEGORIES;
   let start = opt.cat || (fav ? 'kr' : prefs.lastCat || 'fzg');
   if (!catList.some(c => c.id === start)) start = 'fzg';
-  const cats = catList.map(c => `<button class="seg-btn ${c.id === 'kr' ? 'seg-kr' : ''}" data-cat="${c.id}">${c.name}${c.id === 'kr' && nOpen() ? ` <span class="seg-badge">${nOpen()}</span>` : ''}</button>`).join('');
+  const cats = catList.map(c => `<button class="seg-btn ${c.id === 'kr' ? 'seg-kr' : ''}" data-cat="${c.id}">${c.name}</button>`).join('');
   const body = document.createElement('div');
-  body.innerHTML = `<div class="seg-row">${cats}</div><div class="palette"></div>`;
+  body.innerHTML = `${onlyKr ? '' : `<div class="seg-row">${cats}</div>`}<div class="palette"></div>`;
   const pal = body.querySelector('.palette');
   const order = f => f.ankunft || f.t || 0;
   const showForces = () => {
     const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || order(a.f) - order(b.f));
     const n = list.filter(x => !x.on && !parked(x.f)).length;
-    pal.innerHTML = `<h4 class="fav-h">Führung &amp; Lage</h4>`
-      + FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join('')
-      + `<h4 class="fav-h">Alarmierte Kräfte${list.length ? ` <small>${list.length}</small>` : ''}</h4>`
-      + (list.length ? '' : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`)
-      + (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : '')
+    if (!onlyKr) { pal.innerHTML = FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join(''); return; }
+    pal.innerHTML = (list.length ? '' : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`)
+      + (n > 1 && !opt.forces.at ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : '')
       + list.map(({ f, on }) => `<button class="pal-item kr-item ${on ? 'placed' : ''}" data-f="${f.id}" title="${esc(forceLabel(f))}">
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || 'Einheit')}</span>
         ${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ''}
@@ -318,7 +400,7 @@ export function openPalette(onPick, opt = {}) {
     if (cat === 'kr') return showForces();
     pal.innerHTML = SYMBOLS.filter(s => s.cat === cat).map(s => `<button class="pal-item" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join('');
   };
-  const sh = sheet({ title: fav ? 'Zeichen wählen' : 'Taktisches Zeichen wählen', body, wide: true });
+  const sh = sheet({ title: onlyKr ? 'Alarmierte Kräfte' : fav ? 'Zeichen wählen' : 'Taktisches Zeichen wählen', body, wide: true });
   let drag = null, justDragged = false;
   body.addEventListener('click', e => {
     if (justDragged) { e.preventDefault(); e.stopPropagation(); return; }
@@ -396,6 +478,7 @@ export function openPalette(onPick, opt = {}) {
 }
 
 // ---------------------------------------------------------------- Zeichnen (Overlay)
+const inkColor = () => ink?.color || prefs.color;
 function bindOverlay() {
   const ov = $('#mapDraw');
   const svg = $('#mapPreview');
@@ -415,7 +498,7 @@ function bindOverlay() {
       if (tool === 'building') {
         svg.innerHTML = `<polyline fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round"/>`;
       } else if (['arrow', 'line', 'barrier', 'area', 'free'].includes(tool)) {
-        svg.innerHTML = `<polyline fill="${tool === 'area' ? prefs.color + '33' : 'none'}" stroke="${prefs.color}" stroke-width="${WEIGHT[tool]}" stroke-linecap="round" stroke-linejoin="round" ${tool === 'barrier' ? 'stroke-dasharray="12 12"' : ''}/>`;
+        svg.innerHTML = `<polyline fill="${tool === 'area' ? inkColor() + '33' : 'none'}" stroke="${inkColor()}" stroke-width="${WEIGHT[tool]}" stroke-linecap="round" stroke-linejoin="round" ${tool === 'barrier' ? 'stroke-dasharray="12 12"' : ''}/>`;
       }
     },
     onStrokeMove(p) {
@@ -428,30 +511,35 @@ function bindOverlay() {
     onStrokeEnd(p, isTap) {
       const pts = stroke; stroke = null; svg.innerHTML = '';
       if (!pts) return;
+      if (tool === 'symbol' && moving) {   // „Verschieben“: gesetztes Zeichen an die angetippte Stelle
+        const m = moving, ll = llArr(toLL(pts[0])); endTool();
+        if (!find(m.id)) return;
+        commit(() => { find(m.id).ll = ll; });
+        return showDone(m.id, 'Verschoben', m.again, true);
+      }
       if (tool === 'symbol' && placingSym && placingForce) {   // Einheit aus Kräfteübersicht/Funkskizze platzieren
-        const f = S.e.forces.find(x => x.id === placingForce), fid = placingForce, oid = uid();
-        const sd = symbolById(placingSym);
-        placeForceAt(fid, toLL(pts[0]), placingSym, sd);
-        nextForce(); return;
+        const fid = placingForce;
+        placeForceAt(fid, toLL(pts[0]), placingSym, symbolById(placingSym));
+        nextForce(); if (tool === 'select') forceDone(fid); return;
       }
       // Einmal gesetzt = fertig: zurück zu „Bewegen“, sonst landet beim nächsten Tippen (z. B. Karte schieben) das Zeichen noch einmal
       if (tool === 'symbol' && placingSym) {
         const sym = placingSym; endTool();
-        return addObj({ kind: 'symbol', sym, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: '', text: '' });
+        return placeSym(sym, toLL(pts[0]));
       }
-      if (tool === 'text') {
-        const ll = llArr(toLL(pts[0])); endTool();
-        return promptDlg('Text auf der Karte', '', 'z. B. Abschnitt Nord').then(t => { if (t) addObj({ kind: 'text', ll, label: t, color: prefs.color, size: 'm' }); });
-      }
+      if (tool === 'text') { endTool(); return textAt(toLL(pts[0])); }
       if (isTap || pts.length < 3) return;
       if (tool === 'building') return takeBuildingAuto(pts);
       const eps = tool === 'free' ? 1.5 : 4;
       let simp = rdp(pts, eps);
       if (tool === 'area' && simp.length < 3) return;
       if (simp.length < 2) return;
-      const kind = tool;
+      const kind = tool, d = ink, color = inkColor();
       if (kind !== 'free') endTool();   // Freihand besteht oft aus mehreren Strichen und bleibt an
-      addObj({ kind, pts: simp.map(q => llArr(toLL(q))), color: prefs.color, label: '' });
+      const id = addObj({ kind, pts: simp.map(q => llArr(toLL(q))), color, label: d?.label || '' });
+      if (!id || kind === 'free') return;
+      showDone(id, `${d?.l || KIND_NAME[kind]} eingezeichnet`, d ? () => startDraw(d.k) : null);
+      if (d?.sec) areaSecDlg(id);
     },
   });
 }
@@ -562,7 +650,7 @@ function addObj(o) {
   if (refuse()) return;
   o.id = uid(); o.t = Date.now();
   commit(e => e.map.objects.push(o));
-  if (o.kind === 'area' && secsOn()) areaSecDlg(o.id);
+  return o.id;
 }
 
 // ---------------------------------------------------------------- Bereiche ↔ Einsatzabschnitte
@@ -628,8 +716,7 @@ export function render() {
       .on('click', () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
   }
   $('#planHint').innerHTML = objCardHTML();
-  const up = presenting() || S.view || locked() ? [] : unplacedForces();
-  $('#placeBox').innerHTML = up.length ? `<button class="plan-hint" data-a="place"><b>${up.length}</b>&nbsp;Einheit${up.length === 1 ? '' : 'en'} noch nicht auf der Karte</button>` : '';
+  renderBar();
   const wb = $('#windBox');
   if (wb) wb.innerHTML = windBadge(S.e.weather);
   renderBRPanel();
@@ -924,6 +1011,7 @@ function unloadLeader(fid, vehObjId) {
 }
 function editObj(id) {
   const o = find(id); if (!o) return;
+  if (bar === 'done') setBar('main');
   const isSym = o.kind === 'symbol';
   const sdef = isSym ? symbolById(o.sym) : null;
   const body = document.createElement('form');
@@ -982,19 +1070,13 @@ function editObj(id) {
 function buildControls() {
   const c = $('#mapCtl');
   c.innerHTML = `
-    <button class="fab" data-act="search" title="Adresse suchen">${ICON.search}</button>
-    <button class="fab" data-act="layers" title="Kartenansicht">${ICON.layers}</button>
-    <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
-    <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
-    <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="log" title="Einsatztagebuch">${ICON.list}</button>`;
+    <button class="fab" data-act="layers">${ICON.layers}<span>Karte</span></button>
+    <button class="fab" data-act="locate">${ICON.locate}<span>Standort</span></button>
+    <button class="fab" data-act="log">${ICON.list}<span>Tagebuch</span></button>`;
   c.addEventListener('click', e => {
     const a = e.target.closest('[data-act]')?.dataset.act;
-    if (a === 'search') searchDlg();
     if (a === 'layers') layerDlg();
     if (a === 'locate') locate();
-    if (a === 'nav') navDlg();
-    if (a === 'park') parkVehicle();
     if (a === 'log') { document.body.classList.toggle('log-open'); setTimeout(() => map.invalidateSize(), 260); }
   });
 }
