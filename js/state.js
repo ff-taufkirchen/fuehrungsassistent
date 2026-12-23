@@ -40,7 +40,7 @@ export function saveEinsatz(e, quiet = false) {
   }
   unsaved.delete(e.id);
   const list = listEinsaetze().filter(x => x.id !== e.id);
-  list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || 'gross' });
+  list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || 'gross', ...(e.ueb ? { ueb: true } : {}) });
   writeIndex(list);
 }
 export function deleteEinsatz(id) {
@@ -80,7 +80,7 @@ export function snapshot() {
   if (S.undo.length > 80) S.undo.shift();
   S.redo = [];
 }
-export const hooks = { afterPersist: null, reconcile: null };
+export const hooks = { afterPersist: null, reconcile: null, stempel: null };
 export function persist() { saveEinsatz(S.e); hooks.afterPersist?.(); }
 export function commit(fn) { snapshot(); fn(S.e); hooks.reconcile?.(S.e); persist(); emit(); }
 // Von Hand geschriebene Tagebucheinträge gehören nicht zu Rückgängig/Wiederholen: immer den aktuellen Stand behalten

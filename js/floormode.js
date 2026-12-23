@@ -1,5 +1,5 @@
 // Grundriss-Modus: Skizze -> gerade Wände, Türen, Fenster, Treppen, Zeichen, mehrere Geschosse.
-import { S, commit, snapshot, persist, emit, prefs, savePrefs, blankFloor } from './state.js';
+import { S, hooks, commit, snapshot, persist, emit, prefs, savePrefs, blankFloor } from './state.js';
 import { symbolSVG, symbolInner, symbolById } from './symbols.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
@@ -1052,7 +1052,7 @@ async function exportFloors(floors, asBlob = false) {
   const img = await loadImage(svgDataUrl(svg));
   const SC = Math.min(2, 8000 / Math.max(W, H));
   const cv = document.createElement('canvas'); cv.width = W * SC; cv.height = H * SC;
-  const ctx = cv.getContext('2d'); ctx.scale(SC, SC); ctx.drawImage(img, 0, 0, W, H);
+  const ctx = cv.getContext('2d'); ctx.scale(SC, SC); ctx.drawImage(img, 0, 0, W, H); hooks.stempel?.(ctx, W, H);
   const blob = await new Promise(r => cv.toBlob(r, asBlob ? 'image/jpeg' : 'image/png', 0.85));
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(S.e.title)}_Grundriss${floors.length === 1 ? '_' + safeName(floors[0].name) : ''}.png`);

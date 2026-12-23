@@ -1,6 +1,6 @@
 // Service Worker der Verwaltung: Programm offline vorhalten. Daten kommen immer vom Server, Feuerwehrpläne liegen in IndexedDB.
 // Bei jeder Änderung VERSION hochzählen, gleich wie BUILD in js/neues.js (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'vw-v4';
+const VERSION = 'vw-v5';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/neues.js', 'js/technik.js', 'js/meldungen.js', 'js/zuordnen.js', 'js/geraete.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   '../js/state.js', '../js/util.js', '../js/config.js', '../js/e2e.js', '../js/sync.js', '../js/merge.js', '../js/qr.js', '../js/afspdf.js', '../js/plaene.js', '../js/planort.js', '../js/gestures.js', '../js/konten.js', '../js/karten.js', '../js/fahrzeuge.js', '../js/fe2conf.js', '../js/meldung.js', '../js/anmeldung.js',
   '../foerderstrecke/js/team.js', '../foerderstrecke/js/norm.js', '../foerderstrecke/js/calc.js', '../css/app.css', '../doku/icons/logo.png',
