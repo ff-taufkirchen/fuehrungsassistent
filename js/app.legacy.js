@@ -18307,9 +18307,54 @@ function initFeedback(ver) {
 var import_fax = __toESM(require_fax());
 init_util();
 
+// js/anleitung.js
+init_util();
+var ORDNER = new URL("../anleitung/", import.meta.url).href;
+function anleitungDlg(app2, titel) {
+  const sh = sheet({
+    title: titel,
+    wide: true,
+    body: "<p>Anleitung wird geladen…</p>",
+    buttons: [{ label: "Zum Inhalt", onClick: (api2) => {
+      api2.body.scrollTop = 0;
+      return false;
+    } }, { label: "Schließen", cls: "primary" }]
+  });
+  sh.el.classList.add("anl");
+  sh.body.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-kap]");
+    if (k) sh.body.querySelectorAll("h2")[+k.dataset.kap].scrollIntoView();
+    const bild = e.target.closest("figure");
+    if (bild) bild.classList.toggle("gross");
+  });
+  laden(app2, sh);
+  return sh;
+}
+async function laden(app2, sh) {
+  try {
+    const res = await fetch(`${ORDNER}${app2}.html`);
+    if (!res.ok) throw new Error(res.status);
+    const html = (await res.text()).replace(/<img src="/g, `<img src="${ORDNER}`);
+    sh.body.innerHTML = `<nav></nav>${html}`;
+    sh.body.querySelector("nav").append(...[...sh.body.querySelectorAll("h2")].map((h, i2) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.kap = i2;
+      b.textContent = h.textContent;
+      return b;
+    }));
+  } catch (e) {
+    sh.body.innerHTML = "<p>Die Anleitung ist auf diesem Gerät noch nicht gespeichert. Bitte einmal mit Internetverbindung öffnen.</p>";
+  }
+}
+
 // js/neues.js
-var BUILD = 134;
+var BUILD = 135;
 var NEUES = [
+  { v: "2.10.0", d: "23.12.2026", t: [
+    "Die QuickStart-Anleitung mit Bildern ist jetzt in der App: auf der Startseite unten „Anleitung“ oder im Einsatz über die Einstellungen. Sie geht auch ohne Netz.",
+    "Ein Bild in der Anleitung antippen vergrößert es."
+  ] },
   { v: "2.9.0", d: "23.12.2026", t: [
     "Ist in der Verwaltung ein Bild zu deinem Fahrzeug hinterlegt, zeigt das Tablet es auf der Startseite, auch ohne Netz."
   ] },
@@ -19272,7 +19317,8 @@ function settingsDlg(inE2) {
     </div>
     <h4 class="list-head">Hilfe und App</h4>
     <div class="list">
-      <button class="list-btn" data-a="help">Kurzanleitung</button>
+      <button class="list-btn" data-a="anl">Anleitung mit Bildern (QuickStart)</button>
+      <button class="list-btn" data-a="help">Kurzanleitung (nur Text)</button>
       <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
@@ -19319,6 +19365,7 @@ function settingsDlg(inE2) {
       }
     });
     if (a === "json") exportJSON(S.e);
+    if (a === "anl") showAnleitung();
     if (a === "help") help();
     if (a === "news") showNews();
     if (a === "dsgvo") privacy();
@@ -19348,6 +19395,7 @@ function editMeta() {
     } }]
   });
 }
+var showAnleitung = () => anleitungDlg("fa", "QuickStart Führungsassistent");
 function privacy() {
   sheet({ title: "Datenschutz", wide: true, body: `<div class="help">
     <h4>Wo die Daten liegen</h4>
@@ -19501,7 +19549,11 @@ async function hardUpdate() {
   }
   location.reload();
 }
-$(".home-foot").insertAdjacentHTML("beforeend", ` · Version ${APP_VERSION} · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$(".home-foot").insertAdjacentHTML("beforeend", ` · Version ${APP_VERSION} · <a href="#" id="anlLink">Anleitung</a> · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ""}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$("#anlLink").addEventListener("click", (e) => {
+  e.preventDefault();
+  showAnleitung();
+});
 $("#newsLink").addEventListener("click", (e) => {
   e.preventDefault();
   showNews();
