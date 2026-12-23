@@ -35,7 +35,7 @@ export const saveVehicle = v => write(v, false);
 export const removeVehicle = v => write(v, true);
 
 // Passendes Fahrzeugzeichen zum Typ (null = keines eindeutig)
-const SYM = [[/^HLF/, 'hlf'], [/^(TLF|PTLF|ULF)/, 'tlf'], [/^(LF|MLF|TSF|KLF|STLF)/, 'lf'], [/^(DLK|DLA|DL |TM)/, 'dlk'], [/^(ELW|KDOW)/, 'elw'], [/^RW/, 'rw'], [/^SW/, 'sw'], [/^GW/, 'gw'], [/^(MTW|MTF|MZF)/, 'mtw'], [/^WLF/, 'wlf']];
+const SYM = [[/^HLF/, 'hlf'], [/^(TLF|PTLF|ULF|TROLF|SONLF|SONTLF|FLF)/, 'tlf'], [/^(LF|MLF|TSF|TSA|KLF|STLF)/, 'lf'], [/^(DLK|DLA|DL |TM|GM|TGM|MAST)/, 'dlk'], [/^(ELW|KDOW|FMKW)/, 'elw'], [/^RW/, 'rw'], [/^SW/, 'sw'], [/^(GW|DEKON|MESS|ABC|CBRN|LIMA|KLAF|KRAN|KRAD|TREPPE)/, 'gw'], [/^(MTW|MTF|MZF)/, 'mtw'], [/^WLF/, 'wlf']];
 export const symForType = typ => { const t = String(typ || '').trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t)); return m ? 'fw-' + m[1] : null; };
 
 // Übliche Fahrzeuge mit Standardbesatzung [Führer, Unterführer, Mannschaft] und Atemschutzgeräteträgern
@@ -60,24 +60,26 @@ function listType(name) {
 }
 globalThis.addEventListener?.('lk:unitlost', () => localStorage.removeItem(KEY));
 
-// Kennzahlen nach der bayerischen Funkrufnamenrichtlinie (Anlagen 2.1 bis 2.7). Unter vielen Zahlen stehen mehrere Typen (40 = HLF 20 oder
-// LF 16/12), deshalb nur so genau, wie es die Zahl hergibt: [Typ, Besatzung wie]. Fehlt eine Zahl, bleibt der Typ leer.
+// Kennzahlen nach der bayerischen Funkrufnamenrichtlinie (Anlagen 2.1 bis 2.9). Unter vielen Zahlen stehen mehrere Typen (40 = HLF 20 oder
+// LF 16/12), deshalb nur so genau, wie es die Zahl hergibt: [Typ, Besatzung wie]. Ohne Typ bleiben Zahlen, die in der Richtlinie fehlen oder
+// kein bestimmtes Fahrzeug bedeuten (15 = Luftfahrzeug, Luftbeobachter oder Flughelfer; 39 = Bagger, Stapler …; 74 = Sonstige).
 const FUNK = {
-  10: ['KdoW'], 11: ['MZF'], 12: ['ELW 1'], 13: ['ELW 2'], 14: ['MTW'],
-  20: ['TLF', 'TLF 3000'], 21: ['TLF', 'TLF 3000'], 22: ['TLF', 'TLF 3000'], 23: ['TLF', 'TLF 4000'],
-  30: ['DLK', 'DLK 23-12'], 31: ['DLK', 'DLK 23-12'], 32: ['DLK', 'DLK 23-12'], 35: ['WLF'], 36: ['WLF'],
+  10: ['KdoW'], 11: ['MZF'], 12: ['ELW 1'], 13: ['ELW 2'], 14: ['MTW'], 16: ['FmKW'], 17: ['Krad', 'WLF'], 18: ['FSW'],
+  20: ['TLF', 'TLF 3000'], 21: ['TLF', 'TLF 3000'], 22: ['TLF', 'TLF 3000'], 23: ['TLF', 'TLF 4000'], 25: ['TroLF', 'TLF 3000'], 27: ['SonLF', 'TLF 3000'], 29: ['TLF', 'TLF 4000'],
+  30: ['DLK', 'DLK 23-12'], 31: ['DLK', 'DLK 23-12'], 32: ['DLK', 'DLK 23-12'], 33: ['Mast', 'DLK 23-12'], 34: ['Kran'], 35: ['WLF'], 36: ['WLF'], 38: ['Treppe'],
   40: ['HLF', 'HLF 20'], 41: ['LF', 'LF 20'], 42: ['HLF', 'HLF 10'], 43: ['LF', 'LF 10'],   // 40/42 mit, 41/43 ohne Rettungssatz
-  44: ['TSF'], 46: ['TSF-W'], 47: ['LF', 'MLF'], 48: ['LF', 'LF 10'], 49: ['LF', 'MLF'],
-  50: ['GW'], 51: ['GW-Öl'], 52: ['GW-G'], 53: ['GW-A'], 55: ['GW-L'], 56: ['GW-L'], 57: ['SW'], 58: ['SW'], 59: ['GW'],
-  60: ['RW'], 61: ['RW'], 62: ['RW'],
-  71: ['RTW'], 72: ['KTW'], 73: ['KTW'], 76: ['NEF'],
+  44: ['TSF'], 45: ['TSA', 'TSA'], 46: ['TSF-W'], 47: ['LF', 'MLF'], 48: ['LF', 'LF 10'], 49: ['LF', 'MLF'],
+  50: ['GW'], 51: ['GW-Öl'], 52: ['GW-G'], 53: ['GW-A'], 54: ['GW-San'], 55: ['GW-L'], 56: ['GW-L'], 57: ['SW'], 58: ['SW'], 59: ['GW'],
+  60: ['RW'], 61: ['RW'], 62: ['RW'], 63: ['LiMa'], 65: ['KlaF'], 66: ['Mess'], 67: ['Dekon-P'], 68: ['Dekon-V'],
+  70: ['NAW'], 71: ['RTW'], 72: ['KTW'], 73: ['KTW'], 75: ['G-RTW', 'RTW'], 76: ['NEF'], 77: ['ATW', 'KTW'], 78: ['San-Tr', 'RTW'], 79: ['FR', 'RTW'],
+  90: ['KdoW'], 91: ['GW'], 94: ['MTW'], 95: ['ATV'], 98: ['WR-Tr'], 99: ['Boot'],
 };
-const RD = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Heros|Pelikan)\b/i;
+const RD = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Pelikan|Wasserwacht|Bergwacht)\b/i, THW = /^(Heros|THW)\b/i;
 // → { typ, staerke, pa, org } für eine neue Einheit
 export function vehFromCall(name) {
-  const rd = RD.test(name), nr = String(name || '').match(/(\d{1,3})\s*\/\s*\d{1,2}/)?.[1];
-  const hit = rd === /^7\d$/.test(nr) ? FUNK[nr] : null;   // 7x gibt es nur beim Rettungsdienst, alles andere nur bei der Feuerwehr
+  const org = THW.test(name) ? 'thw' : RD.test(name) ? 'rd' : 'fw', nr = String(name || '').match(/(\d{1,3})\s*\/\s*\d{1,2}/)?.[1];
+  const hit = org === 'thw' || (org === 'rd' && nr < 70) ? null : FUNK[nr];   // das THW zählt anders, 10 bis 69 gibt es nur bei der Feuerwehr
   const own = listType(name), typ = own || hit?.[0] || '';
-  const d = TYPES[own] || TYPES[hit?.[1] || hit?.[0]] || [0, 1, 2, 0];
-  return { typ, staerke: d.slice(0, 3), pa: d[3], org: rd ? 'rd' : 'fw' };
+  const d = TYPES[own] || (hit?.[1] === 'TSA' ? [0, 0, 0, 0] : TYPES[hit?.[1] || hit?.[0]]) || [0, 1, 2, 0];   // TSA ist ein Anhänger ohne Besatzung
+  return { typ, staerke: d.slice(0, 3), pa: d[3], org };
 }

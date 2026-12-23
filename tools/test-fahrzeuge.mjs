@@ -36,9 +36,11 @@ test('Typ aus dem Funkrufnamen: nur so genau wie die Kennzahl', () => {
   db.clear(); localStorage.removeItem('lk:fztyp');
   const t = n => vehFromCall(n).typ;
   assert.deepEqual([40, 41, 42, 43, 44, 46, 47, 48, 49].map(n => t(`Florian Musterdorf ${n}/1`)), ['HLF', 'LF', 'HLF', 'LF', 'TSF', 'TSF-W', 'LF', 'LF', 'LF']);
-  assert.deepEqual([10, 11, 12, 13, 14, 21, 30, 34, 36, 45, 56, 61].map(n => t(`FL Musterdorf ${n} / 2`)), ['KdoW', 'MZF', 'ELW 1', 'ELW 2', 'MTW', 'TLF', 'DLK', '', 'WLF', '', 'GW-L', 'RW']);
+  assert.deepEqual([10, 11, 12, 13, 14, 21, 30, 34, 36, 45, 56, 61, 63, 65, 66, 67, 79, 15, 64].map(n => t(`FL Musterdorf ${n} / 2`)), ['KdoW', 'MZF', 'ELW 1', 'ELW 2', 'MTW', 'TLF', 'DLK', 'Kran', 'WLF', 'TSA', 'GW-L', 'RW', 'LiMa', 'KlaF', 'Mess', 'Dekon-P', 'FR', '', '']);
   assert.deepEqual([71, 72, 76, 40].map(n => t(`Rotkreuz Musterstadt ${n}/1`)), ['RTW', 'KTW', 'NEF', '']);
-  assert.deepEqual(['Florian Musterdorf 71/1', 'Florian Musterdorf', 'Kater Musterstadt 1/1', ''].map(t), ['', '', '', '']);
+  assert.deepEqual(vehFromCall('Heros Musterstadt 22/51'), { typ: '', staerke: [0, 1, 2], pa: 0, org: 'thw' });
+  assert.deepEqual(vehFromCall('Florian Musterdorf 45/1').staerke, [0, 0, 0]);
+  assert.deepEqual(['Florian Musterdorf', 'Kater Musterstadt 1/1', ''].map(t), ['', '', '']);
   assert.deepEqual(vehFromCall('Florian Musterdorf 47/1'), { typ: 'LF', staerke: [0, 1, 5], pa: 2, org: 'fw' });
   assert.equal(vehFromCall('Rotkreuz Musterstadt 71/1').org, 'rd');
 });

@@ -6,6 +6,8 @@ export const BUILD = 139;
 export const NEUES = [
   { v: '2.13.1', d: '23.12.2026', t: [
     'Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst zeigt sie nur, was der Funkrufname sicher hergibt, zum Beispiel „HLF“, „LF“ oder „TSF“.',
+    'Auch Rüst- und Gerätewagen, Dekon, Messfahrzeuge und andere seltene Fahrzeuge werden am Funkrufnamen erkannt.',
+    'THW-Einheiten („Heros“) aus dem Alarmfax erscheinen nicht mehr als Rettungswagen.',
   ] },
   { v: '2.13.0', d: '23.12.2026', t: [
     'Drohnenflüge aus dem Flugcheck liegen jetzt als Flugprotokoll in der Einsatzdoku, neben Messprotokoll und Lagebesprechung. Das gilt nur für Einsätze und auf dem Gerät, auf dem der Flugcheck geführt wurde.',
