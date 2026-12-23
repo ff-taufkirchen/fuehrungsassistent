@@ -5,7 +5,7 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __defNormalProp = (obj, key2, value) => key2 in obj ? __defProp(obj, key2, { enumerable: true, configurable: true, writable: true, value }) : obj[key2] = value;
+var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
@@ -18,9 +18,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key2 of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key2) && key2 !== except)
-        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+    for (let key3 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key3) && key3 !== except)
+        __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
   }
   return to;
 };
@@ -32,7 +32,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
-var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
+var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
 // js/util.js
 function toLocalInput(t) {
@@ -132,16 +132,16 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false, edit = fa
   onOpen == null ? void 0 : onOpen(api2);
   return api2;
 }
-function newsUnread(key2, list) {
+function newsUnread(key3, list) {
   try {
-    return localStorage.getItem(key2) !== mainVer(list[0].v);
+    return localStorage.getItem(key3) !== mainVer(list[0].v);
   } catch (e) {
     return false;
   }
 }
-function newsDlg(key2, list) {
+function newsDlg(key3, list) {
   try {
-    localStorage.setItem(key2, mainVer(list[0].v));
+    localStorage.setItem(key3, mainVer(list[0].v));
   } catch (e) {
   }
   return sheet({ title: "Was ist neu", body: list.map((n) => `<h4>Version ${esc(n.v)} <small>vom ${esc(n.d)}</small></h4><ul class="news">${n.t.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("") });
@@ -617,20 +617,20 @@ var require_core = __commonJS({
         const c = cache6.get(r.id);
         if (c) return c;
         if (!r.kd) throw Object.assign(new Error("locked"), { locked: true });
-        const key2 = await crypto.subtle.unwrapKey("raw", r.kd.ct, await devKey(), { name: "AES-GCM", iv: r.kd.iv }, AES, false, ["encrypt", "decrypt"]);
-        cache6.set(r.id, key2);
-        return key2;
+        const key3 = await crypto.subtle.unwrapKey("raw", r.kd.ct, await devKey(), { name: "AES-GCM", iv: r.kd.iv }, AES, false, ["encrypt", "decrypt"]);
+        cache6.set(r.id, key3);
+        return key3;
       }
       async function newEinsatzKeys(id) {
         const dek = await crypto.subtle.generateKey(AES, true, ["encrypt", "decrypt"]), kd = await wrapDek(dek);
         cache6.set(id, dek);
         return { kd };
       }
-      async function sealWith2(key2, buf) {
+      async function sealWith2(key3, buf) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key2, buf) };
+        return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key3, buf) };
       }
-      const openWith2 = (key2, s) => crypto.subtle.decrypt({ name: "AES-GCM", iv: s.iv }, key2, s.ct);
+      const openWith2 = (key3, s) => crypto.subtle.decrypt({ name: "AES-GCM", iv: s.iv }, key3, s.ct);
       const sealObj = (k, o) => sealWith2(k, enc2.encode(JSON.stringify(o)));
       const openObj = async (k, s) => JSON.parse(dec.decode(await openWith2(k, s)));
       const sealBlob = async (k, b) => ({ ...await sealWith2(k, await b.arrayBuffer()), type: b.type });
@@ -1110,7 +1110,7 @@ async function listPdf(e = S.e) {
 async function totalPdf(e = S.e) {
   var _a5, _b2;
   const D = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
-  const js = jobsOf(e), done = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
+  const js = jobsOf(e), done2 = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
   const crew2 = units.reduce((a, u) => a + (+u.staerke || 0), 0);
   D.h("Lage");
   D.kv([
@@ -1119,7 +1119,7 @@ async function totalPdf(e = S.e) {
     ["Bereich / Ort", e.ort],
     ["Beginn", dt(e.created)],
     ["Ende", dt(e.closed || ((_a5 = e.afsSign) == null ? void 0 : _a5.t) || Date.now())],
-    ["Einsatzstellen", `${js.length} gesamt · ${done.length} abgeschlossen · ${js.length - done.length} offen`],
+    ["Einsatzstellen", `${js.length} gesamt · ${done2.length} abgeschlossen · ${js.length - done2.length} offen`],
     ["Fahrzeuge", `${units.length}${crew2 ? ` · ${crew2} Einsatzkräfte` : ""}`]
   ], 150);
   D.h("Wetter im Verlauf");
@@ -1554,9 +1554,9 @@ function parseSetup(text) {
   const m = String(text || "").match(/[#&?]sb=([^&\s]+)/);
   if (!m) return null;
   try {
-    const [u, key2] = atob(decodeURIComponent(m[1])).split("|");
+    const [u, key3] = atob(decodeURIComponent(m[1])).split("|");
     const url = normUrl(u);
-    return url && key2 ? { url, key: key2 } : null;
+    return url && key3 ? { url, key: key3 } : null;
   } catch (e) {
     return null;
   }
@@ -2309,10 +2309,10 @@ function ensureForces() {
     const n = Math.max(0, +v.staerke || 0);
     return n ? [0, 1, n - 1] : [0, 1, 8];
   };
-  const key2 = (v) => JSON.stringify([v.label, v.typ, v.gf, v.staerke, v.tools]);
+  const key3 = (v) => JSON.stringify([v.label, v.typ, v.gf, v.staerke, v.tools]);
   const reg = vehicles().filter((v) => {
     var _a5;
-    return key2(v) !== key2(((_a5 = e.afsUnits) == null ? void 0 : _a5[v.uid]) || {});
+    return key3(v) !== key3(((_a5 = e.afsUnits) == null ? void 0 : _a5[v.uid]) || {});
   });
   if (reg.length) commit((e2) => {
     var _a5;
@@ -2457,7 +2457,7 @@ function jobDlg(j0 = null, geocode3 = null) {
           } else if (x2.status !== "erledigt") x2.status = "offen";
         }
       });
-      const done = () => {
+      const done2 = () => {
         const x2 = S.e.jobs.find((y) => y.id === id);
         if (x2 && (x2.veh || (j0 == null ? void 0 : j0.veh))) sendJob(x2).catch((err) => toast("Auftrag nicht gesendet: " + err.message, 5e3));
       };
@@ -2467,9 +2467,9 @@ function jobDlg(j0 = null, geocode3 = null) {
           const y = e2.jobs.find((z) => z.id === id);
           if (y) y.ll = ll;
         });
-        done();
-      }, done);
-      else done();
+        done2();
+      }, done2);
+      else done2();
     } }
   ] });
 }
@@ -2574,15 +2574,15 @@ function renderAfsDone() {
   const el2 = $("#afsDoneView");
   const e = S.e;
   if (!el2 || !(e == null ? void 0 : e.afs)) return;
-  const done = (e.jobs || []).filter((j) => j.status === "erledigt").sort((a, b) => {
+  const done2 = (e.jobs || []).filter((j) => j.status === "erledigt").sort((a, b) => {
     var _a5, _b2;
     return (((_a5 = b.ts) == null ? void 0 : _a5.erledigt) || 0) - (((_b2 = a.ts) == null ? void 0 : _b2.erledigt) || 0) || b.nr - a.nr;
   });
   el2.innerHTML = `<div class="page afs-page">
-    <div class="afs-bar"><h2>Abgeschlossene Einsätze (${done.length})</h2><span class="spacer"></span><button class="btn primary" data-afs="total">Gesamtbericht (PDF)</button><button class="btn" data-afs="listpdf">Einsatzliste (PDF)</button><button class="btn" data-afs="csv">Liste Landkreis (CSV)</button><button class="btn" data-afs="folder">Berichtsmappe (ZIP)</button></div>
+    <div class="afs-bar"><h2>Abgeschlossene Einsätze (${done2.length})</h2><span class="spacer"></span><button class="btn primary" data-afs="total">Gesamtbericht (PDF)</button><button class="btn" data-afs="listpdf">Einsatzliste (PDF)</button><button class="btn" data-afs="csv">Liste Landkreis (CSV)</button><button class="btn" data-afs="folder">Berichtsmappe (ZIP)</button></div>
     <p class="hint">Gesamtbericht mit Wetterverlauf, allen Einsatzstellen und Zeiten, Fahrzeugen mit Gruppenführer und Unterschrift Leiter AFS. Die Berichtsmappe enthält zusätzlich jeden Kurzbericht als eigene PDF-Datei und die Einsatzliste.${S.e.afsSign ? ` Unterschrieben von ${esc(S.e.afsSign.name)} um ${hhmm(S.e.afsSign.t)}.` : ""}</p>
-    ${done.length ? `<div class="tbl-wrap"><table class="ftable afs-done"><thead><tr><th>Nr.</th><th>Stichwort</th><th>Einsatzort</th><th>Prio</th><th>Fahrzeug</th><th>Gruppenführer</th><th>Zugewiesen</th><th>Erledigt</th><th>Bericht</th></tr></thead><tbody>
-      ${done.map((j) => {
+    ${done2.length ? `<div class="tbl-wrap"><table class="ftable afs-done"><thead><tr><th>Nr.</th><th>Stichwort</th><th>Einsatzort</th><th>Prio</th><th>Fahrzeug</th><th>Gruppenführer</th><th>Zugewiesen</th><th>Erledigt</th><th>Bericht</th></tr></thead><tbody>
+      ${done2.map((j) => {
     var _a5, _b2, _c, _d;
     return `<tr data-rep="${j.id}"><td class="num"><b>${nr32(j.nr)}</b></td><td>${esc(j.title || "")}${toolTags(j.tools)}</td><td>${esc(j.adr || "")}</td><td>${prioTag(j)}</td><td>${esc(j.vehName || "")}</td><td>${esc(((_a5 = j.report) == null ? void 0 : _a5.gf) || j.gf || "")}</td>
         <td class="num">${hhmm((_b2 = j.ts) == null ? void 0 : _b2.zugewiesen)}</td><td class="num">${hhmm((_c = j.ts) == null ? void 0 : _c.erledigt)}</td><td>${j.report ? `<button class="btn small" data-rep="${j.id}">Bericht${((_d = j.report.photos) == null ? void 0 : _d.length) ? ` · ${j.report.photos.length} 📷` : ""}</button> <button class="btn small" data-rpdf="${j.id}">PDF</button>` : "–"}</td></tr>`;
@@ -2713,14 +2713,14 @@ async function printReports(e = S.e) {
   }
   pa.innerHTML = `<h2>${esc(e.title)} – Einsatzstellen (${jobs.length})</h2><p>Stand ${fmtDateTime(Date.now())}</p>${parts.join("")}`;
   document.body.classList.add("printing");
-  const done = () => {
+  const done2 = () => {
     document.body.classList.remove("printing");
-    window.removeEventListener("afterprint", done);
+    window.removeEventListener("afterprint", done2);
   };
-  window.addEventListener("afterprint", done);
+  window.addEventListener("afterprint", done2);
   setTimeout(() => {
     window.print();
-    setTimeout(done, 1500);
+    setTimeout(done2, 1500);
   }, 300);
 }
 function drawAfs(L3, layer) {
@@ -3467,7 +3467,7 @@ function createFontStyle(svg) {
 }`).attr("type", "text/css");
 }
 function applyFontStyles(element) {
-  return Object.entries(styles).reduce((element2, [key2, value]) => element2.style(key2, value), element);
+  return Object.entries(styles).reduce((element2, [key3, value]) => element2.style(key3, value), element);
 }
 var defaultChar = "x";
 function calculateTextWidth(text) {
@@ -4012,14 +4012,14 @@ var Element = class {
     __publicField(this, "styles", {});
     this.name = name;
   }
-  attr(key2, value) {
+  attr(key3, value) {
     if (value !== void 0)
-      this.attributes[key2] = value.toString();
+      this.attributes[key3] = value.toString();
     return this;
   }
-  style(key2, value) {
+  style(key3, value) {
     if (value !== void 0)
-      this.styles[key2] = value.toString();
+      this.styles[key3] = value.toString();
     return this;
   }
   renderTag(autoClose) {
@@ -4034,10 +4034,10 @@ var Element = class {
   }
   renderAttributes() {
     const attrs = this.attributes;
-    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}:${value}`).join(";");
+    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key3, value]) => `${key3}:${value}`).join(";");
     if (style)
       attrs.style = style;
-    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key2, value]) => `${key2}="${value}"`).join(" ");
+    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key3, value]) => `${key3}="${value}"`).join(" ");
   }
 };
 var Leaf = class extends Element {
@@ -5497,8 +5497,8 @@ var bolt = (bg) => () => `
 var tzCache = /* @__PURE__ */ new Map();
 var dv = (spec, text = "") => (o) => {
   const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
-  const key2 = JSON.stringify(spec) + "|" + (t || "");
-  let out = tzCache.get(key2);
+  const key3 = JSON.stringify(spec) + "|" + (t || "");
+  let out = tzCache.get(key3);
   if (!out) {
     try {
       const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
@@ -5509,7 +5509,7 @@ var dv = (spec, text = "") => (o) => {
     } catch (e) {
       out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
     }
-    tzCache.set(key2, out);
+    tzCache.set(key3, out);
   }
   return out;
 };
@@ -5812,7 +5812,11 @@ var TYPES = {
 var KEY = "lk:fztyp";
 function keepTypes(list) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, typ: Object.fromEntries(list.filter((v) => v.name && v.typ).map((v) => [vkey(v.name), v.typ])) }));
+    localStorage.setItem(KEY, JSON.stringify({
+      unit: prefs.unit.id,
+      typ: Object.fromEntries(list.filter((v) => v.name && v.typ).map((v) => [vkey(v.name), v.typ])),
+      vor: Object.fromEntries(list.filter((v) => v.name && VORRANG[v.vor]).map((v) => [vkey(v.name), v.vor]))
+    }));
   } catch (e) {
   }
 }
@@ -5824,6 +5828,20 @@ function listType(name) {
   } catch (e) {
     return "";
   }
+}
+var VORRANG = { 1: "Stufe 1", 2: "Stufe 2", 3: "Stufe 3" };
+function vorrang() {
+  var _a5;
+  let m = {};
+  try {
+    const c = JSON.parse(localStorage.getItem(KEY));
+    if ((c == null ? void 0 : c.unit) === ((_a5 = prefs.unit) == null ? void 0 : _a5.id) && c.vor) m = c.vor;
+  } catch (e) {
+  }
+  return (name) => {
+    const n = m[vkey(name)];
+    return VORRANG[n] ? n : 9;
+  };
 }
 var _a;
 (_a = globalThis.addEventListener) == null ? void 0 : _a.call(globalThis, "lk:unitlost", () => localStorage.removeItem(KEY));
@@ -6033,9 +6051,9 @@ var chain = Promise.resolve();
 var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
 async function writeRoute(id, fn) {
   var _a5, _b2, _c, _d;
-  const f = F, key2 = "fs:" + id;
+  const f = F, key3 = "fs:" + id;
   try {
-    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
+    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key3);
     if (q.error) throw q.error;
     if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
     const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
@@ -6043,9 +6061,9 @@ async function writeRoute(id, fn) {
     if (JSON.stringify(data.veh || {}) === was) return true;
     const u = Math.max(Date.now(), x.u + 1);
     data.updated = u;
-    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
+    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key3, kind: "fs", data: await seal(data), u, deleted: false }]);
     if (error) throw error;
-    f.list.set(key2, { u, data });
+    f.list.set(key3, { u, data });
     (_c = (_b2 = (_a5 = f.ch) == null ? void 0 : _a5.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
     });
     if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
@@ -6153,11 +6171,11 @@ var sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
 var sum = (f) => (f.staerke || [0, 0, 0]).reduce((a, b) => a + (+b || 0), 0);
 var stText = (s) => `${s[0]}/${s[1]}/${s[2]}/${s[0] + s[1] + s[2]}`;
 function totals(e = E()) {
-  const act = forcesOf(e).filter((f) => f.status !== "ab" && f.status !== "anfahrt");
-  const s = [0, 1, 2].map((i2) => act.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
+  const act2 = forcesOf(e).filter((f) => f.status !== "ab" && f.status !== "anfahrt");
+  const s = [0, 1, 2].map((i2) => act2.reduce((a, f) => a + (+(f.staerke || [])[i2] || 0), 0));
   const by = {};
   for (const f of forcesOf(e)) by[f.status] = (by[f.status] || 0) + 1;
-  return { s, pa: act.reduce((a, f) => a + (+f.pa || 0), 0), n: act.length, by, all: forcesOf(e).length };
+  return { s, pa: act2.reduce((a, f) => a + (+f.pa || 0), 0), n: act2.length, by, all: forcesOf(e).length };
 }
 function forceSym(f) {
   if (f.sym) return f.sym;
@@ -6438,6 +6456,10 @@ function funkKey(s) {
   if (!m) return null;
   const place2 = (m[1] || "").replace(/[.-]+$/, "");
   return { place: ["fl", "florian", "flo", "rk", "rotkreuz"].includes(place2) ? "" : place2, nr: `${+m[2]}/${+m[3]}` };
+}
+function placeOrder() {
+  const vor = vorrang();
+  return (a, b) => vor(a.name) - vor(b.name) || (a.ankunft || a.t || 0) - (b.ankunft || b.t || 0);
 }
 function matchForce(e, name) {
   const k = funkKey(name);
@@ -6796,8 +6818,8 @@ function bindDrag(root) {
   root.addEventListener("pointerup", end);
   root.addEventListener("pointercancel", end);
 }
-function assign3(key2, target) {
-  const [k, id] = key2.split(":");
+function assign3(key3, target) {
+  const [k, id] = key3.split(":");
   const [t, tid] = target.split(":");
   const sec = t === "pool" ? null : t === "el" ? "el" : tid;
   commit((e) => {
@@ -8222,9 +8244,9 @@ async function share() {
   if (!e || !cloudOn() || !rights().all || !a || ((_b2 = e.sync) == null ? void 0 : _b2.room) !== a.room) return;
   const ids = [objPlan(e), gasPlanFor(e)].filter((x) => x == null ? void 0 : x.cloud).map((x) => x.id);
   if (!ids.length) return;
-  const key2 = a.room + "|" + ids.join(",");
-  if (key2 === shareKey) return;
-  shareKey = key2;
+  const key3 = a.room + "|" + ids.join(",");
+  if (key3 === shareKey) return;
+  shareKey = key3;
   try {
     const { error } = await (await api()).rpc("lk_plan_share_set", { p_unit: unitId(), p_ids: ids });
     if (error) shareKey = "";
@@ -8636,10 +8658,10 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   linkBtn();
   let page = pageNo, T = { s: 1, x: 0, y: 0 }, base2 = null, fitS = 1, atFit = true, box = null, run = 0;
   const pageW = () => cv.width / 2 || 1;
-  const ink = v.querySelector(".pv-notes g");
+  const ink2 = v.querySelector(".pv-notes g");
   const apply = () => {
     cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`;
-    ink.setAttribute("transform", `translate(${T.x} ${T.y}) scale(${T.s * pageW()})`);
+    ink2.setAttribute("transform", `translate(${T.x} ${T.y}) scale(${T.s * pageW()})`);
   };
   const focusAt = (x, y, k) => {
     const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k);
@@ -8669,7 +8691,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     v.querySelector(".pv-pages span").textContent = `Seite ${page} / ${p.pages}`;
     v.querySelectorAll(".pv-tabs [data-pg]").forEach((b) => b.classList.toggle("on", +b.dataset.pg === page));
     busy9.hidden = false;
-    ink.innerHTML = "";
+    ink2.innerHTML = "";
     stroke2 = null;
     const my = ++run;
     try {
@@ -8714,7 +8736,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   let drawing = false, tool3 = PENS[0][0], stroke2 = null, wiped = false, tools = null;
   const line = (s) => `<path d="${strokePath(s.p)}" stroke="${s.c}" stroke-width="${s.w}"/>`;
   const drawNotes = () => {
-    ink.innerHTML = (notes[page] || []).map(line).join("");
+    ink2.innerHTML = (notes[page] || []).map(line).join("");
     toolState();
   };
   const toolState = () => {
@@ -8795,7 +8817,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       wiped = false;
       if (tool3 === "wipe") return wipe(q);
       stroke2 = { c: tool3, w: +(4 / (T.s * pageW())).toFixed(6), p: [at3(q)] };
-      ink.insertAdjacentHTML("beforeend", line(stroke2));
+      ink2.insertAdjacentHTML("beforeend", line(stroke2));
     },
     onStrokeMove: (q) => {
       if (tool3 === "wipe") return wipe(q);
@@ -8803,7 +8825,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       const n = at3(q), l = stroke2.p[stroke2.p.length - 1];
       if (Math.hypot(n[0] - l[0], n[1] - l[1]) * T.s * pageW() < 2) return;
       stroke2.p.push(n);
-      ink.lastElementChild.setAttribute("d", strokePath(stroke2.p));
+      ink2.lastElementChild.setAttribute("d", strokePath(stroke2.p));
     },
     onStrokeEnd: () => {
       if (stroke2) {
@@ -8880,16 +8902,16 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     ctx3.fillText(n, X, Y);
   };
   async function calibrate2() {
-    const bar2 = document.createElement("div");
-    bar2.className = "pv-calib";
-    v.append(bar2);
+    const bar3 = document.createElement("div");
+    bar3.className = "pv-calib";
+    v.append(bar3);
     const pts = [];
     try {
       for (let n = 1; n <= 3; n++) {
-        bar2.innerHTML = `<b>Punkt ${n} von 3:</b> im Plan einen markanten Punkt antippen (z. B. Kreuzung, Gebäudeecke) – vorher zoomen. <button class="btn small" data-c="x">Abbrechen</button>`;
-        const uv = await Promise.race([pickPlan(), new Promise((_, rej) => bar2.querySelector("[data-c=x]").onclick = () => rej(new Error("abgebrochen")))]);
+        bar3.innerHTML = `<b>Punkt ${n} von 3:</b> im Plan einen markanten Punkt antippen (z. B. Kreuzung, Gebäudeecke) – vorher zoomen. <button class="btn small" data-c="x">Abbrechen</button>`;
+        const uv = await Promise.race([pickPlan(), new Promise((_, rej) => bar3.querySelector("[data-c=x]").onclick = () => rej(new Error("abgebrochen")))]);
         mark2(uv[0], uv[1], n);
-        bar2.innerHTML = `<b>Punkt ${n} von 3:</b> jetzt denselben Punkt auf der Karte antippen.`;
+        bar3.innerHTML = `<b>Punkt ${n} von 3:</b> jetzt denselben Punkt auf der Karte antippen.`;
         const ll = await pickMap(n, pts.map((x) => x.ll));
         if (!ll) throw new Error("abgebrochen");
         pts.push({ uv, ll });
@@ -8899,11 +8921,11 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       p.geo = { page, pts };
       await savePlanShared(p, "meta");
       toast("Plan eingemessen – bei Gas-Einsätzen zeigt die App jetzt den Einsatzort im Plan", 4500);
-      bar2.remove();
+      bar3.remove();
       v.remove();
       openViewer(p.id, page);
     } catch (err) {
-      bar2.remove();
+      bar3.remove();
       pickCb = null;
       if (err.message !== "abgebrochen") toast(err.message, 5e3);
       show3();
@@ -9022,14 +9044,14 @@ function solveGeo(geo) {
 }
 var geoCache = /* @__PURE__ */ new Map();
 function geoOf(p) {
-  const key2 = p.id + JSON.stringify(p.geo);
-  if (!geoCache.has(key2)) geoCache.set(key2, solveGeo(p.geo));
-  return geoCache.get(key2);
+  const key3 = p.id + JSON.stringify(p.geo);
+  if (!geoCache.has(key3)) geoCache.set(key3, solveGeo(p.geo));
+  return geoCache.get(key3);
 }
 var ovCache = /* @__PURE__ */ new Map();
 async function gasOverlay(p) {
-  const key2 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
-  if (ovCache.has(key2)) return ovCache.get(key2);
+  const key3 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
+  if (ovCache.has(key3)) return ovCache.get(key3);
   const g = geoOf(p);
   if (!g) return null;
   const pg = await renderPage(p, p.geo.page, 4096), W = pg.width, H2 = pg.height;
@@ -9044,7 +9066,7 @@ async function gasOverlay(p) {
   ctx3.drawImage(pg, 0, 0);
   const blob = await new Promise((r) => out.toBlob(r, "image/png"));
   const res = { url: URL.createObjectURL(blob), bounds: [g.toLL([xmin, ymin]), g.toLL([xmax, ymax])] };
-  ovCache.set(key2, res);
+  ovCache.set(key3, res);
   return res;
 }
 function pickMap(n, prev2) {
@@ -9052,10 +9074,10 @@ function pickMap(n, prev2) {
     var _a5;
     const body = document.createElement("div");
     body.innerHTML = `<div class="hint">Punkt ${n}: denselben Punkt wie im Plan auf der Karte antippen (Zoomen mit zwei Fingern), dann „Übernehmen“.</div><div class="pick-map"></div>`;
-    let ll = null, mk = null, done = false;
+    let ll = null, mk = null, done2 = false;
     const sh = sheet({ title: `Passpunkt ${n} auf der Karte`, body, wide: true, buttons: [
       { label: "Abbrechen", onClick: () => {
-        done = true;
+        done2 = true;
         res(null);
       } },
       { label: "Übernehmen", cls: "primary", onClick: () => {
@@ -9063,12 +9085,12 @@ function pickMap(n, prev2) {
           toast("Bitte zuerst auf der Karte tippen");
           return false;
         }
-        done = true;
+        done2 = true;
         res(ll);
       } }
     ] });
     sh.onClose = () => {
-      if (!done) res(null);
+      if (!done2) res(null);
     };
     const el2 = body.querySelector(".pick-map");
     const start = prev2[prev2.length - 1] || focusPos() || ((_a5 = prefs.homeWx) == null ? void 0 : _a5.ll) || [48.3437, 12.1288];
@@ -9130,8 +9152,8 @@ function objCardHTML(e = S.e) {
 function objCardInner(e) {
   const p = objPlan(e);
   if (!p) return "";
-  const key2 = e.id + ":" + p.id;
-  if (hiddenCards.has(key2)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
+  const key3 = e.id + ":" + p.id;
+  if (hiddenCards.has(key3)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
   const i2 = p.info || {}, small = prefs.objCardSmall;
   const rows = [["Plan-Nr.", p.nr], ["Adresse", p.adresse], ["BMA", i2.bma], ["FSD", i2.fsd], ["Zufahrt", i2.zufahrt], ["Kontakt", i2.kontakt], ["Hinweis", i2.notiz]].filter((x) => x[1]);
   const others = nearPlans(e).filter((x) => x.id !== p.id);
@@ -9204,6 +9226,149 @@ function bindObjCard(box) {
     box.addEventListener("pointermove", mv);
     box.addEventListener("pointerup", up, { once: true });
     box.addEventListener("pointercancel", up, { once: true });
+  });
+}
+
+// js/kartenmenu.js
+init_util();
+var key2 = (b) => b.k ? `<kbd>${b.k}</kbd>` : "";
+var inner = (b) => `${b.i || ""}<span>${esc(b.l)}</span>${b.n ? `<em class="kb-n">${b.n}</em>` : ""}${key2(b)}`;
+var withKeys = (list) => list.map((b, i2) => ({ k: b.a === "x" ? "Esc" : i2 + 1, ...b }));
+var barHTML = (list) => list.map((b) => `<button type="button" class="kb ${b.cls || ""}" data-a="${b.a}"${b.c ? ` style="--c:${b.c}" aria-label="${esc(b.l)}"` : ""}>${b.c ? key2(b) : inner(b)}</button>`).join("");
+var swatch = (c) => `<i class="kb-sw" style="--c:${c}"></i>`;
+var BARRIER = '<i class="kb-bar"></i>';
+function wheel(list, cx, cy, r12, mid) {
+  const n = list.length, st = 360 / n, r02 = r12 * 0.33, R2 = Math.PI / 180;
+  const pt = (r, a) => `${(cx + r * Math.cos(a * R2)).toFixed(1)} ${(cy + r * Math.sin(a * R2)).toFixed(1)}`;
+  let seg = "", lab = "";
+  list.forEach((b, k) => {
+    const c = -90 + k * st, a = c - st / 2, z = c + st / 2, m = r12 * 0.68;
+    seg += `<path data-a="${b.a}" d="M${pt(r12, a)}A${r12} ${r12} 0 0 1 ${pt(r12, z)}L${pt(r02, z)}A${r02} ${r02} 0 0 0 ${pt(r02, a)}Z"/>`;
+    lab += `<div class="kr-lab" style="left:${(cx + m * Math.cos(c * R2)).toFixed(1)}px;top:${(cy + m * Math.sin(c * R2)).toFixed(1)}px">${inner(b)}</div>`;
+  });
+  return `<svg class="kr-ring">${seg}<circle data-a="${mid === "✕" ? "x" : "back"}" cx="${cx}" cy="${cy}" r="${(r02 - 3).toFixed(1)}"/></svg>${lab}
+    <div class="kr-mid" style="left:${cx}px;top:${cy}px">${mid}</div>`;
+}
+function openHere({ wrap, x, y, rad: rad2, menus, pick, onClose, held }) {
+  const el2 = document.createElement("div");
+  el2.className = "here" + (rad2 ? " rad" : "");
+  wrap.append(el2);
+  const W = wrap.clientWidth, H2 = wrap.clientHeight;
+  let level = "here", free = !held;
+  const show3 = () => {
+    const list = withKeys(menus(level)), main = level === "here";
+    if (rad2) {
+      const r = Math.min(214, (Math.min(W, H2) - 16) / 2), c = (v, max) => Math.min(Math.max(v, r + 8), max - r - 8);
+      const cx = c(x, W), cy = c(y, H2), off = Math.hypot(cx - x, cy - y) > 4;
+      el2.classList.toggle("klein", r < 190);
+      el2.innerHTML = wheel(list, cx, cy, r, main ? "✕" : "‹") + (off ? `<div class="here-dot" style="left:${x}px;top:${y}px"></div>` : "");
+      return;
+    }
+    el2.innerHTML = `<div class="here-dot" style="left:${x}px;top:${y}px"></div><div class="here-box"><b>${main ? "Was ist hier?" : "Was willst du einzeichnen?"}</b>
+      <div class="here-grid">${barHTML(list)}</div><button type="button" class="kb quer" data-a="${main ? "x" : "back"}">${main ? "Abbrechen" : "Zurück"}<kbd>Esc</kbd></button></div>`;
+    const box = el2.querySelector(".here-box"), bw = box.offsetWidth, bh = box.offsetHeight, g = 52;
+    const l = x + g + bw <= W - 8 ? x + g : x - g - bw >= 8 ? x - g - bw : Math.min(Math.max(x - bw / 2, 8), W - bw - 8);
+    const side = l >= x + g || l + bw <= x - g;
+    const t = side ? y - bh / 2 : y + g + bh <= H2 - 8 ? y + g : y - g - bh;
+    box.style.left = l + "px";
+    box.style.top = Math.min(Math.max(t, 8), Math.max(8, H2 - bh - 8)) + "px";
+  };
+  const close2 = () => {
+    if (!el2.isConnected) return;
+    el2.remove();
+    removeEventListener("pointerup", up);
+    removeEventListener("pointercancel", up);
+    onClose == null ? void 0 : onClose();
+  };
+  const up = () => setTimeout(() => {
+    free = true;
+  }, 80);
+  if (held) {
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
+  }
+  el2.addEventListener("contextmenu", (e) => e.preventDefault());
+  const choose = (a) => {
+    if (a === "back") {
+      level = "here";
+      return show3();
+    }
+    if (a == null ? void 0 : a.startsWith("m:")) {
+      level = a.slice(2);
+      return show3();
+    }
+    close2();
+    if (a && a !== "x") pick(a);
+  };
+  el2.addEventListener("click", (e) => {
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    if (free && (a || !e.target.closest(".here-box"))) choose(a);
+  });
+  show3();
+  return { close: close2, key(k) {
+    const b = k === "Escape" ? { a: level === "here" ? "x" : "back" } : menus(level)[k - 1];
+    if (b) choose(b.a);
+  } };
+}
+function mapGestures(wrap, { canHold, onHold, onTwoTap }) {
+  const pts = /* @__PURE__ */ new Map();
+  let timer2 = 0, two = null;
+  const onMap = (t) => {
+    var _a5;
+    return (_a5 = t.closest) == null ? void 0 : _a5.call(t, "#map, #mapDraw");
+  };
+  const stop = () => {
+    clearTimeout(timer2);
+    timer2 = 0;
+  };
+  wrap.addEventListener("pointerdown", (e) => {
+    if (!onMap(e.target)) return;
+    if (e.isPrimary) pts.clear();
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    stop();
+    if (pts.size === 2 && e.pointerType === "touch") {
+      two = { t: Date.now(), ok: true };
+      return;
+    }
+    if (pts.size > 1) {
+      two = null;
+      return;
+    }
+    two = null;
+    if (e.button > 0 || e.target.closest(".leaflet-marker-icon, .leaflet-control") || !canHold()) return;
+    timer2 = setTimeout(() => {
+      timer2 = 0;
+      if (!canHold()) return;
+      const r = wrap.getBoundingClientRect();
+      onHold(e.clientX - r.left, e.clientY - r.top, true);
+    }, 500);
+  }, true);
+  addEventListener("pointermove", (e) => {
+    const p = pts.get(e.pointerId);
+    if (!p || Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 14) return;
+    stop();
+    if (two) two.ok = false;
+  }, true);
+  const end = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    stop();
+    if (e.type === "pointercancel") two = null;
+    if (!pts.size && two) {
+      const t = two;
+      two = null;
+      if (t.ok && Date.now() - t.t < 350) onTwoTap();
+    }
+  };
+  addEventListener("pointerup", end, true);
+  addEventListener("pointercancel", end, true);
+  wrap.addEventListener("contextmenu", (e) => {
+    if (!onMap(e.target)) return;
+    e.preventDefault();
+    if (e.pointerType === "touch" || pts.size && e.button !== 2 || e.target.closest(".leaflet-marker-icon") || !canHold()) return;
+    stop();
+    const r = wrap.getBoundingClientRect();
+    onHold(e.clientX - r.left, e.clientY - r.top, false);
   });
 }
 
@@ -9577,10 +9742,10 @@ function sameHue(a, b) {
 var isPVc = (c) => c[0] < 95 && c[2] < -14;
 var isPV = (F3, i2) => F3[i2 * 3] < 95 && F3[i2 * 3 + 2] < -14;
 function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
-  const N = w * h, inner = erode(M, w, h, 4), outer = dilate(M, w, h, 4);
+  const N = w * h, inner2 = erode(M, w, h, 4), outer = dilate(M, w, h, 4);
   const mi = [0, 0, 0, 0], mo = [0, 0, 0, 0];
   for (let i2 = 0; i2 < N; i2++) {
-    const t = inner[i2] ? mi : !outer[i2] && inside[i2] ? mo : null;
+    const t = inner2[i2] ? mi : !outer[i2] && inside[i2] ? mo : null;
     if (t) {
       t[0] += F3[i2 * 3];
       t[1] += F3[i2 * 3 + 1];
@@ -9604,17 +9769,17 @@ function refineEdge(M, F3, inside, w, h, pv, extraBg = []) {
   const d2 = (i2, c) => (F3[i2 * 3] - c[0]) ** 2 + (F3[i2 * 3 + 1] - c[1]) ** 2 + (F3[i2 * 3 + 2] - c[2]) ** 2;
   const R2 = new Uint8Array(N);
   for (let i2 = 0; i2 < N; i2++) {
-    if (inner[i2]) {
+    if (inner2[i2]) {
       R2[i2] = 1;
       continue;
     }
     if (!outer[i2] || !inside[i2]) continue;
-    const dr = d2(i2, ci), db5 = Math.min(...bgs.map((c) => d2(i2, c)));
-    R2[i2] = dr < db5 || pv && pv[i2] ? 1 : 0;
+    const dr2 = d2(i2, ci), db5 = Math.min(...bgs.map((c) => d2(i2, c)));
+    R2[i2] = dr2 < db5 || pv && pv[i2] ? 1 : 0;
   }
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i2 = y * w + x;
-    if (inner[i2] || !outer[i2]) {
+    if (inner2[i2] || !outer[i2]) {
       M[i2] = R2[i2];
       continue;
     }
@@ -9709,7 +9874,7 @@ function trace(M, w, h) {
   const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const at3 = (x2, y2) => x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && M[y2 * w + x2];
   let x = s % w, y = s / w | 0, d = 7;
-  const sx = x, sy = y, pts = [];
+  const sx = x, sy2 = y, pts = [];
   for (let n = 0; n < 2e5; n++) {
     pts.push([x + 0.5, y + 0.5]);
     let found = false;
@@ -9723,7 +9888,7 @@ function trace(M, w, h) {
         break;
       }
     }
-    if (!found || x === sx && y === sy && pts.length > 2) break;
+    if (!found || x === sx && y === sy2 && pts.length > 2) break;
   }
   return pts;
 }
@@ -9782,8 +9947,8 @@ function dilate2(src, W, H2, r) {
 var D8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 function trace2(M, W, H2, s) {
   const inM = (x2, y2) => x2 >= 0 && y2 >= 0 && x2 < W && y2 < H2 && M[y2 * W + x2];
-  const sx = s % W, sy = s / W | 0, pts = [[sx, sy]];
-  let x = sx, y = sy, b = 4;
+  const sx = s % W, sy2 = s / W | 0, pts = [[sx, sy2]];
+  let x = sx, y = sy2, b = 4;
   for (let n = 0; n < 4 * (W + H2) * 8; n++) {
     let found = -1;
     for (let k = 1; k <= 8; k++) {
@@ -9799,7 +9964,7 @@ function trace2(M, W, H2, s) {
     y += D8[found][1];
     b = D8.findIndex((v) => v[0] === px - x && v[1] === py - y);
     if (b < 0) b = (found + 4) % 8;
-    if (x === sx && y === sy) break;
+    if (x === sx && y === sy2) break;
     pts.push([x, y]);
   }
   return pts;
@@ -9810,17 +9975,17 @@ async function detectRoom(bg, wx, wy) {
   const px = Math.round((wx - bg.x) * pxm), py = Math.round((wy - bg.y) * H2 / bg.h);
   if (px < 0 || py < 0 || px >= W || py >= H2) return { error: "Außerhalb des Plans" };
   const r = Math.max(1, Math.min(6, Math.round(0.18 * pxm)));
-  let bar2 = R2.grown.get(r);
-  if (!bar2) {
-    bar2 = dilate2(R2.dark, W, H2, r);
-    R2.grown.set(r, bar2);
+  let bar3 = R2.grown.get(r);
+  if (!bar3) {
+    bar3 = dilate2(R2.dark, W, H2, r);
+    R2.grown.set(r, bar3);
   }
   let s = py * W + px;
-  if (bar2[s]) {
+  if (bar3[s]) {
     s = -1;
     for (let k = 1; k < 4 * r && s < 0; k++) for (const [dx, dy] of D8) {
       const x = px + dx * k, y = py + dy * k;
-      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar2[y * W + x]) {
+      if (x >= 0 && y >= 0 && x < W && y < H2 && !bar3[y * W + x]) {
         s = y * W + x;
         break;
       }
@@ -9836,7 +10001,7 @@ async function detectRoom(bg, wx, wy) {
     const i2 = q[qh++], x = i2 % W;
     n++;
     if (x === 0 || x === W - 1 || i2 < W || i2 >= W * (H2 - 1) || n > limit) return { error: "Raum ist nicht geschlossen (Linien im Plan haben Lücken) – Rechteck über den Raum ziehen" };
-    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar2[j] && !seen2[j]) {
+    for (const j of [i2 - 1, i2 + 1, i2 - W, i2 + W]) if (!bar3[j] && !seen2[j]) {
       seen2[j] = 1;
       q[qt++] = j;
     }
@@ -9900,8 +10065,8 @@ function resolveRoomVars(text, e, areaFn) {
   const rooms = listRooms(e, areaFn);
   return String(text).replace(/\{raum:([^}]+)\}/g, (all, ref) => {
     const m = ref.match(/^(.*?)(?:\.(name|nr|geschoss|flaeche|label|status))?$/);
-    const key2 = m[1], field = m[2] || "label";
-    const r = rooms.find((x) => x.nr === key2 || x.id === key2) || rooms.find((x) => x.name.toLowerCase() === key2.toLowerCase());
+    const key3 = m[1], field = m[2] || "label";
+    const r = rooms.find((x) => x.nr === key3 || x.id === key3) || rooms.find((x) => x.name.toLowerCase() === key3.toLowerCase());
     if (!r) return all;
     return { name: r.name, nr: r.nr, geschoss: r.floor, flaeche: r.area != null ? r.area.toFixed(1).replace(".", ",") + " m²" : "", label: r.label, status: ["nicht durchsucht", "1× durchsucht", "2× durchsucht"][r.search] }[field];
   });
@@ -10369,12 +10534,12 @@ function renderPresFloors() {
   box.innerHTML = fls.map((f0, i2) => {
     const f = f0;
     const b = bb[i2], w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
-    const rms = f.items.filter((i3) => i3.type === "room"), done = rms.filter((r) => {
+    const rms = f.items.filter((i3) => i3.type === "room"), done2 = rms.filter((r) => {
       var _a5;
       return (((_a5 = r.search) == null ? void 0 : _a5.n) || 0) > 0;
     }).length;
     return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
-      <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ""}</figcaption></figure>`;
+      <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done2}/${rms.length} durchsucht</span>` : ""}</figcaption></figure>`;
   }).join("");
   V2.s = s0;
   LABK = 1;
@@ -10743,7 +10908,11 @@ function bindGestures() {
       }
       if (!isTap) return;
       if (tool === "door" || tool === "window") return addOpening(w, tool);
-      if (tool === "stairs") return commit(() => F2().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+      if (["stairs", "text", "symbol"].includes(tool)) {
+        const t = tool, sym2 = placingSym;
+        setTool("hand");
+        return placeOnce(t, sym2, w);
+      }
       if (tool === "search") {
         const rm = roomAt(F2(), w[0], w[1]) || (((_b2 = (_a5 = hitTest(w)) == null ? void 0 : _a5.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
         if (rm) return setSearch(rm, ((((_c = rm.search) == null ? void 0 : _c.n) || 0) + 1) % 3);
@@ -10755,12 +10924,15 @@ function bindGestures() {
           setSearch(F2().items.find((x) => x.id === it.id), 1);
         });
       }
-      if (tool === "text") return promptDlg("Text", "", "z. B. Whg. Müller, Gasabsperrung").then((t) => {
-        if (t) commit(() => F2().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
-      });
-      if (tool === "symbol" && placingSym) return commit(() => F2().items.push({ id: uid(), type: "symbol", sym: placingSym, x: w[0], y: w[1], size: 1.2, label: "" }));
     }
   });
+}
+function placeOnce(tool3, sym2, w) {
+  if (tool3 === "stairs") return commit(() => F2().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+  if (tool3 === "text") return promptDlg("Text", "", "z. B. Whg. Müller, Gasabsperrung").then((t) => {
+    if (t) commit(() => F2().items.push({ id: uid(), type: "text", x: w[0], y: w[1], text: t, size: 0.45 }));
+  });
+  if (tool3 === "symbol" && sym2) return commit(() => F2().items.push({ id: uid(), type: "symbol", sym: sym2, x: w[0], y: w[1], size: 1.2, label: "" }));
 }
 function eraseAt(w) {
   const hit = hitTest(w);
@@ -11741,17 +11913,6 @@ var COLORS = [
   ["#111111", "Schwarz"],
   ["#ffffff", "Weiß"]
 ];
-var TOOLS4 = [
-  { id: "select", icon: "hand", label: "Bewegen" },
-  { id: "symbol", icon: "symbol", label: "Zeichen" },
-  { id: "arrow", icon: "arrow", label: "Pfeil" },
-  { id: "line", icon: "line", label: "Linie" },
-  { id: "barrier", icon: "barrier", label: "Absperrung" },
-  { id: "area", icon: "area", label: "Bereich" },
-  { id: "free", icon: "free", label: "Freihand" },
-  { id: "building", icon: "wall", label: "Gebäude" },
-  { id: "text", icon: "text", label: "Text" }
-];
 var KIND_NAME2 = { arrow: "Pfeil", line: "Linie", barrier: "Absperrung", area: "Bereich", free: "Skizze", text: "Text" };
 var WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 var SYM_PX = { s: 34, m: 46, l: 64 };
@@ -11770,6 +11931,8 @@ var tool2 = "select";
 var placingSym2 = null;
 var placingForce = null;
 var placeQueue = [];
+var ink = null;
+var moving = null;
 var stroke = null;
 var find = (id) => S.e.map.objects.find((o) => o.id === id);
 var OBJ = () => {
@@ -11894,9 +12057,6 @@ function init3() {
   window.addEventListener("lk:zu", () => setTool2("select"));
   bindObjCard($("#planHint"));
   bindBRPanel();
-  $("#placeBox").addEventListener("click", () => {
-    if (unplacedForces().length) openMapPalette("kr");
-  });
   map.on("moveend", () => {
     if (!S.e || skipSave) return;
     if (!["map", "present"].includes(document.body.dataset.mode) || document.body.dataset.screen !== "editor") return;
@@ -11905,7 +12065,7 @@ function init3() {
     S.e.map.zoom = map.getZoom();
     persist();
   });
-  buildToolbar();
+  buildBar();
   buildControls();
   bindOverlay();
   buildLog();
@@ -11917,10 +12077,10 @@ function tileFail() {
   tileNoticeShown = true;
   toast("Kartenhintergrund nicht verfügbar (offline oder Vorschau). Zeichnen funktioniert trotzdem.", 5e3);
 }
-function setBase(key2) {
-  if (!BASES[key2]) key2 = "hybrid";
+function setBase(key3) {
+  if (!BASES[key3]) key3 = "hybrid";
   for (const l of baseLayers) map.removeLayer(l);
-  baseLayers = BASES[key2].layers.map((d, i2) => L.tileLayer(d.url, {
+  baseLayers = BASES[key3].layers.map((d, i2) => L.tileLayer(d.url, {
     maxNativeZoom: d.maxNativeZoom,
     maxZoom: 21,
     attribution: d.attr,
@@ -11928,36 +12088,273 @@ function setBase(key2) {
     keepBuffer: 4,
     zIndex: i2
   }).on("tileerror", tileFail).addTo(map));
-  S.e.map.base = key2;
+  S.e.map.base = key3;
 }
-function buildToolbar() {
-  const tb = $("#mapTools");
-  tb.innerHTML = TOOLS4.map((t) => `<button class="tool" data-tool="${t.id}" title="${t.label}">${ICON[t.icon]}<span>${t.label}</span></button>`).join("") + `<div class="swatches">${COLORS.map(([c, n]) => `<button class="sw" data-color="${c}" title="${n}" style="--c:${c}"></button>`).join("")}</div>`;
-  tb.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    if (b.dataset.tool === "symbol") return openMapPalette();
-    if (b.dataset.tool) setTool2(b.dataset.tool);
-    if (b.dataset.color) {
-      prefs.color = b.dataset.color;
-      savePrefs();
-      markColor();
-      if (tool2 === "select" || tool2 === "symbol") setTool2("line");
+var bar2 = "main";
+var done = null;
+var doneTimer = 0;
+var here = null;
+var RED = "#c8102e";
+var BLUE2 = "#0057b8";
+var ORANGE = "#ff7f00";
+var DRAW = {
+  gefahr: { kind: "area", l: "Gefahren­bereich", color: RED, label: "Gefahrenbereich", i: swatch(RED), hint: "Gefahrenbereich mit dem Finger umfahren" },
+  abschnitt: { kind: "area", l: "Einsatz­abschnitt", color: BLUE2, sec: true, i: swatch(BLUE2), hint: "Einsatzabschnitt mit dem Finger umfahren" },
+  bereich: { kind: "area", l: "Anderer Bereich", color: ORANGE, i: swatch(ORANGE), hint: "Bereich mit dem Finger umfahren" },
+  sperre: { kind: "barrier", l: "Ab­sperrung", color: RED, i: BARRIER, hint: "Absperrung mit dem Finger ziehen" },
+  gebaeude: { kind: "building", l: "Gebäude", i: ICON.wall, hint: "Gebäude mit dem Finger umfahren" },
+  angriff: { kind: "arrow", l: "Angriffs­weg", color: RED, hint: "Angriffsweg mit dem Finger ziehen" },
+  anfahrt: { kind: "arrow", l: "Anfahrts­weg", color: BLUE2, hint: "Anfahrtsweg mit dem Finger ziehen" },
+  schlauch: { kind: "line", l: "Schlauch­leitung", color: BLUE2, hint: "Schlauchleitung mit dem Finger ziehen" },
+  frei: { kind: "free", l: "Freihand", i: ICON.free, hint: "Freihand zeichnen" }
+};
+var tint = (svg, c) => svg.replace("<svg ", `<svg style="color:${c}" `);
+DRAW.angriff.i = tint(ICON.arrow, RED);
+DRAW.anfahrt.i = tint(ICON.arrow, BLUE2);
+DRAW.schlauch.i = tint(ICON.line, BLUE2);
+var dr = (k) => ({ a: "d:" + k, l: DRAW[k].l, i: DRAW[k].i });
+var sy = (id, l) => ({ a: "s:" + id, l, i: symbolSVG(id) });
+function menu(name) {
+  const n = unplacedForces().length, rad2 = !!prefs.rad;
+  const kr = { a: "kr", l: "Kräfte", i: symbolSVG("fw-hlf"), n }, weg = { a: "m:weg", l: "Weg / Linie", i: ICON.arrow }, area2 = { a: "m:bereich", l: "Bereich", i: ICON.area };
+  const search2 = { a: "search", l: "Adresse suchen", i: ICON.search }, nav = { a: "nav", l: "Navi­gation", i: ICON.nav };
+  if (name === "bereich") return [dr("gefahr"), ...secsOn() ? [dr("abschnitt")] : [], dr("bereich"), dr("sperre"), dr("gebaeude")];
+  if (name === "weg") return [dr("angriff"), dr("anfahrt"), dr("schlauch"), dr("frei")];
+  if (name === "mehr") return [{ a: "text", l: "Text", i: ICON.text }, search2, nav, { a: "park", l: "Fahrzeug abstellen", i: ICON.park }];
+  if (name === "zeichen") return [sy("el", "Einsatz­leitung"), sy(BR_SYM, "Bereit­stellung"), sy("brand", "Brand"), sy("schadenstelle", "Schadensort"), sy("hydrant-u", "Hydrant"), { a: "pal", l: "Alle Zeichen", i: ICON.more }];
+  if (name === "here") return rad2 ? [kr, { a: "m:zeichen", l: "Zeichen", i: ICON.symbol }, area2, weg, dr("sperre"), { a: "m:mehr", l: "Mehr", i: ICON.more }] : [{ ...kr, l: "Fahrzeug" }, sy("el", "Einsatz­leitung"), sy(BR_SYM, "Bereit­stellung"), sy("brand", "Brand"), area2, dr("sperre"), weg, { a: "pal", l: "Alle Zeichen", i: ICON.symbol }];
+  if (locked()) return [search2, nav];
+  return [kr, { a: "pal", l: "Zeichen", i: ICON.symbol }, area2, weg, { a: "m:mehr", l: "Mehr", i: ICON.more }];
+}
+var CANCEL = { a: "x", l: "Ab­brechen", cls: "leer" };
+function barList() {
+  var _a5;
+  if (locked()) return menu("main");
+  if (bar2 === "tool") {
+    if (tool2 === "free") return [...[RED, BLUE2, "#ffd500", "#111111"].map((c, i2) => ({ a: "c:" + c, c, l: ["Rot", "Blau", "Gelb", "Schwarz"][i2], cls: "farbe" + (prefs.color === c ? " on" : "") })), { a: "x", l: "Fertig", cls: "voll" }];
+    return [
+      ...placeQueue.length ? [{ a: "skip", l: "Über­springen" }] : [],
+      ...tool2 === "building" ? [{ a: "auto", l: `Dach erkennen: ${prefs.autoDetect !== false ? "an" : "aus"}`, cls: prefs.autoDetect !== false ? "on" : "" }] : [],
+      CANCEL
+    ];
+  }
+  if (bar2 === "done" && done) return [
+    { a: "undo", l: "Rück­gängig", i: ICON.undo },
+    ((_a5 = find(done.id)) == null ? void 0 : _a5.ll) ? { a: "move", l: "Ver­schieben", i: ICON.hand } : { a: "edit", l: "Ändern", i: ICON.free },
+    ...done.again ? [{ a: "again", l: "Noch einmal", i: ICON.plus }] : [],
+    { a: "x", l: "Fertig", cls: "voll" }
+  ];
+  return bar2 === "main" || bar2 === "done" ? menu("main") : [...menu(bar2), CANCEL];
+}
+var KEYS = { kr: "K", pal: "Z", "m:bereich": "B", "m:weg": "W", "m:mehr": "M" };
+var isMain = () => locked() || bar2 === "main";
+var barKeys = () => isMain() ? barList().map((b) => ({ ...b, k: KEYS[b.a] || (b.a === "search" ? "F" : "") })) : withKeys(barList());
+var LETTERS = Object.fromEntries(Object.entries(KEYS).map(([a, k]) => [k.toLowerCase(), a]));
+function onKey(e) {
+  var _a5, _b2;
+  if (document.body.dataset.screen !== "editor" || document.body.dataset.mode !== "map" || document.querySelector(".plan-viewer, .fe2-over:not([hidden])")) return;
+  const k = e.key, wraps = $$("#sheets .sheet-wrap.open"), typing = (_b2 = (_a5 = e.target).closest) == null ? void 0 : _b2.call(_a5, "input, textarea, select, [contenteditable]");
+  if (k === "Escape" && wraps.length) {
+    e.preventDefault();
+    return wraps[wraps.length - 1].querySelector(".close").click();
+  }
+  if (k === "Escape" && typing) return e.target.blur();
+  if (wraps.length || typing || e.altKey || e.repeat && !e.ctrlKey && !e.metaKey) return;
+  const used = () => {
+    e.preventDefault();
+    document.body.classList.add("tasten");
+  };
+  const low = k.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (low !== "z" && low !== "y") return;
+    used();
+    here == null ? void 0 : here.close();
+    return $(low === "y" || e.shiftKey ? "#redoBtn" : "#undoBtn").click();
+  }
+  if (here) {
+    if (k === "Escape" || /^[1-9]$/.test(k)) {
+      used();
+      here.key(k);
+    }
+    return;
+  }
+  if (k === "Escape") {
+    used();
+    return isMain() ? void 0 : act("x");
+  }
+  if (/^[1-9]$/.test(k)) {
+    const b = !isMain() && barList()[k - 1];
+    if (b) {
+      used();
+      act(b.a);
+    }
+    return;
+  }
+  if (low === "t") {
+    used();
+    return toggleLog();
+  }
+  if (low !== "f" && !LETTERS[low]) return;
+  used();
+  if (!isMain()) act("x");
+  act(low === "f" ? "search" : LETTERS[low]);
+}
+function toggleLog() {
+  document.body.classList.toggle("log-open");
+  setTimeout(() => map.invalidateSize(), 260);
+}
+var barHtml = "";
+function renderBar() {
+  if (!inited2 || !S.e) return;
+  if (bar2 === "done" && !find(done == null ? void 0 : done.id)) {
+    bar2 = "main";
+    done = null;
+  }
+  const h = barHTML(barKeys());
+  if (h !== barHtml) $("#mapTools").innerHTML = barHtml = h;
+  const chip = $("#mapChip"), t = bar2 === "tool" ? toolHint() : bar2 === "done" ? `✓ ${esc(done.text)}` : bar2 === "main" ? "" : "Was willst du einzeichnen?";
+  if (chip.innerHTML !== t) chip.innerHTML = t;
+  chip.classList.toggle("hidden", !t || bar2 === "mehr");
+}
+function setBar(b) {
+  bar2 = b;
+  if (b !== "done") {
+    done = null;
+    clearTimeout(doneTimer);
+  }
+  renderBar();
+}
+function toolHint() {
+  if (tool2 === "symbol" && placingSym2) {
+    const f = placingForce && S.e.forces.find((x) => x.id === placingForce);
+    return `<span class="chip-sym">${symbolSVG(placingSym2, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym2).name)}: auf die Karte tippen${placeQueue.length ? ` <span class="chip-more">noch ${placeQueue.length}</span>` : ""}`;
+  }
+  if (moving) return "Auf die neue Stelle tippen";
+  return tool2 === "text" ? "Auf die Karte tippen, um Text zu setzen" : esc((ink == null ? void 0 : ink.hint) || "");
+}
+function showDone(id, text, again3 = null, moved2 = false) {
+  if (!find(id)) return;
+  done = { id, text, again: again3, moved: moved2 };
+  setBar("done");
+  clearTimeout(doneTimer);
+  doneTimer = setTimeout(() => {
+    if (bar2 === "done") setBar("main");
+  }, 8e3);
+}
+function buildBar() {
+  document.addEventListener("keydown", onKey);
+  $("#mapTools").addEventListener("click", (e) => {
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    if (a) act(a);
+  });
+  map.on("dragstart zoomstart click", () => {
+    if (bar2 === "done") setBar("main");
+  });
+  mapGestures($("#mapView .map-wrap"), {
+    canHold: () => tool2 === "select" && !here && !presenting2() && !S.view && !locked(),
+    onHold(x, y, held) {
+      const ll = map.containerPointToLatLng(L.point(x, y));
+      map.dragging.disable();
+      setBar("main");
+      here = openHere({ wrap: $("#mapView .map-wrap"), x, y, held, rad: !!prefs.rad, menus: menu, pick: (a) => act(a, ll), onClose() {
+        here = null;
+        map.dragging.enable();
+      } });
+    },
+    onTwoTap() {
+      if (here || presenting2() || S.view || locked()) return;
+      if (bar2 === "done") return act("undo");
+      toast(undo() ? "Rückgängig gemacht" : "Nichts rückgängig zu machen");
     }
   });
-  markColor();
 }
-function openMapPalette(cat) {
+function act(a, at3 = null) {
+  const v = a.slice(2);
+  if (a === "search") {
+    setBar("main");
+    return searchDlg();
+  }
+  if (a === "nav") {
+    setBar("main");
+    return navDlg();
+  }
   if (refuse()) return;
-  openPalette((id) => {
+  if (a.startsWith("m:")) return setBar(v);
+  if (a.startsWith("d:")) return startDraw(v);
+  if (a.startsWith("s:")) return at3 ? placeSym(v, at3) : startSym(v);
+  if (a.startsWith("c:")) {
+    prefs.color = v;
+    savePrefs();
+    return renderBar();
+  }
+  if (a === "kr" || a === "pal") return openMapPalette(a === "kr", at3);
+  if (a === "text") return at3 ? textAt(at3) : setTool2("text");
+  if (a === "park") {
+    setBar("main");
+    return parkVehicle();
+  }
+  if (a === "skip") return nextForce();
+  if (a === "auto") {
+    prefs.autoDetect = prefs.autoDetect === false;
+    savePrefs();
+    return renderBar();
+  }
+  if (a === "x") {
     placeQueue = [];
-    placingForce = null;
-    placingSym2 = id;
-    setTool2("symbol");
-  }, {
-    cat,
+    return setTool2("select");
+  }
+  const d = done;
+  if (!d) return;
+  if (a === "undo") {
+    let n = 0;
+    do
+      undo();
+    while (!d.moved && find(d.id) && ++n < 4);
+    setBar("main");
+    toast("Rückgängig gemacht");
+  }
+  if (a === "move") {
+    setTool2("symbol", { moving: d });
+  }
+  if (a === "edit") {
+    setBar("main");
+    editObj(d.id);
+  }
+  if (a === "again") d.again();
+}
+function startDraw(k) {
+  placeQueue = [];
+  setTool2(DRAW[k].kind, { ink: { ...DRAW[k], k } });
+}
+function startSym(id) {
+  placeQueue = [];
+  placingForce = null;
+  placingSym2 = id;
+  setTool2("symbol");
+}
+function placeSym(sym2, ll) {
+  const id = addObj({ kind: "symbol", sym: sym2, ll: llArr(ll), size: prefs.symSize, label: "", text: "" });
+  if (id) showDone(id, `${symbolById(sym2).name} gesetzt`, () => startSym(sym2));
+}
+function textAt(ll) {
+  promptDlg("Text auf der Karte", "", "z. B. Abschnitt Nord").then((t) => {
+    const id = t && addObj({ kind: "text", ll: llArr(ll), label: t, color: prefs.color, size: "m" });
+    if (id) showDone(id, "Text gesetzt");
+  });
+}
+function openMapPalette(nurKraefte = false, at3 = null) {
+  if (refuse()) return;
+  setTool2("select");
+  openPalette((id) => at3 ? placeSym(id, at3) : startSym(id), {
+    only: nurKraefte ? "kr" : "zeichen",
     forces: {
+      at: at3,
       place(ids) {
+        if (at3) {
+          placeForceAt(ids[0], at3);
+          return forceDone(ids[0]);
+        }
         placeQueue = ids.slice(1);
         startForce(ids[0]);
       },
@@ -11969,12 +12366,15 @@ function openMapPalette(cat) {
       show(oid) {
         const o = find(oid);
         if (!o) return;
-        setTool2("select");
         map.flyTo(o.ll, Math.max(map.getZoom(), 18), { duration: 0.6 });
         toast("Schon auf der Karte – zum Verschieben das Zeichen ziehen");
       }
     }
   });
+}
+function forceDone(fid) {
+  const f = S.e.forces.find((x) => x.id === fid);
+  if (f == null ? void 0 : f.obj) showDone(f.obj, `${forceLabel(f)} gesetzt`);
 }
 function clientToLL(x, y) {
   const r = $("#map").getBoundingClientRect();
@@ -12002,12 +12402,13 @@ function dropFromPalette(item, x, y, hot) {
       return true;
     }
     placeForceAt(f.id, ll);
+    forceDone(f.id);
     return true;
   }
   const sym2 = item.sym;
   if (!sym2) return false;
   if (!t) {
-    addObj({ kind: "symbol", sym: sym2, ll: llArr(ll), size: prefs.symSize, label: "", text: "" });
+    placeSym(sym2, ll);
     return true;
   }
   let nf = null;
@@ -12052,49 +12453,27 @@ function nextForce() {
     const id = placeQueue.shift(), f = S.e.forces.find((x) => x.id === id);
     if (f && !(f.obj && find(f.obj)) && f.status !== "ab") return startForce(id);
   }
-  setTool2("select");
+  endTool();
 }
-function markColor() {
-  $$("#mapTools .sw").forEach((b) => b.classList.toggle("on", b.dataset.color === prefs.color));
-}
-function setTool2(t) {
-  var _a5, _b2, _c;
+function setTool2(t, o = {}) {
   if (t !== "select" && refuse()) t = "select";
   tool2 = t;
-  if (t !== "symbol") {
+  ink = o.ink || null;
+  moving = o.moving || null;
+  if (t !== "symbol" || moving) {
     placingSym2 = null;
     placingForce = null;
   }
-  $$("#mapTools .tool").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
   $("#mapDraw").classList.toggle("active", t !== "select");
-  const chip = $("#mapChip");
-  const hint = {
-    symbol: placingSym2 ? (() => {
-      const f = placingForce && S.e.forces.find((x) => x.id === placingForce);
-      const head = `<span class="chip-sym">${symbolSVG(placingSym2, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym2).name)}: auf die Karte tippen`;
-      return placeQueue.length ? `${head} <span class="chip-more">noch ${placeQueue.length}</span><button class="chip-opt" data-skip>Überspringen</button>` : head;
-    })() : "",
-    arrow: "Pfeil zeichnen (Vormarsch, Angriffsweg)",
-    line: "Linie zeichnen (z. B. Schlauchleitung)",
-    barrier: "Absperrung zeichnen",
-    area: "Bereich umfahren (z. B. Gefahrenbereich)",
-    building: "Gebäude mit dem Lasso umfahren",
-    free: "Freihand zeichnen",
-    text: "Tippen, um Text zu setzen"
-  }[t];
-  const autoBtn = t === "building" ? `<button class="chip-opt ${prefs.autoDetect !== false ? "on" : ""}" data-auto>Erkennung ${prefs.autoDetect !== false ? "an" : "aus"}</button>` : "";
-  chip.innerHTML = hint ? `${hint} ${autoBtn}<button class="chip-x" aria-label="Beenden">✕</button>` : "";
-  chip.classList.toggle("hidden", !hint);
-  (_a5 = chip.querySelector(".chip-x")) == null ? void 0 : _a5.addEventListener("click", () => setTool2("select"));
-  (_b2 = chip.querySelector("[data-skip]")) == null ? void 0 : _b2.addEventListener("click", () => nextForce());
-  (_c = chip.querySelector("[data-auto]")) == null ? void 0 : _c.addEventListener("click", () => {
-    prefs.autoDetect = prefs.autoDetect === false;
-    savePrefs();
-    setTool2("building");
-    toast(prefs.autoDetect ? "Dach wird im Luftbild erkannt" : "Lasso-Linie wird direkt als Umriss verwendet");
-  });
+  setBar(t === "select" ? "main" : "tool");
   render2();
 }
+var placedAt = 0;
+function endTool() {
+  setTool2("select");
+  placedAt = Date.now();
+}
+var justPlaced = () => !!here || Date.now() - placedAt < 500;
 var FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
 var FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
 function openPalette(onPick, opt = {}) {
@@ -12102,20 +12481,22 @@ function openPalette(onPick, opt = {}) {
   const live = () => opt.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
   const onMap = (f) => !!(f.obj && S.e.map.objects.some((o) => o.id === f.obj));
   const parked = (f) => !!brOf(S.e, f.sec) || !!carrierOf(S.e, f);
-  const nOpen = () => live().filter((f) => !onMap(f) && !parked(f)).length;
-  const fav = !!opt.forces && !!S.e && !S.view;
-  const catList = fav ? [{ id: "kr", name: "★ Favoriten" }, ...CATEGORIES] : CATEGORIES;
+  const fav = !!opt.forces && !!S.e && !S.view, onlyKr = opt.only === "kr";
+  const catList = fav ? [{ id: "kr", name: onlyKr ? "Kräfte" : "★ Favoriten" }, ...onlyKr ? [] : CATEGORIES] : CATEGORIES;
   let start = opt.cat || (fav ? "kr" : prefs.lastCat || "fzg");
   if (!catList.some((c) => c.id === start)) start = "fzg";
-  const cats = catList.map((c) => `<button class="seg-btn ${c.id === "kr" ? "seg-kr" : ""}" data-cat="${c.id}">${c.name}${c.id === "kr" && nOpen() ? ` <span class="seg-badge">${nOpen()}</span>` : ""}</button>`).join("");
+  const cats = catList.map((c) => `<button class="seg-btn ${c.id === "kr" ? "seg-kr" : ""}" data-cat="${c.id}">${c.name}</button>`).join("");
   const body = document.createElement("div");
-  body.innerHTML = `<div class="seg-row">${cats}</div><div class="palette"></div>`;
+  body.innerHTML = `${onlyKr ? "" : `<div class="seg-row">${cats}</div>`}<div class="palette"></div>`;
   const pal = body.querySelector(".palette");
-  const order = (f) => f.ankunft || f.t || 0;
   const showForces = () => {
-    const list = live().map((f) => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || order(a.f) - order(b.f));
+    const byRank = placeOrder(), list = live().map((f) => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || byRank(a.f, b.f));
     const n = list.filter((x) => !x.on && !parked(x.f)).length;
-    pal.innerHTML = `<h4 class="fav-h">Führung &amp; Lage</h4>` + FAVS.map((id) => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join("") + `<h4 class="fav-h">Alarmierte Kräfte${list.length ? ` <small>${list.length}</small>` : ""}</h4>` + (list.length ? "" : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`) + (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : "") + list.map(({ f, on }) => {
+    if (!onlyKr) {
+      pal.innerHTML = FAVS.map((id) => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join("");
+      return;
+    }
+    pal.innerHTML = (list.length ? "" : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`) + (n > 1 && !opt.forces.at ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : "") + list.map(({ f, on }) => {
       var _a6, _b3;
       return `<button class="pal-item kr-item ${on ? "placed" : ""}" data-f="${f.id}" title="${esc(forceLabel(f))}">
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || "Einheit")}</span>
@@ -12134,7 +12515,7 @@ function openPalette(onPick, opt = {}) {
     if (cat === "kr") return showForces();
     pal.innerHTML = SYMBOLS.filter((s) => s.cat === cat).map((s) => `<button class="pal-item" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join("");
   };
-  const sh = sheet({ title: fav ? "Zeichen wählen" : "Taktisches Zeichen wählen", body, wide: true });
+  const sh = sheet({ title: onlyKr ? "Alarmierte Kräfte" : fav ? "Zeichen wählen" : "Taktisches Zeichen wählen", body, wide: true });
   let drag3 = null, justDragged = false;
   body.addEventListener("click", (e) => {
     if (justDragged) {
@@ -12145,7 +12526,7 @@ function openPalette(onPick, opt = {}) {
     const c = e.target.closest("[data-cat]");
     if (c) return show3(c.dataset.cat);
     if (e.target.closest("[data-all]")) {
-      const ids = live().filter((f) => !onMap(f) && !parked(f)).sort((a, b) => order(a) - order(b)).map((f) => f.id);
+      const ids = live().filter((f) => !onMap(f) && !parked(f)).sort(placeOrder()).map((f) => f.id);
       if (ids.length) {
         sh.close();
         opt.forces.place(ids);
@@ -12280,6 +12661,7 @@ function openPalette(onPick, opt = {}) {
     body.addEventListener("click", () => requestAnimationFrame(fit2));
   }
 }
+var inkColor = () => (ink == null ? void 0 : ink.color) || prefs.color;
 function bindOverlay() {
   const ov = $("#mapDraw");
   const svg = $("#mapPreview");
@@ -12305,7 +12687,7 @@ function bindOverlay() {
       if (tool2 === "building") {
         svg.innerHTML = `<polyline fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round"/>`;
       } else if (["arrow", "line", "barrier", "area", "free"].includes(tool2)) {
-        svg.innerHTML = `<polyline fill="${tool2 === "area" ? prefs.color + "33" : "none"}" stroke="${prefs.color}" stroke-width="${WEIGHT[tool2]}" stroke-linecap="round" stroke-linejoin="round" ${tool2 === "barrier" ? 'stroke-dasharray="12 12"' : ""}/>`;
+        svg.innerHTML = `<polyline fill="${tool2 === "area" ? inkColor() + "33" : "none"}" stroke="${inkColor()}" stroke-width="${WEIGHT[tool2]}" stroke-linecap="round" stroke-linejoin="round" ${tool2 === "barrier" ? 'stroke-dasharray="12 12"' : ""}/>`;
       }
     },
     onStrokeMove(p) {
@@ -12323,19 +12705,30 @@ function bindOverlay() {
       stroke = null;
       svg.innerHTML = "";
       if (!pts) return;
+      if (tool2 === "symbol" && moving) {
+        const m = moving, ll = llArr(toLL(pts[0]));
+        endTool();
+        if (!find(m.id)) return;
+        commit(() => {
+          find(m.id).ll = ll;
+        });
+        return showDone(m.id, "Verschoben", m.again, true);
+      }
       if (tool2 === "symbol" && placingSym2 && placingForce) {
-        const f = S.e.forces.find((x) => x.id === placingForce), fid = placingForce, oid = uid();
-        const sd = symbolById(placingSym2);
-        placeForceAt(fid, toLL(pts[0]), placingSym2, sd);
+        const fid = placingForce;
+        placeForceAt(fid, toLL(pts[0]), placingSym2, symbolById(placingSym2));
         nextForce();
+        if (tool2 === "select") forceDone(fid);
         return;
       }
-      if (tool2 === "symbol" && placingSym2) return addObj({ kind: "symbol", sym: placingSym2, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: "", text: "" });
+      if (tool2 === "symbol" && placingSym2) {
+        const sym2 = placingSym2;
+        endTool();
+        return placeSym(sym2, toLL(pts[0]));
+      }
       if (tool2 === "text") {
-        const ll = llArr(toLL(pts[0]));
-        return promptDlg("Text auf der Karte", "", "z. B. Abschnitt Nord").then((t) => {
-          if (t) addObj({ kind: "text", ll, label: t, color: prefs.color, size: "m" });
-        });
+        endTool();
+        return textAt(toLL(pts[0]));
       }
       if (isTap || pts.length < 3) return;
       if (tool2 === "building") return takeBuildingAuto(pts);
@@ -12343,7 +12736,12 @@ function bindOverlay() {
       let simp = rdp(pts, eps);
       if (tool2 === "area" && simp.length < 3) return;
       if (simp.length < 2) return;
-      addObj({ kind: tool2, pts: simp.map((q) => llArr(toLL(q))), color: prefs.color, label: "" });
+      const kind = tool2, d = ink, color = inkColor();
+      if (kind !== "free") endTool();
+      const id = addObj({ kind, pts: simp.map((q) => llArr(toLL(q))), color, label: (d == null ? void 0 : d.label) || "" });
+      if (!id || kind === "free") return;
+      showDone(id, `${(d == null ? void 0 : d.l) || KIND_NAME2[kind]} eingezeichnet`, d ? () => startDraw(d.k) : null);
+      if (d == null ? void 0 : d.sec) areaSecDlg(id);
     }
   });
 }
@@ -12470,7 +12868,7 @@ function addObj(o) {
   o.id = uid();
   o.t = Date.now();
   commit((e) => e.map.objects.push(o));
-  if (o.kind === "area" && secsOn()) areaSecDlg(o.id);
+  return o.id;
 }
 var secsOn = () => !!S.e && !S.e.afs && document.body.dataset.level === "gross";
 function assignArea(oid, sec) {
@@ -12545,8 +12943,7 @@ function render2() {
     L.marker(p.ll, { icon: L.divIcon({ className: "fwp-icon", iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 }).on("click", () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
   }
   $("#planHint").innerHTML = objCardHTML();
-  const up = presenting2() || S.view || locked() ? [] : unplacedForces();
-  $("#placeBox").innerHTML = up.length ? `<button class="plan-hint" data-a="place"><b>${up.length}</b>&nbsp;Einheit${up.length === 1 ? "" : "en"} noch nicht auf der Karte</button>` : "";
+  renderBar();
   const wb = $("#windBox");
   if (wb) wb.innerHTML = windBadge(S.e.weather);
   renderBRPanel();
@@ -12566,8 +12963,8 @@ async function drawGas() {
     }
     return;
   }
-  const key2 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
-  if (gasLayer && gasKey === key2) {
+  const key3 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
+  if (gasLayer && gasKey === key3) {
     gasLayer.setOpacity(st.op);
     return;
   }
@@ -12577,7 +12974,7 @@ async function drawGas() {
     if (!ov) return;
     if (gasLayer) map.removeLayer(gasLayer);
     gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: "bgimg", opacity: st.op, interactive: false }).addTo(map);
-    gasKey = key2;
+    gasKey = key3;
   } catch (err) {
     toast("Plan konnte nicht auf die Karte gelegt werden: " + ((err == null ? void 0 : err.message) || err), 5e3);
   }
@@ -12828,7 +13225,7 @@ function drawObj(o) {
   if (o.kind === "symbol" || o.kind === "text") {
     const mk = L.marker(o.ll, { icon: o.kind === "symbol" ? symIcon(o) : textIcon(o), draggable: sel && !locked(), keyboard: false, autoPan: false });
     mk.on("click", () => {
-      if (sel) editObj(o.id);
+      if (sel && !justPlaced()) editObj(o.id);
     });
     const fid = o.kind === "symbol" && o.sym !== BR_SYM && ((_b2 = (_a5 = S.e.forces) == null ? void 0 : _a5.find((f) => f.obj === o.id)) == null ? void 0 : _b2.id);
     if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
@@ -12894,7 +13291,7 @@ function drawObj(o) {
   }
   const hit = (o.kind === "area" ? L.polygon : L.polyline)(o.pts, { opacity: 0, fillOpacity: o.kind === "area" ? 1e-3 : 0, weight: 26, interactive: sel });
   hit.on("click", () => {
-    if (sel) editObj(o.id);
+    if (sel && !justPlaced()) editObj(o.id);
   });
   hit.addTo(objLayer);
   if (o.label && prefs.showLabels) {
@@ -12935,6 +13332,7 @@ function editObj(id) {
   var _a5;
   const o = find(id);
   if (!o) return;
+  if (bar2 === "done") setBar("main");
   const isSym = o.kind === "symbol";
   const sdef = isSym ? symbolById(o.sym) : null;
   const body = document.createElement("form");
@@ -13007,24 +13405,15 @@ function editObj(id) {
 function buildControls() {
   const c = $("#mapCtl");
   c.innerHTML = `
-    <button class="fab" data-act="search" title="Adresse suchen">${ICON.search}</button>
-    <button class="fab" data-act="layers" title="Kartenansicht">${ICON.layers}</button>
-    <button class="fab" data-act="nav" title="Navigation zum Einsatzort">${ICON.nav}</button>
-    <button class="fab" data-act="locate" title="Mein Standort">${ICON.locate}</button>
-    <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
-    <button class="fab" data-act="log" title="Einsatztagebuch">${ICON.list}</button>`;
+    <button class="fab" data-act="layers">${ICON.layers}<span>Karte</span></button>
+    <button class="fab" data-act="locate">${ICON.locate}<span>Standort</span></button>
+    <button class="fab" data-act="log">${ICON.list}<span>Tagebuch</span><kbd>T</kbd></button>`;
   c.addEventListener("click", (e) => {
     var _a5;
     const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
-    if (a === "search") searchDlg();
     if (a === "layers") layerDlg();
     if (a === "locate") locate();
-    if (a === "nav") navDlg();
-    if (a === "park") parkVehicle();
-    if (a === "log") {
-      document.body.classList.toggle("log-open");
-      setTimeout(() => map.invalidateSize(), 260);
-    }
+    if (a === "log") toggleLog();
   });
 }
 function layerDlg() {
@@ -14110,11 +14499,11 @@ function initPreview() {
 }
 function refreshPreview() {
   if (!prev) return;
-  const v = prefs.freeMap || {}, key2 = BASES[v.base] ? v.base : "hybrid";
-  if (key2 !== prevKey) {
+  const v = prefs.freeMap || {}, key3 = BASES[v.base] ? v.base : "hybrid";
+  if (key3 !== prevKey) {
     prevBase.forEach((l) => l.remove());
-    prevKey = key2;
-    prevBase = BASES[key2].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(prev));
+    prevKey = key3;
+    prevBase = BASES[key3].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(prev));
   }
   prev.invalidateSize();
   prev.setView(v.c || START.c, Math.min(v.z || START.z, 16), { animate: false });
@@ -14159,11 +14548,11 @@ function init4() {
   });
   $("#freeMapBack").addEventListener("click", close);
 }
-function setBase2(key2) {
-  if (!BASES[key2]) key2 = "hybrid";
+function setBase2(key3) {
+  if (!BASES[key3]) key3 = "hybrid";
   baseLayers2.forEach((l) => l.remove());
-  baseLayers2 = BASES[key2].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, attribution: d.attr, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(map2));
-  prefs.freeMap = { ...prefs.freeMap, base: key2 };
+  baseLayers2 = BASES[key3].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, attribution: d.attr, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(map2));
+  prefs.freeMap = { ...prefs.freeMap, base: key3 };
   savePrefs();
 }
 function baseDlg() {
@@ -14587,16 +14976,16 @@ async function signIn(name, pw, k, before, dev = prefs.devName || name) {
   const { data, error } = await sb4.rpc("lk_acc_login", { p_login: accLogin(name), p_proof: k.proof, p_dev: dev });
   if (error) throw new Error(sqlHint(error));
   if (data == null ? void 0 : data.error) throw new Error(data.error);
-  const inner = await openWith(k.key, data.blob);
+  const inner2 = await openWith(k.key, data.blob);
   before == null ? void 0 : before(data.unit);
-  prefs.unit = { id: data.unit, key: "konto", ek: inner.ek, name: data.unit_name || inner.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
+  prefs.unit = { id: data.unit, key: "konto", ek: inner2.ek, name: data.unit_name || inner2.name || "Einheit", role: data.role || "lead", acc: accLogin(name), accName: data.name || name, kind: data.kind || "device" };
   savePrefs();
   await restoreAccPrefs(data.prefs);
   return { mustChange: !!data.must_change, k };
 }
 function firstPwDlg(old) {
   return new Promise((res) => {
-    let done = false;
+    let done2 = false;
     const body = document.createElement("form");
     body.className = "form";
     body.onsubmit = (e) => e.preventDefault();
@@ -14617,7 +15006,7 @@ function firstPwDlg(old) {
           toast(sqlHint(error), 6e3);
           return false;
         }
-        done = true;
+        done2 = true;
         toast("Passwort gespeichert", 3e3);
         res(true);
       } catch (err) {
@@ -14626,7 +15015,7 @@ function firstPwDlg(old) {
       }
     } }] });
     sh.onClose = () => {
-      if (!done) res(false);
+      if (!done2) res(false);
     };
   });
 }
@@ -16231,21 +16620,21 @@ var gifImage = function(width, height) {
     const _map = {};
     let _size = 0;
     const _this2 = {};
-    _this2.add = function(key2) {
-      if (_this2.contains(key2)) {
-        throw "dup key:" + key2;
+    _this2.add = function(key3) {
+      if (_this2.contains(key3)) {
+        throw "dup key:" + key3;
       }
-      _map[key2] = _size;
+      _map[key3] = _size;
       _size += 1;
     };
     _this2.size = function() {
       return _size;
     };
-    _this2.indexOf = function(key2) {
-      return _map[key2];
+    _this2.indexOf = function(key3) {
+      return _map[key3];
     };
-    _this2.contains = function(key2) {
-      return typeof _map[key2] != "undefined";
+    _this2.contains = function(key3) {
+      return typeof _map[key3] != "undefined";
     };
     return _this2;
   };
@@ -16296,15 +16685,15 @@ var lib4 = () => libP2 || (libP2 = new Promise((res, rej) => {
 }));
 function scanQR(title = "QR-Code scannen", match = () => true) {
   return new Promise(async (resolve) => {
-    let stream = null, done = false, raf = 0;
+    let stream = null, done2 = false, raf = 0;
     const sh = sheet({
       title,
       body: `<div class="qr-scan"><video playsinline muted autoplay></video><div class="qr-frame"></div></div><div class="hint">Den QR-Code vom anderen Gerät in den Rahmen halten.</div>`,
       buttons: [{ label: "Abbrechen", onClick: () => finish2(null) }]
     });
     const finish2 = (v) => {
-      if (done) return;
-      done = true;
+      if (done2) return;
+      done2 = true;
       cancelAnimationFrame(raf);
       stream == null ? void 0 : stream.getTracks().forEach((t) => t.stop());
       sh.close();
@@ -16314,14 +16703,14 @@ function scanQR(title = "QR-Code scannen", match = () => true) {
     try {
       const [jsQR, s] = await Promise.all([lib4(), navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false })]);
       stream = s;
-      if (done) return finish2(null);
+      if (done2) return finish2(null);
       const v = sh.el.querySelector("video");
       v.srcObject = s;
       await v.play().catch(() => {
       });
       const c = document.createElement("canvas"), ctx3 = c.getContext("2d", { willReadFrequently: true });
       const tick3 = () => {
-        if (done) return;
+        if (done2) return;
         if (v.readyState >= 2 && v.videoWidth) {
           const k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
           c.width = Math.round(v.videoWidth * k);
@@ -16448,10 +16837,10 @@ function splitLabel(line) {
   else if (c && /[.,]$/.test(c[2])) line = c[1] + ":" + line.slice(c[0].length);
   const m = line.match(/^([A-Za-zÄÖÜäöüß.\- /]{3,18}?)(?:\s*[:;|ı!1]|\s+3)\s+(.*)$/) || line.match(/^([A-Za-zÄÖÜäöüß.\- ]{2,18}?)\s*[:;]()$/) || line.match(/^([A-Za-zÄÖÜäöüß.\-]{3,16})\s{2,}(.*)$/);
   if (!m) return null;
-  const key2 = norm2(m[1]);
+  const key3 = norm2(m[1]);
   let best = null, bs = 0;
   for (const [k, l] of LABELS) {
-    const s = Math.max(sim(key2, l), key2.length >= 4 && l.startsWith(key2) ? 0.9 : 0);
+    const s = Math.max(sim(key3, l), key3.length >= 4 && l.startsWith(key3) ? 0.9 : 0);
     if (s > bs) {
       bs = s;
       best = k;
@@ -16974,8 +17363,8 @@ async function openAlarm(d, c) {
   const epk = await crypto.subtle.importKey("raw", epkRaw, EC, false, []);
   const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: epk }, priv, 256);
   const hk = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
-  const key2 = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: epkRaw, info: enc.encode("lk-fe2") }, hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB642(d.iv) }, key2, fromB642(d.c));
+  const key3 = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: epkRaw, info: enc.encode("lk-fe2") }, hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB642(d.iv) }, key3, fromB642(d.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
 async function take(id) {
@@ -17213,12 +17602,12 @@ function renderWaiting() {
   if (waiting.length) window.dispatchEvent(new Event("lk:alarm"));
   let box = document.getElementById("fe2Bar");
   if (!box) {
-    const bar2 = document.getElementById("unitBar");
-    if (!bar2) return;
+    const bar3 = document.getElementById("unitBar");
+    if (!bar3) return;
     box = document.createElement("div");
     box.id = "fe2Bar";
     box.className = "fe2-bar";
-    bar2.after(box);
+    bar3.after(box);
     box.addEventListener("click", onWaitingClick);
   }
   const html = waiting.map((w) => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm2(w.at)}</span>
@@ -17694,40 +18083,40 @@ async function follow(force = false, forceFull = false) {
 }
 function asDlg(opt = {}) {
   return new Promise((res) => {
-    let done = false;
+    let done2 = false;
     const cur = opt.cur || {};
     const sh = sheet({ title: "Als Einheit eintragen", body: `<div class="hint">${opt.guest ? "<b>Gast-Tablet:</b> Bitte zuerst eintragen, wer sich anmeldet. Damit wirst du in der Kräfteübersicht des Einsatzes geführt und kannst freigegeben werden." : "Wofür wird dieses Tablet genutzt? Die Angabe gilt dauerhaft und lässt sich unter <b>Einheit</b> ändern."}</div>
       <div class="list"><button class="list-btn" data-k="veh">🚒 Als Fahrzeug (Fahrzeugtyp und Funkrufname)</button>
       <button class="list-btn" data-k="person">👤 Als Person / Führungskraft (z. B. KBM, Kommandant)</button>
       <button class="list-btn" data-k="work">🗂️ Nur mitarbeiten (z. B. Lagekartenführer, Melder) – kein Eintrag in den Kräften</button></div>` });
     sh.onClose = () => {
-      if (!done) res(null);
+      if (!done2) res(null);
     };
     sh.body.addEventListener("click", (ev) => {
       var _a5, _b2;
       const k = (_a5 = ev.target.closest("[data-k]")) == null ? void 0 : _a5.dataset.k;
       if (!k) return;
-      done = true;
+      done2 = true;
       sh.close();
-      const key2 = cur.key || Math.random().toString(36).slice(2, 10);
+      const key3 = cur.key || Math.random().toString(36).slice(2, 10);
       if (k === "veh") {
         (_b2 = app.vehicle) == null ? void 0 : _b2.call(app, (v) => {
           if (!v) return res(null);
           if (v === true) v = prefs.myVeh;
-          res((v == null ? void 0 : v.label) ? { kind: "veh", typ: v.text || "", label: v.label, key: v.key || key2, sym: v.sym } : null);
+          res((v == null ? void 0 : v.label) ? { kind: "veh", typ: v.text || "", label: v.label, key: v.key || key3, sym: v.sym } : null);
         }, { required: true, title: "Als Fahrzeug eintragen", ok: "Weiter", hint: "Fahrzeug und Funkrufnamen mit Ort eintragen (z. B. Florian Taufkirchen 40/1)." });
-      } else formDlg(k, cur.kind === k ? cur : {}, key2, res);
+      } else formDlg(k, cur.kind === k ? cur : {}, key3, res);
     });
   });
 }
-function formDlg(kind, p, key2, res) {
+function formDlg(kind, p, key3, res) {
   const list = kind === "person" ? ROLES : WORK;
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
   body.innerHTML = `<label>Funktion<select class="input" name="typ">${list.map((r) => `<option ${r === p.typ ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
     <label>Name bzw. Funkrufname${kind === "work" ? " (freiwillig)" : ""}<input class="input" name="label" value="${esc(p.label && p.label !== p.typ ? p.label : "")}" placeholder="${kind === "person" ? "z. B. Kater Erding 1/1 oder KBM Müller" : "z. B. Max Mustermann"}"></label>`;
-  let done = false;
+  let done2 = false;
   const sh = sheet({ title: kind === "person" ? "Als Person eintragen" : "Nur mitarbeiten", body, buttons: [
     { label: "Abbrechen" },
     { label: "Weiter", cls: "primary", onClick: () => {
@@ -17736,12 +18125,12 @@ function formDlg(kind, p, key2, res) {
         toast("Bitte Name oder Funkrufnamen eintragen", 3500);
         return false;
       }
-      done = true;
-      res({ kind, typ, label: label || typ, key: key2 });
+      done2 = true;
+      res({ kind, typ, label: label || typ, key: key3 });
     } }
   ] });
   sh.onClose = () => {
-    if (!done) res(null);
+    if (!done2) res(null);
   };
 }
 function applyAs(as, u = Date.now()) {
@@ -18009,8 +18398,8 @@ async function joinUnit(input) {
   }
   if (sbm) {
     try {
-      const [url, key2] = atob(decodeURIComponent(sbm[1])).split("|");
-      if (url && key2) prefs.sb = { url, key: key2 };
+      const [url, key3] = atob(decodeURIComponent(sbm[1])).split("|");
+      if (url && key3) prefs.sb = { url, key: key3 };
     } catch (e) {
     }
   }
@@ -18331,7 +18720,7 @@ function loginDlg(force = false) {
 }
 function render4() {
   var _a5, _b2, _c, _d, _e, _f, _g;
-  const bar2 = $("#unitBar"), tag = $("#hostTag");
+  const bar3 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
   if (chip) {
@@ -18345,9 +18734,9 @@ function render4() {
   if (join2) {
     join2.textContent = ((_d = U2()) == null ? void 0 : _d.id) && ustate === "ok" ? "Einheit" : "Anmelden";
   }
-  if (bar2) {
-    bar2.innerHTML = ((_e = U2()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
-    bar2.hidden = !bar2.innerHTML;
+  if (bar3) {
+    bar3.innerHTML = ((_e = U2()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
+    bar3.hidden = !bar3.innerHTML;
   }
   if (tag) {
     const inUnit = active && ((_g = (_f = S.e) == null ? void 0 : _f.sync) == null ? void 0 : _g.room) === active.room;
@@ -18641,8 +19030,17 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 141;
+var BUILD = 142;
 var NEUES = [
+  { v: "2.16.0", d: "23.12.2026", t: [
+    "Die Lagekarte hat statt der schmalen Seitenleiste fünf große Knöpfe unten: Kräfte, Zeichen, Bereich, Weg / Linie und Mehr. Sie lassen sich auch mit Handschuhen treffen.",
+    "Beim Zeichnen wählst du, was es ist, zum Beispiel Gefahrenbereich, Absperrung oder Schlauchleitung. Die Farbe kommt von selbst.",
+    "Zeichen landen nicht mehr mehrfach auf der Karte: Einmal gesetzt ist fertig. Danach stehen unten kurz Rückgängig, Verschieben und Noch einmal.",
+    "Karte gedrückt halten öffnet die Auswahl „Was ist hier?“ genau an dieser Stelle. In den Einstellungen lässt sich stattdessen ein Werkzeugrad einschalten.",
+    "Mit zwei Fingern kurz auf die Karte tippen macht den letzten Schritt rückgängig.",
+    "Am PC lässt sich die Lagekarte mit Tasten bedienen. Der Buchstabe steht klein auf dem Knopf, zum Beispiel B für Bereich.",
+    "Beim Platzieren alarmierter Kräfte können bestimmte Fahrzeuge vorne stehen. Welche das sind, legen Admins und Führungskräfte in der Verwaltung mit dem Vorrang fest."
+  ] },
   { v: "2.15.0", d: "23.12.2026", t: [
     "Die Verwaltung ist jetzt ganz vom Führungsassistenten getrennt: Kachel und Menüpunkt gibt es hier nicht mehr. Admins und Führungskräfte öffnen sie über ihre eigene Adresse oder ein eigenes Symbol auf dem Home-Bildschirm."
   ] },
@@ -19378,7 +19776,7 @@ function renderMenu() {
   if (!S.e || document.body.dataset.mode !== "menu") return;
   const e = S.e, t = totals(e);
   const rooms = e.floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
-  const done = rooms.filter((r) => {
+  const done2 = rooms.filter((r) => {
     var _a6;
     return (((_a6 = r.search) == null ? void 0 : _a6.n) || 0) > 0;
   }).length;
@@ -19393,7 +19791,7 @@ function renderMenu() {
       })(), "#1b3360"],
       ["afsdone", "Abgeschlossen", `${jobCounts(e).done} Einsätze mit Kurzbericht`, "#2e9e4f"]
     ] : [],
-    ["map", "Lagekarte", `${veh} Zeichen · Grundriss ${e.floors.length} Geschoss${e.floors.length === 1 ? "" : "e"}${rooms.length ? `, ${done}/${rooms.length} Räume durchsucht` : ""}`, "#c8102e"],
+    ["map", "Lagekarte", `${veh} Zeichen · Grundriss ${e.floors.length} Geschoss${e.floors.length === 1 ? "" : "e"}${rooms.length ? `, ${done2}/${rooms.length} Räume durchsucht` : ""}`, "#c8102e"],
     ["forces", "Kräfte", e.afs ? `${crewTotal(e)} Einsatzkräfte · ${vehicles().length} Fahrzeuge` : t.all ? `Stärke ${stText(t.s)}${t.pa ? ` · PA ${t.pa}` : ""}` : "Noch keine Einheiten", "#0a84ff"],
     ...e.afs ? [] : [["radio", "Funkskizze", `${(e.sections || []).length} Abschnitt${(e.sections || []).length === 1 ? "" : "e"}${pool ? ` · ${pool} nicht verteilt` : ""}`, "#f5a623"]],
     ["weather", "Wetter", ((_a5 = e.weather) == null ? void 0 : _a5.cur) ? `Wind ${windText(e.weather).replace(/ \(\d+°\)/, "").replace(/ \(Bft \d+\)/, "")}` : "Wind, Temperatur, Warnungen", "#0057b8"],
@@ -19493,9 +19891,9 @@ function presLayout(e, v, forces, secs) {
   const hasRadio = secs.length > 0 || forces.some((f) => f.sec === "el");
   const show3 = [["#floorView", hasFloor], ["#presRadio", hasRadio], ["#presForces", forces.length > 0], ["#presSide", true]];
   const vis = show3.filter((x) => x[1]).map((x) => x[0]), hid = show3.filter((x) => !x[1]).map((x) => x[0]);
-  const key2 = vis.join();
-  if (key2 === presKey) return;
-  presKey = key2;
+  const key3 = vis.join();
+  if (key3 === presKey) return;
+  presKey = key3;
   let css = "";
   if (hid.length) {
     const P = "body[data-mode=present]:not(.afs)", n = vis.length;
@@ -19658,6 +20056,7 @@ function settingsDlg(inE2) {
       <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? "checked" : ""}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
+      <label class="check"><input type="checkbox" name="rad" ${prefs.rad ? "checked" : ""}> Werkzeugrad auf der Lagekarte <small>(Karte gedrückt halten öffnet ein Rad statt der großen Auswahl)</small></label>
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? "checked" : ""}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
       ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? "checked" : ""}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ""}
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map((m) => {
@@ -19677,6 +20076,10 @@ function settingsDlg(inE2) {
   sh.body.addEventListener("change", (e) => {
     if (e.target.name === "penOnly") {
       prefs.penOnly = e.target.checked;
+      savePrefs();
+    }
+    if (e.target.name === "rad") {
+      prefs.rad = e.target.checked;
       savePrefs();
     }
     if (e.target.name === "saverMin") {
@@ -19785,10 +20188,13 @@ function help() {
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
     <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
-    <ul><li><b>Zeichen</b>: Taktisches Zeichen wählen, dann auf die Karte tippen (mehrfach möglich).</li>
-    <li><b>Pfeil, Linie, Absperrung, Bereich, Freihand</b>: mit Finger oder Apple Pencil zeichnen. Farbe unten in der Werkzeugleiste.</li>
-    <li><b>Bewegen</b>: Karte verschieben, Zeichen ziehen, Objekt antippen zum Bearbeiten (Beschriftung, Uhrzeit, Löschen).</li>
-    <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen.</li>
+    <ul><li>Unten: <b>Kräfte</b> (alarmierte Fahrzeuge), <b>Zeichen</b>, <b>Bereich</b>, <b>Weg / Linie</b> und <b>Mehr</b> (Text, Adresse suchen, Navigation, Fahrzeug abstellen). Zeichen oder Fahrzeug wählen, dann einmal auf die Karte tippen, oder direkt auf die Karte ziehen.</li>
+    <li>Danach stehen kurz <b>Rückgängig</b>, <b>Verschieben</b> und <b>Noch einmal</b> bereit. Weiterarbeiten geht jederzeit.</li>
+    <li>Bereiche, Absperrungen und Wege mit Finger oder Apple Pencil zeichnen. Die Farbe richtet sich danach, was du wählst.</li>
+    <li>Karte <b>gedrückt halten</b>: „Was ist hier?“ setzt das Gewählte genau dort. In den Einstellungen gibt es dafür auch ein <b>Werkzeugrad</b>.</li>
+    <li>Zeichen ziehen verschiebt es, antippen öffnet Beschriftung, Uhrzeit, Farbe und Löschen.</li>
+    <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig.</li>
+    <li><b>Tastatur</b>: K Kräfte, Z Zeichen, B Bereich, W Weg / Linie, M Mehr, F Adresse suchen, T Einsatztagebuch, 1–9 Feld der offenen Auswahl, Esc Abbrechen, Strg+Z Rückgängig, Strg+Y Wiederholen.</li>
     <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
@@ -19815,7 +20221,7 @@ function help() {
     <li>Das startende Tablet ist <b>Host</b> (rotes Schild oben). Über das Schild: Host an ein anderes Gerät der Einheit übergeben, Host übernehmen (z. B. wenn das Tablet ausfällt) oder den Einsatz für alle beenden.</li></ul>
     <h4>Fahrzeug abstellen</h4>
     <ul><li>Unter ⋯ › <b>Mein Fahrzeug</b> einmal festlegen, zu welchem Fahrzeug dieses Tablet gehört (Zeichen, Text, Funkrufname). Fahrzeuge aus der Verwaltung lassen sich dort einfach antippen.</li>
-    <li>Am Einsatzort am Fahrzeug den Knopf <b>Fahrzeug abstellen</b> (rechts auf der Karte) drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
+    <li>Am Einsatzort am Fahrzeug auf der Karte <b>Mehr</b> › <b>Fahrzeug abstellen</b> drücken, Genauigkeit abwarten, <b>Hier fixieren</b>. Das Fahrzeug steht dann fest auf der Lagekarte, auch wenn das Tablet weggetragen wird. Erneut drücken versetzt es.</li></ul>
     <h4>Präsentation</h4>
     <ul><li>Zeigt Lagekarte und Innenansicht nebeneinander (iPad hochkant: untereinander), mit Einsatzdaten, Uhrzeit und den letzten Meldungen. Nur Ansehen: verschieben und zoomen geht, Bearbeiten nicht.</li>
     <li>Ideal für die Lagebesprechung oder per AirPlay auf einem Bildschirm. Mit Mehrgeräte-Sync aktualisiert sich die Präsentation live.</li>
