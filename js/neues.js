@@ -8,6 +8,9 @@ export const NEUES = [
     'Neue Startseite mit großen Kacheln: Neuer Einsatz, Feuerwehrpläne, Förderstrecke und Übung lassen sich auch mit Handschuhen treffen. Die Karte steht rechts über die ganze Höhe, hochkant unter dem Wetter.',
     'Die Kachel „Feuerwehrpläne“ zeigt, wie viele Pläne auf dem Gerät liegen. Förderstrecke und Verwaltung öffnen sich direkt von der Startseite.',
   ] },
+  { v: '2.7.1', d: '23.12.2026', t: [
+    'Der weiße Streifen oben auf dem iPad (Uhrzeit, Akku) ist jetzt blau wie in der Förderstrecke.',
+  ] },
   { v: '2.7.0', d: '23.12.2026', t: [
     'Feuerwehrplan: Der Plan bleibt nach dem Zoomen so stehen, wie du ihn eingestellt hast. Doppeltippen zeigt wieder die ganze Seite.',
     'Neu im Feuerwehrplan: Mit „Notizen“ kannst du in den Plan zeichnen. Die Notizen bleiben nur auf diesem Gerät und verschwinden mit dem Einsatzende, ohne Einsatz beim Schließen des Plans.',

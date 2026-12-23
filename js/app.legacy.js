@@ -18212,8 +18212,11 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 131;
+var BUILD = 132;
 var NEUES = [
+  { v: "2.7.1", d: "23.12.2026", t: [
+    "Der weiße Streifen oben auf dem iPad (Uhrzeit, Akku) ist jetzt blau wie in der Förderstrecke."
+  ] },
   { v: "2.7.0", d: "23.12.2026", t: [
     "Feuerwehrplan: Der Plan bleibt nach dem Zoomen so stehen, wie du ihn eingestellt hast. Doppeltippen zeigt wieder die ganze Seite.",
     "Neu im Feuerwehrplan: Mit „Notizen“ kannst du in den Plan zeichnen. Die Notizen bleiben nur auf diesem Gerät und verschwinden mit dem Einsatzende, ohne Einsatz beim Schließen des Plans."
