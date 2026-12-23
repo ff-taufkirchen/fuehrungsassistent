@@ -492,6 +492,19 @@ body[data-mode=present] .map-cap { display: block; }
 .pv-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 14px; background: #fff4d6; font-size: 14px; }
 .pv-stage { flex: 1; position: relative; overflow: hidden; touch-action: none; }
 .pv-stage canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 4px 20px rgba(0,0,0,.5); background: #fff; }
+.pv-notes { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.plan-viewer header .pv-draw { display: flex; align-items: center; gap: 6px; }
+.pv-draw svg { width: 18px; height: 18px; }
+.plan-viewer header .pv-draw.on { background: #ffd60a; }
+.pv-tools { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 5; background: #fff; color: #15171a; border-radius: 14px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.4); text-align: center; }
+.pv-tools > div { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.pv-tools small { display: block; margin-top: 4px; color: var(--muted); }
+.pv-tools button:not(.btn) { width: 48px; height: 48px; border: 0; border-radius: 10px; background: none; display: flex; align-items: center; justify-content: center; }
+.pv-tools button.on { background: #dbe4f3; }
+.pv-tools i { width: 26px; height: 26px; border-radius: 50%; }
+/* hochkant: Titel in eigener Zeile, Knöpfe darunter */
+@media (max-width: 900px) { .plan-viewer header { flex-wrap: wrap; gap: 8px 10px; } .plan-viewer .pv-title { flex: 1 1 calc(100% - 70px); } }
+@media (max-width: 480px) { .pv-tools { width: calc(100vw - 16px); padding: 8px 4px; } .pv-tools > div { gap: 0; } .pv-tools button:not(.btn) { width: 42px; } }
 .pv-busy { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; }
 .fwp-icon { background: none; border: 0; }
 .fwp { background: #fff; color: #c8102e; border: 2.5px solid #c8102e; border-radius: 4px; font: 800 12px/18px Helvetica, Arial, sans-serif; text-align: center; width: 34px; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
