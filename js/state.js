@@ -1,6 +1,7 @@
 import { uid } from './util.js';
 
 const IDX = 'lk:index', PRE = 'lk:e:', PREFS = 'lk:prefs';
+export const NOTES = 'lk:pn:';   // Notizen im Feuerwehrplan je Einsatz (plannotizen.js), verschwinden mit dem Einsatzende
 
 export function blankFloor(name) { return { id: uid(), name, walls: [], openings: [], items: [], sketch: [] }; }
 
@@ -39,12 +40,13 @@ export function saveEinsatz(e, quiet = false) {
     throw err;
   }
   unsaved.delete(e.id);
+  if (e.closed) localStorage.removeItem(NOTES + e.id);
   const list = listEinsaetze().filter(x => x.id !== e.id);
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || 'gross', ...(e.ueb ? { ueb: true } : {}) });
   writeIndex(list);
 }
 export function deleteEinsatz(id) {
-  localStorage.removeItem(PRE + id); localStorage.removeItem('lk:sync:' + id);
+  localStorage.removeItem(PRE + id); localStorage.removeItem('lk:sync:' + id); localStorage.removeItem(NOTES + id);
   writeIndex(listEinsaetze().filter(x => x.id !== id));
 }
 // Leerer Einsatz, noch nicht gespeichert
