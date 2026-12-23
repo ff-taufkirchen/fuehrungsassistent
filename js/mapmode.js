@@ -5,7 +5,7 @@ import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
 import { S, commit, snapshot, persist, emit, undo, prefs, savePrefs, locked, refuse } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
-  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
+  isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection, placeOrder } from './kraefte.js';
 import { addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { windBadge } from './wetter.js';
 import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOverlay, gasLayerState } from './plaene.js';
@@ -407,9 +407,8 @@ export function openPalette(onPick, opt = {}) {
   const body = document.createElement('div');
   body.innerHTML = `${onlyKr ? '' : `<div class="seg-row">${cats}</div>`}<div class="palette"></div>`;
   const pal = body.querySelector('.palette');
-  const order = f => f.ankunft || f.t || 0;
   const showForces = () => {
-    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || order(a.f) - order(b.f));
+    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || placeOrder(a.f, b.f));
     const n = list.filter(x => !x.on && !parked(x.f)).length;
     if (!onlyKr) { pal.innerHTML = FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join(''); return; }
     pal.innerHTML = (list.length ? '' : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`)
@@ -435,7 +434,7 @@ export function openPalette(onPick, opt = {}) {
     if (justDragged) { e.preventDefault(); e.stopPropagation(); return; }
     const c = e.target.closest('[data-cat]'); if (c) return show(c.dataset.cat);
     if (e.target.closest('[data-all]')) {
-      const ids = live().filter(f => !onMap(f) && !parked(f)).sort((a, b) => order(a) - order(b)).map(f => f.id);
+      const ids = live().filter(f => !onMap(f) && !parked(f)).sort(placeOrder).map(f => f.id);
       if (ids.length) { sh.close(); opt.forces.place(ids); }
       return;
     }

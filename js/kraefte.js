@@ -248,6 +248,11 @@ export function funkKey(s) {
   const place = (m[1] || '').replace(/[.-]+$/, '');
   return { place: ['fl', 'florian', 'flo', 'rk', 'rotkreuz'].includes(place) ? '' : place, nr: `${+m[2]}/${+m[3]}` };
 }
+// Einheit der eigenen Wehr (Ort im Funkrufnamen): steht beim Platzieren auf der Karte vorne
+const HEIM = 'taufkirchen';
+export const isHeim = f => funkKey(f.name)?.place === HEIM;
+// Reihenfolge zum Platzieren: eigene Wehr zuerst, dann nach Ankunft
+export const placeOrder = (a, b) => isHeim(b) - isHeim(a) || (a.ankunft || a.t || 0) - (b.ankunft || b.t || 0);
 // Noch nicht angemeldete Einheit mit gleichem Funkrufnamen (z. B. aus dem Alarmfax)
 export function matchForce(e, name) {
   // Nur mit Ortsnamen: „40/1“ allein gibt es in mehreren Orten

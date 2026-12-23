@@ -11,6 +11,7 @@ export const NEUES = [
     'Karte gedrückt halten öffnet die Auswahl „Was ist hier?“ genau an dieser Stelle. In den Einstellungen lässt sich stattdessen ein Werkzeugrad einschalten.',
     'Mit zwei Fingern kurz auf die Karte tippen macht den letzten Schritt rückgängig.',
     'Am PC lässt sich die Lagekarte mit Tasten bedienen. Der Buchstabe steht klein auf dem Knopf, zum Beispiel B für Bereich.',
+    'Beim Platzieren alarmierter Kräfte stehen die Einheiten aus Taufkirchen ganz oben und kommen auch bei „Alle nacheinander platzieren“ zuerst dran.',
   ] },
   { v: '2.15.0', d: '23.12.2026', t: [
     'Die Verwaltung ist jetzt ganz vom Führungsassistenten getrennt: Kachel und Menüpunkt gibt es hier nicht mehr. Admins und Führungskräfte öffnen sie über ihre eigene Adresse oder ein eigenes Symbol auf dem Home-Bildschirm.',
