@@ -1,7 +1,7 @@
 {
   "name": "Flugcheck – Führungsassistent",
   "short_name": "Flugcheck",
-  "description": "Flugcheck und Flugbuch für die DJI Matrice 4T",
+  "description": "Flugcheck und Flugbuch für DJI Matrice 4T und Matrice 300 RTK",
   "lang": "de",
   "id": "./",
   "start_url": "./",

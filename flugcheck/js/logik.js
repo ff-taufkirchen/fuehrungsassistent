@@ -1,15 +1,29 @@
 // Rechnen und Prüfen ohne Oberfläche (getestet in tools/test-flugcheck.mjs)
-import { PHASEN, NACH_START, WECHSEL } from './liste.js';
+import { PHASEN, NACH_START, WECHSEL, DROHNEN } from './liste.js';
 import { hinweise } from './umgebung.js';
 
 export const HOEHE_MAX = 120;
-export const GRENZE = { wind: 12, windVorsicht: 10, tMin: -10, tMax: 40, sicht: 1000 };   // m/s, °C, m: DJI-Datenblatt; Vorsicht ab 10 m/s: EGRED
+const SICHT_MIN = 1000;   // m. Grenzen je Drohne stehen in DROHNEN (DJI); Vorsicht ab 10 m/s: EGRED
 const kmh2ms = v => (v == null ? null : Math.round(v / 3.6 * 10) / 10);
 const de = v => String(v).replace('.', ',');
 
-export const punkte = (f, ph) => PHASEN.find(p => p.id === ph).punkte.filter(p => !p.art || p.art === f.art);
+// Checks ohne Angabe stammen aus der Zeit, als es nur die Matrice 4T gab
+export const typVon = f => (DROHNEN[f?.typ] ? f.typ : 'm4t');
+export const drohne = f => DROHNEN[typVon(f)];
+// Punkte in der Fassung für die Drohne
+export const fassung = (l, typ) => l.filter(p => !p.nur || p.nur === typ).map(p => { const x = { ...p, ...(p[typ] || {}) }; if (typ === 'm300' && x.q === 'dji') x.q = 'dji300'; return x; });
+export const punkte = (f, ph) => fassung(PHASEN.find(p => p.id === ph).punkte, typVon(f)).filter(p => !p.art || p.art === f.art);
+export const wechsel = f => fassung(WECHSEL, typVon(f));
+export const nachStart = f => fassung(NACH_START, typVon(f));
+// Andere Drohne: Was am Gerät geprüft wurde, gilt nicht mehr. Auftrag und Umgebung bleiben
+export function typWechseln(f, typ) {
+  if (f.fluege.length || f.ende) return false;
+  for (const p of PHASEN) if (!['auftrag', 'luft'].includes(p.id)) for (const q of p.punkte) delete f.items[q.id];
+  f.typ = typ; f.akku = ''; f.von = 100;
+  return true;
+}
 const alle = [...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL];
-export const punkt = id => alle.find(p => p.id === id);
+export const punkt = (id, f) => fassung(alle, typVon(f)).find(p => p.id === id);
 // Stand eines Punkts: ok = grün, warn = gelb (auffällig, Flug möglich), bad = rot (Mangel, kein Start), nichts = noch nicht geprüft
 const wert = (f, p) => f.items[p.id]?.s;
 export const inDerLuft = f => f.fluege.find(x => x.start && !x.land) || null;
@@ -27,16 +41,16 @@ export function wetterAus(wx, now = Date.now()) {
     nassBald: bald.some(h => (h.prec || 0) > 0), sicht: c.vis ?? null, cond: c.cond || '', warn: (wx.alerts || []).map(a => a.ev).filter(Boolean), station: wx.station || '' };
 }
 // { stufe: 'ok' | 'gelb' | 'rot' | null (keine Werte), rot: [...], gelb: [...] }
-export function wetterPruefen(w, now = Date.now()) {
-  const rot = [], gelb = [], G = GRENZE;
+export function wetterPruefen(w, now = Date.now(), typ = 'm4t') {
+  const rot = [], gelb = [], G = DROHNEN[typ];
   const boe = w && [w.boe, w.wind].filter(v => v != null);
   if (!w || !boe.length || w.temp == null) return { stufe: null, rot, gelb };
   const b = Math.max(...boe);
   if (b > G.wind) rot.push(`Wind bis ${de(b)} m/s, erlaubt sind ${G.wind} m/s`); else if (b >= G.windVorsicht) gelb.push(`Wind bis ${de(b)} m/s, nahe an der Grenze von ${G.wind} m/s`);
   if (w.boeBald > G.wind && b <= G.wind) gelb.push(`In den nächsten 2 Stunden Böen bis ${de(w.boeBald)} m/s`);
   if (w.temp < G.tMin || w.temp > G.tMax) rot.push(`${de(w.temp)} °C, erlaubt sind ${G.tMin} bis ${G.tMax} °C`); else if (w.temp < 5) gelb.push('Kalt: Akkus vorwärmen, kürzere Flugzeit einplanen');
-  if (w.nass) rot.push('Niederschlag: Die Drohne ist nicht gegen Wasser geschützt'); else if (w.nassBald) gelb.push('Niederschlag in den nächsten 2 Stunden');
-  if (w.sicht != null && w.sicht < G.sicht) rot.push(`Nebel, Sicht nur ${w.sicht} m`);
+  if (w.nass) { if (G.regen) gelb.push('Niederschlag: Nur leichter Regen ist erlaubt, alle Abdeckungen zu. Bei starkem Regen, Schnee oder Nebel nicht fliegen'); else rot.push('Niederschlag: Die Drohne ist nicht gegen Wasser geschützt'); } else if (w.nassBald) gelb.push('Niederschlag in den nächsten 2 Stunden');
+  if (w.sicht != null && w.sicht < SICHT_MIN) rot.push(`Nebel, Sicht nur ${w.sicht} m`);
   for (const a of w.warn || []) gelb.push(`DWD-Warnung: ${a}`);
   if (now - w.t > 3600e3) gelb.push('Werte sind älter als eine Stunde, bitte neu laden');
   return { stufe: rot.length ? 'rot' : gelb.length ? 'gelb' : 'ok', rot, gelb };
@@ -54,7 +68,7 @@ export function gruende(f, now = Date.now()) {
   if (!f.lrb?.trim()) add('auftrag', OFFEN, 'Luftraumbeobachter eintragen');
   else if (f.lrb.trim().toLowerCase() === f.pilot?.trim().toLowerCase()) add('auftrag', ROT, 'Fernpilot und Luftraumbeobachter müssen zwei Personen sein');
   if (!f.gebiet) add('auftrag', OFFEN, 'Einsatzgebiet wählen');
-  const w = wetterPruefen(f.wx, now);
+  const w = wetterPruefen(f.wx, now, typVon(f));
   if (!w.stufe) add('luft', OFFEN, 'Wetter laden oder eintragen');
   for (const t of w.rot) add('luft', ROT, t);
   for (const t of [...w.gelb, ...hinweise(f, now)]) add('luft', GELB, t);
@@ -64,7 +78,7 @@ export function gruende(f, now = Date.now()) {
     else if (!s && p.must) add(ph, OFFEN, p.t); else if (!s) add(ph, GELB, `${p.t}: nicht geprüft`);
   } };
   for (const ph of VOR) pruefe(ph, punkte(f, ph));
-  if (f.fluege.length && !inDerLuft(f)) pruefe('flug', WECHSEL);
+  if (f.fluege.length && !inDerLuft(f)) pruefe('flug', wechsel(f));
   return out;
 }
 // Ampel vor dem Start: rot = nicht starten, offen = Check nicht fertig, gelb = Start mit Vorsicht, gruen = startklar
@@ -77,7 +91,7 @@ export const darfStarten = f => ['gelb', 'gruen'].includes(ampel(f));
 // Farbe eines Abschnitts für die Leiste oben
 export function stand(f, ph) {
   if (ph === 'nach' || ph === 'flug') {
-    const l = ph === 'nach' ? punkte(f, 'nach') : [...(inDerLuft(f) ? NACH_START : f.fluege.length ? WECHSEL : [])], v = l.map(p => wert(f, p));
+    const l = ph === 'nach' ? punkte(f, 'nach') : [...(inDerLuft(f) ? nachStart(f) : f.fluege.length ? wechsel(f) : [])], v = l.map(p => wert(f, p));
     return v.includes('bad') ? ROT : ph === 'nach' && v.every(Boolean) ? (v.includes('warn') ? GELB : 'gruen') : OFFEN;
   }
   const g = gruende(f).filter(x => x.ph === ph);
@@ -96,21 +110,21 @@ export function landen(f, rest, now = Date.now()) {
 export const minuten = f => f.fluege.reduce((s, x) => s + (x.land ? Math.max(1, Math.round((x.land - x.start) / 60e3)) : 0), 0);
 // Alle roten und gelben Punkte eines Checks, auch aus den einzelnen Flügen: [{ i: Eintrag, text, wo }]
 export function maengel(f) {
-  const out = [], von = (o, wo) => { for (const [id, i] of Object.entries(o)) if (i.s === 'bad' || i.s === 'warn') out.push({ i, text: punkt(id)?.t || id, wo }); };
+  const out = [], von = (o, wo) => { for (const [id, i] of Object.entries(o)) if (i.s === 'bad' || i.s === 'warn') out.push({ i, id, text: punkt(id, f)?.t || id, wo }); };
   von(f.items, ''); f.fluege.forEach((x, n) => von(x.check || {}, `Flug ${n + 1}`));
   return out;
 }
 
 // Noch nicht behobene Mängel am Gerät aus abgeschlossenen Checks (nicht: Auftrag, Umgebung, Abmelden)
-const GERAET = new Set([...PHASEN.filter(p => ['geraet', 'ein', 'nach'].includes(p.id)).flatMap(p => p.punkte), ...NACH_START, ...WECHSEL].map(p => p.t));
-for (const id of ['wlage', 'abmelden', 'daten']) GERAET.delete(punkt(id).t);
-export const offeneMaengel = list => list.filter(x => x.ende).flatMap(x => maengel(x).filter(m => !m.i.fix && GERAET.has(m.text)).map(m => ({ ...m, x })));
+const GERAET = new Set([...PHASEN.filter(p => ['geraet', 'ein', 'nach'].includes(p.id)).flatMap(p => p.punkte), ...NACH_START, ...WECHSEL].map(p => p.id));
+for (const id of ['wlage', 'abmelden', 'daten']) GERAET.delete(id);
+export const offeneMaengel = list => list.filter(x => x.ende).flatMap(x => maengel(x).filter(m => !m.i.fix && GERAET.has(m.id)).map(m => ({ ...m, x })));
 
 const zeit = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 // Flugbuch als Tabelle für Excel (Semikolon). Führende Rechenzeichen entschärfen, sonst hält Excel den Text für eine Formel
 export function csv(list) {
   const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const rows = [['Datum', 'Art', 'Anlass', 'Ort', 'Fernpilot', 'Luftraumbeobachter', 'Drohne', 'Flug', 'Akku', 'Start', 'Landung', 'Minuten', 'Akku Start %', 'Akku Landung %', 'Mängel', 'Bemerkung']];
-  for (const f of [...list].sort((a, b) => a.created - b.created)) f.fluege.forEach((x, i) => { if (x.land) rows.push([new Date(x.start).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }), f.art === 'uebung' ? 'Übung' : 'Einsatz', f.titel, f.ort, f.pilot, f.lrb, 'DJI Matrice 4T', i + 1, x.akku, zeit(x.start), zeit(x.land), Math.max(1, Math.round((x.land - x.start) / 60e3)), x.von, x.bis, i ? '' : maengel(f).map(m => m.text + (m.i.n ? ` (${m.i.n})` : '')).join(', '), i ? '' : f.notiz]); });
+  for (const f of [...list].sort((a, b) => a.created - b.created)) f.fluege.forEach((x, i) => { if (x.land) rows.push([new Date(x.start).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }), f.art === 'uebung' ? 'Übung' : 'Einsatz', f.titel, f.ort, f.pilot, f.lrb, drohne(f).name, i + 1, x.akku, zeit(x.start), zeit(x.land), Math.max(1, Math.round((x.land - x.start) / 60e3)), x.von, x.bis, i ? '' : maengel(f).map(m => m.text + (m.i.n ? ` (${m.i.n})` : '')).join(', '), i ? '' : f.notiz]); });
   return '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n');
 }

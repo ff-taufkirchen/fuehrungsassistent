@@ -120,12 +120,13 @@ export async function zonenSuchen(ll) {
 // Angetippte Stelle in der Karte
 export const zonenHier = ll => abrufen(zonenUrl(ll, 10, WICHTIGE));
 
+export const dunkelText = typ => `${typ === 'm300' ? 'Nicht auf die Hinderniserkennung verlassen' : 'Die Drohne weicht beim Rückflug nicht aus'}, Beleuchtung einschalten`;
 // Gelbe Hinweise für die Ampel. f.ll = Einsatzort oder, solange unbekannt, die Wache
 export function hinweise(f, now = Date.now()) {
   const out = [];
   if (f.ll) {
     const l = licht(f.ll, now);
-    if (l.dunkel) out.push('Dunkelheit: Die Drohne weicht beim Rückflug nicht aus, Beleuchtung einschalten');
+    if (l.dunkel) out.push('Dunkelheit: ' + dunkelText(f.typ));
     else if (l.bis) out.push(`Sonnenuntergang um ${new Date(l.bis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`);
   }
   for (const z of f.umg?.zonen || []) if (betroffen(z, f.hoehe)) out.push('Flugzone: ' + zoneText(z));

@@ -1,8 +1,8 @@
 // Flugcheck als PDF (pdf-lib aus doku/vendor): Kopfdaten, Flüge, alle Punkte mit Ampelfarbe, Unterschrift
 import { fmtDate, fmtTime, fmtDateTime } from '../../js/util.js';
-import { PHASEN, GEBIETE, NACH_START, WECHSEL } from './liste.js';
+import { PHASEN, GEBIETE } from './liste.js';
 import { fundText, zoneText, wichtig } from './umgebung.js';
-import { punkte, minuten, wetterPruefen } from './logik.js';
+import { punkte, drohne, typVon, wechsel, nachStart, minuten, wetterPruefen } from './logik.js';
 
 let libP = null;
 const lib = () => (window.PDFLib ? Promise.resolve(window.PDFLib) : libP ||= new Promise((res, rej) => {
@@ -15,7 +15,7 @@ const de = v => (v == null ? '-' : String(v).replace('.', ','));
 
 export async function bericht(f) {
   const { PDFDocument, StandardFonts, rgb } = await lib(), doc = await PDFDocument.create();
-  doc.setTitle('Flugcheck DJI Matrice 4T'); doc.setCreator('Flugcheck – Führungsassistent');
+  doc.setTitle(`Flugcheck ${drohne(f).name}`); doc.setCreator('Flugcheck – Führungsassistent');
   const R = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold);
   const ink = rgb(.08, .1, .14), mut = rgb(.38, .42, .5), navy = rgb(.106, .2, .376), red = rgb(.784, .063, .18), line = rgb(.84, .86, .9);
   const FARBE = { ok: [rgb(.1, .55, .25), 'Grün'], warn: [rgb(.95, .7, 0), 'Gelb'], bad: [red, 'Rot'] };
@@ -29,21 +29,21 @@ export async function bericht(f) {
   const punktZeile = (pt, i) => { const [c, n] = FARBE[i?.s] || [mut, 'offen']; platz(14); p.drawCircle({ x: X + 4, y: y + 3.5, size: 3.6, color: c }); p.drawText(n, { x: X + 14, y, size: 9, font: R, color: mut }); text(pt.t + (i?.n ? `: ${i.n}` : '') + (i?.fix ? ` (behoben am ${fmtDate(i.fix)})` : ''), { x: X + 48, w: CW - 48, font: i?.s === 'bad' ? B : R }); };
 
   seite();
-  text('Flugcheck DJI Matrice 4T', { size: 18, font: B, color: navy }); y -= 4;
+  text(`Flugcheck ${drohne(f).name}`, { size: 18, font: B, color: navy }); y -= 4;
   paar('Art', f.art === 'uebung' ? 'Übungsflug' : 'Einsatzflug'); paar('Anlass', f.titel); paar('Ort', f.ort); paar('Beginn', fmtDateTime(f.created)); if (f.ende) paar('Abgeschlossen', fmtDateTime(f.ende));
   paar('Fernpilot', f.pilot); paar('Luftraumbeobachter', f.lrb); paar('Führung / Kamera', f.leitung);
   paar('Einsatzgebiet', GEBIETE[f.gebiet]?.[0]); paar('Geplante Flughöhe', `${f.hoehe} m über Grund${f.langsam ? ', Langsamflug bis 4 m/s' : ''}`);
-  const w = f.wx, wp = wetterPruefen(w, w?.t);
+  const w = f.wx, wp = wetterPruefen(w, w?.t, typVon(f));
   if (w) paar('Wetter', `Wind ${de(w.wind)} m/s, Böen ${de(w.boe)} m/s, ${de(w.temp)} °C, ${w.nass ? 'Niederschlag oder Nebel' : 'trocken'} (${w.hand ? 'selbst gemessen' : 'DWD'}, ${fmtTime(w.t)} Uhr)${[...wp.rot, ...wp.gelb].length ? '. ' + [...wp.rot, ...wp.gelb].join('. ') : ''}`);
   if (f.umg?.zonen) paar('Flugzonen (dipul)', f.umg.zonen.filter(wichtig).map(zoneText).join('; ') || 'keine wichtigen gefunden');
   if (f.umg?.funde) paar('Umgebung (OSM)', f.umg.funde.map(fundText).join('; ') || 'nichts verzeichnet');
 
   kopf('Flüge');
   if (!f.fluege.length) text('Kein Flug eingetragen.');
-  f.fluege.forEach((x, n) => text(`Flug ${n + 1}: ${fmtTime(x.start)} bis ${x.land ? fmtTime(x.land) : '-'} Uhr${x.akku ? `, Akku ${x.akku}` : ''}, Ladestand ${x.von} % auf ${x.bis ?? '-'} %`));
+  f.fluege.forEach((x, n) => text(`Flug ${n + 1}: ${fmtTime(x.start)} bis ${x.land ? fmtTime(x.land) : '-'} Uhr${x.akku ? `, ${drohne(f).akku} ${x.akku}` : ''}, Ladestand ${x.von} % auf ${x.bis ?? '-'} %`));
   if (f.fluege.length) text(`Flugzeit gesamt: ${minuten(f)} min`, { font: B });
   for (const ph of PHASEN) if (ph.id !== 'flug') { kopf(ph.name); for (const q of punkte(f, ph.id)) punktZeile(q, f.items[q.id]); }
-  f.fluege.forEach((x, n) => { kopf(`Prüfung zu Flug ${n + 1}`); for (const q of [...(n ? WECHSEL : []), ...NACH_START]) punktZeile(q, x.check?.[q.id]); });
+  f.fluege.forEach((x, n) => { kopf(`Prüfung zu Flug ${n + 1}`); for (const q of [...(n ? wechsel(f) : []), ...nachStart(f)]) punktZeile(q, x.check?.[q.id]); });
   if (f.notiz) { kopf('Bemerkung'); text(f.notiz); }
   platz(70); y -= 44; p.drawLine({ start: { x: X, y }, end: { x: X + 220, y }, thickness: .8, color: ink }); y -= 12; p.drawText('Unterschrift Fernpilot', { x: X, y, size: 9, font: R, color: mut });
   const alle = doc.getPages(); alle.forEach((s, i) => s.drawText(`Seite ${i + 1} von ${alle.length}`, { x: W - X - 60, y: 26, size: 8, font: R, color: mut }));
