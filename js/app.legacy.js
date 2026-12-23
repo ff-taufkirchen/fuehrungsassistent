@@ -333,7 +333,7 @@ function saveEinsatz(e, quiet = false) {
   }
   unsaved.delete(e.id);
   const list = listEinsaetze().filter((x) => x.id !== e.id);
-  list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || "gross" });
+  list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || "gross", ...e.ueb ? { ueb: true } : {} });
   writeIndex(list);
 }
 function deleteEinsatz(id) {
@@ -433,7 +433,7 @@ var init_state = __esm({
     unsaved = /* @__PURE__ */ new Set();
     warnT = null;
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
-    hooks = { afterPersist: null, reconcile: null };
+    hooks = { afterPersist: null, reconcile: null, stempel: null };
     prefs = Object.assign(
       { penOnly: false, showTimes: true, showLabels: true, color: "#c8102e", symSize: "m", dims: true, ghost: true, lastCat: "fzg", recMin: 15 },
       (() => {
@@ -444,6 +444,216 @@ var init_state = __esm({
         }
       })()
     );
+  }
+});
+
+// doku/js/core.js
+var require_core = __commonJS({
+  "doku/js/core.js"() {
+    (function() {
+      const C2 = window.ED = {};
+      const enc2 = new TextEncoder(), dec = new TextDecoder();
+      C2.esc = (s) => String(s != null ? s : "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+      C2.uid = () => {
+        const a = crypto.getRandomValues(new Uint8Array(10));
+        return Date.now().toString(36) + [...a].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 10);
+      };
+      C2.p2 = (n) => String(n).padStart(2, "0");
+      C2.p3 = (n) => String(n).padStart(3, "0");
+      C2.fD = (t) => new Date(t).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+      C2.fT = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      C2.fDT = (t) => C2.fD(t) + " " + C2.fT(t);
+      let dbp3;
+      function open2() {
+        return dbp3 || (dbp3 = new Promise((res, rej) => {
+          const r = indexedDB.open("einsatzdoku-v2", 1);
+          r.onupgradeneeded = () => {
+            const d = r.result;
+            d.createObjectStore("einsaetze", { keyPath: "id" });
+            d.createObjectStore("fotos", { keyPath: "id" }).createIndex("e", "einsatzId");
+            d.createObjectStore("notizen", { keyPath: "id" }).createIndex("e", "einsatzId");
+            d.createObjectStore("kv");
+          };
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        }));
+      }
+      async function tx3(store, mode, fn) {
+        const d = await open2();
+        return new Promise((res, rej) => {
+          const t = d.transaction(store, mode);
+          let out;
+          const r = fn(t.objectStore(store));
+          if (r) r.onsuccess = () => {
+            out = r.result;
+          };
+          t.oncomplete = () => res(out);
+          t.onerror = () => rej(t.error);
+          t.onabort = () => rej(t.error);
+        });
+      }
+      const DB3 = C2.DB = {
+        get: (s, k) => tx3(s, "readonly", (o) => o.get(k)),
+        put: (s, v, k) => tx3(s, "readwrite", (o) => o.put(v, k)),
+        del: (s, k) => tx3(s, "readwrite", (o) => o.delete(k)),
+        all: (s) => tx3(s, "readonly", (o) => o.getAll()),
+        byE: (s, id) => tx3(s, "readonly", (o) => o.index("e").getAll(id)),
+        keysByE: (s, id) => tx3(s, "readonly", (o) => o.index("e").getAllKeys(id)),
+        count: (s, id) => tx3(s, "readonly", (o) => o.index("e").count(id)),
+        async wipe() {
+          const d = await open2();
+          d.close();
+          dbp3 = null;
+          await new Promise((r) => {
+            const q = indexedDB.deleteDatabase("einsatzdoku-v2");
+            q.onsuccess = q.onerror = q.onblocked = () => r();
+          });
+        }
+      };
+      const RSA = { name: "RSA-OAEP", hash: "SHA-256" }, AES = { name: "AES-GCM", length: 256 };
+      const cache6 = /* @__PURE__ */ new Map();
+      async function devKey() {
+        let k = await DB3.get("kv", "devkey");
+        if (!k) {
+          k = await crypto.subtle.generateKey(AES, false, ["encrypt", "decrypt", "wrapKey", "unwrapKey"]);
+          await DB3.put("kv", k, "devkey");
+        }
+        return k;
+      }
+      async function kek(pin, salt, iter) {
+        const base2 = await crypto.subtle.importKey("raw", enc2.encode(pin), "PBKDF2", false, ["deriveKey"]);
+        return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: iter, hash: "SHA-256" }, base2, AES, false, ["wrapKey", "unwrapKey"]);
+      }
+      const wrapDek = async (dek) => {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        return { iv, ct: await crypto.subtle.wrapKey("raw", dek, await devKey(), { name: "AES-GCM", iv }) };
+      };
+      C2.unlockOld = async (pin) => {
+        const v = await DB3.get("kv", "vault");
+        if (!v) throw new Error("Der Schlüssel zu diesem Einsatz fehlt auf diesem iPad.");
+        if (v.until && Date.now() < v.until) throw Object.assign(new Error("wait"), { wait: v.until - Date.now() });
+        let priv;
+        try {
+          priv = await crypto.subtle.unwrapKey("pkcs8", v.wrapped, await kek(pin, v.salt, v.iter), { name: "AES-GCM", iv: v.iv }, RSA, false, ["unwrapKey"]);
+        } catch (e) {
+          v.fails = (v.fails || 0) + 1;
+          if (v.fails >= 5) v.until = Date.now() + Math.min(30 * 6e4, 3e4 * 2 ** (v.fails - 5));
+          await DB3.put("kv", v, "vault");
+          throw Object.assign(new Error("pin"), { fails: v.fails, wait: v.until ? v.until - Date.now() : 0 });
+        }
+        for (const r of await DB3.all("einsaetze")) if (!r.kd) {
+          r.kd = await wrapDek(await crypto.subtle.unwrapKey("raw", r.kp, priv, RSA, AES, true, ["encrypt", "decrypt"]));
+          await DB3.put("einsaetze", r);
+        }
+        await C2.dropVault();
+      };
+      C2.dropVault = async () => {
+        if ((await DB3.all("einsaetze")).every((r) => r.kd)) await DB3.del("kv", "vault");
+      };
+      async function keyOf(r) {
+        const c = cache6.get(r.id);
+        if (c) return c;
+        if (!r.kd) throw Object.assign(new Error("locked"), { locked: true });
+        const key2 = await crypto.subtle.unwrapKey("raw", r.kd.ct, await devKey(), { name: "AES-GCM", iv: r.kd.iv }, AES, false, ["encrypt", "decrypt"]);
+        cache6.set(r.id, key2);
+        return key2;
+      }
+      async function newEinsatzKeys(id) {
+        const dek = await crypto.subtle.generateKey(AES, true, ["encrypt", "decrypt"]), kd = await wrapDek(dek);
+        cache6.set(id, dek);
+        return { kd };
+      }
+      async function sealWith2(key2, buf) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key2, buf) };
+      }
+      const openWith2 = (key2, s) => crypto.subtle.decrypt({ name: "AES-GCM", iv: s.iv }, key2, s.ct);
+      const sealObj = (k, o) => sealWith2(k, enc2.encode(JSON.stringify(o)));
+      const openObj = async (k, s) => JSON.parse(dec.decode(await openWith2(k, s)));
+      const sealBlob = async (k, b) => ({ ...await sealWith2(k, await b.arrayBuffer()), type: b.type });
+      const openBlob = async (k, s) => new Blob([await openWith2(k, s)], { type: s.type || "image/jpeg" });
+      const keyFor = async (eid2) => {
+        const r = await DB3.get("einsaetze", eid2);
+        if (!r) throw new Error("Einsatz fehlt");
+        return keyOf(r);
+      };
+      C2.seal = async (o) => sealWith2(await devKey(), enc2.encode(JSON.stringify(o)));
+      C2.unseal = async (s) => JSON.parse(dec.decode(await openWith2(await devKey(), s)));
+      const PLAIN = ["start", "status", "uebung"];
+      C2.Repo = {
+        async einsaetze() {
+          return Promise.all((await DB3.all("einsaetze")).map(async (r) => {
+            const base2 = { id: r.id, start: r.start, status: r.status, uebung: !!r.uebung, locked: !r.kd };
+            if (base2.locked) return base2;
+            try {
+              return { ...await openObj(await keyOf(r), r.s), ...base2 };
+            } catch (e) {
+              return { ...base2, locked: true };
+            }
+          }));
+        },
+        async einsatz(id) {
+          const r = await DB3.get("einsaetze", id);
+          if (!r) return null;
+          return { ...await openObj(await keyOf(r), r.s), id, start: r.start, status: r.status, uebung: !!r.uebung };
+        },
+        async saveEinsatz(e) {
+          const { id, ...rest } = e;
+          let r = await DB3.get("einsaetze", id);
+          if (!r) r = { id, ...await newEinsatzKeys(id) };
+          for (const k of PLAIN) {
+            r[k] = rest[k];
+            delete rest[k];
+          }
+          delete rest.locked;
+          r.s = await sealObj(await keyOf(r), rest);
+          await DB3.put("einsaetze", r);
+        },
+        async fotos(eid2) {
+          const k = await keyFor(eid2);
+          return (await Promise.all((await DB3.byE("fotos", eid2)).map(async (r) => ({ id: r.id, einsatzId: eid2, nr: r.nr, ...await openObj(k, r.m) })))).sort((a, b) => a.nr - b.nr);
+        },
+        async addFoto(eid2, nr, ts, full, thumb, tag = "", kommentar = "") {
+          const k = await keyFor(eid2), id = C2.uid();
+          await DB3.put("fotos", { id, einsatzId: eid2, nr, m: await sealObj(k, { ts, kommentar, tag }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) });
+          return id;
+        },
+        async saveFotoMeta(f) {
+          const r = await DB3.get("fotos", f.id);
+          r.m = await sealObj(await keyFor(r.einsatzId), { ts: f.ts, kommentar: f.kommentar, tag: f.tag || "" });
+          await DB3.put("fotos", r);
+        },
+        async thumb(id) {
+          const r = await DB3.get("fotos", id);
+          return openBlob(await keyFor(r.einsatzId), r.t);
+        },
+        async full(id) {
+          const r = await DB3.get("fotos", id);
+          return openBlob(await keyFor(r.einsatzId), r.b);
+        },
+        async notizen(eid2) {
+          const k = await keyFor(eid2);
+          return (await Promise.all((await DB3.byE("notizen", eid2)).map(async (r) => ({ id: r.id, ...await openObj(k, r.s) })))).sort((a, b) => a.ts - b.ts);
+        },
+        async addNotiz(eid2, text, bemerkung = "") {
+          const n = { id: C2.uid(), ts: Date.now(), text, bemerkung };
+          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text, bemerkung }) });
+          return n;
+        },
+        async saveNotiz(eid2, n) {
+          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text: n.text, bemerkung: n.bemerkung || "", erfasst: n.erfasst || null }) });
+        },
+        async counts(eid2) {
+          return [await DB3.count("fotos", eid2), await DB3.count("notizen", eid2)];
+        },
+        async deleteEinsatz(eid2) {
+          for (const k of await DB3.keysByE("fotos", eid2)) await DB3.del("fotos", k);
+          for (const k of await DB3.keysByE("notizen", eid2)) await DB3.del("notizen", k);
+          await DB3.del("einsaetze", eid2);
+          cache6.delete(eid2);
+        }
+      };
+    })();
   }
 });
 
@@ -1345,7 +1555,7 @@ function newRoom() {
 }
 function items(e) {
   const m = /* @__PURE__ */ new Map();
-  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs } });
+  m.set("meta", { kind: "meta", data: { title: e.title, ort: e.ort || "", stichwort: e.stichwort || "", created: e.created, base: e.map.base, floors: e.floors.map((f) => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || "gross", ziel: e.ziel || null, afs: !!e.afs, ...e.ueb ? { ueb: e.ueb } : {} } });
   for (const j of e.jobs || []) m.set("j:" + j.id, { kind: "job", data: j });
   for (const f of e.forces || []) m.set("k:" + f.id, { kind: "force", data: f });
   for (const s of e.sections || []) m.set("s:" + s.id, { kind: "section", data: s });
@@ -1377,6 +1587,7 @@ function applyRow(e, r) {
     if (d.level) e.level = d.level;
     if (d.ziel) e.ziel = d.ziel;
     if (d.afs) e.afs = true;
+    if (d.ueb) e.ueb = d.ueb;
   } else if (p === "o") put(e.map.objects, id, r);
   else if (p === "l") put(e.log, id, r);
   else if (p === "f") put(e.floors, id, r);
@@ -2999,7 +3210,7 @@ async function maybeSend(tick3 = false) {
   }
 }
 
-// js/foerder.js
+// js/uebung.js
 init_state();
 init_util();
 
@@ -5311,6 +5522,369 @@ function symbolSVG(id, opts = {}, attrs = "") {
 
 // js/kraefte.js
 init_util();
+
+// js/foerder.js
+init_state();
+init_util();
+
+// foerderstrecke/js/calc.js
+var HOSE = 20;
+var R = 63710088e-1;
+var rad = (d) => d * Math.PI / 180;
+function meters2(a, b) {
+  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function cumLen(pts) {
+  const c = [0];
+  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
+  return c;
+}
+function pointAt(pts, cum, m) {
+  if (m <= 0) return pts[0];
+  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
+    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
+    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
+  }
+  return pts[pts.length - 1];
+}
+var stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
+function slice(pts, a, b) {
+  const c = cumLen(pts);
+  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
+}
+
+// foerderstrecke/js/norm.js
+var L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
+var NORM = {
+  "LF 10": L2(14, 0, 1),
+  "HLF 10": L2(14, 0, 1),
+  "LF 20": L2(14, 0, 1),
+  "HLF 20": L2(14, 0, 1),
+  "LF 20 KatS": L2(30, 1, 1, 3),
+  "LF KatS": L2(30, 1, 1, 3),
+  MLF: L2(10, 0, 1),
+  TSF: L2(10, 1, 1),
+  "TSF-W": L2(10, 1, 1),
+  "TSF-L": L2(10, 1, 1),
+  "GW-TS": L2(6, 1),
+  TSA: L2(8, 1),
+  "TLF 2000": L2(4),
+  "TLF 2000 St": L2(8),
+  "TLF 3000": L2(6),
+  "TLF 3000 St": L2(10),
+  "TLF 4000": L2(6)
+  // St = mit Staffelkabine
+};
+var MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
+
+// foerderstrecke/js/team.js
+function vkey(s) {
+  s = String(s || "").toLowerCase().trim();
+  const m = s.replace(/\([^)]*\)/g, " ").match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  if (!m) return s.replace(/\s+/g, " ");
+  const place2 = (m[1] || "").replace(/[.-]+$/, "");
+  return `${["fl", "florian", "flo"].includes(place2) ? "" : place2} ${+m[2]}/${+m[3]}`;
+}
+var sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
+var vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
+function slots(r) {
+  var _a3;
+  const c = r.calc;
+  if (!c) return [];
+  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
+  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!((_a3 = r.opt) == null ? void 0 : _a3.open) });
+  return a.map((s, i2) => {
+    var _a4, _b2;
+    return {
+      ...s,
+      prev: a[i2 - 1] || null,
+      next: a[i2 + 1] || null,
+      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
+      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a4 = r.opt) == null ? void 0 : _a4.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
+    };
+  });
+}
+var slotName = (r, k) => {
+  var _a3;
+  return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
+};
+var allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
+var has = (r, v, k) => {
+  var _a3;
+  return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
+};
+function assign2(r, k, v) {
+  var _a3;
+  if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
+  r.veh || (r.veh = {});
+  if (k !== "x") drop(r, "x", v);
+  ((_a3 = r.veh)[k] || (_a3[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
+}
+function drop(r, k, v) {
+  var _a3;
+  if (!((_a3 = r.veh) == null ? void 0 : _a3[k])) return;
+  r.veh[k] = r.veh[k].filter((x) => !sameVeh(x, v));
+  if (!r.veh[k].length) delete r.veh[k];
+}
+function unassign(r, v, k = null) {
+  for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
+  if (k != null) assign2(r, "x", v);
+}
+var secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
+var findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
+var gone = (v, forces, sec) => {
+  const f = sec && findForce(forces, v);
+  return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
+};
+function crewOf(r, forces = [], sections = [], routes2 = [r]) {
+  const sec = secOf(sections), list = [], free = [];
+  for (const v of allVeh(r)) {
+    if (gone(v, forces, sec)) continue;
+    const o = list.find((x) => sameVeh(x, v)) || (list.push({ id: v.id, name: v.name, typ: v.typ, ks: [] }), list[list.length - 1]);
+    if (v.k !== "x") o.ks.push(v.k);
+  }
+  if (sec) for (const f of forces) {
+    if (f.sec !== sec.id || f.person || f.status === "ab" || routes2.some((q) => allVeh(q).some((v) => findForce(forces, v) === f))) continue;
+    (r.rec || routes2.filter((q) => !q.rec).length > 1 ? free : list).push({ id: f.id, name: f.name || "", typ: f.typ || "", ks: [] });
+  }
+  return { list, free };
+}
+var moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
+function progress(r, mark2) {
+  const a = slots(r), on = (f) => a.filter((s) => mark2(s.k)[f] && !(f === "p" && moved(s, mark2(s.k)))).length;
+  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark2(s.k).l).length };
+}
+var SEC = "Wasserförderung";
+
+// js/foerder.js
+var F = null;
+var redraw2 = () => {
+};
+function initFoerder(fn) {
+  redraw2 = fn;
+  fn();
+}
+setTimeout(() => {
+  onChange(track);
+  setInterval(() => {
+    if (document.visibilityState === "visible") load();
+  }, 3e4);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") load();
+  });
+  window.addEventListener("online", load);
+  track();
+});
+function track() {
+  var _a3, _b2;
+  const e = S.e, room3 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room3) return;
+  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
+  F = e ? { eid: e.id, room: room3, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
+  load();
+}
+async function load() {
+  var _a3;
+  const f = F;
+  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
+  f.busy = true;
+  try {
+    const sb4 = await api();
+    if (F !== f) return;
+    if (!f.ch) {
+      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
+      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
+    }
+    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
+    if (error || F !== f) return;
+    let ch = false;
+    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
+    const want = heads.filter((h) => {
+      var _a4;
+      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
+    }).map((h) => h.id);
+    if (want.length) {
+      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
+      if (r.error || F !== f) return;
+      for (const x of (await openRows(r.data)).rows) if (x.data) {
+        f.list.set(x.id, { u: x.u, data: x.data });
+        ch = true;
+      }
+    }
+    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+    renderRadio();
+  } catch (e) {
+  } finally {
+    f.busy = false;
+  }
+}
+var num = (v) => Math.round(v).toLocaleString("de-DE");
+var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
+var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
+var markOf = (r) => (k) => {
+  var _a3;
+  return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
+};
+var foerderCount = () => routes().length;
+function drawFoerder(L3, layer) {
+  var _a3, _b2;
+  layer.clearLayers();
+  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
+  if (F.list.size || S.e.fs) S.e.fs = Object.fromEntries(F.list);
+  for (const r of routes()) {
+    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
+    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
+    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
+    ln("#0b63ce", two ? 8 : 5);
+    if (two) ln("#fff", 2);
+    const sl = slots(r), mark2 = markOf(r), st = (i2) => {
+      const m = sl[i2] && mark2(sl[i2].k);
+      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
+    };
+    for (const s of sl) if (s.next && mark2(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
+    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
+    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
+    mk(r.pts[r.pts.length - 1], "e" + st(sl.length - 1), "");
+    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st(i2), i2 + 1));
+    else mk(r.pts[0], "w", "");
+  }
+}
+var waterSec = (e) => secOf(e == null ? void 0 : e.sections);
+var isWater = (s) => !!secOf([s]);
+var WATER = SEC;
+var openWater = () => {
+  var _a3;
+  return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
+};
+function waterBox() {
+  const b = document.createElement("div"), l = routes();
+  if (!l.length) return b;
+  b.className = "sec-units";
+  b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i2) => `<button type="button" class="btn" data-r="${i2}">${esc(r.name || "Förderstrecke")}: Pumpen und Stand</button>`).join("")}`;
+  b.addEventListener("click", (e) => {
+    var _a3;
+    const i2 = (_a3 = e.target.closest("[data-r]")) == null ? void 0 : _a3.dataset.r;
+    if (i2) infoDlg(l[i2]);
+  });
+  return b;
+}
+var crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
+var canWrite = () => {
+  var _a3;
+  return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
+};
+var chain = Promise.resolve();
+var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
+async function writeRoute(id, fn) {
+  var _a3, _b2, _c, _d;
+  const f = F, key2 = "fs:" + id;
+  try {
+    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
+    if (q.error) throw q.error;
+    if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
+    const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
+    fn(data);
+    if (JSON.stringify(data.veh || {}) === was) return true;
+    const u = Math.max(Date.now(), x.u + 1);
+    data.updated = u;
+    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
+    if (error) throw error;
+    f.list.set(key2, { u, data });
+    (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+    });
+    if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
+      S.e.fs = Object.fromEntries(f.list);
+      saveEinsatz(S.e);
+      redraw2();
+    }
+    return true;
+  } catch (err) {
+    console.warn("Förderstrecke", err);
+    return false;
+  }
+}
+async function removeRoute(r) {
+  var _a3, _b2, _c, _d;
+  const f = F, ids = [...f.list.keys()].filter((k) => k === "fs:" + r.id || k.startsWith(`fp:${r.id}:`));
+  try {
+    const sb4 = await api(), now = Date.now();
+    const { error } = await sb4.from("lk_items").upsert(ids.map((id) => ({ unit: prefs.unit.id, room: f.room + ":fs", id, kind: id.slice(0, 2), data: null, u: Math.max(now, (f.list.get(id).u || 0) + 1), deleted: true })));
+    if (error) throw error;
+  } catch (err) {
+    console.warn("Förderstrecke", err);
+    return false;
+  }
+  for (const id of ids) f.list.delete(id);
+  (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: Date.now() } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+  });
+  if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
+    S.e.fs = Object.fromEntries(f.list);
+    saveEinsatz(S.e);
+    redraw2();
+    renderRadio();
+  }
+  return true;
+}
+function dropFromRoutes(f) {
+  const v = { id: f.id, name: f.name };
+  if (!canWrite()) return;
+  for (const r of routes()) if (allVeh(r).some((x) => sameVeh(x, v))) patchRoute(r.id, (d) => unassign(d, v));
+}
+function pumpDlg(r, k) {
+  const l = crew(r).list, b = document.createElement("div");
+  b.innerHTML = l.map((v, i2) => `<label class="check"><input type="checkbox" value="${i2}" ${v.ks.includes(k) ? "checked" : ""}> <span>${esc(vehLabel(v))}${v.ks.filter((x) => x !== k).length ? ` <small>auch ${v.ks.filter((x) => x !== k).map((x) => slotName(r, x)).join(", ")}</small>` : ""}</span></label>`).join("") || `<p>Im Abschnitt „${SEC}“ ist noch kein Fahrzeug.</p>`;
+  b.insertAdjacentHTML("beforeend", '<div class="hint">Ein Fahrzeug darf mehrere Pumpen betreiben. Die Angabe ist freiwillig.</div>');
+  sheet({ title: `${slotName(r, k)}: betrieben von`, body: b, buttons: [{ label: "Abbrechen", onClick: () => {
+    infoDlg(r);
+  } }, { label: "Speichern", cls: "primary", onClick: async () => {
+    const on = [...b.querySelectorAll("input:checked")].map((i2) => +i2.value);
+    if (!await patchRoute(r.id, (d) => l.forEach((v, i2) => {
+      if (on.includes(i2)) assign2(d, k, v);
+      else if (v.ks.includes(k)) unassign(d, v, k);
+    }))) {
+      toast("Nicht gespeichert: keine Verbindung zum Server", 4e3);
+      return false;
+    }
+    const n = routes().find((x) => x.id === r.id);
+    if (n) infoDlg(n);
+  } }] });
+}
+function infoDlg(r) {
+  const c = r.calc, mark2 = markOf(r), g = c && progress(r, mark2), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
+  const l = c ? crew(r).list : [], ed = canWrite() && c;
+  const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
+    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
+    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
+      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
+    const m = mark2(s2.k), mv = moved(s2, m);
+    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
+  }).join("")}</table>
+    <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
+    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
+    if (!await confirmDlg(`„${r.name || "Förderstrecke"}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, "Löschen", true)) return false;
+    if (!await removeRoute(r)) {
+      toast("Nicht gelöscht: keine Verbindung zum Server", 4e3);
+      return false;
+    }
+  } }] : [], { label: "Fahrzeuge zuordnen", cls: "primary", onClick: () => {
+    openWater();
+  } }] });
+  s.body.addEventListener("click", (e) => {
+    var _a3;
+    const k = (_a3 = e.target.closest("[data-p]")) == null ? void 0 : _a3.dataset.p;
+    if (k != null) {
+      s.close();
+      pumpDlg(r, k);
+    }
+  });
+}
+
+// js/kraefte.js
 var STATUS2 = {
   anfahrt: { name: "Anfahrt", color: "#8a8f98" },
   vorort: { name: "Am Einsatzort", color: "#0a84ff" },
@@ -5987,7 +6561,7 @@ function bindDrag(root) {
     (_a3 = d.ghost) == null ? void 0 : _a3.remove();
     d.src.classList.remove("dragging");
     (_b2 = d.over) == null ? void 0 : _b2.classList.remove("drop-on");
-    if (d.moved && d.over) assign2(d.k, d.over.dataset.drop);
+    if (d.moved && d.over) assign3(d.k, d.over.dataset.drop);
     setTimeout(() => {
       if (drag === d) drag = null;
     }, 0);
@@ -5995,7 +6569,7 @@ function bindDrag(root) {
   root.addEventListener("pointerup", end);
   root.addEventListener("pointercancel", end);
 }
-function assign2(key2, target) {
+function assign3(key2, target) {
   const [k, id] = key2.split(":");
   const [t, tid] = target.split(":");
   const sec = t === "pool" ? null : t === "el" ? "el" : tid;
@@ -6205,6 +6779,7 @@ function editSection(id, after, name = "") {
 }
 var radioReportBlob = () => exportRadio(true);
 async function exportRadio(asBlob = false) {
+  var _a3, _b2;
   if (!asBlob) toast("Export wird erstellt…");
   const { svg, W, H: H2 } = radioSVG(true);
   const img = await loadImage(svgDataUrl(svg));
@@ -6214,366 +6789,327 @@ async function exportRadio(asBlob = false) {
   const ctx3 = cv.getContext("2d");
   ctx3.scale(SC, SC);
   ctx3.drawImage(img, 0, 0, W, H2);
+  (_b2 = (_a3 = hooks).stempel) == null ? void 0 : _b2.call(_a3, ctx3, W, H2);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
 }
 
-// foerderstrecke/js/calc.js
-var HOSE = 20;
-var R = 63710088e-1;
-var rad = (d) => d * Math.PI / 180;
-function meters2(a, b) {
-  const s = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+// js/fahrzeuge.js
+init_state();
+init_util();
+var room2 = () => prefs.unit.id + ":fs";
+var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
+async function loadFleet() {
+  const sb4 = await api();
+  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
+  if (error) throw error;
+  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
+  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
 }
-function cumLen(pts) {
-  const c = [0];
-  for (let i2 = 1; i2 < pts.length; i2++) c.push(c[i2 - 1] + meters2(pts[i2 - 1], pts[i2]));
-  return c;
-}
-function pointAt(pts, cum, m) {
-  if (m <= 0) return pts[0];
-  for (let i2 = 1; i2 < pts.length; i2++) if (m <= cum[i2]) {
-    const t = (m - cum[i2 - 1]) / (cum[i2] - cum[i2 - 1] || 1);
-    return [pts[i2 - 1][0] + (pts[i2][0] - pts[i2 - 1][0]) * t, pts[i2 - 1][1] + (pts[i2][1] - pts[i2 - 1][1]) * t];
-  }
-  return pts[pts.length - 1];
-}
-var stepLen = (extra) => HOSE / (1 + (extra || 0) / 100);
-function slice(pts, a, b) {
-  const c = cumLen(pts);
-  return [pointAt(pts, c, a), ...pts.filter((_, i2) => c[i2] > a && c[i2] < b), pointAt(pts, c, b)];
-}
+var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
+var symForType = (typ) => {
+  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
+  return m ? "fw-" + m[1] : null;
+};
 
-// foerderstrecke/js/norm.js
-var L2 = (b, p = 0, s = 0, d = 0) => ({ b, p, d, s });
-var NORM = {
-  "LF 10": L2(14, 0, 1),
-  "HLF 10": L2(14, 0, 1),
-  "LF 20": L2(14, 0, 1),
-  "HLF 20": L2(14, 0, 1),
-  "LF 20 KatS": L2(30, 1, 1, 3),
-  "LF KatS": L2(30, 1, 1, 3),
-  MLF: L2(10, 0, 1),
-  TSF: L2(10, 1, 1),
-  "TSF-W": L2(10, 1, 1),
-  "TSF-L": L2(10, 1, 1),
-  "GW-TS": L2(6, 1),
-  TSA: L2(8, 1),
-  "TLF 2000": L2(4),
-  "TLF 2000 St": L2(8),
-  "TLF 3000": L2(6),
-  "TLF 3000 St": L2(10),
-  "TLF 4000": L2(6)
-  // St = mit Staffelkabine
+// js/szenarien.js
+var EIGENE = {
+  fuehrung: { rx: /^(KDOW|ELW|MZF)/, ersatz: ["MZF", "Florian Taufkirchen 11/1"], ab: 60 },
+  hlf: { rx: /^HLF/, ersatz: ["HLF 20", "Florian Taufkirchen 40/1"], ab: 90 },
+  dlk: { rx: /^(DL|TM)/, ersatz: ["DLK 23-12", "Florian Taufkirchen 30/1"], ab: 120 },
+  tlf: { rx: /^TLF/, ersatz: ["TLF 3000", "Florian Taufkirchen 21/1"], ab: 150 },
+  lf: { rx: /^LF/, ersatz: null, ab: 180 }
 };
-var MODULE = { "GW-L2": { name: "Modul Wasserversorgung", ...L2(100, 1, 4) } };
-
-// foerderstrecke/js/team.js
-function vkey(s) {
-  s = String(s || "").toLowerCase().trim();
-  const m = s.replace(/\([^)]*\)/g, " ").match(/([a-zäöüß][a-zäöüß.-]*)?\s*(\d{1,3})\s*\/\s*(\d{1,2})\b/);
-  if (!m) return s.replace(/\s+/g, " ");
-  const place2 = (m[1] || "").replace(/[.-]+$/, "");
-  return `${["fl", "florian", "flo"].includes(place2) ? "" : place2} ${+m[2]}/${+m[3]}`;
-}
-var sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
-var vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
-function slots(r) {
-  var _a3;
-  const c = r.calc;
-  if (!c) return [];
-  const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
-  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!((_a3 = r.opt) == null ? void 0 : _a3.open) });
-  return a.map((s, i2) => {
-    var _a4, _b2;
-    return {
-      ...s,
-      prev: a[i2 - 1] || null,
-      next: a[i2 + 1] || null,
-      toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
-      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a4 = r.opt) == null ? void 0 : _a4.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
-    };
-  });
-}
-var slotName = (r, k) => {
-  var _a3;
-  return k === "x" ? "ohne feste Pumpe" : ((_a3 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a3.name) || "Pumpe";
-};
-var allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
-var has = (r, v, k) => {
-  var _a3;
-  return (((_a3 = r.veh) == null ? void 0 : _a3[k]) || []).some((x) => sameVeh(x, v));
-};
-function assign3(r, k, v) {
-  var _a3;
-  if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
-  r.veh || (r.veh = {});
-  if (k !== "x") drop(r, "x", v);
-  ((_a3 = r.veh)[k] || (_a3[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
-}
-function drop(r, k, v) {
-  var _a3;
-  if (!((_a3 = r.veh) == null ? void 0 : _a3[k])) return;
-  r.veh[k] = r.veh[k].filter((x) => !sameVeh(x, v));
-  if (!r.veh[k].length) delete r.veh[k];
-}
-function unassign(r, v, k = null) {
-  for (const q of k == null ? Object.keys(r.veh || {}) : [k]) drop(r, q, v);
-  if (k != null) assign3(r, "x", v);
-}
-var secOf = (sections) => (sections || []).find((s) => !s.br && String(s.name || "").toLowerCase().includes(SEC.toLowerCase())) || null;
-var findForce = (forces, v) => forces.find((f) => v.id && f.id === v.id) || forces.find((f) => !f.person && f.status !== "ab" && sameVeh({ name: f.name }, { name: v.name }));
-var gone = (v, forces, sec) => {
-  const f = sec && findForce(forces, v);
-  return !!(f == null ? void 0 : f.fs) && f.sec !== sec.id;
-};
-function crewOf(r, forces = [], sections = [], routes2 = [r]) {
-  const sec = secOf(sections), list = [], free = [];
-  for (const v of allVeh(r)) {
-    if (gone(v, forces, sec)) continue;
-    const o = list.find((x) => sameVeh(x, v)) || (list.push({ id: v.id, name: v.name, typ: v.typ, ks: [] }), list[list.length - 1]);
-    if (v.k !== "x") o.ks.push(v.k);
+var SZENARIEN = [
+  {
+    id: "brand",
+    name: "Zimmerbrand",
+    stichwort: "B 3",
+    schlagwort: "Zimmerbrand",
+    strasse: "Fichtenstraße",
+    ort: "84416 Taufkirchen (Vils)",
+    ll: [48.34735, 12.11616],
+    meldung: "Rauch aus einem Fenster im 1. Obergeschoss eines Mehrfamilienhauses. Laut Mitteiler haben die Bewohner die Wohnung verlassen.",
+    eigene: ["fuehrung", "hlf", "dlk", "tlf", "lf"],
+    fremde: [
+      { typ: "LF 20 KatS", name: "Florian Moosen 40/1", weg: "moosen", ab: 210, v: 15 },
+      { typ: "RTW", name: "Rotkreuz Dorfen 71/1", org: "rd", weg: "rkdorfen", ab: 60, v: 19 }
+    ]
+  },
+  {
+    id: "vu",
+    name: "Verkehrsunfall",
+    stichwort: "THL 3",
+    schlagwort: "Verkehrsunfall, Person eingeklemmt",
+    strasse: "B 388",
+    ort: "zwischen Taufkirchen (Vils) und Moosen",
+    ll: [48.34752, 12.15685],
+    meldung: "Zusammenstoß zweier Pkw auf freier Strecke. Eine Person ist eingeklemmt, eine zweite sitzt verletzt am Fahrbahnrand. Betriebsstoffe laufen aus.",
+    eigene: ["fuehrung", "hlf", "tlf", "lf"],
+    fremde: [
+      { typ: "LF 20 KatS", name: "Florian Moosen 40/1", weg: "moosen", ab: 180, v: 14 },
+      { typ: "RW", name: "Florian Dorfen 61/1", weg: "dorfen", ab: 210, v: 17 },
+      { typ: "RTW", name: "Rotkreuz Dorfen 71/1", org: "rd", weg: "rkdorfen", ab: 60, v: 19 },
+      { typ: "NEF", name: "Rotkreuz Dorfen 76/1", org: "rd", weg: "rkdorfen", ab: 90, v: 21 },
+      { typ: "RTW", name: "Johannes Velden 71/1", org: "rd", weg: "velden", ab: 75, v: 19 }
+    ]
+  },
+  {
+    id: "abc",
+    name: "Kleine Gefahrgutlage",
+    stichwort: "ABC 2",
+    schlagwort: "Gefahrstoff tritt aus",
+    strasse: "Gewerbepark Süd",
+    ort: "84416 Taufkirchen (Vils)",
+    ll: [48.32797, 12.12671],
+    meldung: "Beim Abladen wurde ein 1000-Liter-Behälter beschädigt, Flüssigkeit tropft auf den Hof. Aufschrift Natronlauge, Warntafel 80 / 1824. Der Fahrer klagt über gereizte Haut an den Händen.",
+    eigene: ["fuehrung", "hlf", "tlf", "lf"],
+    fremde: [
+      { typ: "LF 20", name: "Florian Dorfen 40/1", weg: "dorfen", ab: 210, v: 17 },
+      { typ: "GW-G", name: "Florian Erding GW-G", weg: "erding", ab: 480, v: 18 },
+      { typ: "RTW", name: "Rotkreuz Dorfen 71/1", org: "rd", weg: "rkdorfen", ab: 60, v: 19 }
+    ]
   }
-  if (sec) for (const f of forces) {
-    if (f.sec !== sec.id || f.person || f.status === "ab" || routes2.some((q) => allVeh(q).some((v) => findForce(forces, v) === f))) continue;
-    (r.rec || routes2.filter((q) => !q.rec).length > 1 ? free : list).push({ id: f.id, name: f.name || "", typ: f.typ || "", ks: [] });
-  }
-  return { list, free };
-}
-var moved = (s, m) => !!m.p && m.m != null && Math.abs(m.m - s.m) > 30;
-function progress(r, mark2) {
-  const a = slots(r), on = (f) => a.filter((s) => mark2(s.k)[f] && !(f === "p" && moved(s, mark2(s.k)))).length;
-  return { n: a.length, p: on("p"), w: on("w"), sections: a.length - 1, l: a.filter((s) => s.next && mark2(s.k).l).length };
-}
-var SEC = "Wasserförderung";
+];
+var EIGENER_WEG = { weg: "tk", v: 11 };
 
-// js/foerder.js
-var F = null;
-var redraw2 = () => {
+// js/uebwege.js
+var WEGE = {
+  brand: {
+    tk: [[48.34778, 12.13113], [48.34777, 12.13054], [48.34736, 12.13054], [48.34766, 12.1295], [48.34781, 12.12769], [48.34798, 12.12644], [48.34796, 12.12604], [48.34775, 12.12571], [48.34644, 12.12469], [48.34599, 12.12398], [48.3466, 12.12285], [48.34751, 12.12169], [48.34868, 12.1196], [48.34901, 12.11876], [48.34736, 12.11716], [48.3476, 12.11623], [48.34735, 12.11616]],
+    moosen: [[48.34325, 12.18096], [48.34321, 12.17927], [48.34363, 12.17908], [48.34388, 12.17919], [48.34427, 12.17867], [48.34477, 12.1784], [48.34472, 12.17739], [48.34508, 12.17527], [48.34522, 12.17244], [48.34521, 12.17089], [48.34534, 12.1701], [48.34561, 12.17013], [48.34875, 12.16945], [48.34922, 12.16933], [48.34993, 12.169], [48.34944, 12.16779], [48.34851, 12.16635], [48.34831, 12.16593], [48.34806, 12.1652], [48.34789, 12.16418], [48.34771, 12.15813], [48.34734, 12.15523], [48.34726, 12.15291], [48.34697, 12.15079], [48.34668, 12.14786], [48.34631, 12.14552], [48.34623, 12.14443], [48.34627, 12.14323], [48.34659, 12.1412], [48.34667, 12.1403], [48.34666, 12.1395], [48.34633, 12.13532], [48.34654, 12.13338], [48.34659, 12.13217], [48.34657, 12.13169], [48.34645, 12.13132], [48.34631, 12.13143], [48.34531, 12.13152], [48.34457, 12.1309], [48.34374, 12.13078], [48.3435, 12.13062], [48.3435, 12.13012], [48.34325, 12.12844], [48.3433, 12.12795], [48.34405, 12.12582], [48.34447, 12.12479], [48.34462, 12.12413], [48.34465, 12.12175], [48.34459, 12.12114], [48.34438, 12.12035], [48.34504, 12.11996], [48.34593, 12.11908], [48.34596, 12.11891], [48.34586, 12.11859], [48.34709, 12.11605], [48.34735, 12.11616]],
+    rkdorfen: [[48.26792, 12.14337], [48.26896, 12.14387], [48.26927, 12.14538], [48.26926, 12.14557], [48.27098, 12.14718], [48.27229, 12.14806], [48.2725, 12.14837], [48.2728, 12.14907], [48.27303, 12.14904], [48.27327, 12.14957], [48.27421, 12.14892], [48.27465, 12.14865], [48.27473, 12.14868], [48.27553, 12.1505], [48.27583, 12.15135], [48.2763, 12.15095], [48.27648, 12.15055], [48.27703, 12.14857], [48.27707, 12.1474], [48.27722, 12.14704], [48.27748, 12.14682], [48.279, 12.14621], [48.27998, 12.14564], [48.28052, 12.14516], [48.2805, 12.14499], [48.28055, 12.14486], [48.28068, 12.14482], [48.28076, 12.1449], [48.28083, 12.14482], [48.28156, 12.1437], [48.28243, 12.14146], [48.28324, 12.13988], [48.28367, 12.1389], [48.28405, 12.13768], [48.28485, 12.13466], [48.28518, 12.13376], [48.28595, 12.13224], [48.28702, 12.13087], [48.28741, 12.13026], [48.28772, 12.12945], [48.28818, 12.12742], [48.28833, 12.12707], [48.28875, 12.12648], [48.28921, 12.12614], [48.28977, 12.12598], [48.29109, 12.1263], [48.29153, 12.12633], [48.29213, 12.12618], [48.29431, 12.12477], [48.29622, 12.12399], [48.29678, 12.12367], [48.29764, 12.12299], [48.29909, 12.12153], [48.29963, 12.12111], [48.30303, 12.11953], [48.30411, 12.11923], [48.30503, 12.11921], [48.30594, 12.11941], [48.30645, 12.11961], [48.30832, 12.12065], [48.30895, 12.12078], [48.30967, 12.12053], [48.31088, 12.1193], [48.31124, 12.11909], [48.3116, 12.119], [48.31205, 12.11904], [48.3133, 12.11947], [48.3137, 12.11951], [48.3143, 12.11948], [48.31606, 12.11916], [48.31722, 12.11931], [48.3184, 12.11986], [48.32003, 12.12124], [48.32106, 12.12191], [48.32371, 12.12255], [48.32459, 12.12303], [48.32515, 12.12354], [48.32555, 12.124], [48.3269, 12.12596], [48.32727, 12.12639], [48.32767, 12.12676], [48.32828, 12.12716], [48.33044, 12.12801], [48.3351, 12.13013], [48.33612, 12.13035], [48.33725, 12.13017], [48.33963, 12.12998], [48.34044, 12.13011], [48.34158, 12.13065], [48.34275, 12.13035], [48.3435, 12.13062], [48.34352, 12.13026], [48.34326, 12.12856], [48.34327, 12.1281], [48.34405, 12.12582], [48.34451, 12.12468], [48.34464, 12.12398], [48.34464, 12.12159], [48.34456, 12.12103], [48.34438, 12.12035], [48.34504, 12.11996], [48.34593, 12.11908], [48.34596, 12.11891], [48.34586, 12.11859], [48.34709, 12.11605], [48.34735, 12.11616]]
+  },
+  vu: {
+    tk: [[48.34778, 12.13113], [48.34777, 12.13054], [48.34719, 12.13055], [48.34682, 12.13075], [48.34645, 12.13132], [48.34657, 12.13169], [48.34659, 12.13217], [48.34654, 12.13338], [48.34633, 12.13532], [48.34666, 12.1395], [48.34667, 12.1403], [48.34659, 12.1412], [48.34632, 12.14284], [48.34622, 12.14376], [48.34631, 12.14552], [48.34668, 12.14786], [48.34697, 12.15079], [48.34726, 12.15291], [48.34734, 12.15523], [48.34752, 12.1568]],
+    moosen: [[48.34325, 12.18096], [48.34321, 12.17927], [48.34363, 12.17908], [48.34388, 12.17919], [48.34427, 12.17867], [48.34477, 12.1784], [48.34472, 12.17739], [48.34508, 12.17527], [48.34522, 12.17244], [48.34521, 12.17089], [48.34534, 12.1701], [48.34561, 12.17013], [48.34875, 12.16945], [48.34922, 12.16933], [48.34993, 12.169], [48.34944, 12.16779], [48.34841, 12.16616], [48.34818, 12.16561], [48.34799, 12.16492], [48.34787, 12.16397], [48.34773, 12.15834], [48.34752, 12.1568]],
+    dorfen: [[48.27481, 12.15114], [48.27505, 12.15241], [48.27564, 12.15154], [48.27624, 12.15103], [48.27641, 12.15078], [48.27702, 12.14862], [48.27707, 12.1474], [48.27722, 12.14704], [48.27748, 12.14682], [48.279, 12.14621], [48.27998, 12.14564], [48.28052, 12.14516], [48.2805, 12.14499], [48.28055, 12.14486], [48.28068, 12.14482], [48.28076, 12.1449], [48.28083, 12.14482], [48.28144, 12.14392], [48.28187, 12.14299], [48.28243, 12.14146], [48.28324, 12.13988], [48.28367, 12.1389], [48.28405, 12.13768], [48.28485, 12.13466], [48.28518, 12.13376], [48.28595, 12.13224], [48.28702, 12.13087], [48.28741, 12.13026], [48.28772, 12.12945], [48.28818, 12.12742], [48.28853, 12.12674], [48.28893, 12.12632], [48.28941, 12.12604], [48.28977, 12.12598], [48.29109, 12.1263], [48.29153, 12.12633], [48.29213, 12.12618], [48.29431, 12.12477], [48.29622, 12.12399], [48.29678, 12.12367], [48.29764, 12.12299], [48.29909, 12.12153], [48.29963, 12.12111], [48.30303, 12.11953], [48.30368, 12.11931], [48.30467, 12.11919], [48.30594, 12.11941], [48.30645, 12.11961], [48.30832, 12.12065], [48.30895, 12.12078], [48.30967, 12.12053], [48.31088, 12.1193], [48.31139, 12.11904], [48.31205, 12.11904], [48.3133, 12.11947], [48.3137, 12.11951], [48.31627, 12.11915], [48.31722, 12.11931], [48.31823, 12.11975], [48.32003, 12.12124], [48.32106, 12.12191], [48.32371, 12.12255], [48.32439, 12.1229], [48.32535, 12.12375], [48.3269, 12.12596], [48.32727, 12.12639], [48.32767, 12.12676], [48.32828, 12.12716], [48.33044, 12.12801], [48.3351, 12.13013], [48.33612, 12.13035], [48.33878, 12.13001], [48.3397, 12.12998], [48.34044, 12.13011], [48.34158, 12.13065], [48.34279, 12.13036], [48.34341, 12.13055], [48.34369, 12.13077], [48.34454, 12.13089], [48.34531, 12.13152], [48.34631, 12.13143], [48.34645, 12.13132], [48.34657, 12.13169], [48.34659, 12.13217], [48.34654, 12.13338], [48.34633, 12.13532], [48.34666, 12.1395], [48.34667, 12.1403], [48.34659, 12.1412], [48.34627, 12.14323], [48.34623, 12.14443], [48.34631, 12.14552], [48.34668, 12.14786], [48.34697, 12.15079], [48.34726, 12.15291], [48.34734, 12.15523], [48.34752, 12.1568]],
+    rkdorfen: [[48.26792, 12.14337], [48.26896, 12.14387], [48.26927, 12.14538], [48.26926, 12.14557], [48.27098, 12.14718], [48.27229, 12.14806], [48.2725, 12.14837], [48.2728, 12.14907], [48.27303, 12.14904], [48.27327, 12.14957], [48.27421, 12.14892], [48.27465, 12.14865], [48.27473, 12.14868], [48.27553, 12.1505], [48.27583, 12.15135], [48.2763, 12.15095], [48.27648, 12.15055], [48.27703, 12.14857], [48.27707, 12.1474], [48.27722, 12.14704], [48.27748, 12.14682], [48.279, 12.14621], [48.27998, 12.14564], [48.28052, 12.14516], [48.2805, 12.14499], [48.28055, 12.14486], [48.28068, 12.14482], [48.28076, 12.1449], [48.28083, 12.14482], [48.28156, 12.1437], [48.28243, 12.14146], [48.28324, 12.13988], [48.28367, 12.1389], [48.28405, 12.13768], [48.28485, 12.13466], [48.28518, 12.13376], [48.28595, 12.13224], [48.28702, 12.13087], [48.28741, 12.13026], [48.28772, 12.12945], [48.28818, 12.12742], [48.28853, 12.12674], [48.28893, 12.12632], [48.28941, 12.12604], [48.28977, 12.12598], [48.29109, 12.1263], [48.29153, 12.12633], [48.29213, 12.12618], [48.29431, 12.12477], [48.29622, 12.12399], [48.29678, 12.12367], [48.29764, 12.12299], [48.29909, 12.12153], [48.29963, 12.12111], [48.30303, 12.11953], [48.30368, 12.11931], [48.30467, 12.11919], [48.30594, 12.11941], [48.30645, 12.11961], [48.30832, 12.12065], [48.30895, 12.12078], [48.30967, 12.12053], [48.31088, 12.1193], [48.31139, 12.11904], [48.31205, 12.11904], [48.3133, 12.11947], [48.3137, 12.11951], [48.3143, 12.11948], [48.31594, 12.11917], [48.31677, 12.11921], [48.31754, 12.11942], [48.31823, 12.11975], [48.32003, 12.12124], [48.32106, 12.12191], [48.32371, 12.12255], [48.32459, 12.12303], [48.32515, 12.12354], [48.32555, 12.124], [48.3269, 12.12596], [48.32727, 12.12639], [48.32767, 12.12676], [48.32828, 12.12716], [48.33044, 12.12801], [48.3351, 12.13013], [48.33612, 12.13035], [48.33878, 12.13001], [48.3397, 12.12998], [48.34044, 12.13011], [48.34158, 12.13065], [48.34279, 12.13036], [48.34341, 12.13055], [48.34369, 12.13077], [48.34454, 12.13089], [48.34531, 12.13152], [48.34631, 12.13143], [48.34645, 12.13132], [48.34657, 12.13169], [48.34659, 12.13217], [48.34654, 12.13338], [48.34633, 12.13532], [48.34666, 12.1395], [48.34667, 12.1403], [48.34659, 12.1412], [48.34627, 12.14323], [48.34623, 12.14443], [48.34631, 12.14552], [48.34668, 12.14786], [48.34697, 12.15079], [48.34726, 12.15291], [48.34734, 12.15523], [48.34752, 12.1568]],
+    velden: [[48.36654, 12.26698], [48.36647, 12.26651], [48.36649, 12.26621], [48.36671, 12.26562], [48.36642, 12.26516], [48.36624, 12.26469], [48.36546, 12.26192], [48.36535, 12.26106], [48.36519, 12.25818], [48.36491, 12.25759], [48.36489, 12.25729], [48.36548, 12.25483], [48.36605, 12.253], [48.36624, 12.25285], [48.36647, 12.25288], [48.36709, 12.25317], [48.36756, 12.2536], [48.3677, 12.25358], [48.36888, 12.25072], [48.36906, 12.25015], [48.3692, 12.24915], [48.36911, 12.24802], [48.36894, 12.2474], [48.3683, 12.24581], [48.36809, 12.24467], [48.36812, 12.24339], [48.36828, 12.24261], [48.36847, 12.24204], [48.36842, 12.2419], [48.36845, 12.24172], [48.36663, 12.23954], [48.36595, 12.23858], [48.3649, 12.23671], [48.36323, 12.23303], [48.36267, 12.23199], [48.36146, 12.23011], [48.35891, 12.22676], [48.35791, 12.22517], [48.35734, 12.22412], [48.35709, 12.22352], [48.35616, 12.22099], [48.35576, 12.22008], [48.35511, 12.21891], [48.35337, 12.21628], [48.35288, 12.21527], [48.35254, 12.2142], [48.35237, 12.21327], [48.35216, 12.21091], [48.35196, 12.20967], [48.35166, 12.20853], [48.35072, 12.20589], [48.35039, 12.2048], [48.35017, 12.20371], [48.35002, 12.20209], [48.35002, 12.20086], [48.35012, 12.19974], [48.35064, 12.19582], [48.35075, 12.19381], [48.35078, 12.1919], [48.35085, 12.19123], [48.35099, 12.19038], [48.35147, 12.18841], [48.35162, 12.18696], [48.35154, 12.18534], [48.351, 12.18238], [48.35092, 12.18162], [48.35087, 12.18058], [48.35092, 12.17819], [48.35084, 12.17697], [48.35024, 12.17362], [48.3502, 12.17289], [48.35024, 12.1709], [48.35007, 12.16949], [48.3498, 12.16859], [48.34944, 12.16779], [48.34851, 12.16635], [48.34831, 12.16593], [48.34807, 12.16524], [48.34794, 12.16464], [48.34783, 12.16292], [48.34773, 12.15834], [48.34752, 12.1568]]
+  },
+  abc: {
+    tk: [[48.34778, 12.13113], [48.34777, 12.13054], [48.347, 12.13061], [48.34672, 12.13088], [48.3464, 12.13139], [48.34548, 12.13154], [48.34513, 12.13142], [48.34454, 12.13089], [48.34369, 12.13077], [48.34341, 12.13055], [48.34275, 12.13035], [48.34158, 12.13065], [48.34044, 12.13011], [48.33943, 12.12997], [48.3371, 12.13019], [48.33628, 12.13034], [48.33552, 12.13027], [48.33044, 12.12801], [48.32859, 12.12732], [48.32791, 12.12691], [48.32804, 12.12651]],
+    dorfen: [[48.27481, 12.15114], [48.27505, 12.15241], [48.27564, 12.15154], [48.27624, 12.15103], [48.27641, 12.15078], [48.27702, 12.14862], [48.27707, 12.1474], [48.27722, 12.14704], [48.27748, 12.14682], [48.279, 12.14621], [48.27998, 12.14564], [48.28052, 12.14516], [48.2805, 12.14499], [48.28055, 12.14486], [48.28068, 12.14482], [48.28076, 12.1449], [48.28083, 12.14482], [48.28144, 12.14392], [48.28187, 12.14299], [48.28243, 12.14146], [48.28324, 12.13988], [48.28367, 12.1389], [48.28405, 12.13768], [48.28485, 12.13466], [48.28518, 12.13376], [48.28595, 12.13224], [48.28702, 12.13087], [48.28741, 12.13026], [48.28772, 12.12945], [48.28818, 12.12742], [48.28833, 12.12707], [48.28875, 12.12648], [48.28921, 12.12614], [48.28977, 12.12598], [48.29109, 12.1263], [48.29153, 12.12633], [48.29213, 12.12618], [48.29431, 12.12477], [48.29622, 12.12399], [48.29678, 12.12367], [48.29764, 12.12299], [48.29939, 12.12128], [48.30017, 12.12082], [48.30337, 12.11939], [48.30442, 12.1192], [48.30516, 12.11923], [48.30594, 12.11941], [48.30645, 12.11961], [48.30832, 12.12065], [48.30895, 12.12078], [48.30967, 12.12053], [48.31088, 12.1193], [48.31139, 12.11904], [48.31205, 12.11904], [48.3133, 12.11947], [48.3137, 12.11951], [48.3143, 12.11948], [48.31594, 12.11917], [48.31677, 12.11921], [48.31754, 12.11942], [48.31823, 12.11975], [48.32003, 12.12124], [48.32106, 12.12191], [48.32371, 12.12255], [48.32439, 12.1229], [48.32535, 12.12375], [48.3269, 12.12596], [48.32741, 12.12653], [48.32791, 12.12691], [48.32804, 12.12651]],
+    rkdorfen: [[48.26792, 12.14337], [48.26896, 12.14387], [48.26927, 12.14538], [48.26926, 12.14557], [48.27098, 12.14718], [48.27229, 12.14806], [48.2725, 12.14837], [48.2728, 12.14907], [48.27303, 12.14904], [48.27327, 12.14957], [48.27421, 12.14892], [48.27465, 12.14865], [48.27473, 12.14868], [48.27553, 12.1505], [48.27583, 12.15135], [48.2763, 12.15095], [48.27648, 12.15055], [48.27703, 12.14857], [48.27707, 12.1474], [48.27722, 12.14704], [48.27748, 12.14682], [48.279, 12.14621], [48.27998, 12.14564], [48.28052, 12.14516], [48.2805, 12.14499], [48.28055, 12.14486], [48.28068, 12.14482], [48.28076, 12.1449], [48.28083, 12.14482], [48.28156, 12.1437], [48.28243, 12.14146], [48.28324, 12.13988], [48.28367, 12.1389], [48.28405, 12.13768], [48.28485, 12.13466], [48.28518, 12.13376], [48.28595, 12.13224], [48.28702, 12.13087], [48.28741, 12.13026], [48.28772, 12.12945], [48.28818, 12.12742], [48.28833, 12.12707], [48.28875, 12.12648], [48.28921, 12.12614], [48.28977, 12.12598], [48.29109, 12.1263], [48.29153, 12.12633], [48.29213, 12.12618], [48.29431, 12.12477], [48.29622, 12.12399], [48.29678, 12.12367], [48.29764, 12.12299], [48.29909, 12.12153], [48.29963, 12.12111], [48.30337, 12.11939], [48.30442, 12.1192], [48.30534, 12.11926], [48.30645, 12.11961], [48.30832, 12.12065], [48.30895, 12.12078], [48.30967, 12.12053], [48.31088, 12.1193], [48.31124, 12.11909], [48.3116, 12.119], [48.31205, 12.11904], [48.3133, 12.11947], [48.3137, 12.11951], [48.3143, 12.11948], [48.31606, 12.11916], [48.31722, 12.11931], [48.3184, 12.11986], [48.32003, 12.12124], [48.32106, 12.12191], [48.32371, 12.12255], [48.32439, 12.1229], [48.32535, 12.12375], [48.3269, 12.12596], [48.32741, 12.12653], [48.32791, 12.12691], [48.32804, 12.12651]],
+    erding: [[48.32424, 12.00415], [48.32458, 12.00363], [48.32482, 12.00341], [48.32539, 12.00315], [48.32684, 12.00312], [48.32796, 12.00296], [48.32858, 12.00248], [48.32909, 12.00299], [48.32932, 12.00335], [48.33047, 12.00284], [48.33225, 12.00225], [48.33267, 12.00307], [48.33353, 12.00399], [48.33413, 12.00548], [48.33518, 12.00681], [48.33564, 12.00759], [48.33606, 12.0088], [48.33663, 12.01147], [48.33712, 12.01272], [48.33812, 12.01466], [48.33844, 12.01564], [48.33862, 12.0165], [48.33875, 12.01792], [48.33871, 12.01899], [48.33861, 12.01975], [48.33818, 12.02185], [48.33808, 12.02326], [48.33809, 12.02394], [48.33822, 12.02496], [48.33863, 12.02681], [48.33875, 12.02764], [48.3388, 12.02819], [48.33878, 12.02956], [48.33853, 12.03108], [48.33756, 12.03442], [48.33709, 12.03655], [48.33643, 12.03833], [48.33614, 12.03932], [48.33567, 12.04207], [48.33553, 12.04365], [48.33554, 12.04926], [48.33559, 12.05063], [48.33588, 12.05273], [48.33718, 12.06019], [48.33727, 12.06117], [48.33724, 12.06285], [48.33677, 12.06692], [48.3368, 12.06804], [48.33692, 12.06897], [48.33754, 12.07166], [48.33773, 12.07343], [48.33769, 12.07515], [48.33695, 12.0819], [48.33694, 12.08407], [48.33713, 12.08582], [48.33742, 12.08765], [48.33801, 12.08989], [48.33894, 12.09239], [48.34087, 12.0964], [48.34116, 12.09721], [48.3416, 12.09895], [48.34196, 12.10093], [48.34219, 12.10263], [48.3426, 12.10806], [48.34283, 12.11008], [48.34314, 12.11149], [48.3438, 12.11322], [48.34411, 12.11437], [48.3442, 12.11541], [48.34401, 12.11794], [48.34402, 12.11875], [48.34412, 12.1194], [48.34456, 12.12103], [48.34466, 12.12196], [48.34466, 12.12365], [48.34456, 12.1245], [48.34398, 12.12602], [48.34325, 12.12818], [48.34329, 12.12877], [48.34352, 12.13026], [48.3435, 12.13062], [48.34275, 12.13035], [48.34158, 12.13065], [48.34044, 12.13011], [48.33943, 12.12997], [48.3371, 12.13019], [48.33628, 12.13034], [48.3354, 12.13024], [48.33044, 12.12801], [48.32844, 12.12725], [48.32791, 12.12691], [48.32804, 12.12651]]
+  }
 };
-function initFoerder(fn) {
-  redraw2 = fn;
-  fn();
+
+// js/uebung.js
+var PRE2 = "ÜBUNG: ";
+var uebTitel = (t) => /^übung/i.test(t) ? t : PRE2 + t;
+var KY = 111195;
+var KX = KY * Math.cos(48.35 * Math.PI / 180);
+var abstand = (a, b) => Math.hypot((a[0] - b[0]) * KY, (a[1] - b[1]) * KX);
+var laengen = /* @__PURE__ */ new Map();
+var wegVon = (e, f) => {
+  var _a3, _b2, _c;
+  return ((_c = WEGE[(_a3 = e.ueb) == null ? void 0 : _a3.sc]) == null ? void 0 : _c[(_b2 = f.ueb) == null ? void 0 : _b2.w]) || null;
+};
+function laenge(w) {
+  if (!laengen.has(w)) laengen.set(w, w.slice(1).reduce((s, p, i2) => s + abstand(w[i2], p), 0));
+  return laengen.get(w);
 }
-setTimeout(() => {
-  onChange(track);
-  setInterval(() => {
-    if (document.visibilityState === "visible") load();
-  }, 3e4);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") load();
-  });
-  window.addEventListener("online", load);
-  track();
+function punkt(w, m) {
+  for (let i2 = 1; i2 < w.length; i2++) {
+    const d = abstand(w[i2 - 1], w[i2]);
+    if (m <= d && d) {
+      const t = Math.max(0, m) / d;
+      return [w[i2 - 1][0] + (w[i2][0] - w[i2 - 1][0]) * t, w[i2 - 1][1] + (w[i2][1] - w[i2 - 1][1]) * t];
+    }
+    m -= d;
+  }
+  return w[w.length - 1];
+}
+function zeiten(e, f) {
+  const w = wegVon(e, f);
+  if (!w) return null;
+  const ab = e.ueb.t0 + f.ueb.ab * 1e3;
+  return { ab, an: ab + Math.max(0, laenge(w) - f.ueb.stop) / f.ueb.v * 1e3 };
+}
+function stand(e, f, now = Date.now()) {
+  const z = zeiten(e, f);
+  if (!z) return null;
+  const w = wegVon(e, f), m = Math.min(laenge(w) - f.ueb.stop, Math.max(0, (now - z.ab) / 1e3 * f.ueb.v));
+  return { ll: punkt(w, m), s: now >= z.an ? 4 : now >= z.ab ? 3 : 2, z };
+}
+var kopf = (v) => String(v || "").trim().toUpperCase();
+function vorschlag(sc, flotte = []) {
+  const frei = flotte.filter((v) => v.name && !/^(AB|FWA|ANH)/.test(kopf(v.typ))), out = [];
+  const eigen = (typ, name, ab, an) => out.push({ typ, name: name.replace(/\s*,\s*/g, " "), ab, an, ...EIGENER_WEG });
+  const treffer = sc.eigene.map((k) => {
+    const i2 = frei.findIndex((v) => EIGENE[k].rx.test(kopf(v.typ)));
+    return i2 < 0 ? null : [frei.splice(i2, 1)[0], EIGENE[k].ab];
+  }).filter(Boolean);
+  if (treffer.length) {
+    for (const [v, ab] of treffer) eigen(v.typ, v.name, ab, true);
+    frei.forEach((v, i2) => eigen(v.typ || "", v.name, 210 + i2 * 20, false));
+  } else for (const k of sc.eigene) if (EIGENE[k].ersatz) eigen(...EIGENE[k].ersatz, EIGENE[k].ab, true);
+  return [...out, ...sc.fremde.map((v) => ({ ...v, an: true }))];
+}
+var alarmVon = (sc, fz) => ({
+  nr: "ÜBUNG",
+  stichwort: sc.stichwort,
+  schlagwort: sc.schlagwort,
+  strasse: sc.strasse,
+  ort: sc.ort,
+  bemerkung: sc.meldung,
+  koord: { lat: sc.ll[0], lng: sc.ll[1], src: "Übung" },
+  einsatzmittel: fz.map((v) => v.name).join(", ")
 });
-function track() {
-  var _a3, _b2;
-  const e = S.e, room3 = ((_a3 = prefs.unit) == null ? void 0 : _a3.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
-  if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room3) return;
-  if (F == null ? void 0 : F.ch) dropChannel(F.ch);
-  F = e ? { eid: e.id, room: room3, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
-  load();
-}
-async function load() {
-  var _a3;
-  const f = F;
-  if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
-  f.busy = true;
-  try {
-    const sb4 = await api();
-    if (F !== f) return;
-    if (!f.ch) {
-      f.ch = sb4.channel(`lk:${f.room}:fs`, { config: { private: true, broadcast: { self: false } } });
-      f.ch.on("broadcast", { event: "m" }, () => load()).subscribe();
+function einrichten(e, sc, fz) {
+  e.ueb = { sc: sc.id, t0: e.created };
+  e.title = uebTitel(sc.name);
+  if (e.map) e.map.zoom = 15;
+  const da = [];
+  for (const v of fz) {
+    const f = e.forces.find((x) => x.name === v.name && !x.ueb);
+    if (!f) continue;
+    const d = TYPES[v.typ], sym2 = v.org ? null : symForType(v.typ);
+    Object.assign(f, { typ: v.typ, org: v.org || "fw", ...d ? { staerke: d.slice(0, 3), pa: d[3] } : {}, ...sym2 ? { sym: sym2 } : {}, ueb: { w: v.weg, ab: v.ab, v: v.v, stop: 0, s: 2 } });
+    if (f.person) {
+      delete f.person;
+      if (!sym2) delete f.sym;
     }
-    const { data: heads, error } = await sb4.from("lk_items").select("id,u,deleted").eq("room", f.room + ":fs");
-    if (error || F !== f) return;
-    let ch = false;
-    for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
-    const want = heads.filter((h) => {
-      var _a4;
-      return !h.deleted && ((_a4 = f.list.get(h.id)) == null ? void 0 : _a4.u) !== h.u;
-    }).map((h) => h.id);
-    if (want.length) {
-      const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
-      if (r.error || F !== f) return;
-      for (const x of (await openRows(r.data)).rows) if (x.data) {
-        f.list.set(x.id, { u: x.u, data: x.data });
-        ch = true;
+    da.push(f);
+  }
+  da.sort((a, b) => zeiten(e, a).an - zeiten(e, b).an).forEach((f, i2) => {
+    f.ueb.stop = 15 + 14 * i2;
+  });
+  e.log.push({ id: uid(), t: e.created, text: `Übungslage: ${sc.meldung}` });
+}
+function fortschreiben(e, now = Date.now()) {
+  let n = 0;
+  for (const f of e.forces || []) {
+    const st = f.ueb && stand(e, f, now);
+    if (!st) continue;
+    for (const s of [3, 4]) {
+      if (st.s < s || f.ueb.s >= s) continue;
+      const t = Math.round(s === 3 ? st.z.ab : st.z.an);
+      f.ueb = { ...f.ueb, s };
+      n++;
+      if (f.status !== "anfahrt") continue;
+      f.fms = { s, t };
+      if (s === 4) {
+        f.status = "vorort";
+        f.ankunft || (f.ankunft = t);
       }
+      const id = `ueb${s}-${f.id}`;
+      if (!e.log.some((l) => l.id === id)) e.log.push({ id, t, text: `${forceLabel(f)}: Status ${s} – ${s === 3 ? "Einsatz übernommen" : "Am Einsatzort"}` });
     }
-    if (F !== f || !ch || ((_a3 = S.e) == null ? void 0 : _a3.id) !== f.eid) return;
-    S.e.fs = Object.fromEntries(f.list);
-    saveEinsatz(S.e);
-    redraw2();
-    renderRadio();
-  } catch (e) {
-  } finally {
-    f.busy = false;
   }
+  return n;
 }
-var num = (v) => Math.round(v).toLocaleString("de-DE");
-var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
-var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
-var markOf = (r) => (k) => {
-  var _a3;
-  return ((_a3 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a3.data) || {};
-};
-var foerderCount = () => routes().length;
-function drawFoerder(L3, layer) {
+var hosted = () => true;
+var laeuft = () => true;
+var NACHRUECKEN = 15e3;
+function takt() {
   var _a3, _b2;
-  layer.clearLayers();
-  if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
-  if (F.list.size || S.e.fs) S.e.fs = Object.fromEntries(F.list);
-  for (const r of routes()) {
-    if (!(((_a3 = r.pts) == null ? void 0 : _a3.length) > 1)) continue;
-    const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
-    ln("#fff", two ? 11 : 8, { opacity: 0.9 });
-    ln("#0b63ce", two ? 8 : 5);
-    if (two) ln("#fff", 2);
-    const sl = slots(r), mark2 = markOf(r), st = (i2) => {
-      const m = sl[i2] && mark2(sl[i2].k);
-      return !m ? "" : m.w ? " ok wm" : m.p && !moved(sl[i2], m) ? " ok" : "";
-    };
-    for (const s of sl) if (s.next && mark2(s.k).l) L3.polyline(slice(r.pts, s.m, s.next.m), { color: "#1f9d55", weight: two ? 8 : 5, interactive: false, pane: "hyd" }).addTo(layer);
-    ln("#000", 26, { opacity: 0, interactive: true }).on("click", info);
-    const mk = (ll, cls, t) => L3.marker(ll, { pane: "hyd", keyboard: false, icon: L3.divIcon({ className: "fs-pin", html: `<span class="${cls}">${t}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on("click", info).addTo(layer);
-    mk(r.pts[r.pts.length - 1], "e" + st(sl.length - 1), "");
-    if (r.calc) r.calc.pumps.forEach((p, i2) => mk(p.ll, (p.bad ? "bad" : i2 ? "" : "w") + st(i2), i2 + 1));
-    else mk(r.pts[0], "w", "");
+  const e = S.e;
+  if (!(e == null ? void 0 : e.ueb) || e.closed || !laeuft()) return;
+  if (fortschreiben(e, Date.now() - (hosted() ? 0 : NACHRUECKEN))) {
+    (_b2 = (_a3 = hooks).reconcile) == null ? void 0 : _b2.call(_a3, e);
+    try {
+      persist();
+    } catch (e2) {
+    }
+    emit();
   }
 }
-var waterSec = (e) => secOf(e == null ? void 0 : e.sections);
-var isWater = (s) => !!secOf([s]);
-var WATER = SEC;
-var openWater = () => {
+function initUebung(isWriter, running) {
+  hosted = isWriter;
+  laeuft = running;
+  hooks.stempel = stempel;
+  setInterval(takt, 1e3);
+}
+var marken = /* @__PURE__ */ new Map();
+function drawUebung(L3, layer) {
+  const e = S.e, da = /* @__PURE__ */ new Set();
+  if ((e == null ? void 0 : e.ueb) && !S.view && !e.closed) for (const f of e.forces || []) {
+    if (f.obj || f.status === "ab") continue;
+    const st = stand(e, f);
+    if (!st) continue;
+    const k = e.id + f.id, min = Math.ceil((st.z.an - Date.now()) / 6e4);
+    const html = `<span><i class="fms-n" style="--c:${FMS[st.s].c};--on:${FMS[st.s].on || "#fff"}">${st.s}</i> ${esc(String(f.name || f.typ).replace(/^(Florian|FL)\s+/i, ""))}${st.s === 3 ? ` <small>${min} min</small>` : ""}</span>`;
+    da.add(k);
+    let m = marken.get(k);
+    if (!m) marken.set(k, m = { mk: L3.marker(st.ll, { pane: "hyd", interactive: false, keyboard: false }).addTo(layer) });
+    m.mk.setLatLng(st.ll);
+    if (m.html !== html) {
+      m.html = html;
+      m.mk.setIcon(L3.divIcon({ className: "afs-car ueb-car", html, iconSize: [150, 22], iconAnchor: [10, 11] }));
+    }
+  }
+  for (const [k, m] of marken) if (!da.has(k)) {
+    layer.removeLayer(m.mk);
+    marken.delete(k);
+  }
+}
+function uebStandort(e = S.e) {
+  const v = prefs.myVeh, k = funkKey(v == null ? void 0 : v.label);
+  const f = v && (e.forces || []).find((x) => x.ueb && (x.vehKey === v.key || x.guestKey === v.key || k && ((y) => (y == null ? void 0 : y.nr) === k.nr && y.place === k.place)(funkKey(x.name))));
+  const st = f && stand(e, f);
+  return st ? { ll: st.ll.map((x) => +x.toFixed(7)), da: st.s === 4 } : null;
+}
+function stempel(ctx3, W, H2) {
   var _a3;
-  return editSection(((_a3 = waterSec(S.e)) == null ? void 0 : _a3.id) || null, null, SEC);
-};
-function waterBox() {
-  const b = document.createElement("div"), l = routes();
-  if (!l.length) return b;
-  b.className = "sec-units";
-  b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i2) => `<button type="button" class="btn" data-r="${i2}">${esc(r.name || "Förderstrecke")}: Pumpen und Stand</button>`).join("")}`;
-  b.addEventListener("click", (e) => {
-    var _a3;
-    const i2 = (_a3 = e.target.closest("[data-r]")) == null ? void 0 : _a3.dataset.r;
-    if (i2) infoDlg(l[i2]);
-  });
-  return b;
+  if (!((_a3 = S.e) == null ? void 0 : _a3.ueb)) return;
+  ctx3.save();
+  ctx3.translate(W / 2, H2 / 2);
+  ctx3.rotate(-Math.atan2(H2, W));
+  ctx3.font = `800 ${Math.round(Math.min(W, H2) * 0.24)}px Helvetica, Arial, sans-serif`;
+  ctx3.textAlign = "center";
+  ctx3.textBaseline = "middle";
+  ctx3.fillStyle = "rgba(200,16,46,.22)";
+  ctx3.fillText("ÜBUNG", 0, 0, Math.hypot(W, H2) * 0.8);
+  ctx3.restore();
 }
-var crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
-var canWrite = () => {
+function uebBalken(host) {
+  var _a3, _b2;
+  document.body.classList.toggle("ueb", !!((_a3 = S.e) == null ? void 0 : _a3.ueb));
+  const b = $("#uebBar");
+  if (!b) return;
+  b.innerHTML = ((_b2 = S.e) == null ? void 0 : _b2.ueb) ? `<b>ÜBUNG</b><span>kein echter Einsatz</span>${host && !S.e.closed ? '<button class="btn small" data-ueb-end>Übung beenden</button>' : ""}` : "";
+}
+var frist = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+async function uebungDlg({ einheit, start }) {
   var _a3;
-  return !!(F == null ? void 0 : F.room) && ((_a3 = prefs.unit) == null ? void 0 : _a3.role) !== "guest";
-};
-var chain = Promise.resolve();
-var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
-async function writeRoute(id, fn) {
-  var _a3, _b2, _c, _d;
-  const f = F, key2 = "fs:" + id;
-  try {
-    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
-    if (q.error) throw q.error;
-    if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
-    const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
-    fn(data);
-    if (JSON.stringify(data.veh || {}) === was) return true;
-    const u = Math.max(Date.now(), x.u + 1);
-    data.updated = u;
-    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
-    if (error) throw error;
-    f.list.set(key2, { u, data });
-    (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
-    });
-    if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
-      S.e.fs = Object.fromEntries(f.list);
-      saveEinsatz(S.e);
-      redraw2();
+  const flotte = einheit ? ((_a3 = await frist(loadFleet().catch(() => null), 3e3)) == null ? void 0 : _a3.list) || [] : [];
+  let sc = SZENARIEN[0], fz = vorschlag(sc, flotte);
+  const body = document.createElement("div");
+  const draw = () => {
+    body.innerHTML = `<div class="seg-row">${SZENARIEN.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
+      <p><b>${esc(sc.stichwort)} – ${esc(sc.schlagwort)}</b><br>${esc(sc.strasse)}, ${esc(sc.ort)}</p><p>${esc(sc.meldung)}</p>
+      <h4 class="sub">Alarmierte Fahrzeuge</h4><div class="list ueb-fz">${fz.map((v, i2) => `<label class="check"><input type="checkbox" name="fz" value="${i2}" ${v.an ? "checked" : ""}> ${esc(v.name)} <small>${esc(v.typ)}</small></label>`).join("")}</div>
+      <div class="hint">Die Fahrzeuge fahren in echter Zeit auf der Lagekarte an und melden Status 3 und 4. „Fahrzeug abstellen“ und „Mein Standort“ nehmen den vorgegebenen Standort statt GPS. Kommt ein echter Alarm, bricht die Übung ab.</div>
+      <small class="muted">Anfahrtswege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0)</small>`;
+  };
+  draw();
+  body.addEventListener("change", (ev) => {
+    if (ev.target.name === "sc") {
+      sc = SZENARIEN.find((s) => s.id === ev.target.value);
+      fz = vorschlag(sc, flotte);
+      draw();
     }
-    return true;
-  } catch (err) {
-    console.warn("Förderstrecke", err);
-    return false;
-  }
-}
-async function removeRoute(r) {
-  var _a3, _b2, _c, _d;
-  const f = F, ids = [...f.list.keys()].filter((k) => k === "fs:" + r.id || k.startsWith(`fp:${r.id}:`));
-  try {
-    const sb4 = await api(), now = Date.now();
-    const { error } = await sb4.from("lk_items").upsert(ids.map((id) => ({ unit: prefs.unit.id, room: f.room + ":fs", id, kind: id.slice(0, 2), data: null, u: Math.max(now, (f.list.get(id).u || 0) + 1), deleted: true })));
-    if (error) throw error;
-  } catch (err) {
-    console.warn("Förderstrecke", err);
-    return false;
-  }
-  for (const id of ids) f.list.delete(id);
-  (_c = (_b2 = (_a3 = f.ch) == null ? void 0 : _a3.send({ type: "broadcast", event: "m", payload: { t: Date.now() } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+    if (ev.target.name === "fz") fz[+ev.target.value].an = ev.target.checked;
   });
-  if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
-    S.e.fs = Object.fromEntries(f.list);
-    saveEinsatz(S.e);
-    redraw2();
-    renderRadio();
+  const los = (alle) => () => {
+    start(sc, fz.filter((v) => v.an), alle);
+  };
+  sheet({ title: "Übung starten", body, wide: true, buttons: [
+    { label: "Abbrechen" },
+    { label: einheit ? "Nur dieses Tablet" : "Übung starten", cls: einheit ? "" : "primary", onClick: los(false) },
+    ...einheit ? [{ label: "Für alle Tablets starten", cls: "primary", onClick: los(true) }] : []
+  ] });
+}
+async function dokuLoeschen(ids) {
+  try {
+    await Promise.resolve().then(() => __toESM(require_core()));
+    for (const d of await window.ED.Repo.einsaetze()) if (d.uebung && ids.includes(d.lk)) await window.ED.Repo.deleteEinsatz(d.id);
+  } catch (err) {
+    console.warn("Doku der Übung", err);
   }
-  return true;
-}
-function dropFromRoutes(f) {
-  const v = { id: f.id, name: f.name };
-  if (!canWrite()) return;
-  for (const r of routes()) if (allVeh(r).some((x) => sameVeh(x, v))) patchRoute(r.id, (d) => unassign(d, v));
-}
-function pumpDlg(r, k) {
-  const l = crew(r).list, b = document.createElement("div");
-  b.innerHTML = l.map((v, i2) => `<label class="check"><input type="checkbox" value="${i2}" ${v.ks.includes(k) ? "checked" : ""}> <span>${esc(vehLabel(v))}${v.ks.filter((x) => x !== k).length ? ` <small>auch ${v.ks.filter((x) => x !== k).map((x) => slotName(r, x)).join(", ")}</small>` : ""}</span></label>`).join("") || `<p>Im Abschnitt „${SEC}“ ist noch kein Fahrzeug.</p>`;
-  b.insertAdjacentHTML("beforeend", '<div class="hint">Ein Fahrzeug darf mehrere Pumpen betreiben. Die Angabe ist freiwillig.</div>');
-  sheet({ title: `${slotName(r, k)}: betrieben von`, body: b, buttons: [{ label: "Abbrechen", onClick: () => {
-    infoDlg(r);
-  } }, { label: "Speichern", cls: "primary", onClick: async () => {
-    const on = [...b.querySelectorAll("input:checked")].map((i2) => +i2.value);
-    if (!await patchRoute(r.id, (d) => l.forEach((v, i2) => {
-      if (on.includes(i2)) assign3(d, k, v);
-      else if (v.ks.includes(k)) unassign(d, v, k);
-    }))) {
-      toast("Nicht gespeichert: keine Verbindung zum Server", 4e3);
-      return false;
-    }
-    const n = routes().find((x) => x.id === r.id);
-    if (n) infoDlg(n);
-  } }] });
-}
-function infoDlg(r) {
-  const c = r.calc, mark2 = markOf(r), g = c && progress(r, mark2), kv = (a, b) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`;
-  const l = c ? crew(r).list : [], ed = canWrite() && c;
-  const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
-    ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
-    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
-      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
-    <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
-    const m = mark2(s2.k), mv = moved(s2, m);
-    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
-  }).join("")}</table>
-    <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
-    <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
-    if (!await confirmDlg(`„${r.name || "Förderstrecke"}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, "Löschen", true)) return false;
-    if (!await removeRoute(r)) {
-      toast("Nicht gelöscht: keine Verbindung zum Server", 4e3);
-      return false;
-    }
-  } }] : [], { label: "Fahrzeuge zuordnen", cls: "primary", onClick: () => {
-    openWater();
-  } }] });
-  s.body.addEventListener("click", (e) => {
-    var _a3;
-    const k = (_a3 = e.target.closest("[data-p]")) == null ? void 0 : _a3.dataset.p;
-    if (k != null) {
-      s.close();
-      pumpDlg(r, k);
-    }
-  });
 }
 
 // js/mapmode.js
@@ -8138,24 +8674,6 @@ function bindObjCard(box) {
     box.addEventListener("pointercancel", up, { once: true });
   });
 }
-
-// js/fahrzeuge.js
-init_state();
-init_util();
-var room2 = () => prefs.unit.id + ":fs";
-var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
-async function loadFleet() {
-  const sb4 = await api();
-  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
-  if (error) throw error;
-  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
-  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
-}
-var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
-var symForType = (typ) => {
-  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
-  return m ? "fw-" + m[1] : null;
-};
 
 // js/icons.js
 var i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
@@ -10396,7 +10914,7 @@ function floorsReportBlob() {
 }
 var exportGrid = (i2, x, y, W, top, h, px) => `<defs><pattern id="xg${i2}" x="${x}" y="${y}" width="${px}" height="${px}" patternUnits="userSpaceOnUse"><path d="M${px} 0H0V${px}" fill="none" stroke="${BLUE.min}" stroke-width="1.5"/></pattern></defs><rect y="${top}" width="${W}" height="${h}" fill="url(#xg${i2})"/>`;
 async function exportFloors(floors, asBlob = false) {
-  var _a3, _b2;
+  var _a3, _b2, _c, _d;
   if (!asBlob) toast("Export wird erstellt…");
   const PX = 50, PAD = 1.2, HEAD = 70, GAP = 50, WIDTH_MIN = 700;
   const parts = floors.map((fl) => {
@@ -10433,6 +10951,7 @@ async function exportFloors(floors, asBlob = false) {
   const ctx3 = cv.getContext("2d");
   ctx3.scale(SC, SC);
   ctx3.drawImage(img, 0, 0, W, H2);
+  (_d = (_c = hooks).stempel) == null ? void 0 : _d.call(_c, ctx3, W, H2);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(S.e.title)}_Grundriss${floors.length === 1 ? "_" + safeName(floors[0].name) : ""}.png`);
@@ -10742,6 +11261,7 @@ var locLayer;
 var planLayer;
 var hydLayer;
 var afsLayer;
+var uebLayer;
 var foerderLayer;
 var imgLayer = null;
 var inited2 = false;
@@ -10793,7 +11313,7 @@ function openMap() {
   } else if (S.e.ziel) {
     skipSave = false;
     map.invalidateSize();
-    map.setView(S.e.ziel, 18, { animate: false });
+    map.setView(S.e.ziel, S.e.ueb ? 15 : 18, { animate: false });
   } else {
     map.setView([51.16, 10.45], 6, { animate: false });
     defaultView = true;
@@ -10822,7 +11342,7 @@ function ensurePlace() {
   } else if (S.e.ziel) {
     defaultView = false;
     skipSave = false;
-    map.setView(S.e.ziel, 18, { animate: false });
+    map.setView(S.e.ziel, S.e.ueb ? 15 : 18, { animate: false });
     preloadHyd(S.e.ziel);
   } else if (S.e.ort && !locTried.has(S.e.id)) {
     defaultView = false;
@@ -10857,6 +11377,11 @@ function init3() {
     if (inited2 && !S.view) drawFoerder(L, foerderLayer);
   });
   afsLayer = L.layerGroup().addTo(map);
+  uebLayer = L.layerGroup().addTo(map);
+  setInterval(() => {
+    var _a3;
+    if (((_a3 = S.e) == null ? void 0 : _a3.ueb) && ["map", "present"].includes(document.body.dataset.mode)) drawUebung(L, uebLayer);
+  }, 1e3);
   window.addEventListener("lk:afs", () => {
     if (inited2) drawAfs(L, afsLayer);
   });
@@ -11508,6 +12033,7 @@ function render2() {
   if (S.view) foerderLayer.clearLayers();
   else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
+  drawUebung(L, uebLayer);
   planLayer.clearLayers();
   for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: "fwp-icon", iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 }).on("click", () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
@@ -12249,6 +12775,12 @@ function vehName(v) {
 }
 function parkVehicle() {
   if (!prefs.myVeh) return vehicleDlg(parkVehicle);
+  if (S.e.ueb) {
+    const p = uebStandort();
+    if (!p) return toast("Dein Fahrzeug ist in dieser Übung nicht alarmiert", 4e3);
+    if (!p.da) return toast("Dein Fahrzeug ist noch auf der Anfahrt", 4e3);
+    return placeVehicle(prefs.myVeh, { ll: p.ll, acc: 5 });
+  }
   if (!navigator.geolocation) return toast("Dieses Gerät liefert keinen Standort");
   const v = prefs.myVeh;
   let best = null, watch = null;
@@ -12306,15 +12838,23 @@ function placeVehicle(v, fix) {
   toast(`${name} ${old ? "versetzt" : "auf der Lagekarte platziert"} (± ${Math.round(fix.acc)} m)`);
 }
 function locate() {
+  if (S.e.ueb) {
+    const p = uebStandort();
+    return p ? showLoc(p.ll, 5) : toast("Dein Fahrzeug ist in dieser Übung nicht alarmiert", 4e3);
+  }
   if (!navigator.geolocation) return toast("Standort nicht verfügbar");
   toast("Standort wird ermittelt…");
-  navigator.geolocation.getCurrentPosition((p) => {
-    const ll = [p.coords.latitude, p.coords.longitude];
-    locLayer.clearLayers();
-    L.circle(ll, { radius: p.coords.accuracy, color: "#0a84ff", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locLayer);
-    L.circleMarker(ll, { radius: 7, color: "#fff", weight: 3, fillColor: "#0a84ff", fillOpacity: 1, interactive: false }).addTo(locLayer);
-    map.setView(ll, Math.max(map.getZoom(), 18));
-  }, () => toast("Standort konnte nicht ermittelt werden"), { enableHighAccuracy: true, timeout: 15e3 });
+  navigator.geolocation.getCurrentPosition(
+    (p) => showLoc([p.coords.latitude, p.coords.longitude], p.coords.accuracy),
+    () => toast("Standort konnte nicht ermittelt werden"),
+    { enableHighAccuracy: true, timeout: 15e3 }
+  );
+}
+function showLoc(ll, acc) {
+  locLayer.clearLayers();
+  L.circle(ll, { radius: acc, color: "#0a84ff", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locLayer);
+  L.circleMarker(ll, { radius: 7, color: "#fff", weight: 3, fillColor: "#0a84ff", fillOpacity: 1, interactive: false }).addTo(locLayer);
+  map.setView(ll, Math.max(map.getZoom(), 18));
 }
 function objText(o) {
   if (o.kind === "symbol") {
@@ -12434,7 +12974,7 @@ async function exportMap(asBlob = false) {
   await drawObjectsCanvas(ctx3);
   drawNorthAndScale(ctx3, W, H2);
   ctx3.restore();
-  const stand = (_c = (_b2 = S.view) == null ? void 0 : _b2.t) != null ? _c : Date.now();
+  const stand2 = (_c = (_b2 = S.view) == null ? void 0 : _b2.t) != null ? _c : Date.now();
   ctx3.fillStyle = "#c8102e";
   ctx3.fillRect(0, 0, 8, HEAD);
   ctx3.fillStyle = "#111";
@@ -12446,7 +12986,7 @@ async function exportMap(asBlob = false) {
   ctx3.textAlign = "right";
   ctx3.font = "700 16px Helvetica, Arial, sans-serif";
   ctx3.fillStyle = "#111";
-  ctx3.fillText("Lage: " + fmtDateTime(stand), W + SIDE - 18, 34);
+  ctx3.fillText("Lage: " + fmtDateTime(stand2), W + SIDE - 18, 34);
   ctx3.font = "13px Helvetica, Arial, sans-serif";
   ctx3.fillStyle = "#666";
   ctx3.fillText("erstellt " + fmtDateTime(Date.now()), W + SIDE - 18, 56);
@@ -12467,10 +13007,14 @@ async function exportMap(asBlob = false) {
     ctx3.fillStyle = "#a00";
     ctx3.fillText("Kartenhintergrund offline nicht verfügbar", 10, HEAD + H2 - 5);
   }
-  if (SIDE) drawSide(ctx3, W, HEAD, SIDE, H2, stand);
+  ctx3.save();
+  ctx3.translate(0, HEAD);
+  stempel(ctx3, W, H2);
+  ctx3.restore();
+  if (SIDE) drawSide(ctx3, W, HEAD, SIDE, H2, stand2);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
-  const d = new Date(stand);
+  const d = new Date(stand2);
   await shareOrDownload(blob, `${safeName(S.e.title)}_Lage_${d.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`);
 }
 async function mapReportBlob() {
@@ -12691,14 +13235,14 @@ function drawNorthAndScale(ctx3, W, H2) {
   ctx3.font = "700 11px Helvetica, Arial";
   ctx3.fillText(len >= 1e3 ? len / 1e3 + " km" : len + " m", 26, H2 - 35);
 }
-function drawSide(ctx3, W, top, SW, H2, stand) {
+function drawSide(ctx3, W, top, SW, H2, stand2) {
   ctx3.fillStyle = "#f5f6f8";
   ctx3.fillRect(W, top, SW, H2);
   ctx3.fillStyle = "#111";
   ctx3.font = "700 16px Helvetica, Arial";
   ctx3.fillText("Einsatztagebuch", W + 16, top + 26);
   let y = top + 50;
-  const rows = timelineEntries().filter((r) => r.t <= stand);
+  const rows = timelineEntries().filter((r) => r.t <= stand2);
   ctx3.font = "13px Helvetica, Arial";
   const lines = [];
   for (const r of rows) {
@@ -15832,7 +16376,7 @@ async function settle(w, ok) {
 var inE = () => {
   var _a3;
   const a = ctx2.active();
-  return !!(a && S.e && !S.e.closed && ((_a3 = S.e.sync) == null ? void 0 : _a3.room) === a.room);
+  return !!(a && !a.ueb && S.e && !S.e.ueb && !S.e.closed && ((_a3 = S.e.sync) == null ? void 0 : _a3.room) === a.room);
 };
 var norm3 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 function onHint(p) {
@@ -15925,8 +16469,9 @@ async function checkFe2() {
       for (const x of updates) applyUpdate(e, x);
     });
     waiting = list;
+    const frei = (!ctx2.active() || ctx2.active().ueb) && (!S.e || S.e.ueb);
     const last2 = list[list.length - 1];
-    if (last2 && !failed.has(last2.id) && prefs.fe2Auto !== false && !ctx2.active() && !S.e && Date.now() - last2.at < AUTO_MAX) {
+    if (last2 && !failed.has(last2.id) && prefs.fe2Auto !== false && frei && Date.now() - last2.at < AUTO_MAX) {
       waiting = list.slice(0, -1);
       if (await claim(last2.id)) {
         renderWaiting();
@@ -15946,7 +16491,7 @@ async function checkFe2() {
       }
     }
     renderWaiting();
-    if (list.length && S.e) toast(`Neuer FE2-Alarm: ${summary(list[list.length - 1].r)} – auf der Startseite anlegen`, 8e3);
+    if (list.length && S.e && !S.e.ueb) toast(`Neuer FE2-Alarm: ${summary(list[list.length - 1].r)} – auf der Startseite anlegen`, 8e3);
   } finally {
     busy7 = false;
     if (again2) {
@@ -16049,9 +16594,21 @@ function renderWaiting() {
     bar2.after(box);
     box.addEventListener("click", onWaitingClick);
   }
-  box.innerHTML = waiting.map((w) => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm2(w.at)}</span>
+  const html = waiting.map((w) => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm2(w.at)}</span>
     <b>${esc(summary(w.r))}</b><span class="fe2-act"><button class="btn small primary" data-f="new">Als Einsatz anlegen</button><button class="btn small" data-f="drop">Verwerfen</button></span></div>`).join("");
+  box.innerHTML = html;
   box.hidden = !waiting.length;
+  let over = document.getElementById("fe2Over");
+  if (!over) {
+    if (!waiting.length) return;
+    over = document.createElement("div");
+    over.id = "fe2Over";
+    over.className = "fe2-over";
+    document.body.append(over);
+    over.addEventListener("click", onWaitingClick);
+  }
+  over.innerHTML = waiting.length ? `<div><h2>ECHTER ALARM</h2>${html}<p>„Als Einsatz anlegen“ beendet die Übung.</p></div>` : "";
+  over.hidden = !waiting.length;
 }
 async function onWaitingClick(ev) {
   const b = ev.target.closest("[data-f]");
@@ -16113,6 +16670,7 @@ var unitReady = () => {
   return !!(((_a3 = U2()) == null ? void 0 : _a3.id) && configured() && ustate === "ok");
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
+var activeRoom = () => (active == null ? void 0 : active.room) || null;
 var isHost = () => !!active && !!myUid() && active.host === myUid();
 var pendingCount = () => isFixed() ? members.filter((m) => m.status === "pending").length : 0;
 var notHost = () => {
@@ -16377,10 +16935,18 @@ function onMsg(p) {
   if ((p == null ? void 0 : p.type) === "as" && p.uid === myUid()) pullAs();
   if ((p == null ? void 0 : p.type) === "fe2") onHint(p);
 }
+function closeDialogs() {
+  for (const b of document.querySelectorAll(".sheet-wrap .close, #planViewer [data-a=close]")) b.click();
+}
 function setActive(a, u) {
-  var _a3, _b2;
+  var _a3, _b2, _c, _d, _e;
   if (u < activeU) return;
   const prev2 = active;
+  if ((a == null ? void 0 : a.ueb) && prev2 && !prev2.ueb && prev2.host === myUid() && ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === prev2.room && !S.e.closed) {
+    activeU = u;
+    writeActive(prev2);
+    return;
+  }
   active = a;
   activeU = u;
   prefs.unitActive = { a, u };
@@ -16392,10 +16958,14 @@ function setActive(a, u) {
     stopVehicle(`Die AFS-Lage „${(prev2 == null ? void 0 : prev2.title) || ""}“ wurde beendet`);
     return;
   }
-  if (!a && (prev2 == null ? void 0 : prev2.room) && ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === prev2.room) {
-    toast(`Einsatz „${prev2.title}“ wurde vom Host beendet`, 5e3);
+  if (!a && (prev2 == null ? void 0 : prev2.room) && ((_d = (_c = S.e) == null ? void 0 : _c.sync) == null ? void 0 : _d.room) === prev2.room) {
+    toast(`„${prev2.title}“ wurde vom Host beendet`, 5e3);
     app.home();
     return;
+  }
+  if (a && !a.ueb && ((_e = S.e) == null ? void 0 : _e.ueb)) {
+    closeDialogs();
+    toast(`Echter Einsatz: ${a.title} – die Übung ist beendet`, 1e4);
   }
   if (a && prev2 && prev2.room === a.room && prev2.host !== a.host) {
     toast(a.host === myUid() ? "Du bist jetzt Host dieses Einsatzes" : `Host ist jetzt ${a.hostName}`, 4e3);
@@ -16403,7 +16973,7 @@ function setActive(a, u) {
   follow();
 }
 async function follow(force = false, forceFull = false) {
-  var _a3, _b2, _c;
+  var _a3, _b2, _c, _d;
   if (ustate !== "ok" || !(active == null ? void 0 : active.room) || ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room || following === active.room) return;
   if (!force && prefs.unitFollowed === active.room) return;
   if (active.afs && ((_c = prefs.guestAs) == null ? void 0 : _c.kind) === "veh" && !forceFull) {
@@ -16414,7 +16984,7 @@ async function follow(force = false, forceFull = false) {
   following = active.room;
   prefs.unitFollowed = active.room;
   savePrefs();
-  toast(`Eingebucht in Einsatz „${active.title}“`, 4e3);
+  if (!((_d = S.e) == null ? void 0 : _d.ueb)) toast(`Eingebucht in ${active.ueb ? "die" : "Einsatz"} „${active.title}“`, 4e3);
   try {
     await join(active.room, U2().id, (id) => {
       app.open(id);
@@ -16583,7 +17153,7 @@ function addAsForce() {
   });
 }
 async function writeActive(a) {
-  const u = Date.now();
+  const u = Math.max(Date.now(), activeU + 1);
   let enc2;
   try {
     enc2 = await seal(a);
@@ -16603,16 +17173,32 @@ async function writeActive(a) {
 }
 var notifyMembers = () => chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "members" } }).catch(() => {
 });
-async function beforeNew() {
+async function beforeNew(alarm = false) {
   if (!unitReady()) return "local";
   await fetchActive();
-  if (!active) return "new";
+  if (!active || alarm && active.ueb) return "new";
+  if (active.ueb) return new Promise((res) => {
+    const sh = sheet({
+      title: "Es läuft eine Übung",
+      body: `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}</span></div>
+        <div class="hint">Ein neuer Einsatz beendet die Übung auf allen Tablets und bucht sie in den Einsatz ein.</div>`,
+      buttons: [
+        { label: "Abbrechen" },
+        { label: "Übung beitreten", onClick: () => {
+          res("join");
+          follow(true);
+        } },
+        { label: "Übung beenden, Einsatz anlegen", cls: "primary", onClick: () => res("new") }
+      ]
+    });
+    sh.onClose = () => res(null);
+  });
   return new Promise((res) => sheet({
     title: "Es läuft bereits ein Einsatz",
     body: `<div class="unit-active"><b>${esc(active.title)}</b>${active.ort ? `<span>${esc(active.ort)}</span>` : ""}<span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}</span></div>
       <div class="hint">Solange dieser Einsatz offen ist, arbeiten alle Tablets der Einheit darin. Ein neuer Einsatz kann erst nach dem Beenden für alle gestartet werden.</div>`,
     buttons: [
-      { label: "Nur lokal (Übung)", onClick: () => res("local") },
+      { label: "Nur auf diesem Tablet", onClick: () => res("local") },
       { label: "Abbrechen", onClick: () => res(null) },
       { label: "Beitreten", cls: "primary", onClick: () => {
         res("join");
@@ -16621,22 +17207,57 @@ async function beforeNew() {
     ]
   }));
 }
+async function runningUnit() {
+  if (unitReady()) await fetchActive();
+  return active;
+}
+async function dropExercise() {
+  if (!(active == null ? void 0 : active.ueb)) return null;
+  const room3 = active.room;
+  if (isFixed()) await Promise.race([sb3.rpc("lk_end_guests", { p_unit: U2().id }).then(() => {
+  }, () => {
+  }), new Promise((r) => setTimeout(r, 4e3))]);
+  return room3;
+}
 async function startForUnit(e) {
+  const old = await dropExercise();
   e.sync = { room: U2().id + ":" + newRoom(), unit: U2().id };
   saveEinsatz(e);
   prefs.unitFollowed = e.sync.room;
   savePrefs();
   localStorage.removeItem("lk:sync:" + e.id);
   await connect(e);
-  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || "", started: Date.now(), host: myUid(), hostName: myName(), ...e.afs ? { afs: true } : {} });
-  if (ok) toast("Einsatz für die Einheit gestartet – alle Tablets werden eingebucht", 4e3);
+  if (e.ueb) {
+    await fetchActive();
+    if (active && !active.ueb) {
+      await sb3.from("lk_items").delete().eq("unit", U2().id).eq("room", e.sync.room);
+      return false;
+    }
+  }
+  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || "", started: Date.now(), host: myUid(), hostName: myName(), ...e.afs ? { afs: true } : {}, ...e.ueb ? { ueb: true } : {} });
+  if (ok) toast(`${e.ueb ? "Übung" : "Einsatz"} für die Einheit gestartet – alle Tablets werden eingebucht`, 4e3);
+  if (ok && old) {
+    notifyMembers();
+    sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [old, old + ":fs"]).then(() => {
+    }, () => {
+    });
+  }
   setTimeout(fetchActive, 2500);
+  return ok;
+}
+async function still(room3) {
+  await fetchActive();
+  if ((active == null ? void 0 : active.room) === room3) return true;
+  toast("Inzwischen läuft ein anderer Einsatz – nichts geändert", 5e3);
+  return false;
 }
 async function endForAll() {
   var _a3, _b2;
   if (!active) return;
-  if (!await confirmDlg(`Einsatz „${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, "Beenden", true)) return;
-  const t = active.title, room3 = active.room;
+  const room3 = active.room;
+  if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, "Beenden", true)) return;
+  if (!await still(room3)) return;
+  const t = active.title;
   if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
   await new Promise((r) => setTimeout(r, 800));
   await beforeEnd(room3);
@@ -16644,20 +17265,21 @@ async function endForAll() {
     if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U2().id });
     await sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [room3, room3 + ":fs"]);
     notifyMembers();
-    toast(`Einsatz „${t}“ beendet`);
+    toast(`„${t}“ beendet`);
     app.home();
   }
 }
 async function handover(d) {
   var _a3, _b2;
-  if (!active) return;
+  if (!active || !await still(active.room)) return;
   if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
   await writeActive({ ...active, host: d.uid, hostName: d.name });
 }
 async function takeover() {
   var _a3, _b2;
   if (!active) return;
-  if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, "Übernehmen")) return;
+  const room3 = active.room;
+  if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, "Übernehmen") || !await still(room3)) return;
   if (((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
   await writeActive({ ...active, host: myUid(), hostName: myName() });
 }
@@ -17031,7 +17653,7 @@ function render4() {
     chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
   if (bar2) {
-    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : "";
+    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – öffnen</button>` : "";
     bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
@@ -17285,8 +17907,13 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 126;
+var BUILD = 127;
 var NEUES = [
+  { v: "2.5.0", d: "23.12.2026", t: [
+    "Neu: Übungsmodus für Planspiele. Auf der Startseite „Übung“ antippen und Zimmerbrand, Verkehrsunfall oder kleine Gefahrgutlage wählen. Die alarmierten Fahrzeuge fahren von selbst auf der Lagekarte an.",
+    "Übungen sind überall deutlich als ÜBUNG gekennzeichnet, stehen getrennt von den Einsätzen und lassen sich zusammen löschen.",
+    "Kommt während einer Übung ein echter Alarm, geht er vor und die Übung endet."
+  ] },
   { v: "2.4.0", d: "22.12.2026", t: [
     "Einsatzverlauf und Doku sind zusammengelegt: Es gibt nur noch ein Einsatztagebuch. Statusmeldungen, Zeichen der Lagekarte und eigene Einträge stehen in einer Liste und zusammen im PDF.",
     "Was du in der Doku einträgst, sehen jetzt alle Tablets des Einsatzes. Der Listen-Knopf auf der Lagekarte öffnet dasselbe Tagebuch.",
@@ -17343,18 +17970,70 @@ function showHome() {
   S.e = null;
   S.view = null;
   document.body.classList.remove("afs");
+  uebBalken();
   track2();
   render4();
   refreshPreview();
-  const list = listEinsaetze();
-  $("#einsatzList").innerHTML = list.length ? list.map((e) => `
+  const all = listEinsaetze(), list = all.filter((e) => !e.ueb), ueb = all.filter((e) => e.ueb);
+  const card = (e) => `
     <li class="card" data-id="${e.id}">
       <div class="card-main"><b>${esc(e.title)}${e.closed ? ' <span class="closed-chip">abgeschlossen</span>' : ""}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || "")}</span></div>
       <div class="card-meta">${fmtDateTime(e.updated)}</div>
       <button class="icon-btn" data-act="more" aria-label="Optionen">${ICON.more}</button>
-    </li>`).join("") : '<li class="empty">Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.</li>';
+    </li>`;
+  $("#einsatzList").innerHTML = (list.map(card).join("") || '<li class="empty">Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.</li>') + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join("")}` : "");
 }
+async function deleteUebungen(ids) {
+  $("#dokuView").innerHTML = "";
+  for (const id of ids) {
+    deleteEinsatz(id);
+    deleteSnaps(id);
+  }
+  showHome();
+  await dokuLoeschen(ids);
+}
+$("#uebBtn").addEventListener("click", async () => {
+  const run = await runningUnit();
+  if (run && !run.ueb) return toast("Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich", 5e3);
+  uebungDlg({ einheit: unitReady(), start: startUebung });
+});
+async function startUebung(sc, fz, alle) {
+  var _a3;
+  const run = alle && await runningUnit();
+  if (run && !run.ueb) return toast("Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich", 5e3);
+  if (run && !await confirmDlg(`„${run.title}“ läuft noch. Beenden und die neue Übung starten?`, "Neue Übung starten")) return;
+  const e = createEinsatz({ title: uebTitel(sc.name), ort: `${sc.strasse}, ${sc.ort}`, stichwort: sc.stichwort, level: newLevel() });
+  applyFax(e, alarmVon(sc, fz), "Übungsalarm");
+  einrichten(e, sc, fz);
+  saveEinsatz(e);
+  if (S.e) return deleteEinsatz(e.id);
+  openEinsatz(e.id, true);
+  if (alle && !await startForUnit(S.e)) {
+    if (((_a3 = S.e) == null ? void 0 : _a3.id) === e.id) {
+      delete S.e.sync;
+      disconnect();
+      showHome();
+    }
+    deleteEinsatz(e.id);
+    toast("Die Übung wurde nicht für die Einheit gestartet", 5e3);
+  }
+}
+$("#uebBar").addEventListener("click", async (ev) => {
+  var _a3, _b2;
+  if (!ev.target.closest("[data-ueb-end]")) return;
+  if ((_a3 = S.e.sync) == null ? void 0 : _a3.room) return endForAll();
+  const id = S.e.id;
+  if (!await confirmDlg("Übung beenden?", "Beenden") || ((_b2 = S.e) == null ? void 0 : _b2.id) !== id) return;
+  S.e.closed = Date.now();
+  persist();
+  showHome();
+});
 $("#einsatzList").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-act=delueb]")) {
+    const ids = listEinsaetze().filter((x) => x.ueb).map((x) => x.id);
+    if (await confirmDlg(`${ids.length === 1 ? "Die Übung" : `Alle ${ids.length} Übungen`} mit Fotos und Tagebuch von diesem Tablet löschen?`, "Löschen", true)) deleteUebungen(ids);
+    return;
+  }
   const li = e.target.closest("[data-id]");
   if (!li) return;
   const id = li.dataset.id;
@@ -17372,9 +18051,12 @@ $("#einsatzList").addEventListener("click", async (e) => {
       if (a === "open") openEinsatz(id);
       if (a === "export") exportJSON(ein);
       if (a === "del" && await confirmDlg(`„${ein.title}“ endgültig löschen?`, "Löschen", true)) {
-        deleteEinsatz(id);
-        deleteSnaps(id);
-        showHome();
+        if (ein.ueb) deleteUebungen([id]);
+        else {
+          deleteEinsatz(id);
+          deleteSnaps(id);
+          showHome();
+        }
       }
     });
     return;
@@ -17550,6 +18232,7 @@ function openEinsatz(id, fresh = false) {
   einsatzOpened(e.id);
   document.body.dataset.screen = "editor";
   $("#eTitle").textContent = e.title;
+  uebBalken(uebHost());
   applyLevel();
   setMode(e.afs ? "afs" : lvOf(e) === "doku" ? "doku" : "menu");
   connect(S.e);
@@ -17560,6 +18243,10 @@ function openEinsatz(id, fresh = false) {
   render4();
   autoSearch = !!e.ort;
 }
+var uebHost = () => {
+  var _a3, _b2;
+  return !((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) || isHost();
+};
 function setMode(m) {
   var _a3, _b2, _c, _d, _e, _f;
   if (S.e && !allowed(m)) {
@@ -17643,7 +18330,8 @@ function applyFax(e, r, src = "Alarmfax") {
   saveEinsatz(e);
 }
 async function alarmEinsatz(r02, at2, auto, claim2) {
-  const mode = await beforeNew();
+  var _a3;
+  const mode = await beforeNew(true);
   if (!mode || mode === "join") return false;
   if (claim2 && !await claim2()) {
     toast("Dieser Alarm wurde schon von einem anderen Tablet übernommen", 4e3);
@@ -17666,6 +18354,7 @@ async function alarmEinsatz(r02, at2, auto, claim2) {
     deleteEinsatz(e.id);
     throw err;
   }
+  if ((_a3 = S.e) == null ? void 0 : _a3.ueb) closeDialogs();
   if (S.e) showHome();
   openEinsatz(e.id, true);
   if (mode === "new") await startForUnit(S.e);
@@ -18043,6 +18732,7 @@ recState.onView = (snap) => {
 onChange(() => {
   if (!S.e) return;
   $("#eTitle").textContent = S.e.title;
+  uebBalken(uebHost());
   if (document.body.dataset.level !== lvOf(S.e)) applyLevel();
   $("#undoBtn").disabled = !S.undo.length;
   $("#redoBtn").disabled = !S.redo.length;
@@ -18120,7 +18810,10 @@ $("#eTitle").addEventListener("click", editMeta);
 $("#menuBtn").addEventListener("click", () => settingsDlg(true));
 var _a;
 (_a = $("#homeMenuBtn")) == null ? void 0 : _a.addEventListener("click", () => settingsDlg(false));
-window.addEventListener("lk:unit", () => renderMenu());
+window.addEventListener("lk:unit", () => {
+  renderMenu();
+  if (S.e) uebBalken(uebHost());
+});
 function settingsDlg(inE2) {
   const E1 = inE2 && S.e;
   const sh = sheet({ title: "Einstellungen", body: `
@@ -18215,6 +18908,7 @@ function editMeta() {
       const f = new FormData(api2.body.querySelector("form"));
       commit((x) => {
         x.title = f.get("title").trim() || x.title;
+        if (x.ueb) x.title = uebTitel(x.title);
         if (x.ort !== f.get("ort").trim()) x.ziel = null;
         x.ort = f.get("ort").trim();
         x.stichwort = f.get("stichwort").trim();
@@ -18252,6 +18946,10 @@ function help() {
     <li>Fahrzeuge treten mit dem Gast-Link bei (QR-Code unter „Einheit“), melden sich als Fahrzeug an und tragen den Gruppenführer ein. Sie sehen nur ihre Aufträge: Navigation, Status, Kurzbericht mit Fotos. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert.</li>
     <li>Solange ein Fahrzeug angemeldet ist, geht sein Standort an die AFS (📍 auf dem Gerät). Ende beim Ausbuchen oder Lageende.</li>
     <li>„Liste Landkreis (CSV)“ und „Berichte (PDF)“ fassen alle Einsatzstellen zusammen.</li></ul>
+    <h4>Übung (Planspiel)</h4>
+    <ul><li>Startseite › <b>Übung</b>: Szenario und Fahrzeuge wählen, für alle Tablets oder nur auf diesem starten. Die Fahrzeuge fahren von selbst auf der Lagekarte an und melden Status 3 und 4.</li>
+    <li>Oben steht dauerhaft <b>ÜBUNG</b>, auch auf Bildern und im Tagebuch-PDF. „Fahrzeug abstellen“ nimmt den vorgegebenen Standort statt GPS.</li>
+    <li>Kommt ein echter Alarm, endet die Übung und alle Tablets wechseln in den Einsatz. Übungen stehen auf der Startseite getrennt und lassen sich zusammen löschen.</li></ul>
     <h4>Umfang (Stufen)</h4>
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
     <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
@@ -18395,7 +19093,7 @@ window.Lagekarte = {
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
   einsatz: () => {
     var _a3, _b2;
-    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a3 = S.e.alarm) == null ? void 0 : _a3.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null };
+    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a3 = S.e.alarm) == null ? void 0 : _a3.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, ueb: !!S.e.ueb };
   },
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => prefs.myVeh ? prefs.myVeh.text || prefs.myVeh.label || "" : "",
@@ -18456,6 +19154,10 @@ function checkJoinHash() {
   }
 }
 initUnit({ open: (id) => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+initUebung(uebHost, () => {
+  var _a3;
+  return !((_a3 = S.e.sync) == null ? void 0 : _a3.room) || S.e.sync.room === activeRoom();
+});
 checkJoinHash();
 window.addEventListener("hashchange", checkJoinHash);
 window.__lkReady = true;
