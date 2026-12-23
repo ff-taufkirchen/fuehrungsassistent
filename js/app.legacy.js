@@ -14041,6 +14041,8 @@ function initHomeInfo() {
   box.innerHTML = `<div class="hi-tile hi-clock"><b data-time></b><span data-date></span></div>
     <button class="hi-tile hi-wx" data-wx aria-label="Wetter aktualisieren"></button>`;
   box.querySelector("[data-wx]").addEventListener("click", () => loadWx(true));
+  renderPlans();
+  window.addEventListener("lk:plans", renderPlans);
   tick2();
   setInterval(tick2, 1e3);
   renderWx();
@@ -14049,6 +14051,12 @@ function initHomeInfo() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) loadWx(false);
   });
+}
+function renderPlans() {
+  const b = $("#plansBtn"), n = plans().length;
+  b.querySelector("[data-n]").textContent = n;
+  b.querySelector("em").hidden = !planStale();
+  b.setAttribute("aria-label", `Feuerwehrpläne, ${n} auf diesem Gerät${planStale() ? ", nicht aktuell" : ""}`);
 }
 function tick2() {
   if (!isHome()) return;
@@ -17947,7 +17955,7 @@ function loginDlg(force = false) {
   });
 }
 function render4() {
-  var _a3, _b2, _c, _d, _e, _f;
+  var _a3, _b2, _c, _d, _e, _f, _g;
   const bar2 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
@@ -17957,12 +17965,17 @@ function render4() {
     const sub = [vsub, ((_b2 = U2()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U2().name)} · ${label}` : label].filter(Boolean).join(" · ");
     chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
+  const join2 = $("#joinBtn b");
+  if (join2) {
+    join2.textContent = ((_d = U2()) == null ? void 0 : _d.id) && ustate === "ok" ? "Einheit" : "Anmelden";
+    $("#admBtn").hidden = !canManage();
+  }
   if (bar2) {
-    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
+    bar2.innerHTML = ((_e = U2()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
     bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
-    const inUnit = active && ((_f = (_e = S.e) == null ? void 0 : _e.sync) == null ? void 0 : _f.room) === active.room;
+    const inUnit = active && ((_g = (_f = S.e) == null ? void 0 : _f.sync) == null ? void 0 : _g.room) === active.room;
     tag.hidden = !inUnit;
     tag.textContent = (isHost() ? "Host" : "Einheit") + (pending ? ` · ${pending} ⚠` : "");
     tag.classList.toggle("me", isHost());
@@ -18212,8 +18225,12 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 132;
+var BUILD = 133;
 var NEUES = [
+  { v: "2.8.0", d: "23.12.2026", t: [
+    "Neue Startseite mit großen Kacheln: Neuer Einsatz, Feuerwehrpläne, Förderstrecke und Übung lassen sich auch mit Handschuhen treffen. Die Karte steht rechts über die ganze Höhe, hochkant unter dem Wetter.",
+    "Die Kachel „Feuerwehrpläne“ zeigt, wie viele Pläne auf dem Gerät liegen. Förderstrecke und Verwaltung öffnen sich direkt von der Startseite."
+  ] },
   { v: "2.7.1", d: "23.12.2026", t: [
     "Der weiße Streifen oben auf dem iPad (Uhrzeit, Akku) ist jetzt blau wie in der Förderstrecke."
   ] },
@@ -18499,7 +18516,7 @@ fetch("demo/karte.jpg", { method: "HEAD" }).then((r) => {
   const b = document.createElement("button");
   b.className = "btn";
   b.textContent = "Demo: Taufkirchen";
-  $(".home-actions").prepend(b);
+  $(".home-foot").prepend(b);
   b.onclick = async () => {
     const blob = await (await fetch("demo/karte.jpg")).blob();
     const src = await new Promise((res) => {
@@ -18517,6 +18534,15 @@ fetch("demo/karte.jpg", { method: "HEAD" }).then((r) => {
 }).catch(() => {
 });
 $("#plansBtn").addEventListener("click", () => planLibDlg());
+$("#admBtn").addEventListener("click", openAdmin);
+$("#fsBtn").addEventListener("click", () => {
+  if (window.__lkLegacy) return toast("Die Förderstrecke läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
+  try {
+    window.sessionStorage.setItem("lk:vonFA", "1");
+  } catch (e) {
+  }
+  location.href = "foerderstrecke/";
+});
 initPreview();
 initHomeInfo();
 initSaver();
