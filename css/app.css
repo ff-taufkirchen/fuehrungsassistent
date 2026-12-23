@@ -1,7 +1,7 @@
 :root {
   /* Farben wie die Einsatzdoku (Marineblau des Wappens, Signalrot) – Marineblau etwas heller */
   --red: #c8102e; --dark: #1b3360; --dark2: #2c4778; --bg: #eef1f5; --line: #d8dce2; --text: #15171a; --muted: #6b7280;
-  --blue: #0a84ff; --radius: 14px; --shadow: 0 6px 24px rgba(0,0,0,.18);
+  --blue: #0a84ff; --page: var(--dark) linear-gradient(var(--bg), var(--bg)); --radius: 14px; --shadow: 0 6px 24px rgba(0,0,0,.18);
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
 }
@@ -12,12 +12,15 @@ body { font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helv
 /* Eingabefelder brauchen das iOS-Menü (Einfügen, „Text scannen“) – sonst vom body abgeschaltet */
 input, textarea, select, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; font: inherit; }
 .fax-img { width: 100%; border-radius: 8px; border: 1px solid #d5d8de; margin-top: 6px; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* iPadOS ab 26 färbt die Statusleiste einer Home-Bildschirm-App nach der Hintergrundfarbe von body (theme-color zählt nicht).
+   Deshalb ist die Farbe hier und bei allen Vollbild-Ansichten Marineblau, das helle Grau liegt als Verlauf darüber. */
+body[data-screen] { background: var(--dark); }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { opacity: .35; cursor: default; }
 svg { display: block; }
 
 /* Screens */
-#home, #editor { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: none; }
+#home, #editor { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: none; background: var(--page); }
 body[data-screen=home] #home { display: flex; flex-direction: column; }
 body[data-screen=editor] #editor { display: flex; flex-direction: column; }
 body[data-screen=freemap] #freeMap { display: flex; flex-direction: column; }
@@ -642,7 +645,7 @@ body[data-mode=afs] #afsView { display: block; }
 .afs-car.old span { opacity: .55; border-style: dashed; }
 
 /* Fahrzeug-Ansicht (Handy + Tablet) */
-#afsVeh { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: none; flex-direction: column; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#afsVeh { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: none; flex-direction: column; background: var(--page); overflow-y: auto; -webkit-overflow-scrolling: touch; }
 body[data-screen=afsveh] #afsVeh { display: flex; }
 .av-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--dark); color: #fff;
   padding: calc(var(--sat) + 10px) calc(var(--sar) + 14px) 10px calc(var(--sal) + 14px); border-bottom: 3px solid var(--red); }
@@ -871,7 +874,7 @@ body[data-mode=present] .br-panel { display: none; }
 .unit-top .uc-t small .warn { color: #ffd60a; }
 .unit-bar[hidden] { display: none; }
 /* Karte ohne Einsatz */
-#freeMap { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: var(--bg, #eef1f5); }
+#freeMap { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: var(--page); }
 #freeMap .title { cursor: default; }
 #freeMap .free-hint { font-weight: 500; color: #c3cee0; font-size: 13px; margin-left: 6px; }
 .free-wrap { position: relative; flex: 1; }

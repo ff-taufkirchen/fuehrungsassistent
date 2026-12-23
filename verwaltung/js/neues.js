@@ -1,5 +1,5 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 7;
+export const BUILD = 8;
 export const NEUES = [
   { v: '1.4.0', d: '23.12.2026', t: [
     'Neu: Bereich „Übungen“ für Admins. Eigene Szenarien mit Einsatzstelle, Meldung, Fahrzeugen und Einlagen anlegen.',

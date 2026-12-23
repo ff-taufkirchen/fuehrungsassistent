@@ -1,5 +1,5 @@
 // Lagekarte Service Worker: App offline + Kartenkacheln zwischenspeichern
-const VERSION = 'lk-v129';
+const VERSION = 'lk-v130';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/uebung.js', 'js/ueblauf.js', 'js/uebwege.js', 'js/szenarien.js', 'js/neues.js', 'js/state.js', 'js/tagebuch.js', 'js/merge.js', 'js/util.js', 'js/symbols.js', 'js/icons.js', 'js/gestures.js', 'js/mapmode.js', 'js/floormode.js', 'js/detect.js', 'js/sync.js', 'js/unit.js', 'js/rooms.js', 'js/planrooms.js', 'js/faxocr.js', 'js/record.js', 'js/kraefte.js', 'js/wetter.js', 'js/plaene.js', 'js/planort.js', 'js/konten.js', 'js/fe2conf.js', 'js/meldung.js', 'js/anmeldung.js', 'js/karten.js', 'js/fahrzeuge.js', 'js/hydranten.js', 'js/e2e.js', 'js/fe2.js', 'js/afs.js', 'js/afspdf.js', 'js/foerder.js', 'foerderstrecke/js/team.js', 'foerderstrecke/js/norm.js', 'foerderstrecke/js/calc.js', 'js/qr.js', 'js/feedback.js', 'js/freemap.js', 'js/homeinfo.js', 'js/saver.js', 'js/sound.js', 'js/boot.js', 'js/app.legacy.js', 'js/config.js', 'vendor/qr/qrcode.mjs', 'vendor/qr/jsQR.js', 'vendor/supabase/supabase.js', 'vendor/supabase/supabase.legacy.js', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
