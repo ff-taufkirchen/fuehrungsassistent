@@ -18379,8 +18379,11 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 137;
+var BUILD = 138;
 var NEUES = [
+  { v: "2.13.0", d: "23.12.2026", t: [
+    "Drohnenflüge aus dem Flugcheck liegen jetzt als Flugprotokoll in der Einsatzdoku, neben Messprotokoll und Lagebesprechung. Das gilt nur für Einsätze und auf dem Gerät, auf dem der Flugcheck geführt wurde."
+  ] },
   { v: "2.12.0", d: "23.12.2026", t: [
     "Neue Kachel „Flugcheck“ für die Drohne DJI Matrice 4T: Checkliste mit Ampel, Wetterprüfung und Flugbuch, auch ohne Netz.",
     "Auf Fahrzeug-Tablets erscheint die Kachel erst, wenn sie in der Verwaltung beim Fahrzeug angehakt ist."
