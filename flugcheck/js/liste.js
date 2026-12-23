@@ -16,11 +16,11 @@ export const QUELLEN = {
   fa: ['Ergänzung ohne amtliche Quelle', 'Von uns für diese App ergänzt, bitte in der Wehr prüfen'],
 };
 
-// akkus: Nummern zur Auswahl. Matrice 4T: drei Stück (Simon, 23.12.2026). Matrice 300: fliegt mit zwei Akkus als Paar, Anzahl der Paare ist angenommen
+// akkus: Nummern zur Auswahl. Matrice 4T: drei Stück (Simon, 23.12.2026). Matrice 300: fliegt mit zwei Akkus als Paar, zwei Paare (Simon, 23.12.2026)
 // Grenzen in m/s und °C laut DJI; regen: leichter Regen ist erlaubt (IP45)
 export const DROHNEN = {
   m4t: { name: 'DJI Matrice 4T', kurz: 'Matrice 4T', akku: 'Akku', akkus: [1, 2, 3], wind: 12, windVorsicht: 10, tMin: -10, tMax: 40, regen: false },
-  m300: { name: 'DJI Matrice 300 RTK', kurz: 'Matrice 300 RTK', akku: 'Akkupaar', akkus: [1, 2, 3, 4], wind: 12, windVorsicht: 10, tMin: -20, tMax: 50, regen: true },
+  m300: { name: 'DJI Matrice 300 RTK', kurz: 'Matrice 300 RTK', akku: 'Akkupaar', akkus: [1, 2], wind: 12, windVorsicht: 10, tMin: -20, tMax: 50, regen: true },
 };
 
 export const GEBIETE = {
