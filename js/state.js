@@ -47,9 +47,10 @@ export function deleteEinsatz(id) {
   localStorage.removeItem(PRE + id); localStorage.removeItem('lk:sync:' + id);
   writeIndex(listEinsaetze().filter(x => x.id !== id));
 }
-export function createEinsatz({ title, ort = '', stichwort = '', level = 'karte' }) {
+// Leerer Einsatz, noch nicht gespeichert
+export function blankEinsatz({ title, ort = '', stichwort = '', level = 'karte' }) {
   const now = Date.now();
-  const e = {
+  return {
     v: 1, id: uid(), title: title || 'Einsatz ' + new Date(now).toLocaleString('de-DE'),
     ort, stichwort, created: now, updated: now, level,
     map: { center: null, zoom: null, base: 'hybrid', objects: [] },
@@ -57,6 +58,9 @@ export function createEinsatz({ title, ort = '', stichwort = '', level = 'karte'
     floors: [blankFloor('EG')],
     forces: [], sections: [], el: {},
   };
+}
+export function createEinsatz(opt) {
+  const e = blankEinsatz(opt);
   saveEinsatz(e);
   return e;
 }

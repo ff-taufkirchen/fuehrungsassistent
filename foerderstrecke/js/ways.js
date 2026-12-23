@@ -6,7 +6,7 @@ const FACTOR = [1, 1.05, 1.5];          // Straße/Fahrweg, Rad-/Fußweg, Pfad: 
 const KY = 111195, KX = KY * Math.cos(48.35 * Math.PI / 180);   // Meter je Grad, für das kleine Gebiet genau genug
 
 // Netz: Knoten sind alle Linienpunkte, gleiche Koordinate = gleicher Knoten
-export function buildNet(u8) {
+export function buildNet(u8, factor = FACTOR) {
   let o = 0; const vi = () => { let v = 0, s = 0, b; do { b = u8[o++]; v += (b & 127) * 2 ** s; s += 7; } while (b > 127); return v; }, zz = () => { const v = vi(); return v % 2 ? -(v + 1) / 2 : v / 2; };
   const id = new Map(), la = [], lo = [], ea = [], eb = [], ek = []; let a = 0, b = 0;
   for (let n = vi(); n > 0; n--) {
@@ -19,7 +19,7 @@ export function buildNet(u8) {
     }
   }
   const N = la.length, E = ea.length, X = Float64Array.from(lo, v => v * KX), Y = Float64Array.from(la, v => v * KY), W = new Float64Array(E), first = new Uint32Array(N + 1);
-  for (let e = 0; e < E; e++) { W[e] = Math.hypot(X[ea[e]] - X[eb[e]], Y[ea[e]] - Y[eb[e]]) * FACTOR[ek[e]]; first[ea[e] + 1]++; first[eb[e] + 1]++; }
+  for (let e = 0; e < E; e++) { W[e] = Math.hypot(X[ea[e]] - X[eb[e]], Y[ea[e]] - Y[eb[e]]) * factor[ek[e]]; first[ea[e] + 1]++; first[eb[e] + 1]++; }
   for (let i = 0; i < N; i++) first[i + 1] += first[i];
   const pos = first.slice(), adj = new Uint32Array(2 * E);
   for (let e = 0; e < E; e++) { adj[pos[ea[e]]++] = e; adj[pos[eb[e]]++] = e; }
@@ -78,9 +78,14 @@ export function trace(net, way) {
 }
 
 let netP = null; export let net = null;
+// Straßennetz für die Anfahrt von Fahrzeugen (Verwaltung › Übungen): Rad- und Fußwege nur, wenn es nicht anders geht
+export const loadRoads = async url => buildNet(await read(url), [1, 10, 50]);
+async function read(url) {
+  const res = await fetch(url); if (!res.ok) throw new Error('Wegenetz fehlt');
+  return new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+}
 export function loadNet() {
   return netP ||= (async () => {
-    const res = await fetch(FILE); if (!res.ok) throw new Error('Wegenetz fehlt');
-    net = buildNet(new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())); return net;
+    net = buildNet(await read(FILE)); return net;
   })().catch(err => { netP = null; throw err; });
 }

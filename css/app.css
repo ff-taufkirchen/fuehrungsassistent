@@ -1004,3 +1004,5 @@ body.ueb .fe2-over:not([hidden]) { position: fixed; top: 0; right: 0; bottom: 0;
 .fe2-over > div { max-width: 760px; width: 100%; color: #fff; text-align: center; }
 .fe2-over h2 { font-size: 40px; letter-spacing: 2px; }
 .fe2-over .fe2-alarm { color: #111; margin: 10px 0; text-align: left; }
+.ueb-ein { font-size: 19px; line-height: 1.45; white-space: pre-wrap; }
+.ueb-bar strong { background: #111; color: #ffd500; padding: 2px 8px; border-radius: 6px; }

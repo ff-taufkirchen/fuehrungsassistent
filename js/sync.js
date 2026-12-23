@@ -720,7 +720,7 @@ export function newRoom() {
 }
 
 // ---------------------------------------------------------------- Einsatz <-> Einzelteile
-function items(e) {
+export function items(e) {
   const m = new Map();
   m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}) } });
   for (const j of e.jobs || []) m.set('j:' + j.id, { kind: 'job', data: j });
