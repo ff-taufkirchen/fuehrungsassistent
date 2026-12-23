@@ -1,6 +1,7 @@
 // Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
-export const BUILD = 4;
+export const BUILD = 5;
 export const NEUES = [
+  { v: '1.4.0', d: '23.12.2026', t: ['Auf der Startseite stehen Foto und technische Daten der gewählten Drohne.'] },
   { v: '1.3.0', d: '23.12.2026', t: ['Unter „Umgebung“ zeigt eine Karte die Flugzonen rund um den Einsatzort. Vergrößert könnt ihr eine Zone antippen und seht Name und Höhe.', 'Flugzonen werden jetzt im Umkreis von 5 km gesucht statt nur direkt am Ort.', 'Gehört der Flug zu einem Einsatz im Führungsassistenten, liegt das Flugprotokoll dort auch in der Einsatzdoku.', 'Der Flugcheck kennt jetzt auch die Matrice 300 RTK. Zum Wechseln lange auf den Drohnentyp oben drücken.', 'Bei der Akku-Auswahl stehen nur noch eure drei Akkus.', 'Unter „Quellen“ steht jetzt auch bei den Notfallkarten, woher sie stammen.'] },
   { v: '1.2.0', d: '23.12.2026', t: [
     'Die App fragt die amtlichen Flugzonen der dipul für den Einsatzort ab, zum Beispiel Kontrollzonen und Flugplätze. Betrifft eine Zone eure Flughöhe, wird sie gelb.',

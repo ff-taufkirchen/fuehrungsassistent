@@ -65,10 +65,14 @@ function drawFoot() {
   foot.innerHTML = links + (next ? `<button class="fc-go" data-ph="${next.id}" ${next.id === 'nach' && fliegt ? 'disabled' : ''}>Weiter: ${next.name}</button>` : '<button class="fc-go" data-a="ende">Check abschließen</button>');
 }
 
+// Reichweite und Flugzeit sind Bestwerte von DJI ohne Wind und Hindernisse
+const drohnenKachel = d => `<section class="fc-drohne${d.bild ? '' : ' ohne'}">${d.bild ? `<img src="${d.bild}" alt="Foto der ${d.name}">` : ''}
+  <div><h2>${d.name}</h2><dl>${d.daten.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><p class="hint">Höchstwerte laut DJI, im Einsatz meist weniger.</p></div></section>`;
 function home() {
   const lauf = list.filter(x => !x.ende), alt = list.filter(x => x.ende), offen = offeneMaengel(list);
   const zeile = x => `<button class="fc-row" data-open="${x.id}"><span><b>${esc(x.titel || artName(x))}</b><small>${fmtDate(x.created)} · ${typVon(x) === 'm4t' ? '' : drohne(x).kurz + ' · '}${artName(x)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.fluege.length ? ` · ${x.fluege.length === 1 ? '1 Flug' : x.fluege.length + ' Flüge'}, ${minuten(x)} min` : ''}</small></span></button>`;
   page.innerHTML = `<div class="fc-start"><button class="rot" data-neu="einsatz">Einsatzflug</button><button data-neu="uebung">Übungsflug</button></div>
+    ${drohnenKachel(DROHNEN[neuTyp])}
     ${lauf.length ? `<h2>Läuft gerade</h2>${lauf.map(zeile).join('')}` : ''}
     ${offen.length ? `<h2>Offene Mängel</h2>${offen.map((m, n) => `<div class="fc-row mangel ${m.i.s === 'bad' ? 'rot' : 'gelb'}"><span><b>${esc(m.text)}</b><small>${typVon(m.x) === 'm4t' ? '' : drohne(m.x).kurz + ' · '}${m.i.n ? esc(m.i.n) + ' · ' : ''}${fmtDate(m.i.t || m.x.created)}</small></span><button class="btn" data-fix="${n}">Behoben</button></div>`).join('')}` : ''}
     <h2>Flugbuch</h2>${alt.map(zeile).join('') || '<p class="hint">Abgeschlossene Checks stehen hier. Sie bleiben auf diesem Gerät.</p>'}
