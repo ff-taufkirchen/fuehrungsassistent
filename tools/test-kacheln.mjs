@@ -10,7 +10,7 @@ test('Vorgabe wird nicht gespeichert, Abweichungen schon', () => {
   assert.equal(tilesOf(vorgabe), null);
   const s = tilesOf({ ...vorgabe, ueb: false });
   assert.deepEqual(s, { ueb: false });
-  assert.deepEqual(TILES.filter(t => !tileOn(s, t)).map(t => t.id), ['ueb']);
+  assert.deepEqual(TILES.filter(t => tileOn(s, t) !== t.def).map(t => t.id), ['ueb']);
   assert.equal(tilesOf(vorgabe, s), null);
   assert.deepEqual(tilesOf(vorgabe, { spaeter: true }), { spaeter: true }, 'unbekannte Kachel bleibt erhalten');
   assert.ok(TILES.every(t => tileOn(null, t) === t.def));

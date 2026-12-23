@@ -1,0 +1,65 @@
+// Flugcheck: Ampel, Wettergrenzen und Flugzeiten.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PHASEN, NACH_START, WECHSEL, QUELLEN, NOTFALL } from '../flugcheck/js/liste.js';
+import * as L from '../flugcheck/js/logik.js';
+
+const gut = () => ({ t: Date.now(), wind: 3, boe: 5, temp: 15, nass: false, warn: [] });
+function fertig(art = 'einsatz') {
+  const f = { art, created: Date.now(), titel: 'Suche', ort: 'Ort', pilot: 'Anna', lrb: 'Bernd', gebiet: '1', items: {}, wx: gut(), fluege: [] };
+  for (const ph of L.VOR) for (const p of L.punkte(f, ph)) f.items[p.id] = { s: 'ok' };
+  return f;
+}
+test('Liste: Kennungen eindeutig, jede Quelle bekannt', () => {
+  const l = [...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL];
+  assert.equal(new Set(l.map(p => p.id)).size, l.length);
+  for (const p of [...l, ...NOTFALL]) assert.ok(QUELLEN[p.q], p.t);
+});
+test('Ampel: leer offen, alles grün startklar, gelb mit Vorsicht, rot gesperrt', () => {
+  const leer = { art: 'einsatz', items: {}, fluege: [] };
+  assert.equal(L.ampel(leer), 'offen'); assert.equal(L.darfStarten(leer), false);
+  for (const art of ['einsatz', 'uebung']) assert.equal(L.ampel(fertig(art)), 'gruen');
+  const f = fertig(); f.items.prop = { s: 'warn', n: 'Kratzer' };
+  assert.equal(L.ampel(f), 'gelb'); assert.equal(L.darfStarten(f), true);
+  f.items.sd = { s: 'bad' }; assert.equal(L.ampel(f), 'rot'); assert.equal(L.darfStarten(f), false); assert.equal(L.stand(f, 'geraet'), 'rot');
+});
+test('Ampel: jeder Pflichtpunkt sperrt, freiwillige Punkte werden nur gelb', () => {
+  for (const ph of L.VOR) for (const p of L.punkte(fertig(), ph)) { const f = fertig(); delete f.items[p.id]; assert.equal(L.ampel(f), p.must ? 'offen' : 'gelb', p.t); }
+});
+test('Fernpilot und Luftraumbeobachter sind zwei Personen', () => {
+  const f = fertig(); f.lrb = ' anna '; assert.equal(L.ampel(f), 'rot');
+  f.lrb = ''; assert.equal(L.ampel(f), 'offen');
+});
+test('Wettergrenzen', () => {
+  const s = o => L.wetterPruefen({ ...gut(), ...o }).stufe;
+  assert.equal(L.wetterPruefen(null).stufe, null); assert.equal(s({ temp: null }), null);
+  assert.equal(s({}), 'ok'); assert.equal(s({ boe: 9.9 }), 'ok'); assert.equal(s({ boe: 10 }), 'gelb'); assert.equal(s({ boe: 12 }), 'gelb'); assert.equal(s({ boe: 12.1 }), 'rot');
+  assert.equal(s({ boe: null, wind: 13 }), 'rot');
+  assert.equal(s({ temp: -10 }), 'gelb'); assert.equal(s({ temp: -10.1 }), 'rot'); assert.equal(s({ temp: 40 }), 'ok'); assert.equal(s({ temp: 40.1 }), 'rot');
+  assert.equal(s({ nass: true }), 'rot'); assert.equal(s({ nassBald: true }), 'gelb'); assert.equal(s({ sicht: 400 }), 'rot'); assert.equal(s({ t: Date.now() - 2 * 3600e3 }), 'gelb');
+});
+test('Wetterdienst: km/h in m/s, Böen der nächsten zwei Stunden', () => {
+  const now = Date.now(), w = L.wetterAus({ cur: { wspd: 18, gust: 36, temp: 4, prec: 0 }, hours: [{ t: now + 3600e3, gust: 54, prec: .2 }, { t: now + 5 * 3600e3, gust: 90 }] }, now);
+  assert.deepEqual([w.wind, w.boe, w.boeBald, w.nassBald], [5, 10, 15, true]);
+});
+test('Abstand: 100 m fest, im Langsamflug 1:1, mindestens 13 m', () => {
+  assert.deepEqual([L.abstand(30, ''), L.abstand(30, '1'), L.abstand(10, '1')], [100, 30, 13]);
+});
+test('Flüge: Start, Landung, Akkuwechsel neu prüfen', () => {
+  const f = fertig(), t = Date.now(); L.starten(f, t); assert.ok(L.inDerLuft(f));
+  f.items.schwebe = { s: 'warn', n: 'driftet' }; L.landen(f, 25, t + 20 * 60e3);
+  assert.equal(L.minuten(f), 20); assert.equal(f.items.schwebe, undefined); assert.equal(f.fluege[0].check.schwebe.n, 'driftet');
+  assert.deepEqual(L.maengel(f).map(m => m.wo), ['Flug 1']);
+  assert.equal(L.ampel(f), 'offen'); for (const p of WECHSEL) f.items[p.id] = { s: 'ok' }; assert.equal(L.ampel(f), 'gruen');
+  L.starten(f, t + 30 * 60e3); assert.ok(f.fluege[1].check.wakku); assert.equal(f.items.wakku, undefined);
+});
+test('Offene Mängel: nur am Gerät, nur aus abgeschlossenen Checks, bis behoben', () => {
+  const f = fertig(); f.items.prop = { s: 'bad' }; f.items.geo = { s: 'warn' };
+  assert.equal(L.offeneMaengel([f]).length, 0); f.ende = 1;
+  assert.deepEqual(L.offeneMaengel([f]).map(m => m.text), ['Propeller in Ordnung']);
+  f.items.prop.fix = 2; assert.equal(L.offeneMaengel([f]).length, 0);
+});
+test('Flugbuch: nur beendete Flüge, keine Formeln für Excel', () => {
+  const f = fertig(), t = Date.now(); f.titel = '=1+1;"x"'; L.starten(f, t); L.landen(f, 40, t + 60e3); L.starten(f, t + 120e3);
+  const z = L.csv([f]).split('\r\n'); assert.equal(z.length, 2); assert.ok(z[1].includes(`"'=1+1;""x"""`));
+});

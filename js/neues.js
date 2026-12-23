@@ -2,8 +2,12 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 136;
+export const BUILD = 137;
 export const NEUES = [
+  { v: '2.12.0', d: '23.12.2026', t: [
+    'Neue Kachel „Flugcheck“ für die Drohne DJI Matrice 4T: Checkliste mit Ampel, Wetterprüfung und Flugbuch, auch ohne Netz.',
+    'Auf Fahrzeug-Tablets erscheint die Kachel erst, wenn sie in der Verwaltung beim Fahrzeug angehakt ist.',
+  ] },
   { v: '2.11.0', d: '23.12.2026', t: [
     'In der Verwaltung lässt sich je Fahrzeug wählen, welche Kacheln auf der Startseite seines Tablets stehen. „Neuer Einsatz“ ist immer da.',
   ] },

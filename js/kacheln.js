@@ -6,6 +6,7 @@ export const TILES = [
   { id: 'plaene', btn: 'plansBtn', name: 'Feuerwehrpläne', def: true },
   { id: 'fs', btn: 'fsBtn', name: 'Förderstrecke', def: true },
   { id: 'ueb', btn: 'uebBtn', name: 'Übung', def: true },
+  { id: 'fc', btn: 'fcBtn', name: 'Flugcheck Drohne', def: false },
 ];
 export const tileOn = (tiles, t) => (typeof tiles?.[t.id] === 'boolean' ? tiles[t.id] : t.def);
 // Auswahl { id: an? } → zu speichernde Abweichungen, null = alles nach Vorgabe. old: Kacheln, die diese Fassung noch nicht kennt, bleiben erhalten

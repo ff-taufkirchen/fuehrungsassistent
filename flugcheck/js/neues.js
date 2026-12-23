@@ -1,0 +1,13 @@
+// Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
+export const BUILD = 1;
+export const NEUES = [
+  { v: '1.0.0', d: '23.12.2026', t: [
+    'Neu: Flugcheck für die DJI Matrice 4T, vom Flugauftrag bis zur Kontrolle nach dem Flug.',
+    'Das Wetter am Einsatzort wird geladen und mit den Grenzen der Drohne verglichen. Ohne Netz lassen sich eigene Messwerte eintragen.',
+    'Ampel für jeden Punkt und für den ganzen Check: Grün heißt startklar, Gelb Start mit Vorsicht, bei Rot bleibt der Start gesperrt.',
+    'Mängel stehen auf der Startseite, bis sie behoben sind.',
+    'Flugzeiten und Akkus werden mitgeschrieben. Jeder Check lässt sich als PDF teilen, das Flugbuch als Tabelle.',
+    'Der rote Knopf „Notfall“ zeigt jederzeit die Sofortmaßnahmen.',
+  ] },
+];
+export const APP_VERSION = `${NEUES[0].v} (${BUILD})`;

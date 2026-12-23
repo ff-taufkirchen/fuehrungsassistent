@@ -216,6 +216,10 @@ $('#fsBtn').addEventListener('click', () => {
   try { window.sessionStorage.setItem('lk:vonFA', '1'); } catch {}   // dort erscheint dann der Rückweg
   location.href = 'foerderstrecke/';
 });
+$('#fcBtn').addEventListener('click', () => {
+  if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
+  location.href = 'flugcheck/';
+});
 initPreview();
 initHomeInfo();
 initSaver();
