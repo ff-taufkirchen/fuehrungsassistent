@@ -89,3 +89,5 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-
 .vw-img [data-img] { flex: none; width: 200px; height: 100px; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .vw-img img { max-width: 100%; max-height: 100%; padding: 6px; } .vw-img p { margin: 8px 0 0; }
 @media (max-width: 560px) { .vw-img { flex-direction: column; align-items: flex-start; } }
+.vw-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 14px; }
+.form .vw-tiles label.check { flex-direction: row; }

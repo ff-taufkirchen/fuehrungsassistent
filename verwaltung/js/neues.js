@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 11;
+export const BUILD = 12;
 export const NEUES = [
+  { v: '1.7.0', d: '23.12.2026', t: [
+    'Neu bei „Fahrzeuge“: Je Fahrzeug anhaken, welche Kacheln auf der Startseite seines Tablets erscheinen.',
+  ] },
   { v: '1.6.0', d: '23.12.2026', t: [
     'Die QuickStart-Anleitung mit Bildern ist jetzt hier zu finden: unten auf jeder Seite „Anleitung“ antippen.',
   ] },
