@@ -675,6 +675,8 @@ export function render() {
     // Nur Anzeige im Kopf (weiß auf Blau): Fahrzeug wird ausschließlich über die Einstellungen gewählt
     chip.innerHTML = `<div class="unit-show">${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Kein Fahrzeug'}</b><small>${vname ? sub : 'Fahrzeug in den Einstellungen festlegen' + (sub ? ' · ' + sub : '')}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></div>`;
   }
+  const join = $('#joinBtn b');
+  if (join) { join.textContent = U()?.id && ustate === 'ok' ? 'Einheit' : 'Anmelden'; $('#admBtn').hidden = !canManage(); }
   if (bar) {
     bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>${active.ueb ? 'Laufende Übung' : 'Laufender Einsatz'}: ${esc(active.title)} – ${ohneMich() ? 'dieses Tablet ist nicht eingeteilt, trotzdem öffnen' : 'öffnen'}</button>` : '';
     bar.hidden = !bar.innerHTML;

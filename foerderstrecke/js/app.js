@@ -491,5 +491,7 @@ crew.initCrew({ route: () => R, editable, ui, saveUi, home, back, render: () => 
 const addBase = m => { const l = (BASES[ui.base] || BASES.hybrid).layers; for (const [url, z, , cors = true] of l) L.tileLayer(url, { maxNativeZoom: z, maxZoom: 21, crossOrigin: cors ? 'anonymous' : undefined }).addTo(m); return [...new Set(l.map(x => x[2]).filter(Boolean))].join(', ').replace(/<[^>]+>/g, ''); };
 free.initFree({ addBase, left: r => (cloud.vehicleMode() ? openMap() : r ? openRoute(r) : home()), calc: calcSaved, ui, saveUi, saved: async r => { await calcSaved(r); if (cloud.canEdit(r)) { openRoute(r); setTab('prof'); toast('Als Strecke gespeichert'); } else { home(); toast(cloud.unit()?.role === 'guest' ? 'Auf diesem Gerät gespeichert' : 'Gespeichert, die Leitung sieht die Strecke', 4000); } } });
 lay.initLay({ addBase, home, back, ui, saveUi, canMark: crew.canMark, order: crew.ownOrder, loads: crew.loads, toggle: crew.toggle, report: crew.report, unreport: crew.unreport, isReported: crew.isReported });
+// Rückweg nur, wenn der Führungsassistent hierher geführt hat (die einzeln installierte App liegt woanders)
+try { $('#faBtn').hidden = window.sessionStorage.getItem('lk:vonFA') !== '1'; } catch {}
 renderHome(); cloud.sync();
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
