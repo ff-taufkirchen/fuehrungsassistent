@@ -38,7 +38,7 @@ export async function bericht(f) {
   kopf('Flüge');
   if (!f.fluege.length) text('Kein Flug eingetragen.');
   f.fluege.forEach((x, n) => text(`Flug ${n + 1}: ${fmtTime(x.start)} bis ${x.land ? fmtTime(x.land) : '-'} Uhr${x.akku ? `, Akku ${x.akku}` : ''}, Ladestand ${x.von} % auf ${x.bis ?? '-'} %`));
-  if (f.fluege.length) text(`Flugzeit gesamt: ${minuten(f)} Minuten`, { font: B });
+  if (f.fluege.length) text(`Flugzeit gesamt: ${minuten(f)} min`, { font: B });
   for (const ph of PHASEN) if (ph.id !== 'flug') { kopf(ph.name); for (const q of punkte(f, ph.id)) punktZeile(q, f.items[q.id]); }
   f.fluege.forEach((x, n) => { kopf(`Prüfung zu Flug ${n + 1}`); for (const q of [...(n ? WECHSEL : []), ...NACH_START]) punktZeile(q, x.check?.[q.id]); });
   if (f.notiz) { kopf('Bemerkung'); text(f.notiz); }

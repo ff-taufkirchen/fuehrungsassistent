@@ -15,7 +15,7 @@ html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
 .fc-steps button { flex: 1 0 auto; border: 0; background: none; min-height: 64px; padding: 6px 14px; font-weight: 600; color: var(--muted); border-bottom: 4px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; }
 .fc-steps button.on { color: var(--dark); border-bottom-color: var(--dark); }
 .fc-steps i, .fc-page li > i, .fc-page li button i { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9aa3b0; }
-.fc .gruen > i { background: var(--gruen); border-color: var(--gruen); } .fc .gelb > i { background: var(--gelb); border-color: #a87f00; } .fc .rot > i { background: var(--rot); border-color: var(--rot); }
+.fc .gruen > i:not(.fc-ampel) { background: var(--gruen); border-color: var(--gruen); } .fc .gelb > i:not(.fc-ampel) { background: var(--gelb); border-color: #a87f00; } .fc .rot > i:not(.fc-ampel) { background: var(--rot); border-color: var(--rot); }
 .fc-page { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px calc(var(--sar) + 16px) 30px calc(var(--sal) + 16px); }
 .fc-page h2 { font-size: 19px; color: var(--dark); margin: 24px 0 10px; } .fc-page > h2:first-child { margin-top: 6px; }
 .fc-page .hint { font-size: 14px; color: #5a6270; }
@@ -53,6 +53,7 @@ html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
 .fc-wahl { display: flex; flex-wrap: wrap; gap: 8px; } .fc-wahl button { flex: 1 1 64px; min-height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-weight: 700; padding: 6px 10px; } .fc-wahl button.on { background: var(--dark); color: #fff; border-color: var(--dark); }
 .fc-karte > .fc-wahl { margin-bottom: 14px; }
 .fc-tip { background: #e6ecf6; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+.fc-tip.warn { background: #fff3cc; color: var(--text); border-left: 8px solid var(--gelb); }
 .fc-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .fc-gross { font-size: 19px; margin: 14px 0 0; } .fc-gross b { font-size: 26px; }
 .fc-pm { display: flex; align-items: center; gap: 10px; } .fc-pm b { flex: 1; text-align: center; font-size: 24px; font-variant-numeric: tabular-nums; } .fc-pm button { width: 72px; height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-size: 30px; font-weight: 700; }
 /* Flug */

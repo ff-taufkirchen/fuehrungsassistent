@@ -95,6 +95,11 @@ export function maengel(f) {
   return out;
 }
 
+// Noch nicht behobene Mängel am Gerät aus abgeschlossenen Checks (nicht: Auftrag, Umgebung, Abmelden)
+const GERAET = new Set([...PHASEN.filter(p => ['geraet', 'ein', 'nach'].includes(p.id)).flatMap(p => p.punkte), ...NACH_START, ...WECHSEL].map(p => p.t));
+for (const id of ['wlage', 'abmelden', 'daten']) GERAET.delete(punkt(id).t);
+export const offeneMaengel = list => list.filter(x => x.ende).flatMap(x => maengel(x).filter(m => !m.i.fix && GERAET.has(m.text)).map(m => ({ ...m, x })));
+
 const zeit = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 // Flugbuch als Tabelle für Excel (Semikolon). Führende Rechenzeichen entschärfen, sonst hält Excel den Text für eine Formel
 export function csv(list) {

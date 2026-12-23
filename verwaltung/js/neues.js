@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 12;
+export const BUILD = 13;
 export const NEUES = [
+  { v: '1.8.0', d: '23.12.2026', t: [
+    'Bei „Fahrzeuge“ lässt sich jetzt auch die Kachel „Flugcheck Drohne“ anhaken. Ohne Haken erscheint sie auf diesem Tablet nicht.',
+  ] },
   { v: '1.7.0', d: '23.12.2026', t: [
     'Neu bei „Fahrzeuge“: Je Fahrzeug anhaken, welche Kacheln auf der Startseite seines Tablets erscheinen.',
   ] },

@@ -4,7 +4,7 @@ import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDown
 import { listEinsaetze, loadEinsatz } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
-import { HOEHE_MAX, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, csv } from './logik.js';
+import { HOEHE_MAX, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
@@ -61,7 +61,7 @@ function drawFoot() {
 }
 
 function home() {
-  const lauf = list.filter(x => !x.ende), alt = list.filter(x => x.ende), offen = list.flatMap(x => maengel(x).filter(m => !m.i.fix).map(m => ({ ...m, x })));
+  const lauf = list.filter(x => !x.ende), alt = list.filter(x => x.ende), offen = offeneMaengel(list);
   const zeile = x => `<button class="fc-row" data-open="${x.id}"><span><b>${esc(x.titel || artName(x))}</b><small>${fmtDate(x.created)} · ${artName(x)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.fluege.length ? ` · ${x.fluege.length === 1 ? '1 Flug' : x.fluege.length + ' Flüge'}, ${minuten(x)} min` : ''}</small></span></button>`;
   page.innerHTML = `<div class="fc-start"><button class="rot" data-neu="einsatz">Einsatzflug</button><button data-neu="uebung">Übungsflug</button></div>
     ${lauf.length ? `<h2>Läuft gerade</h2>${lauf.map(zeile).join('')}` : ''}
@@ -92,7 +92,10 @@ const SEITE = {
       <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>
       <h2>Prüfen</h2>${liste(punkte(f, 'luft'))}`;
   },
-  geraet() { page.innerHTML = `<h2>Vor dem Einschalten</h2>${liste(punkte(f, 'geraet'))}`; },
+  geraet() {
+    const o = offeneMaengel(list);
+    page.innerHTML = `${o.length ? `<div class="fc-tip warn"><b>Vom letzten Flug noch offen</b>${o.map(m => `<br>${esc(m.text)}${m.i.n ? ': ' + esc(m.i.n) : ''}`).join('')}</div>` : ''}<h2>Vor dem Einschalten</h2>${liste(punkte(f, 'geraet'))}`;
+  },
   ein() { page.innerHTML = `<h2>Einschalten und einstellen</h2>${liste(punkte(f, 'ein'))}`; },
   flug() {
     const x = inDerLuft(f), n = f.fluege.length, c = ampel(f);

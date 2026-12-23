@@ -53,6 +53,12 @@ test('Flüge: Start, Landung, Akkuwechsel neu prüfen', () => {
   assert.equal(L.ampel(f), 'offen'); for (const p of WECHSEL) f.items[p.id] = { s: 'ok' }; assert.equal(L.ampel(f), 'gruen');
   L.starten(f, t + 30 * 60e3); assert.ok(f.fluege[1].check.wakku); assert.equal(f.items.wakku, undefined);
 });
+test('Offene Mängel: nur am Gerät, nur aus abgeschlossenen Checks, bis behoben', () => {
+  const f = fertig(); f.items.prop = { s: 'bad' }; f.items.geo = { s: 'warn' };
+  assert.equal(L.offeneMaengel([f]).length, 0); f.ende = 1;
+  assert.deepEqual(L.offeneMaengel([f]).map(m => m.text), ['Propeller in Ordnung']);
+  f.items.prop.fix = 2; assert.equal(L.offeneMaengel([f]).length, 0);
+});
 test('Flugbuch: nur beendete Flüge, keine Formeln für Excel', () => {
   const f = fertig(), t = Date.now(); f.titel = '=1+1;"x"'; L.starten(f, t); L.landen(f, 40, t + 60e3); L.starten(f, t + 120e3);
   const z = L.csv([f]).split('\r\n'); assert.equal(z.length, 2); assert.ok(z[1].includes(`"'=1+1;""x"""`));
