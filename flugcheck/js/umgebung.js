@@ -2,7 +2,8 @@
 // Nur eine Hilfe: OpenStreetMap ist nicht vollständig, die Erkundung vor Ort bleibt Pflicht.
 
 // wie js/wetter.js, dort aber mit Zeitgeber und Oberfläche verbunden
-const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'], dirName = d => DIRS[Math.round(d / 22.5) % 16];
+const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+export const dirName = d => DIRS[Math.round(d / 22.5) % 16];
 const RAD = Math.PI / 180;
 export const NAH = { hindernis: 100, platz: 1500 };      // ab hier gelb: fester Abstand nach STS-BOS; Flugplätze wie § 21h Abs. 3 Nr. 1 LuftVO
 const SUCHE = { hindernis: 500, platz: 5000 };           // so weit wird gesucht und angezeigt
@@ -25,9 +26,9 @@ export function licht(ll, now = Date.now()) {
 // Position auf rund 200 m gerundet, der Dienst erfährt nicht die genaue Einsatzadresse. Dafür wird etwas weiter gesucht
 export function abfrage(ll) {
   const [a, b] = ll.map(v => (Math.round(v / .002) * .002).toFixed(3)), h = `(around:${SUCHE.hindernis + 150},${a},${b})`, p = `(around:${SUCHE.platz + 150},${a},${b})`;
-  return `[out:json][timeout:20];(way["power"~"^(line|minor_line)$"]${h};way["aerialway"]${h};nwr["man_made"~"^(mast|tower|communications_tower|chimney|crane|water_tower)$"]${h};nwr["generator:source"="wind"]${h};nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${p};);out geom;`;
+  return `[out:json][timeout:20];(way["power"~"^(line|minor_line)$"]${h};node["power"~"^(tower|pole)$"]${h};way["aerialway"]${h};nwr["man_made"~"^(mast|tower|communications_tower|chimney|crane|water_tower)$"]${h};nwr["generator:source"="wind"]${h};nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${p};);out geom;`;
 }
-const ART = t => (t.aeroway ? (t.aeroway === 'aerodrome' ? 'Flugplatz' : 'Hubschrauberlandeplatz') : t.power === 'line' ? 'Hochspannungsleitung' : t.power === 'minor_line' ? 'Stromleitung' : t.aerialway ? 'Seilbahn'
+const ART = t => (t.aeroway ? (t.aeroway === 'aerodrome' ? 'Flugplatz' : 'Hubschrauberlandeplatz') : t.power === 'line' ? 'Hochspannungsleitung' : t.power === 'minor_line' ? 'Stromleitung' : t.power ? 'Strommast' : t.aerialway ? 'Seilbahn'
   : t['generator:source'] === 'wind' ? 'Windrad' : { chimney: 'Schornstein', crane: 'Kran', water_tower: 'Wasserturm', tower: 'Turm' }[t.man_made] || 'Mast');
 // Nächster Punkt eines Objekts: [Meter, Ost, Nord]
 function naechster(el, [lat, lon]) {
@@ -52,11 +53,29 @@ export function auswerten(els, ll) {
     alle.push({ art: ART(t), name: platz ? t.name || '' : '', platz, d: Math.round(n[0]), dir: Math.round((Math.atan2(n[1], n[2]) / RAD + 360) % 360) });
   }
   alle.sort((a, b) => a.d - b.d);
-  const zahl = {}, max = a => (/leitung/.test(a) ? 1 : 3);   // Leitungen bestehen aus vielen Teilstücken, die nächste genügt
+  const zahl = {}, max = a => (/leitung|Strommast/.test(a) ? 1 : 3);   // Leitungen bestehen aus vielen Teilstücken und Masten, das nächste genügt
   return alle.filter(x => (zahl[x.art] = (zahl[x.art] || 0) + 1) <= max(x.art));
+}
+// Dieselbe Antwort für die Karte: Punkte { art, name, d, platz, p } und Leitungen { art, d, l: [[Breite, Länge], …] }, auf rund 1 m gerundet
+export function kartenfunde(els, ll) {
+  const out = [], r = p => [+p.lat.toFixed(5), +p.lon.toFixed(5)], weit = p => Math.hypot((p.lon - ll[1]) * Math.cos(ll[0] * RAD), p.lat - ll[0]) * 111000 > 1500;
+  for (const el of els) {
+    const t = el.tags || {}, n = naechster(el, ll), platz = !!t.aeroway; if (!n || n[0] > (platz ? SUCHE.platz : SUCHE.hindernis + 150)) continue;
+    const x = { art: ART(t), name: platz ? t.name || '' : '', platz, d: Math.round(n[0]) }, g = (el.geometry || []).filter(Boolean);
+    if ((t.power || t.aerialway) && g.length > 1) {
+      const i = g.findIndex(p => !weit(p)), j = g.findLastIndex(p => !weit(p));   // lange Leitungen auf die Umgebung kürzen, je ein Punkt darüber hinaus
+      out.push({ ...x, l: (i < 0 ? g : g.slice(Math.max(0, i - 1), j + 2)).map(r) });
+    } else {
+      const q = el.type === 'node' ? [el] : g.length ? g : (el.members || []).flatMap(m => m.geometry || (m.lat != null ? [m] : [])).filter(Boolean); if (!q.length) continue;
+      const a = q.map(p => p.lat), b = q.map(p => p.lon);
+      out.push({ ...x, p: r({ lat: (Math.min(...a) + Math.max(...a)) / 2, lon: (Math.min(...b) + Math.max(...b)) / 2 }) });
+    }
+  }
+  return out.sort((a, b) => a.d - b.d).slice(0, 200);
 }
 export const nah = x => x.d <= (x.platz ? NAH.platz : NAH.hindernis);
 const meter = d => (d >= 1000 ? `${(d / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(d / 10) * 10} m`);
+export const fundName = x => `${x.art}${x.name ? ` ${x.name}` : ''}, ${x.d < 10 ? 'direkt am' : meter(x.d) + ' vom'} Einsatzort`;   // Antwort beim Antippen in der Karte
 export const fundText = x => `${x.art}${x.name ? ` ${x.name}` : ''}${x.d < 10 ? ' direkt am Einsatzort' : `, ${meter(x.d)} ${dirName(x.dir)}`}`;
 
 // ---- Amtliche geografische Gebiete der dipul (DFS/BKG, CC BY-ND 4.0, nicht kommerziell), Abfrage je Punkt über WMS GetFeatureInfo
@@ -70,6 +89,7 @@ const ZONEN = {
   sicherheitsbehoerden: ['Sicherheitsbehörde'], diplomatische_vertretungen: ['Diplomatische Vertretung'], internationale_organisationen: ['Internationale Organisation'], wohngrundstuecke: ['Wohngrundstücke'], freibaeder: ['Freibad'],
   naturschutzgebiete: ['Naturschutzgebiet'], nationalparks: ['Nationalpark'], 'ffh-gebiete': ['FFH-Gebiet'], vogelschutzgebiete: ['Vogelschutzgebiet'],
 };
+export const HINDERNISSE = ['stromleitungen', 'umspannwerke', 'kraftwerke', 'windkraftanlagen'];   // amtliche Zonen in der Hinderniskarte
 export const WICHTIGE = Object.keys(ZONEN).filter(k => ZONEN[k][1]);
 // Weiträumig gesucht wird nur, was den Luftraum betrifft; Krankenhäuser wegen der Hubschrauber
 const LUFT = ['kontrollzonen', 'flugbeschraenkungsgebiete', 'temporaere_betriebseinschraenkungen', 'flughaefen', 'flugplaetze', 'modellflugplaetze', 'haengegleiter'];
@@ -118,7 +138,7 @@ export async function zonenSuchen(ll) {
   return ringe(await Promise.all([abrufen(zonenUrl(o, 150, Object.keys(ZONEN))), abrufen(zonenUrl(o, 1570, WEIT)), abrufen(zonenUrl(o, 5070, WEIT))]));
 }
 // Angetippte Stelle in der Karte
-export const zonenHier = ll => abrufen(zonenUrl(ll, 10, WICHTIGE));
+export const zonenHier = (ll, ebenen = WICHTIGE) => abrufen(zonenUrl(ll, 10, ebenen));
 
 export const dunkelText = typ => `${typ === 'm300' ? 'Nicht auf die Hinderniserkennung verlassen' : 'Die Drohne weicht beim Rückflug nicht aus'}, Beleuchtung einschalten`;
 // Gelbe Hinweise für die Ampel. f.ll = Einsatzort oder, solange unbekannt, die Wache
@@ -140,7 +160,7 @@ export async function suchen(ll) {
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(abfrage(ll)), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
       // remark: Der Server hat abgebrochen, die Liste wäre unvollständig
-      if (r.ok) { const j = await r.json(); if (!j.remark && Array.isArray(j.elements)) return auswerten(j.elements, ll); }
+      if (r.ok) { const j = await r.json(); if (!j.remark && Array.isArray(j.elements)) return { funde: auswerten(j.elements, ll), geo: kartenfunde(j.elements, ll) }; }
     } catch { /* nächster Server */ } finally { clearTimeout(to); }
   }
   return null;

@@ -1,6 +1,7 @@
 // Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
-export const BUILD = 5;
+export const BUILD = 6;
 export const NEUES = [
+  { v: '1.5.0', d: '23.12.2026', t: ['Unter „Umgebung“ zeigt eine zweite Karte Stromleitungen, Strommasten, andere Hindernisse und Landeplätze. Vergrößert könnt ihr sie antippen und mit „Mitdrehen“ in Blickrichtung drehen lassen.', 'Die Punkte zum Abhaken stehen jetzt direkt bei der passenden Karte. Auch die anderen Schritte sind nach Arbeitsablauf geordnet.'] },
   { v: '1.4.0', d: '23.12.2026', t: ['Auf der Startseite stehen Foto und technische Daten der gewählten Drohne.'] },
   { v: '1.3.0', d: '23.12.2026', t: ['Unter „Umgebung“ zeigt eine Karte die Flugzonen rund um den Einsatzort. Vergrößert könnt ihr eine Zone antippen und seht Name und Höhe.', 'Flugzonen werden jetzt im Umkreis von 5 km gesucht statt nur direkt am Ort.', 'Gehört der Flug zu einem Einsatz im Führungsassistenten, liegt das Flugprotokoll dort auch in der Einsatzdoku.', 'Der Flugcheck kennt jetzt auch die Matrice 300 RTK. Zum Wechseln lange auf den Drohnentyp oben drücken.', 'Bei der Akku-Auswahl stehen nur noch eure drei Akkus.', 'Unter „Quellen“ steht jetzt auch bei den Notfallkarten, woher sie stammen.'] },
   { v: '1.2.0', d: '23.12.2026', t: [
