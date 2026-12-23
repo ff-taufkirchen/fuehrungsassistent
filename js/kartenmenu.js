@@ -1,10 +1,13 @@
 // Bedienung der Lagekarte: große Leiste unten (barHTML) und die Auswahl beim Gedrückthalten der Karte (openHere),
 // wahlweise als große Kacheln oder als Werkzeugrad. Hier steht nur die Darstellung; was ein Knopf tut, entscheidet mapmode.js.
-// Knopf: { a: Aktion, l: Beschriftung, i: SVG, n: Zahl, cls }. Aktion „m:…“ öffnet die Unterauswahl gleichen Namens.
+// Knopf: { a: Aktion, l: Beschriftung, i: SVG, n: Zahl, k: Taste, cls }. Aktion „m:…“ öffnet die Unterauswahl gleichen Namens.
 import { esc } from './util.js';
 
-const inner = b => `${b.i || ''}<span>${esc(b.l)}</span>${b.n ? `<em class="kb-n">${b.n}</em>` : ''}`;
-export const barHTML = list => list.map(b => `<button type="button" class="kb ${b.cls || ''}" data-a="${b.a}"${b.c ? ` style="--c:${b.c}" aria-label="${esc(b.l)}"` : ''}>${b.c ? '' : inner(b)}</button>`).join('');
+const key = b => (b.k ? `<kbd>${b.k}</kbd>` : '');
+const inner = b => `${b.i || ''}<span>${esc(b.l)}</span>${b.n ? `<em class="kb-n">${b.n}</em>` : ''}${key(b)}`;
+// Zifferntasten 1, 2, 3 … von links; Abbrechen und Fertig liegen auf Esc
+export const withKeys = list => list.map((b, i) => ({ k: b.a === 'x' ? 'Esc' : i + 1, ...b }));
+export const barHTML = list => list.map(b => `<button type="button" class="kb ${b.cls || ''}" data-a="${b.a}"${b.c ? ` style="--c:${b.c}" aria-label="${esc(b.l)}"` : ''}>${b.c ? key(b) : inner(b)}</button>`).join('');
 
 // Farbmuster für Bereiche und Absperrung
 export const swatch = c => `<i class="kb-sw" style="--c:${c}"></i>`;
@@ -32,7 +35,7 @@ export function openHere({ wrap, x, y, rad, menus, pick, onClose, held }) {
   const W = wrap.clientWidth, H = wrap.clientHeight;
   let level = 'here', free = !held;
   const show = () => {
-    const list = menus(level), main = level === 'here';
+    const list = withKeys(menus(level)), main = level === 'here';
     if (rad) {
       const r = Math.min(214, (Math.min(W, H) - 16) / 2), c = (v, max) => Math.min(Math.max(v, r + 8), max - r - 8);
       const cx = c(x, W), cy = c(y, H), off = Math.hypot(cx - x, cy - y) > 4;
@@ -41,7 +44,7 @@ export function openHere({ wrap, x, y, rad, menus, pick, onClose, held }) {
       return;
     }
     el.innerHTML = `<div class="here-dot" style="left:${x}px;top:${y}px"></div><div class="here-box"><b>${main ? 'Was ist hier?' : 'Was willst du einzeichnen?'}</b>
-      <div class="here-grid">${barHTML(list)}</div><button type="button" class="kb quer" data-a="${main ? 'x' : 'back'}">${main ? 'Abbrechen' : 'Zurück'}</button></div>`;
+      <div class="here-grid">${barHTML(list)}</div><button type="button" class="kb quer" data-a="${main ? 'x' : 'back'}">${main ? 'Abbrechen' : 'Zurück'}<kbd>Esc</kbd></button></div>`;
     // neben die Stelle, wenn dort Platz ist, sonst darüber oder darunter
     const box = el.querySelector('.here-box'), bw = box.offsetWidth, bh = box.offsetHeight, g = 52;
     const l = x + g + bw <= W - 8 ? x + g : x - g - bw >= 8 ? x - g - bw : Math.min(Math.max(x - bw / 2, 8), W - bw - 8);
@@ -54,17 +57,19 @@ export function openHere({ wrap, x, y, rad, menus, pick, onClose, held }) {
   const up = () => setTimeout(() => { free = true; }, 80);
   if (held) { addEventListener('pointerup', up); addEventListener('pointercancel', up); }
   el.addEventListener('contextmenu', e => e.preventDefault());
-  el.addEventListener('click', e => {
-    if (!free) return;
-    const a = e.target.closest('[data-a]')?.dataset.a;
+  const choose = a => {
     if (a === 'back') { level = 'here'; return show(); }
     if (a?.startsWith('m:')) { level = a.slice(2); return show(); }
-    if (!a && e.target.closest('.here-box')) return;
     close();
     if (a && a !== 'x') pick(a);
+  };
+  el.addEventListener('click', e => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (free && (a || !e.target.closest('.here-box'))) choose(a);
   });
   show();
-  return { close };
+  // Tastatur: Ziffer wählt das Feld, Esc geht zurück bzw. schließt
+  return { close, key(k) { const b = k === 'Escape' ? { a: level === 'here' ? 'x' : 'back' } : menus(level)[k - 1]; if (b) choose(b.a); } };
 }
 
 // Gesten auf der Karte: gedrückt halten → onHold(x, y, held), kurz mit zwei Fingern tippen → onTwoTap()

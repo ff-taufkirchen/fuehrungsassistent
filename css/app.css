@@ -1117,3 +1117,10 @@ body[data-mode=map] #toast { bottom: calc(var(--sab) + 194px); }
   #mapCtl .fab { width: 62px; height: 60px; font-size: 11px; } #mapChip { font-size: 15px; padding: 8px 12px; bottom: calc(var(--sab) + 100px); }
   .here-grid .kb { height: 84px; font-size: 12px; } .br-panel { right: calc(var(--sar) + 82px); }
 }
+/* Tastenkürzel: nur am PC (Maus) oder sobald eine Taste benutzt wurde */
+#mapView kbd { display: none; position: absolute; top: 5px; left: 6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 5px; border: 1px solid #b4bfd1; background: #fff; color: #44536e; font: 700 13px/20px Helvetica, Arial, sans-serif; text-align: center; }
+#mapCtl .fab { position: relative; }
+#mapView #mapCtl kbd { top: 3px; left: 3px; min-width: 18px; height: 18px; padding: 0 3px; font: 700 11px/16px Helvetica, Arial, sans-serif; }
+#mapView .kr-lab kbd { top: -6px; left: 14px; }
+body.tasten #mapView kbd { display: block; }
+@media (hover: hover) and (pointer: fine) { #mapView kbd { display: block; } }

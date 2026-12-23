@@ -12,7 +12,7 @@ import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOver
 import { loadFleet, symForType } from './fahrzeuge.js';
 import { BASES } from './karten.js';
 import { ICON } from './icons.js';
-import { barHTML, swatch, BARRIER, openHere, mapGestures } from './kartenmenu.js';
+import { barHTML, withKeys, swatch, BARRIER, openHere, mapGestures } from './kartenmenu.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
 import { detectRoof } from './detect.js';
@@ -195,11 +195,39 @@ function barList() {
     ...(done.again ? [{ a: 'again', l: 'Noch einmal', i: ICON.plus }] : []), { a: 'x', l: 'Fertig', cls: 'voll' }];
   return bar === 'main' || bar === 'done' ? menu('main') : [...menu(bar), CANCEL];
 }
+// Tasten für PC und iPad mit Tastatur: Buchstaben für die Grundleiste, Ziffern für alles, was gerade zur Auswahl steht
+const KEYS = { kr: 'K', pal: 'Z', 'm:bereich': 'B', 'm:weg': 'W', 'm:mehr': 'M' };
+const isMain = () => locked() || bar === 'main';
+const barKeys = () => (isMain() ? barList().map(b => ({ ...b, k: KEYS[b.a] || (b.a === 'search' ? 'F' : '') })) : withKeys(barList()));
+const LETTERS = Object.fromEntries(Object.entries(KEYS).map(([a, k]) => [k.toLowerCase(), a]));
+function onKey(e) {
+  if (document.body.dataset.screen !== 'editor' || document.body.dataset.mode !== 'map' || document.querySelector('.plan-viewer, .fe2-over:not([hidden])')) return;
+  const k = e.key, wraps = $$('#sheets .sheet-wrap.open'), typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+  if (k === 'Escape' && wraps.length) { e.preventDefault(); return wraps[wraps.length - 1].querySelector('.close').click(); }
+  if (k === 'Escape' && typing) return e.target.blur();
+  if (wraps.length || typing || e.altKey || (e.repeat && !e.ctrlKey && !e.metaKey)) return;
+  const used = () => { e.preventDefault(); document.body.classList.add('tasten'); };   // ab jetzt Tasten auf den Knöpfen zeigen (iPad mit Tastatur)
+  const low = k.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (low !== 'z' && low !== 'y') return;
+    used(); here?.close();
+    return $(low === 'y' || e.shiftKey ? '#redoBtn' : '#undoBtn').click();
+  }
+  if (here) { if (k === 'Escape' || /^[1-9]$/.test(k)) { used(); here.key(k); } return; }
+  if (k === 'Escape') { used(); return isMain() ? undefined : act('x'); }
+  if (/^[1-9]$/.test(k)) { const b = !isMain() && barList()[k - 1]; if (b) { used(); act(b.a); } return; }
+  if (low === 't') { used(); return toggleLog(); }
+  if (low !== 'f' && !LETTERS[low]) return;
+  used();
+  if (!isMain()) act('x');   // laufendes Werkzeug beenden, dann das neue
+  act(low === 'f' ? 'search' : LETTERS[low]);
+}
+function toggleLog() { document.body.classList.toggle('log-open'); setTimeout(() => map.invalidateSize(), 260); }
 let barHtml = '';
 function renderBar() {
   if (!inited || !S.e) return;
   if (bar === 'done' && !find(done?.id)) { bar = 'main'; done = null; }
-  const h = barHTML(barList());
+  const h = barHTML(barKeys());
   if (h !== barHtml) $('#mapTools').innerHTML = barHtml = h;   // nur bei Änderung, sonst ginge ein Tippen während eines Abgleichs verloren
   const chip = $('#mapChip'), t = bar === 'tool' ? toolHint() : bar === 'done' ? `✓ ${esc(done.text)}` : bar === 'main' ? '' : 'Was willst du einzeichnen?';
   if (chip.innerHTML !== t) chip.innerHTML = t;
@@ -221,6 +249,7 @@ function showDone(id, text, again = null, moved = false) {
   clearTimeout(doneTimer); doneTimer = setTimeout(() => { if (bar === 'done') setBar('main'); }, 8000);
 }
 function buildBar() {
+  document.addEventListener('keydown', onKey);
   $('#mapTools').addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) act(a); });
   map.on('dragstart zoomstart click', () => { if (bar === 'done') setBar('main'); });
   mapGestures($('#mapView .map-wrap'), {
@@ -1072,12 +1101,12 @@ function buildControls() {
   c.innerHTML = `
     <button class="fab" data-act="layers">${ICON.layers}<span>Karte</span></button>
     <button class="fab" data-act="locate">${ICON.locate}<span>Standort</span></button>
-    <button class="fab" data-act="log">${ICON.list}<span>Tagebuch</span></button>`;
+    <button class="fab" data-act="log">${ICON.list}<span>Tagebuch</span><kbd>T</kbd></button>`;
   c.addEventListener('click', e => {
     const a = e.target.closest('[data-act]')?.dataset.act;
     if (a === 'layers') layerDlg();
     if (a === 'locate') locate();
-    if (a === 'log') { document.body.classList.toggle('log-open'); setTimeout(() => map.invalidateSize(), 260); }
+    if (a === 'log') toggleLog();
   });
 }
 function layerDlg() {

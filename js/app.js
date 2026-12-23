@@ -839,6 +839,7 @@ function help() {
     <li>Karte <b>gedrückt halten</b>: „Was ist hier?“ setzt das Gewählte genau dort. In den Einstellungen gibt es dafür auch ein <b>Werkzeugrad</b>.</li>
     <li>Zeichen ziehen verschiebt es, antippen öffnet Beschriftung, Uhrzeit, Farbe und Löschen.</li>
     <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig.</li>
+    <li><b>Tastatur</b>: K Kräfte, Z Zeichen, B Bereich, W Weg / Linie, M Mehr, F Adresse suchen, T Einsatztagebuch, 1–9 Feld der offenen Auswahl, Esc Abbrechen, Strg+Z Rückgängig, Strg+Y Wiederholen.</li>
     <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
