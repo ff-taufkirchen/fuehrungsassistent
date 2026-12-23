@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 127;
+export const BUILD = 128;
 export const NEUES = [
+  { v: '2.5.1', d: '23.12.2026', t: [
+    'In Lagekarte und Grundriss ist der Knopf ⋯ oben rechts wieder auf jedem iPad zu sehen. Hochkant stehen die Bereiche in einer eigenen Zeile.',
+  ] },
   { v: '2.5.0', d: '23.12.2026', t: [
     'Neu: Übungsmodus für Planspiele. Auf der Startseite „Übung“ antippen und Zimmerbrand, Verkehrsunfall oder kleine Gefahrgutlage wählen. Die alarmierten Fahrzeuge fahren von selbst auf der Lagekarte an.',
     'Übungen sind überall deutlich als ÜBUNG gekennzeichnet, stehen getrennt von den Einsätzen und lassen sich zusammen löschen.',

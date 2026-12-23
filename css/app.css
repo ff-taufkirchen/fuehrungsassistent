@@ -965,6 +965,32 @@ body[data-mode=present] .br-panel { display: none; }
 .pt-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pt-row.big { flex-direction: column; align-items: stretch; } .pt-row.big .pt-img { width: 100%; height: auto; }
 
+/* Kopfleiste im Einsatz: Die Knöpfe rechts (⋯) müssen auf jedem iPad sichtbar bleiben. Wird es eng, rücken die Bereiche zusammen;
+   reicht auch das nicht, lässt sich ihre Leiste seitlich schieben. Hochkant stehen die Bereiche in einer eigenen Zeile. */
+#editor .topbar > * { flex-shrink: 0; }
+#editor .topbar .title { flex-shrink: 1; }
+#editor .top-actions { flex-shrink: 0; }
+#editor .seg.sub { margin-top: 0; margin-bottom: 0; }
+#editor #modeSeg { flex-shrink: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+#editor #modeSeg::-webkit-scrollbar { display: none; }
+#editor .seg button { flex: none; white-space: nowrap; }
+@media (max-width: 1340px) {
+  #editor .top-actions { flex: none; }
+  body[data-mode=map] #editor .seg button, body[data-mode=floor] #editor .seg button { padding: 7px 9px; font-size: 14px; }
+}
+@media (max-width: 1150px) {
+  body[data-mode=map] #editor .topbar, body[data-mode=floor] #editor .topbar { gap: 4px; }
+  body[data-mode=map] #editor .seg button, body[data-mode=floor] #editor .seg button { padding: 7px 6px; font-size: 13px; }
+  body[data-mode=map] #editor .level-btn, body[data-mode=floor] #editor .level-btn { margin-left: 0; padding: 6px 8px; }
+  body[data-mode=map] #editor .top-actions .icon-btn, body[data-mode=floor] #editor .top-actions .icon-btn { min-width: 40px; }
+}
+@media (max-width: 1000px) {
+  #editor .topbar { flex-wrap: wrap; }
+  #editor .topbar .title { flex: 1 1 0; max-width: none; }
+  #editor #modeSeg { order: 1; flex: 1 1 100%; }
+  body #editor #modeSeg button { flex: 1 0 auto; padding: 7px 8px; font-size: 14px; }
+}
+
 /* Übungsmodus */
 .ueb-bar { display: none; }
 body.ueb .ueb-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px calc(var(--sar) + 12px) 4px calc(var(--sal) + 12px); color: #111; font-size: 15px;
