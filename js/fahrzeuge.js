@@ -1,6 +1,6 @@
 // Fahrzeuge der Einheit: gemeinsame Liste für Führungsassistent, Verwaltung und Förderstrecken-App.
 // Ablage wie in foerderstrecke/js/cloud.js: lk_items, Raum „<Einheit>:fs“, Zeile fv:<id>, Ende-zu-Ende-verschlüsselt.
-// Felder: name (Funkrufname), typ, img (Bild, siehe fahrzeugbild.js), b/p/d/s (Beladung, siehe LOAD in team.js). Unbekannte Felder bleiben beim Speichern erhalten.
+// Felder: name (Funkrufname), typ, img (Bild, siehe fahrzeugbild.js), tiles (Kacheln, siehe kacheln.js), b/p/d/s (Beladung, siehe LOAD in team.js). Unbekannte Felder bleiben beim Speichern erhalten.
 import { prefs } from './state.js';
 import { uid } from './util.js';
 import { api, allRows } from './sync.js';
