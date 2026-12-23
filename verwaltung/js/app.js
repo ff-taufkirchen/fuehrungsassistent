@@ -19,10 +19,12 @@ import { techPage, createUnit, setupDlg } from './technik.js';
 import { assignDlg, loadAssigned } from './zuordnen.js';
 import { useOf, waiting, isOld, group, without } from './geraete.js';
 import { exercisePage } from './uebungen.js';
+import { logbookPage } from './flugbuch.js';
+import { NUR_ADMIN } from '../../flugcheck/js/flugbuch.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
 const page = $('#page'), U = () => prefs.unit, NEWS_KEY = 'vw:news';
-const TABS = { plaene: ['Feuerwehrpläne', plansPage], zugaenge: ['Zugänge', accessPage], fahrzeuge: ['Fahrzeuge', fleetPage], uebungen: ['Übungen', (box, here) => exercisePage(box, here, tell)],
+const TABS = { plaene: ['Feuerwehrpläne', plansPage], zugaenge: ['Zugänge', accessPage], fahrzeuge: ['Fahrzeuge', fleetPage], uebungen: ['Übungen', (box, here) => exercisePage(box, here, tell)], flugbuch: ['Flugbuch', logbookPage],
   meldungen: ['Rückmeldungen', (box, here) => feedbackPage(box, here, fb, drawTabs)], technik: ['Technik', techPage] };
 let st = 'busy', msg = '', myUid = null;           // st: busy | login | ok | offline | err | lost | denied
 let drawPlans = null, gen = 0;                     // gen: Antworten für eine inzwischen verlassene Seite verwerfen
@@ -31,7 +33,7 @@ let fb = { reader: false, any: true, open: 0 };    // Rückmeldungen: liest dies
 
 const isAdmin = () => ['admin', 'fixed'].includes(U()?.role);
 const allowed = () => isAdmin() || (U()?.role === 'lead' && U()?.kind === 'person');
-const may = t => (['plaene', 'fahrzeuge'].includes(t) ? allowed() : t === 'meldungen' ? isAdmin() || fb.reader : isAdmin());
+const may = t => (['plaene', 'fahrzeuge'].includes(t) ? allowed() : t === 'meldungen' ? isAdmin() || fb.reader : t === 'flugbuch' ? NUR_ADMIN && U()?.role === 'admin' : isAdmin());
 const tab = () => { const t = location.hash.slice(1); return TABS[t] && may(t) ? t : Object.keys(TABS).find(may); };
 const when = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 

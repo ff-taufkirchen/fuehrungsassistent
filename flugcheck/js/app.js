@@ -7,12 +7,13 @@ import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, DROHNEN } from 
 import { HOEHE_MAX, protokoll, typVon, drohne, fassung, wechsel, nachStart, typWechseln, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht, dunkelText } from './umgebung.js';
 import { vorschau, gross } from './karte.js';
+import { KEY, NUR_ADMIN, laden as flugbuch } from './flugbuch.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
-const KEY = 'fc:checks', NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
+const NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
 const page = $('#page'), foot = $('#foot'), steps = $('#steps');
-let list = []; try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
+let list = flugbuch();
 let f = null, ph = 'auftrag', neuTyp = 'm4t', wxBusy = false, umgBusy = false, wake = null;
 function save() {
   if (f) { const p = protokoll(f); if (p) f.prot = p; else delete f.prot; }   // für die Einsatzdoku
@@ -159,7 +160,7 @@ function fertig() {
   page.innerHTML = `<div class="fc-karte"><dl class="fc-dl">${[['Fernpilot', f.pilot], ['Luftraumbeobachter', f.lrb], ['Führung / Kamera', f.leitung], ['Einsatzgebiet', GEBIETE[f.gebiet]?.[0]], ['Flüge', f.fluege.length], ['Flugzeit', f.fluege.length ? minuten(f) + ' min' : '–'], ['Bemerkung', f.notiz]].filter(r => r[1] || r[1] === 0).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
     ${f.fluege.length ? `<h2>Flüge</h2><ul class="fc-fl">${f.fluege.map((y, i) => `<li>Flug ${i + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, ${drohne(f).akku} ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('')}</ul>` : ''}
     ${m.length ? `<h2>Auffälligkeiten</h2><ul class="fc-fl">${m.map(x => `<li>${x.i.s === 'bad' ? 'Rot' : 'Gelb'}: ${esc(x.text)}${x.wo ? ` (${x.wo})` : ''}${x.i.n ? `, ${esc(x.i.n)}` : ''}${x.i.fix ? `, behoben am ${fmtDate(x.i.fix)}` : ''}</li>`).join('')}</ul>` : ''}
-    <div class="fc-knopf"><button class="btn" data-a="auf">Wieder öffnen</button><button class="btn danger" data-a="del">Löschen</button></div>`;
+    <div class="fc-knopf"><button class="btn" data-a="auf">Wieder öffnen</button>${NUR_ADMIN ? '' : '<button class="btn danger" data-a="del">Löschen</button>'}</div>${NUR_ADMIN ? '<p class="hint">Löschen kann diesen Eintrag nur ein Admin in der Verwaltung.</p>' : ''}`;
 }
 
 // ---------------------------------------------------------------- Aktionen
@@ -295,7 +296,7 @@ document.addEventListener('click', async e => {
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
     lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; ortNeu(); save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
-    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
+    del: async () => { const x = f; if (NUR_ADMIN || !await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor

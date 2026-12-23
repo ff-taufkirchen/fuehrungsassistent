@@ -1,6 +1,7 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 13;
+export const BUILD = 14;
 export const NEUES = [
+  { v: '1.8.1', d: '23.12.2026', t: ['Vorbereitet, noch ausgeschaltet: Admins löschen Einträge im Flugbuch der Drohnen künftig hier.'] },
   { v: '1.8.0', d: '23.12.2026', t: [
     'Bei „Fahrzeuge“ lässt sich jetzt auch die Kachel „Flugcheck Drohne“ anhaken. Ohne Haken erscheint sie auf diesem Tablet nicht.',
   ] },
