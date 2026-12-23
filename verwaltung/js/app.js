@@ -1,5 +1,5 @@
 // Verwaltung: Feuerwehrpläne, Zugänge, Fahrzeuge, Rückmeldungen und Technik der Einheit pflegen (eigene App unter verwaltung/).
-// Alles Administrative liegt nur hier, der Führungsassistent (FA) verlinkt nur hierher.
+// Alles Administrative liegt nur hier, Führungsassistent (FA) und Förderstrecke führen bewusst nicht hierher (getrennte Anwendung).
 // Gleiche Datenbank, Konten und Verschlüsselung wie der FA. Im selben Browser gilt dessen Anmeldung mit.
 // Rechte: Admins alles, Führungskräfte mit Personenkonto Pläne und Fahrzeuge, Rückmeldungen nur Empfänger-Geräte. Konten, Geräte und Pläne sichert der Server ab
 // (SQL in js/sync.js). Die Fahrzeugliste darf auf dem Server jedes Gerät der Einheit ändern, weil die Förderstrecken-App sie mitbenutzt.

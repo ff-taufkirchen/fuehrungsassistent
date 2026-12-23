@@ -595,7 +595,7 @@ export async function unitDlg() {
   const hostCands = list.filter(m => ['admin', 'lead', 'fixed'].includes(m.role) && m.status === 'ok' && m.uid !== myUid() && onl.has(m.uid));
   const legacy = U().role === 'fixed';
   const body = `<div class="hint">Einheit <b>${esc(U().name)}</b> · ${st} · ${U().acc ? `angemeldet als <b>${esc(U().accName || U().acc)}</b>` : 'dieses Tablet'}: ${roleName(U().role)}</div>
-    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (⋯ › Verwaltung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ''}
+    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (getrennte Anwendung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ''}
     ${legacy && info.has_admin ? '<div class="hint warn-box">Dieses Gerät nutzt noch einen alten Stammgerät-Link. Bitte mit einem Benutzerkonto anmelden – die alten Links werden bald abgeschaltet.</div><button class="btn primary" data-a="relogin">Mit Benutzerkonto anmelden</button>' : ''}
     ${active ? `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm(active.started)} · Host: ${esc(active.hostName)}${host ? ' (dieses Tablet)' : ''}</span></div>` : '<div class="hint">Kein Einsatz offen. Der nächste „Neuer Einsatz“ wird für alle Tablets gestartet.</div>'}
     <h4 class="sub">${fixed ? 'Tablets der Einheit' : 'Tablets online'}</h4>${fixed && list.filter(m => m.status === 'pending').length > 1 ? `<button class="btn primary" data-a="okall">Alle ${list.filter(m => m.status === 'pending').length} wartenden Geräte freigeben</button>` : ''}${list.map(row).join('') || '<div class="hint">Keine Tablets.</div>'}
@@ -659,12 +659,8 @@ async function accLogin(name, pw, k) {
   sb = await api_();
   return signIn(name, pw, k, unit => { if (U()?.id && U().id !== unit) { disconnectUnit(); delete prefs.unitActive; delete prefs.unitFollowed; active = null; activeU = 0; } });
 }
-// Verwaltung (eigene App unter verwaltung/): alles Administrative liegt nur dort. Admins und Führungskräfte mit Personenkonto.
-export const canManage = () => isAdmin() || (isFixed() && U()?.kind === 'person');
-export function openAdmin() {
-  if (window.__lkLegacy) return toast('Die Verwaltung läuft auf diesem Gerät nicht. Bitte am PC oder iPad öffnen.', 5000);
-  location.href = 'verwaltung/';
-}
+// Verwaltung (verwaltung/): alles Administrative liegt nur dort. Für die Nutzer ist sie eine getrennte Anwendung, deshalb führt von hier
+// bewusst kein Link und kein Knopf dorthin (Simon, 23.12.2026).
 // Auf diesem Gerät mit einem Benutzerkonto anmelden (Startseite „Anmelden“). force: auch wenn schon verbunden (Umstieg vom alten Link)
 export function loginDlg(force = false) {
   if (U()?.id && ustate === 'ok' && !force) return unitDlg();
@@ -714,7 +710,7 @@ export function render() {
   }
   vehImage(ustate === 'ok');
   const join = $('#joinBtn b');
-  if (join) { join.textContent = U()?.id && ustate === 'ok' ? 'Einheit' : 'Anmelden'; $('#admBtn').hidden = !canManage(); }
+  if (join) { join.textContent = U()?.id && ustate === 'ok' ? 'Einheit' : 'Anmelden'; }
   if (bar) {
     bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>${active.ueb ? 'Laufende Übung' : 'Laufender Einsatz'}: ${esc(active.title)} – ${ohneMich() ? 'dieses Tablet ist nicht eingeteilt, trotzdem öffnen' : 'öffnen'}</button>` : '';
     bar.hidden = !bar.innerHTML;

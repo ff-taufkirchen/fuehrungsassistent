@@ -92,7 +92,7 @@ Auf dem iPad die App öffnen. Unten steht die Version, zum Beispiel „2.0.0 (12
 Secrets oder andere Einstellungen braucht die Funktion nicht.
 
 ### 2.4 In der App einschalten
-1. Als Admin in der Verwaltung (im Führungsassistenten **⋯ → Verwaltung öffnen**): **Technik → FE2-Alarmierung → Einrichten**.
+1. Als Admin in der Verwaltung (getrennte Anwendung, https://ff-taufkirchen.github.io/fuehrungsassistent/verwaltung/): **Technik → FE2-Alarmierung → Einrichten**.
 2. **Testalarm senden** antippen. Nach wenigen Sekunden sollte „FE2-Testalarm empfangen“ erscheinen.
 3. **Adresse kopieren** oder **Teilen…** und dem FE2-Admin schicken. **Die Adresse enthält den Zugangsschlüssel.** Sie gehört nur zum Admin und nicht in Gruppenchats.
 4. Wird die Adresse doch bekannt: **Neuen Zugangsschlüssel erzeugen**. Dann ist die alte Adresse sofort ungültig, und der Admin muss die neue eintragen.

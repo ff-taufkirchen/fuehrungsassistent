@@ -18153,7 +18153,7 @@ async function unitDlg() {
   const hostCands = list.filter((m) => ["admin", "lead", "fixed"].includes(m.role) && m.status === "ok" && m.uid !== myUid() && onl.has(m.uid));
   const legacy = U2().role === "fixed";
   const body = `<div class="hint">Einheit <b>${esc(U2().name)}</b> · ${st} · ${U2().acc ? `angemeldet als <b>${esc(U2().accName || U2().acc)}</b>` : "dieses Tablet"}: ${roleName(U2().role)}</div>
-    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (⋯ › Verwaltung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ""}
+    ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (getrennte Anwendung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ""}
     ${legacy && info.has_admin ? '<div class="hint warn-box">Dieses Gerät nutzt noch einen alten Stammgerät-Link. Bitte mit einem Benutzerkonto anmelden – die alten Links werden bald abgeschaltet.</div><button class="btn primary" data-a="relogin">Mit Benutzerkonto anmelden</button>' : ""}
     ${active ? `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}${host ? " (dieses Tablet)" : ""}</span></div>` : '<div class="hint">Kein Einsatz offen. Der nächste „Neuer Einsatz“ wird für alle Tablets gestartet.</div>'}
     <h4 class="sub">${fixed ? "Tablets der Einheit" : "Tablets online"}</h4>${fixed && list.filter((m) => m.status === "pending").length > 1 ? `<button class="btn primary" data-a="okall">Alle ${list.filter((m) => m.status === "pending").length} wartenden Geräte freigeben</button>` : ""}${list.map(row).join("") || '<div class="hint">Keine Tablets.</div>'}
@@ -18257,14 +18257,6 @@ async function accLogin2(name, pw, k) {
     }
   });
 }
-var canManage = () => {
-  var _a5;
-  return isAdmin() || isFixed() && ((_a5 = U2()) == null ? void 0 : _a5.kind) === "person";
-};
-function openAdmin() {
-  if (window.__lkLegacy) return toast("Die Verwaltung läuft auf diesem Gerät nicht. Bitte am PC oder iPad öffnen.", 5e3);
-  location.href = "verwaltung/";
-}
 function loginDlg(force = false) {
   var _a5;
   if (((_a5 = U2()) == null ? void 0 : _a5.id) && ustate === "ok" && !force) return unitDlg();
@@ -18352,7 +18344,6 @@ function render4() {
   const join2 = $("#joinBtn b");
   if (join2) {
     join2.textContent = ((_d = U2()) == null ? void 0 : _d.id) && ustate === "ok" ? "Einheit" : "Anmelden";
-    $("#admBtn").hidden = !canManage();
   }
   if (bar2) {
     bar2.innerHTML = ((_e = U2()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
@@ -18650,8 +18641,11 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 140;
+var BUILD = 141;
 var NEUES = [
+  { v: "2.15.0", d: "23.12.2026", t: [
+    "Die Verwaltung ist jetzt ganz vom Führungsassistenten getrennt: Kachel und Menüpunkt gibt es hier nicht mehr. Admins und Führungskräfte öffnen sie über ihre eigene Adresse oder ein eigenes Symbol auf dem Home-Bildschirm."
+  ] },
   { v: "2.14.0", d: "23.12.2026", t: [
     "Abgeschlossene Einsätze lassen sich nicht mehr ändern. Lagekarte, Grundriss, Kräfte, Funkskizze, Einsatztagebuch und Doku sind dann nur noch zum Ansehen da, und zwar auf allen Tablets. Das gilt auch, wenn der Einsatz nur für alle Tablets beendet wurde. PDF und Export gehen weiterhin.",
     "War ein Tablet beim Abschluss ohne Netz, sperrt es den Einsatz, sobald es wieder verbunden ist.",
@@ -18986,7 +18980,6 @@ fetch("demo/karte.jpg", { method: "HEAD" }).then((r) => {
 }).catch(() => {
 });
 $("#plansBtn").addEventListener("click", () => planLibDlg());
-$("#admBtn").addEventListener("click", openAdmin);
 $("#fsBtn").addEventListener("click", () => {
   if (window.__lkLegacy) return toast("Die Förderstrecke läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
   try {
@@ -19664,7 +19657,6 @@ function settingsDlg(inE2) {
     <div class="list">
       <button class="list-btn" data-a="veh">Mein Fahrzeug (dieses Tablet)</button>
       <button class="list-btn" data-a="unit">Einheit (Tablets automatisch verbinden)…</button>
-      ${canManage() ? '<button class="list-btn" data-a="admin">Verwaltung öffnen (eigene App)</button>' : ""}
       <label class="check"><input type="checkbox" name="penOnly" ${prefs.penOnly ? "checked" : ""}> Nur Apple Pencil zeichnet <small>(Finger verschieben und zoomen immer)</small></label>
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? "checked" : ""}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
       ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? "checked" : ""}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ""}
@@ -19715,7 +19707,6 @@ function settingsDlg(inE2) {
     if (a === "level") levelDlg();
     if (a === "rec") recordDlg();
     if (a === "unit") unitDlg();
-    if (a === "admin") openAdmin();
     if (a === "veh") vehicleDlg((ok) => {
       if (ok) {
         vehAsSaved();
@@ -19816,7 +19807,7 @@ function help() {
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
     <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
-    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> in der <b>Verwaltung</b> (⋯ › Verwaltung, auch am PC) an: Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
+    <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> in der <b>Verwaltung</b> an (getrennte Anwendung mit eigener Adresse, auch am PC): Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
     <li>Rollen: <b>Admin</b> verwaltet Konten, Geräte, FE2 und Einladungslinks, alles in der Verwaltung. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
     <li>Fremde Tablets (Nachbarwehr, KBM …) bekommen den <b>Gast-Link</b>. Sie erscheinen als „wartet auf Freigabe“; eine Führungskraft gibt sie mit einem Tipp frei. Nach Einsatzende ist die Gast-Freigabe automatisch wieder weg.</li>
     <li>Bei Verlust eines Geräts sperrt ein Admin das Konto oder Gerät in der Verwaltung.</li>
