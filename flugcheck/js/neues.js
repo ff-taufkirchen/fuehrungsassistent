@@ -1,6 +1,7 @@
 // Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
-export const BUILD = 3;
+export const BUILD = 4;
 export const NEUES = [
+  { v: '1.2.1', d: '23.12.2026', t: ['Bei der Akku-Auswahl stehen nur noch eure drei Akkus.', 'Unter „Quellen“ steht jetzt auch bei den Notfallkarten, woher sie stammen.'] },
   { v: '1.2.0', d: '23.12.2026', t: [
     'Die App fragt die amtlichen Flugzonen der dipul für den Einsatzort ab, zum Beispiel Kontrollzonen und Flugplätze. Betrifft eine Zone eure Flughöhe, wird sie gelb.',
     'Die App sucht rund um den Einsatzort nach Stromleitungen, Masten, Türmen, Flugplätzen und Hubschrauberlandeplätzen. Was nah ist, wird gelb.',

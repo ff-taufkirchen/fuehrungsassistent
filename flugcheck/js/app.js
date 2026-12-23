@@ -3,7 +3,7 @@
 import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDownload, safeName, fmtDate, fmtTime } from '../../js/util.js';
 import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
-import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
+import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, AKKUS } from './liste.js';
 import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht } from './umgebung.js';
 import { bericht } from './pdf.js';
@@ -106,7 +106,7 @@ const SEITE = {
       <h2>Direkt nach dem Start</h2>${liste(NACH_START)}`
       : `${n ? `<h2>Vor dem nächsten Flug</h2>${liste(WECHSEL)}` : ''}
       <div class="fc-frei ${c}">${ampelBild(c)}<div><h2>${FARBE[c][0]}</h2>${grundListe()}</div></div>
-      <h2>Akku</h2><div class="fc-karte">${wahl('akku', [1, 2, 3, 4, 5, 6, 7, 8].map(k => [k, k]))}<small>Ladestand beim Start</small>${plusMinus('von', f.von + ' %')}</div>
+      <h2>Akku</h2><div class="fc-karte">${wahl('akku', AKKUS.map(k => [k, k]))}<small>Ladestand beim Start</small>${plusMinus('von', f.von + ' %')}</div>
       <button class="fc-los ${c}" data-a="los" ${darfStarten(f) ? '' : 'disabled'}>${n ? `Flug ${n + 1} gestartet` : 'Gestartet'}</button>`;
     if (bisher) page.innerHTML += `<h2>Bisherige Flüge</h2><ul class="fc-fl">${bisher}</ul>`;
   },
@@ -243,7 +243,7 @@ async function abschliessen() {
   f.ende = Date.now(); save(); render(); toast('Im Flugbuch gespeichert');
 }
 const notfall = () => sheet({ title: 'Notfall', wide: true, body: `<div class="fc-not">${NOTFALL.map((n, i) => `<details name="not" ${i ? '' : 'open'}><summary>${esc(n.t)}</summary><ol>${n.s.map(t => `<li>${esc(t)}</li>`).join('')}</ol></details>`).join('')}</div><p class="hint">Muster, es gilt das Betriebshandbuch eurer Wehr.</p>` });
-const quellen = () => sheet({ title: 'Quellen', wide: true, body: `<p>Grundlage der Checkliste, Stand 23.12.2026:</p><dl class="fc-q">${Object.entries(QUELLEN).map(([k, [n, z]]) => `<dt>${esc(n)}</dt><dd>${esc(z)}<br><small>${[...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL].filter(p => p.q === k).map(p => esc(p.t)).join(' · ')}</small></dd>`).join('')}</dl>` });
+const quellen = () => sheet({ title: 'Quellen', wide: true, body: `<p>Grundlage der Checkliste, Stand 23.12.2026:</p><dl class="fc-q">${Object.entries(QUELLEN).map(([k, [n, z]]) => `<dt>${esc(n)}</dt><dd>${esc(z)}<br><small>${[...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL, ...NOTFALL.map(n => ({ q: n.q, t: `Notfall: ${n.t}` }))].filter(p => p.q === k).map(p => esc(p.t)).join(' · ')}</small></dd>`).join('')}</dl>` });
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button, a'); if (!b || b.closest('#sheets')) return;

@@ -14,6 +14,9 @@ export const QUELLEN = {
   fa: ['Ergänzung ohne amtliche Quelle', 'Von uns für diese App ergänzt, bitte in der Wehr prüfen'],
 };
 
+// Nummern der vorhandenen Flugakkus (Simon, 23.12.2026: drei Stück)
+export const AKKUS = [1, 2, 3];
+
 export const GEBIETE = {
   1: ['Einsatzstelle', 'Der Bereich unter der Drohne ist abgesperrt, nur eingewiesene Einsatzkräfte halten sich dort auf (STS-BOS-01).'],
   2: ['Ländlich', 'Dünn besiedelt. Abstand zu Unbeteiligten einhalten (STS-BOS-02).'],
