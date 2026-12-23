@@ -97,12 +97,12 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false }) {
     el: wrap,
     body: bodyEl,
     close() {
-      var _a4;
+      var _a5;
       if (closed) return;
       closed = true;
       wrap.classList.remove("open");
       setTimeout(() => wrap.remove(), 200);
-      (_a4 = api2.onClose) == null ? void 0 : _a4.call(api2);
+      (_a5 = api2.onClose) == null ? void 0 : _a5.call(api2);
     }
   };
   for (const b of buttons) {
@@ -110,8 +110,8 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false }) {
     btn.className = "btn " + (b.cls || "");
     btn.textContent = b.label;
     btn.onclick = async () => {
-      var _a4;
-      const r = await ((_a4 = b.onClick) == null ? void 0 : _a4.call(b, api2));
+      var _a5;
+      const r = await ((_a5 = b.onClick) == null ? void 0 : _a5.call(b, api2));
       if (r !== false) api2.close();
     };
     foot.append(btn);
@@ -187,14 +187,14 @@ function inFrame() {
   }
 }
 async function shareOrDownload(blob, filename) {
-  var _a4;
+  var _a5;
   if (inFrame() && blob.type.startsWith("image/")) {
     const url = URL.createObjectURL(blob);
     sheet({ title: filename, wide: true, body: `<img src="${url}" alt="" style="width:100%;border:1px solid #ddd;border-radius:8px;-webkit-touch-callout:default;user-select:auto"><div class="hint">In der Vorschau ist kein Download möglich. Bild gedrückt halten (iPad) oder Rechtsklick, um es zu sichern. In der installierten App öffnet sich hier das Teilen-Menü.</div>` });
     return;
   }
   const file = new File([blob], filename, { type: blob.type });
-  if ((_a4 = navigator.canShare) == null ? void 0 : _a4.call(navigator, { files: [file] })) {
+  if ((_a5 = navigator.canShare) == null ? void 0 : _a5.call(navigator, { files: [file] })) {
     try {
       await navigator.share({ files: [file], title: filename });
       return;
@@ -394,15 +394,15 @@ function snapshot() {
   S.redo = [];
 }
 function persist() {
-  var _a4;
+  var _a5;
   saveEinsatz(S.e);
-  (_a4 = hooks.afterPersist) == null ? void 0 : _a4.call(hooks);
+  (_a5 = hooks.afterPersist) == null ? void 0 : _a5.call(hooks);
 }
 function commit(fn) {
-  var _a4;
+  var _a5;
   snapshot();
   fn(S.e);
-  (_a4 = hooks.reconcile) == null ? void 0 : _a4.call(hooks, S.e);
+  (_a5 = hooks.reconcile) == null ? void 0 : _a5.call(hooks, S.e);
   persist();
   emit();
 }
@@ -984,14 +984,14 @@ async function makeDoc(title, { landscape = false } = {}) {
 }
 var jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
 var gfOf = (j) => {
-  var _a4;
-  return ((_a4 = j.report) == null ? void 0 : _a4.gf) || j.gf || "";
+  var _a5;
+  return ((_a5 = j.report) == null ? void 0 : _a5.gf) || j.gf || "";
 };
 function unitsOf(e) {
-  var _a4;
+  var _a5;
   const m = /* @__PURE__ */ new Map();
   for (const u of Object.values(e.afsUnits || {})) m.set(u.label, { ...u, gfs: new Set(u.gf ? [u.gf] : []) });
-  for (const v of ((_a4 = hooks2.vehicles) == null ? void 0 : _a4.call(hooks2)) || []) {
+  for (const v of ((_a5 = hooks2.vehicles) == null ? void 0 : _a5.call(hooks2)) || []) {
     const x = m.get(v.label) || { ...v, gfs: /* @__PURE__ */ new Set() };
     if (v.gf) x.gfs.add(v.gf);
     Object.assign(x, { typ: v.typ, staerke: v.staerke, tools: v.tools });
@@ -1005,12 +1005,12 @@ function unitsOf(e) {
   return [...m.values()].sort((a, b) => String(a.label).localeCompare(String(b.label), "de"));
 }
 var jobRow = (j) => {
-  var _a4, _b2, _c, _d;
-  return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a4 = j.ts) == null ? void 0 : _a4.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
+  var _a5, _b2, _c, _d;
+  return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a5 = j.ts) == null ? void 0 : _a5.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
 };
 var JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
 async function reportPages(D, j) {
-  var _a4, _b2, _c, _d;
+  var _a5, _b2, _c, _d;
   const r = j.report || {};
   D.h(`Einsatzstelle ${nr3(j.nr)} – ${j.title || ""}`);
   D.kv([
@@ -1022,7 +1022,7 @@ async function reportPages(D, j) {
     ["Gruppenführer", gfOf(j)],
     ["Einsatzkräfte", r.kraefte],
     ["Meldung", dt(j.t)],
-    ["Zugewiesen", dt((_a4 = j.ts) == null ? void 0 : _a4.zugewiesen)],
+    ["Zugewiesen", dt((_a5 = j.ts) == null ? void 0 : _a5.zugewiesen)],
     ["Übernommen (3)", dt((_b2 = j.ts) == null ? void 0 : _b2.uebernommen)],
     ["An Einsatzstelle (4)", dt((_c = j.ts) == null ? void 0 : _c.vorort)],
     ["Erledigt", dt((_d = j.ts) == null ? void 0 : _d.erledigt)],
@@ -1032,8 +1032,8 @@ async function reportPages(D, j) {
     ["Hinweis der AFS", j.hint]
   ].filter(([, v]) => v));
   const photos = (await Promise.all((r.photos || []).map((id) => {
-    var _a5;
-    return (_a5 = hooks2.photo) == null ? void 0 : _a5.call(hooks2, id);
+    var _a6;
+    return (_a6 = hooks2.photo) == null ? void 0 : _a6.call(hooks2, id);
   }))).filter(Boolean);
   if (photos.length) {
     D.h(`Fotos (${photos.length})`);
@@ -1053,7 +1053,7 @@ async function listPdf(e = S.e) {
   return D.finish();
 }
 async function totalPdf(e = S.e) {
-  var _a4, _b2;
+  var _a5, _b2;
   const D = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
   const js = jobsOf(e), done = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
   const crew2 = units.reduce((a, u) => a + (+u.staerke || 0), 0);
@@ -1063,7 +1063,7 @@ async function totalPdf(e = S.e) {
     ["Stichwort", e.stichwort],
     ["Bereich / Ort", e.ort],
     ["Beginn", dt(e.created)],
-    ["Ende", dt(e.closed || ((_a4 = e.afsSign) == null ? void 0 : _a4.t) || Date.now())],
+    ["Ende", dt(e.closed || ((_a5 = e.afsSign) == null ? void 0 : _a5.t) || Date.now())],
     ["Einsatzstellen", `${js.length} gesamt · ${done.length} abgeschlossen · ${js.length - done.length} offen`],
     ["Fahrzeuge", `${units.length}${crew2 ? ` · ${crew2} Einsatzkräfte` : ""}`]
   ], 150);
@@ -1073,8 +1073,8 @@ async function totalPdf(e = S.e) {
   if (wl.length) D.table(
     [{ t: "Zeit", w: 9 }, { t: "Wind", w: 12 }, { t: "Böen", w: 8 }, { t: "Temperatur", w: 9 }, { t: "Niederschlag", w: 10 }, { t: "Wetter", w: 18 }, { t: "Warnungen", w: 34 }],
     wl.map((w) => {
-      var _a5;
-      return [dt(w.t), `${dirName(w.wdir)} ${(_a5 = w.wspd) != null ? _a5 : "–"} km/h`, w.gust != null ? w.gust + " km/h" : "–", w.temp != null ? String(w.temp).replace(".", ",") + " °C" : "–", w.prec != null ? String(w.prec).replace(".", ",") + " mm" : "–", w.cond || "", (w.alerts || []).join("; ")];
+      var _a6;
+      return [dt(w.t), `${dirName(w.wdir)} ${(_a6 = w.wspd) != null ? _a6 : "–"} km/h`, w.gust != null ? w.gust + " km/h" : "–", w.temp != null ? String(w.temp).replace(".", ",") + " °C" : "–", w.prec != null ? String(w.prec).replace(".", ",") + " mm" : "–", w.cond || "", (w.alerts || []).join("; ")];
     })
   );
   else D.p("Keine Wetterdaten aufgezeichnet.", { color: D.C.mut });
@@ -1099,9 +1099,9 @@ async function totalPdf(e = S.e) {
 }
 function signDlg() {
   return new Promise((res) => {
-    var _a4;
+    var _a5;
     const e = S.e, body = document.createElement("div");
-    body.innerHTML = `<div class="form"><label>Name Leiter AFS<input class="input" name="n" value="${esc(((_a4 = e.afsSign) == null ? void 0 : _a4.name) || "")}" placeholder="Vor- und Nachname"></label>
+    body.innerHTML = `<div class="form"><label>Name Leiter AFS<input class="input" name="n" value="${esc(((_a5 = e.afsSign) == null ? void 0 : _a5.name) || "")}" placeholder="Vor- und Nachname"></label>
       <div class="sig-wrap"><canvas class="sig-pad" width="900" height="260"></canvas><span class="sig-hint">Hier mit Finger oder Stift unterschreiben</span></div>
       <div class="row"><button class="btn small" type="button" data-clr>Löschen</button><span class="hint">Die Unterschrift wird nur im Gesamtbericht verwendet.</span></div></div>`;
     const cv = body.querySelector("canvas"), cx = cv.getContext("2d");
@@ -1193,7 +1193,7 @@ async function exportFolder() {
   });
 }
 function logWeather(ev, wx) {
-  var _a4, _b2;
+  var _a5, _b2;
   const c = wx == null ? void 0 : wx.cur;
   if (!(ev == null ? void 0 : ev.afs) || !c) return;
   ev.wxlog || (ev.wxlog = []);
@@ -1201,7 +1201,7 @@ function logWeather(ev, wx) {
   const turn = last2 && c.wdir != null && last2.wdir != null ? Math.abs((c.wdir - last2.wdir + 540) % 360 - 180) : 0;
   if (last2 && now - last2.t < 30 * 6e4 && turn < 45 && Math.abs((c.wspd || 0) - (last2.wspd || 0)) < 15 && (wx.alerts || []).length === (last2.alerts || []).length) return;
   const h = (wx.hours || [])[0];
-  ev.wxlog.push({ t: now, wdir: c.wdir, wspd: c.wspd, gust: c.gust, temp: c.temp, prec: (_b2 = (_a4 = c.prec) != null ? _a4 : h == null ? void 0 : h.prec) != null ? _b2 : null, cond: c.cond || "", alerts: (wx.alerts || []).map((a) => a.head || a.ev).filter(Boolean) });
+  ev.wxlog.push({ t: now, wdir: c.wdir, wspd: c.wspd, gust: c.gust, temp: c.temp, prec: (_b2 = (_a5 = c.prec) != null ? _a5 : h == null ? void 0 : h.prec) != null ? _b2 : null, cond: c.cond || "", alerts: (wx.alerts || []).map((a) => a.head || a.ev).filter(Boolean) });
 }
 var CRC = (() => {
   const t = new Uint32Array(256);
@@ -1291,7 +1291,7 @@ function fieldMarks(data) {
   return out;
 }
 function merge(base2, local, remote) {
-  var _a4;
+  var _a5;
   const data = { ...remote }, conflicts = [];
   for (const k of /* @__PURE__ */ new Set([...Object.keys(base2), ...Object.keys(local)])) {
     const l = local[k] === void 0 ? void 0 : mark(local[k]);
@@ -1302,7 +1302,7 @@ function merge(base2, local, remote) {
       else data[k] = local[k];
       continue;
     }
-    if ((l == null ? void 0 : l.l) && (r == null ? void 0 : r.l) && ((_a4 = base2[k]) == null ? void 0 : _a4.l)) data[k] = mergeList(base2[k].l, local[k], remote[k], () => conflicts.push(k));
+    if ((l == null ? void 0 : l.l) && (r == null ? void 0 : r.l) && ((_a5 = base2[k]) == null ? void 0 : _a5.l)) data[k] = mergeList(base2[k].l, local[k], remote[k], () => conflicts.push(k));
     else conflicts.push(k);
   }
   return { data, conflicts: [...new Set(conflicts)] };
@@ -1344,12 +1344,12 @@ var b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/
 var unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 var cache = { raw: null, key: null };
 var hasKey = () => {
-  var _a4;
-  return !!((_a4 = prefs.unit) == null ? void 0 : _a4.ek);
+  var _a5;
+  return !!((_a5 = prefs.unit) == null ? void 0 : _a5.ek);
 };
 async function key() {
-  var _a4;
-  const raw = (_a4 = prefs.unit) == null ? void 0 : _a4.ek;
+  var _a5;
+  const raw = (_a5 = prefs.unit) == null ? void 0 : _a5.ek;
   if (!raw) throw new Error("Kein Schlüssel für die Einheit – bitte über einen aktuellen Einladungslink neu beitreten");
   if (cache.raw !== raw) cache = { raw, key: await crypto.subtle.importKey("raw", unb64(raw), "AES-GCM", false, ["encrypt", "decrypt"]) };
   return cache.key;
@@ -1463,8 +1463,8 @@ var configured = () => {
   return !!(prefs.sb && prefs.sb.url && prefs.sb.key);
 };
 async function lib2() {
-  var _a4;
-  if ((_a4 = window.supabase) == null ? void 0 : _a4.createClient) return window.supabase;
+  var _a5;
+  if ((_a5 = window.supabase) == null ? void 0 : _a5.createClient) return window.supabase;
   await new Promise((res, rej) => {
     const s = document.createElement("script");
     s.src = window.__lkLegacy ? "vendor/supabase/supabase.legacy.js" : "vendor/supabase/supabase.js";
@@ -1487,9 +1487,9 @@ function sbError(err) {
   return m;
 }
 function normUrl(v) {
-  var _a4, _b2, _c;
+  var _a5, _b2, _c;
   v = String(v || "").trim();
-  const ref = ((_a4 = v.match(/dashboard\/project\/([a-z0-9]{15,30})/i)) == null ? void 0 : _a4[1]) || ((_b2 = v.match(/^https?:\/\/([a-z0-9]{15,30})\.supabase\.co/i)) == null ? void 0 : _b2[1]) || ((_c = v.match(/^([a-z0-9]{15,30})$/i)) == null ? void 0 : _c[1]);
+  const ref = ((_a5 = v.match(/dashboard\/project\/([a-z0-9]{15,30})/i)) == null ? void 0 : _a5[1]) || ((_b2 = v.match(/^https?:\/\/([a-z0-9]{15,30})\.supabase\.co/i)) == null ? void 0 : _b2[1]) || ((_c = v.match(/^([a-z0-9]{15,30})$/i)) == null ? void 0 : _c[1]);
   return ref ? `https://${ref.toLowerCase()}.supabase.co` : null;
 }
 function parseSetup(text) {
@@ -1515,8 +1515,8 @@ async function api() {
     authP = null;
   }
   if (!authP) authP = (async () => {
-    var _a4;
-    let s = (_a4 = (await shared.auth.getSession()).data) == null ? void 0 : _a4.session;
+    var _a5;
+    let s = (_a5 = (await shared.auth.getSession()).data) == null ? void 0 : _a5.session;
     if (!s) {
       const r = await shared.auth.signInAnonymously();
       if (r.error) throw r.error;
@@ -1541,7 +1541,7 @@ async function api() {
   return shared;
 }
 function dropChannel(c) {
-  var _a4;
+  var _a5;
   if (!c) return;
   try {
     c.unsubscribe().catch(() => {
@@ -1553,7 +1553,7 @@ function dropChannel(c) {
   } catch (e) {
   }
   try {
-    if ((_a4 = shared == null ? void 0 : shared.realtime) == null ? void 0 : _a4.channels) shared.realtime.channels = shared.realtime.channels.filter((x) => x !== c);
+    if ((_a5 = shared == null ? void 0 : shared.realtime) == null ? void 0 : _a5.channels) shared.realtime.channels = shared.realtime.channels.filter((x) => x !== c);
   } catch (e) {
   }
 }
@@ -1625,9 +1625,9 @@ function finish(e) {
   if (!e.floors.length) e.floors.push(blankFloor("EG"));
 }
 async function connect(e) {
-  var _a4;
+  var _a5;
   disconnect();
-  if (!((_a4 = e == null ? void 0 : e.sync) == null ? void 0 : _a4.room) || !e.sync.unit || !configured()) return setState("off");
+  if (!((_a5 = e == null ? void 0 : e.sync) == null ? void 0 : _a5.room) || !e.sync.unit || !configured()) return setState("off");
   eid = e.id;
   room = e.sync.room;
   unit = e.sync.unit;
@@ -1787,10 +1787,10 @@ var FIELD_NAMES = {
 };
 function lostHint(list) {
   const parts = list.map(([it, fields]) => {
-    var _a4, _b2, _c;
+    var _a5, _b2, _c;
     const f = fields == null ? void 0 : fields.map((x) => FIELD_NAMES[x]).filter(Boolean);
     if (fields && !f.length) return "";
-    const what = ((_a4 = it.data) == null ? void 0 : _a4.name) || ((_b2 = it.data) == null ? void 0 : _b2.label) || ((_c = it.data) == null ? void 0 : _c.title) || { el: "Einsatzleitung", meta: "Einsatzdaten", job: "Auftrag" }[it.kind] || "Eintrag";
+    const what = ((_a5 = it.data) == null ? void 0 : _a5.name) || ((_b2 = it.data) == null ? void 0 : _b2.label) || ((_c = it.data) == null ? void 0 : _c.title) || { el: "Einsatzleitung", meta: "Einsatzdaten", job: "Auftrag" }[it.kind] || "Eintrag";
     return what + (f ? ` (${f.join(", ")})` : "");
   }).filter(Boolean);
   if (parts.length) toast(`Gleichzeitig auf einem anderen Tablet geändert, dessen Stand gilt: ${parts.slice(0, 3).join(", ")}${parts.length > 3 ? " …" : ""} – bitte prüfen`, 9e3);
@@ -1860,11 +1860,11 @@ function badge() {
   b.title = { ok: "Synchronisiert", busy: "Wird übertragen…", err: "Fehler: " + stateMsg, offline: "Offline – wird nachgeholt" }[state] || "";
 }
 async function join(code, unitId3, openFn) {
-  var _a4;
+  var _a5;
   const { listEinsaetze: listEinsaetze2, loadEinsatz: loadEinsatz2 } = await Promise.resolve().then(() => (init_state(), state_exports));
   for (const x of listEinsaetze2()) {
     const ex = loadEinsatz2(x.id);
-    if (((_a4 = ex == null ? void 0 : ex.sync) == null ? void 0 : _a4.room) === code) return openFn(ex.id);
+    if (((_a5 = ex == null ? void 0 : ex.sync) == null ? void 0 : _a5.room) === code) return openFn(ex.id);
   }
   let c;
   try {
@@ -2035,9 +2035,9 @@ var hidden = (vs, j, tools = j.tools || []) => {
   return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
 };
 async function startAfs(e) {
-  var _a4;
+  var _a5;
   stopAfs();
-  if (!(e == null ? void 0 : e.afs) || !((_a4 = e.sync) == null ? void 0 : _a4.room)) return;
+  if (!(e == null ? void 0 : e.afs) || !((_a5 = e.sync) == null ? void 0 : _a5.room)) return;
   const room4 = e.sync.room;
   A = { room: room4, veh: /* @__PURE__ */ new Map(), q: /* @__PURE__ */ new Map(), sw: /* @__PURE__ */ new Map(), lastU: 0, timer: null };
   try {
@@ -2078,7 +2078,7 @@ async function onPos(p) {
 }
 var pulling = false;
 async function pullAfs(full = false) {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!A || pulling) return;
   pulling = true;
   try {
@@ -2091,7 +2091,7 @@ async function pullAfs(full = false) {
     for (const r of vRows) {
       const old = A.veh.get(r.data.uid);
       if (r.data.sw && r.data.sw !== (old == null ? void 0 : old.sw) && !(A.q.get(r.data.uid) >= r.data.sw)) chg.push({ t: r.data.sw, text: `${r.data.label}: Status 5 – Sprechwunsch` });
-      if (old && r.data.fms && old.fms !== r.data.fms) chg.push({ t: r.data.fmsT || Date.now(), text: `${r.data.label}: Status ${r.data.fms} – ${((_a4 = FMS[r.data.fms]) == null ? void 0 : _a4.name) || ""}` });
+      if (old && r.data.fms && old.fms !== r.data.fms) chg.push({ t: r.data.fmsT || Date.now(), text: `${r.data.label}: Status ${r.data.fms} – ${((_a5 = FMS[r.data.fms]) == null ? void 0 : _a5.name) || ""}` });
       seen2.add(r.data.uid);
       A.veh.set(r.data.uid, { ...r.data, pos: (old == null ? void 0 : old.pos) || null });
     }
@@ -2110,7 +2110,7 @@ async function pullAfs(full = false) {
   }
 }
 function swPopups() {
-  var _a4;
+  var _a5;
   if (!A) return;
   for (const [id, sh] of A.sw) if (!swOn(A.veh.get(id))) {
     A.sw.delete(id);
@@ -2121,7 +2121,7 @@ function swPopups() {
   }
   for (const v of A.veh.values()) {
     if (!swOn(v) || A.sw.has(v.uid)) continue;
-    const j = (((_a4 = S.e) == null ? void 0 : _a4.jobs) || []).find((x) => x.veh === v.uid && ["zugewiesen", "uebernommen", "vorort"].includes(x.status));
+    const j = (((_a5 = S.e) == null ? void 0 : _a5.jobs) || []).find((x) => x.veh === v.uid && ["zugewiesen", "uebernommen", "vorort"].includes(x.status));
     const sh = sheet({
       title: "Sprechwunsch",
       body: `<div class="sw-pop"><span class="fms-tag" style="--c:${FMS[5].c}"><b>5</b>Sprechwunsch</span>
@@ -2157,7 +2157,7 @@ async function quitSw(v) {
   redraw();
 }
 function ingest(rows) {
-  var _a4;
+  var _a5;
   const e = S.e;
   if (!(e == null ? void 0 : e.afs)) return;
   const changes = [];
@@ -2165,13 +2165,13 @@ function ingest(rows) {
     const [p, id] = [r.id.slice(0, r.id.indexOf(":")), r.id.slice(r.id.indexOf(":") + 1)];
     const j = (e.jobs || []).find((x) => x.id === id);
     if (!j) continue;
-    if (p === "st" && (((_a4 = j.ts) == null ? void 0 : _a4[r.data.status]) || 0) < r.data.t && j.veh === r.data.uid) changes.push(["st", j.id, r.data]);
+    if (p === "st" && (((_a5 = j.ts) == null ? void 0 : _a5[r.data.status]) || 0) < r.data.t && j.veh === r.data.uid) changes.push(["st", j.id, r.data]);
     if (p === "r" && (!j.report || j.report.t < r.data.t)) changes.push(["r", j.id, r.data]);
   }
   if (!changes.length) return;
   const host = hooks3.isHost();
   commit((e2) => {
-    var _a5, _b2;
+    var _a6, _b2;
     for (const [k, id, d] of changes) {
       const j = e2.jobs.find((x) => x.id === id);
       if (!j) continue;
@@ -2184,7 +2184,7 @@ function ingest(rows) {
       } else {
         j.report = d;
         j.status = "erledigt";
-        (_a5 = j.ts).erledigt || (_a5.erledigt = d.t);
+        (_a6 = j.ts).erledigt || (_a6.erledigt = d.t);
         if (host) e2.log.push({ id: uid(), t: d.t, text: `ESt ${nr32(j.nr)} erledigt – Kurzbericht von ${j.vehName || "Fahrzeug"}${((_b2 = d.photos) == null ? void 0 : _b2.length) ? ` (${d.photos.length} Foto${d.photos.length > 1 ? "s" : ""})` : ""}` });
       }
     }
@@ -2213,13 +2213,13 @@ function ensureForces() {
   };
   const key2 = (v) => JSON.stringify([v.label, v.typ, v.gf, v.staerke, v.tools]);
   const reg = vehicles().filter((v) => {
-    var _a4;
-    return key2(v) !== key2(((_a4 = e.afsUnits) == null ? void 0 : _a4[v.uid]) || {});
+    var _a5;
+    return key2(v) !== key2(((_a5 = e.afsUnits) == null ? void 0 : _a5[v.uid]) || {});
   });
   if (reg.length) commit((e2) => {
-    var _a4;
+    var _a5;
     e2.afsUnits || (e2.afsUnits = {});
-    for (const v of reg) e2.afsUnits[v.uid] = { label: v.label, typ: v.typ || "", gf: v.gf || "", staerke: +v.staerke || 0, tools: v.tools || [], t: ((_a4 = e2.afsUnits[v.uid]) == null ? void 0 : _a4.t) || v.t || Date.now() };
+    for (const v of reg) e2.afsUnits[v.uid] = { label: v.label, typ: v.typ || "", gf: v.gf || "", staerke: +v.staerke || 0, tools: v.tools || [], t: ((_a5 = e2.afsUnits[v.uid]) == null ? void 0 : _a5.t) || v.t || Date.now() };
   });
   const add = vehicles().filter((v) => !(e.forces || []).some((f) => f.afsUid === v.uid));
   const upd = vehicles().filter((v) => +v.staerke && (e.forces || []).some((f) => f.afsUid === v.uid && String(f.staerke) !== String(st(v))));
@@ -2237,13 +2237,13 @@ function ensureForces() {
   });
 }
 async function beforeEnd(room4) {
-  var _a4;
-  if (!((_a4 = S.e) == null ? void 0 : _a4.afs)) return;
+  var _a5;
+  if (!((_a5 = S.e) == null ? void 0 : _a5.afs)) return;
   try {
     await client();
     const photos = (S.e.jobs || []).flatMap((j) => {
-      var _a5;
-      return ((_a5 = j.report) == null ? void 0 : _a5.photos) || [];
+      var _a6;
+      return ((_a6 = j.report) == null ? void 0 : _a6.photos) || [];
     });
     await fetchPhotos(photos);
     await sb2.from("lk_items").delete().eq("unit", prefs.unit.id).eq("room", XR(room4));
@@ -2404,8 +2404,8 @@ function assign(jobId, vehUid) {
   if (x) sendJob(x).catch((err) => toast("Auftrag nicht gesendet: " + err.message, 5e3));
 }
 var busy2 = (vuid, except) => {
-  var _a4;
-  return (((_a4 = S.e) == null ? void 0 : _a4.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
+  var _a5;
+  return (((_a5 = S.e) == null ? void 0 : _a5.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
 };
 async function kick(v) {
   if (!A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, "Ausbuchen", true)) return;
@@ -2434,17 +2434,17 @@ var crewTotal = (e = S.e) => {
   const vs = vehicles(), sum2 = (a) => a.reduce((x, y) => x + (+y || 0), 0);
   const fBy = new Map(((e == null ? void 0 : e.forces) || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
   return sum2(vs.map((v) => {
-    var _a4;
-    return +v.staerke || sum2(((_a4 = fBy.get(v.uid)) == null ? void 0 : _a4.staerke) || []);
+    var _a5;
+    return +v.staerke || sum2(((_a5 = fBy.get(v.uid)) == null ? void 0 : _a5.staerke) || []);
   })) + sum2(((e == null ? void 0 : e.forces) || []).filter((f) => (!f.afsUid || !vs.some((v) => v.uid === f.afsUid)) && f.status !== "ab").map((f) => sum2(f.staerke || [])));
 };
 var jobCard = (j, vs) => {
-  var _a4, _b2;
+  var _a5, _b2;
   return `<div class="afs-job ${j.status}" data-job="${j.id}" style="--c:${STATUS[j.status].c}">
     <div class="afs-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b>${prioTag(j)}${toolTags(j.tools)}<span class="afs-st">${STATUS[j.status].name}</span></div>
     <div class="afs-adr">${esc(j.adr || "")}${j.ll ? "" : j.adr ? ' <small class="warn">(Adresse nicht gefunden)</small>' : ""}</div>
     <div class="afs-jf"><select class="input small" data-assign><option value="">– Fahrzeug –</option>${vehOpts(vs, j)}${j.veh && !vs.some((v) => v.uid === j.veh) ? `<option value="${esc(j.veh)}" selected>${esc(j.vehName)} (abgemeldet)</option>` : ""}</select>
-      <small>${((_a4 = j.ts) == null ? void 0 : _a4.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
+      <small>${((_a5 = j.ts) == null ? void 0 : _a5.zugewiesen) ? "zugew. " + hhmm(j.ts.zugewiesen) : "eingegangen " + hhmm(j.t)}${((_b2 = j.ts) == null ? void 0 : _b2.vorort) ? " · vor Ort " + hhmm(j.ts.vorort) : ""}</small></div></div>`;
 };
 function renderAfs() {
   const el2 = $("#afsView");
@@ -2465,9 +2465,9 @@ function renderAfs() {
       <h4 class="sub">Laufend (${run.length})</h4>${run.map((j) => jobCard(j, vs)).join("") || '<div class="hint">Kein Fahrzeug im Auftrag.</div>'}
       ${c.done ? `<button class="btn afs-done-link" data-afs="done">${c.done} abgeschlossene Einsätze ansehen</button>` : ""}</div>
       <aside class="afs-veh"><h4 class="sub">Fahrzeuge (${vs.length})</h4>${vs.map((v) => {
-    var _a4;
+    var _a5;
     const j = all.find((x) => x.veh === v.uid && ACTIVE.includes(x.status));
-    return `<div class="afs-v ${j ? "busy" : "free"}"><div><b>${esc(v.label)}</b><small>${esc([v.typ, v.gf ? "GF " + v.gf : "", +v.staerke ? v.staerke + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>${((_a4 = v.tools) == null ? void 0 : _a4.length) ? `<span>${toolTags(v.tools)}</span>` : ""}
+    return `<div class="afs-v ${j ? "busy" : "free"}"><div><b>${esc(v.label)}</b><small>${esc([v.typ, v.gf ? "GF " + v.gf : "", +v.staerke ? v.staerke + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>${((_a5 = v.tools) == null ? void 0 : _a5.length) ? `<span>${toolTags(v.tools)}</span>` : ""}
           ${fmsTag(dispFms(v), "sm")}${swOn(v) ? `<button class="btn small sw-btn" data-sw="${esc(v.uid)}">Sprechwunsch quittieren</button>` : ""}${j ? `<span class="av-stat sm" style="--c:${STATUS[j.status].c}">ESt ${nr32(j.nr)} · ${STATUS[j.status].name}</span>` : ""}<small>${v.pos ? "📍 " + age(v.pos.t) : "kein Standort"}</small></div><button class="btn small" data-kick="${esc(v.uid)}">Ausbuchen</button></div>`;
   }).join("") || '<div class="hint">Noch kein Fahrzeug angemeldet. Fahrzeuge treten mit dem Gast-Link (QR-Code unter „Einheit“) bei und melden sich als Fahrzeug mit Gruppenführer an.</div>'}</aside></div></div>`;
 }
@@ -2476,16 +2476,16 @@ function renderAfsDone() {
   const e = S.e;
   if (!el2 || !(e == null ? void 0 : e.afs)) return;
   const done = (e.jobs || []).filter((j) => j.status === "erledigt").sort((a, b) => {
-    var _a4, _b2;
-    return (((_a4 = b.ts) == null ? void 0 : _a4.erledigt) || 0) - (((_b2 = a.ts) == null ? void 0 : _b2.erledigt) || 0) || b.nr - a.nr;
+    var _a5, _b2;
+    return (((_a5 = b.ts) == null ? void 0 : _a5.erledigt) || 0) - (((_b2 = a.ts) == null ? void 0 : _b2.erledigt) || 0) || b.nr - a.nr;
   });
   el2.innerHTML = `<div class="page afs-page">
     <div class="afs-bar"><h2>Abgeschlossene Einsätze (${done.length})</h2><span class="spacer"></span><button class="btn primary" data-afs="total">Gesamtbericht (PDF)</button><button class="btn" data-afs="listpdf">Einsatzliste (PDF)</button><button class="btn" data-afs="csv">Liste Landkreis (CSV)</button><button class="btn" data-afs="folder">Berichtsmappe (ZIP)</button></div>
     <p class="hint">Gesamtbericht mit Wetterverlauf, allen Einsatzstellen und Zeiten, Fahrzeugen mit Gruppenführer und Unterschrift Leiter AFS. Die Berichtsmappe enthält zusätzlich jeden Kurzbericht als eigene PDF-Datei und die Einsatzliste.${S.e.afsSign ? ` Unterschrieben von ${esc(S.e.afsSign.name)} um ${hhmm(S.e.afsSign.t)}.` : ""}</p>
     ${done.length ? `<div class="tbl-wrap"><table class="ftable afs-done"><thead><tr><th>Nr.</th><th>Stichwort</th><th>Einsatzort</th><th>Prio</th><th>Fahrzeug</th><th>Gruppenführer</th><th>Zugewiesen</th><th>Erledigt</th><th>Bericht</th></tr></thead><tbody>
       ${done.map((j) => {
-    var _a4, _b2, _c, _d;
-    return `<tr data-rep="${j.id}"><td class="num"><b>${nr32(j.nr)}</b></td><td>${esc(j.title || "")}${toolTags(j.tools)}</td><td>${esc(j.adr || "")}</td><td>${prioTag(j)}</td><td>${esc(j.vehName || "")}</td><td>${esc(((_a4 = j.report) == null ? void 0 : _a4.gf) || j.gf || "")}</td>
+    var _a5, _b2, _c, _d;
+    return `<tr data-rep="${j.id}"><td class="num"><b>${nr32(j.nr)}</b></td><td>${esc(j.title || "")}${toolTags(j.tools)}</td><td>${esc(j.adr || "")}</td><td>${prioTag(j)}</td><td>${esc(j.vehName || "")}</td><td>${esc(((_a5 = j.report) == null ? void 0 : _a5.gf) || j.gf || "")}</td>
         <td class="num">${hhmm((_b2 = j.ts) == null ? void 0 : _b2.zugewiesen)}</td><td class="num">${hhmm((_c = j.ts) == null ? void 0 : _c.erledigt)}</td><td>${j.report ? `<button class="btn small" data-rep="${j.id}">Bericht${((_d = j.report.photos) == null ? void 0 : _d.length) ? ` · ${j.report.photos.length} 📷` : ""}</button> <button class="btn small" data-rpdf="${j.id}">PDF</button>` : "–"}</td></tr>`;
   }).join("")}
     </tbody></table></div>` : '<div class="empty-state"><p>Noch keine abgeschlossenen Einsätze.</p><p class="hint">Sobald ein Fahrzeug seinen Kurzbericht schickt, erscheint die Einsatzstelle hier.</p></div>'}
@@ -2496,8 +2496,8 @@ function wireAfs(geocode3) {
     if (!el2 || el2._wired) continue;
     el2._wired = true;
     el2.addEventListener("click", (ev) => {
-      var _a4, _b2;
-      const a = (_a4 = ev.target.closest("[data-afs]")) == null ? void 0 : _a4.dataset.afs;
+      var _a5, _b2;
+      const a = (_a5 = ev.target.closest("[data-afs]")) == null ? void 0 : _a5.dataset.afs;
       if (a === "new") return jobDlg(null, geocode3);
       if (a === "approve") return (_b2 = hooks3.approve) == null ? void 0 : _b2.call(hooks3);
       if (a === "csv") return exportCsv();
@@ -2566,7 +2566,7 @@ function csvBlob(e = S.e) {
     return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   };
   const rows = (e.jobs || []).slice().sort((a, b) => a.nr - b.nr).map((j) => {
-    var _a4, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    var _a5, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
     return [
       nr32(j.nr),
       new Date(j.t).toLocaleDateString("de-DE"),
@@ -2575,7 +2575,7 @@ function csvBlob(e = S.e) {
       j.title,
       j.adr,
       j.vehName || "",
-      ((_a4 = j.report) == null ? void 0 : _a4.gf) || j.gf || "",
+      ((_a5 = j.report) == null ? void 0 : _a5.gf) || j.gf || "",
       hhmm((_b2 = j.ts) == null ? void 0 : _b2.zugewiesen),
       hhmm((_c = j.ts) == null ? void 0 : _c.uebernommen),
       hhmm((_d = j.ts) == null ? void 0 : _d.vorort),
@@ -2593,7 +2593,7 @@ function csvBlob(e = S.e) {
   return new Blob([csv], { type: "text/csv;charset=utf-8" });
 }
 async function printReports(e = S.e) {
-  var _a4, _b2;
+  var _a5, _b2;
   const jobs = (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
   const parts = [];
   for (const j of jobs) {
@@ -2602,7 +2602,7 @@ async function printReports(e = S.e) {
     parts.push(`<section class="pr-job"><h3>ESt ${nr32(j.nr)} – ${esc(j.title)}</h3>
       <table><tr><th>Einsatzort</th><td>${esc(j.adr)}</td><th>Status</th><td>${STATUS[j.status].name}</td></tr>
       <tr><th>Fahrzeug</th><td>${esc(j.vehName || "")}</td><th>Gruppenführer</th><td>${esc(r.gf || j.gf || "")}</td></tr>
-      <tr><th>Eingang</th><td>${hhmm(j.t)}</td><th>Zeit vor Ort</th><td>${esc(r.beginn || hhmm((_a4 = j.ts) == null ? void 0 : _a4.vorort))} – ${esc(r.ende || hhmm((_b2 = j.ts) == null ? void 0 : _b2.erledigt))}</td></tr>
+      <tr><th>Eingang</th><td>${hhmm(j.t)}</td><th>Zeit vor Ort</th><td>${esc(r.beginn || hhmm((_a5 = j.ts) == null ? void 0 : _a5.vorort))} – ${esc(r.ende || hhmm((_b2 = j.ts) == null ? void 0 : _b2.erledigt))}</td></tr>
       <tr><th>Maßnahmen</th><td colspan="3">${esc((r.mass || []).join(", "))}</td></tr><tr><th>Bemerkung</th><td colspan="3">${esc(r.text || "")}</td></tr></table>
       ${imgs.length ? `<div class="pr-img">${imgs.map((s) => `<img src="${s}">`).join("")}</div>` : ""}</section>`);
   }
@@ -2699,14 +2699,14 @@ function ended(msg) {
   stopVehicle(msg);
 }
 async function pullVeh() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!V) return;
   try {
     const rows = await getRows(XR(V.room), (q) => q.or(`id.like."a:%",id.eq."v:${V.myUid}",id.eq."q:${V.myUid}"`));
     if (!V) return;
     const me = rows.find((r) => r.id === "v:" + V.myUid);
     if (V.reg && !me) return ended("Dieses Fahrzeug wurde aus der Lage ausgebucht.");
-    const qt = ((_a4 = rows.find((r) => r.id === "q:" + V.myUid)) == null ? void 0 : _a4.data.t) || 0;
+    const qt = ((_a5 = rows.find((r) => r.id === "q:" + V.myUid)) == null ? void 0 : _a5.data.t) || 0;
     if (((_b2 = V.reg) == null ? void 0 : _b2.sw) && qt >= V.reg.sw) {
       V.reg = { ...V.reg, sw: 0 };
       signal.ok();
@@ -2751,11 +2751,11 @@ function editCrew() {
   } }] });
 }
 function renderVeh(msg = "") {
-  var _a4, _b2, _c, _d, _e, _f;
+  var _a5, _b2, _c, _d, _e, _f;
   const el2 = $("#afsVeh");
   if (!el2 || !V) return;
   const gps = !!V.watch;
-  const head = `<header class="av-head"><div><b>AFS-Lage: ${esc(V.title)}</b><small>${esc(((_a4 = V.as) == null ? void 0 : _a4.label) || "Fahrzeug")}${((_b2 = V.reg) == null ? void 0 : _b2.gf) ? " · GF " + esc(V.reg.gf) : ""}</small></div>
+  const head = `<header class="av-head"><div><b>AFS-Lage: ${esc(V.title)}</b><small>${esc(((_a5 = V.as) == null ? void 0 : _a5.label) || "Fahrzeug")}${((_b2 = V.reg) == null ? void 0 : _b2.gf) ? " · GF " + esc(V.reg.gf) : ""}</small></div>
     ${gps ? `<span class="gps-on" title="Standort wird an die AFS übertragen">📍 Ortung aktiv</span>` : ""}</header>`;
   if (msg) {
     el2.innerHTML = head + `<div class="av-body"><div class="hint">${esc(msg)}</div></div>`;
@@ -2770,12 +2770,12 @@ function renderVeh(msg = "") {
       <button class="btn primary big" type="submit">Bei der AFS anmelden</button>
       ${V.onWork ? '<button class="btn" type="button" data-v="work">Stattdessen als AFS-Arbeitsplatz öffnen</button>' : ""}</form></div>`;
     el2.querySelector("form").onsubmit = async (ev) => {
-      var _a5, _b3, _c2;
+      var _a6, _b3, _c2;
       ev.preventDefault();
       const fd = new FormData(ev.target), gf = fd.get("gf").trim(), staerke = +fd.get("staerke") || 0;
       if (!gf) return toast("Bitte den Namen des Gruppenführers eintragen", 3500);
       if (!staerke) return toast("Bitte die Mannstärke (Anzahl Einsatzkräfte inkl. GF) eintragen", 3500);
-      const reg = { uid: V.myUid, label: ((_a5 = V.as) == null ? void 0 : _a5.label) || "Fahrzeug", typ: ((_b3 = V.as) == null ? void 0 : _b3.typ) || "", sym: ((_c2 = V.as) == null ? void 0 : _c2.sym) || "", gf, staerke, tools: fd.getAll("tools"), t: Date.now(), fms: 1, fmsT: Date.now() };
+      const reg = { uid: V.myUid, label: ((_a6 = V.as) == null ? void 0 : _a6.label) || "Fahrzeug", typ: ((_b3 = V.as) == null ? void 0 : _b3.typ) || "", sym: ((_c2 = V.as) == null ? void 0 : _c2.sym) || "", gf, staerke, tools: fd.getAll("tools"), t: Date.now(), fms: 1, fmsT: Date.now() };
       try {
         await putRows(XR(V.room), [{ id: "v:" + V.myUid, data: reg }]);
       } catch (err) {
@@ -2804,11 +2804,11 @@ function renderVeh(msg = "") {
   const fms = V.reg.fms || 1, sw = !!V.reg.sw;
   el2.innerHTML = head + `<div class="av-fms">${Object.keys(FMS).map((n) => `<button type="button" class="${+n === fms || +n === 5 && sw ? "on" : ""}${+n === 5 && sw ? " blink" : ""}" data-fms="${n}" style="--c:${FMS[n].c};--tc:${FMS[n].tc || FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b><span>${FMS[n].name}</span></button>`).join("")}</div>
     <div class="av-body">${jobs.map((j) => {
-    var _a5;
+    var _a6;
     const st = step(j), p = prioOf2(j);
     return `<div class="av-job ${j.done ? "done" : ""}" data-j="${esc(j.id)}" style="--c:${STATUS[st].c};--pc:${PRIO2[p].c}">
       <div class="av-prio p${p}">${p === 1 ? "🚨 " : ""}Priorität: ${PRIO2[p].name}</div>
-      <div class="av-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b></div>${((_a5 = j.tools) == null ? void 0 : _a5.length) ? `<div class="av-tools">Benötigt: ${toolTags(j.tools)}</div>` : ""}
+      <div class="av-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b></div>${((_a6 = j.tools) == null ? void 0 : _a6.length) ? `<div class="av-tools">Benötigt: ${toolTags(j.tools)}</div>` : ""}
       <div class="av-adr">${esc(j.adr || "")}</div>${j.hint ? `<div class="av-hint">${esc(j.hint)}</div>` : ""}
       ${j.ll && !j.done ? `<div class="av-map" data-a="nav" data-ll="${j.ll.join(",")}"></div>` : ""}
       ${j.done ? `<div class="hint">📤 Kurzbericht im Postausgang – wird gesendet, sobald Netz da ist</div>` : `
@@ -2823,8 +2823,8 @@ function renderVeh(msg = "") {
     if (m) V.maps.push(m);
   }
   el2.onclick = async (ev) => {
-    var _a5, _b3, _c2;
-    const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a, jb = ev.target.closest("[data-j]"), j = jb && V.jobs.get(jb.dataset.j);
+    var _a6, _b3, _c2;
+    const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a, jb = ev.target.closest("[data-j]"), j = jb && V.jobs.get(jb.dataset.j);
     if (a === "out") return checkout();
     if (a === "crew") return editCrew();
     const n = (_b3 = ev.target.closest("[data-fms]")) == null ? void 0 : _b3.dataset.fms;
@@ -2847,8 +2847,8 @@ function miniMap(el2, ll) {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
   L.circleMarker(ll, { radius: 10, color: "#fff", weight: 3, fillColor: "#c8102e", fillOpacity: 1, interactive: false }).addTo(m);
   setTimeout(() => {
-    var _a4;
-    if ((_a4 = m._container) == null ? void 0 : _a4.isConnected) try {
+    var _a5;
+    if ((_a5 = m._container) == null ? void 0 : _a5.isConnected) try {
       m.invalidateSize();
     } catch (e) {
     }
@@ -2930,10 +2930,10 @@ function haptic(pattern = 40) {
 }
 var signal = {
   job: () => {
-    var _a4;
+    var _a5;
     tones([[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]]);
     try {
-      (_a4 = navigator.vibrate) == null ? void 0 : _a4.call(navigator, [300, 150, 300]);
+      (_a5 = navigator.vibrate) == null ? void 0 : _a5.call(navigator, [300, 150, 300]);
     } catch (e) {
     }
   },
@@ -2942,16 +2942,16 @@ var signal = {
   // Simon: beide Töne mit etwa 1 s Abstand als eine Folge, sobald der Status bei der AFS angekommen ist
   ok: () => tones([[1500, 0, 0.11], [770, 1.1, 0.5]], 0.5, "sine"),
   err: () => {
-    var _a4;
+    var _a5;
     tones([[300, 0, 0.22], [300, 0.3, 0.22]]);
     try {
-      (_a4 = navigator.vibrate) == null ? void 0 : _a4.call(navigator, [200, 100, 200]);
+      (_a5 = navigator.vibrate) == null ? void 0 : _a5.call(navigator, [200, 100, 200]);
     } catch (e) {
     }
   }
 };
 function popJob(j) {
-  var _a4;
+  var _a5;
   if (!j || !V) return;
   signal.job();
   const p = prioOf2(j);
@@ -2960,7 +2960,7 @@ function popJob(j) {
     title: "Neuer Einsatzauftrag",
     body: `<div class="av-pop" style="--pc:${PRIO2[p].c}">
       <div class="av-prio p${p}">${p === 1 ? "🚨 " : ""}Priorität: ${PRIO2[p].name}</div>
-      <div class="av-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b></div>${((_a4 = j.tools) == null ? void 0 : _a4.length) ? `<div class="av-tools">Benötigt: ${toolTags(j.tools)}</div>` : ""}
+      <div class="av-jh"><b class="afs-nr">${nr32(j.nr)}</b><b>${esc(j.title || "Einsatzstelle")}</b></div>${((_a5 = j.tools) == null ? void 0 : _a5.length) ? `<div class="av-tools">Benötigt: ${toolTags(j.tools)}</div>` : ""}
       <div class="av-adr">${esc(j.adr || "")}</div>${j.hint ? `<div class="av-hint">${esc(j.hint)}</div>` : ""}
       ${j.ll ? '<div class="av-map big"></div>' : '<div class="hint">Kein Kartenausschnitt (Adresse nicht verortet).</div>'}</div>`,
     buttons: [{ label: "🧭 Navigation", onClick: () => {
@@ -3025,12 +3025,12 @@ async function setFms(n) {
   }
 }
 async function setStatus(j, status) {
-  var _a4;
+  var _a5;
   j.status = status;
   if (status === "vorort") j.vorortT = Date.now();
   (j.tsv || (j.tsv = {}))[status] = Date.now();
   renderVeh();
-  if (status === "uebernommen" && (((_a4 = V.reg) == null ? void 0 : _a4.fms) || 1) !== 4) setFms(3);
+  if (status === "uebernommen" && (((_a5 = V.reg) == null ? void 0 : _a5.fms) || 1) !== 4) setFms(3);
   if (status === "vorort") setFms(4);
   await queue([{ id: "st:" + j.id, data: { id: j.id, status, t: Date.now(), uid: V.myUid, ts: { ...j.tsv } } }]);
 }
@@ -3046,7 +3046,7 @@ async function checkout() {
   ended("Aus der Lage ausgebucht");
 }
 function reportForm(j) {
-  var _a4;
+  var _a5;
   const now = /* @__PURE__ */ new Date(), t = (d) => d.toTimeString().slice(0, 5);
   const photos = [];
   const body = document.createElement("form");
@@ -3056,7 +3056,7 @@ function reportForm(j) {
     <div class="row"><label>Beginn<input class="input" type="time" name="beginn" value="${j.vorortT ? t(new Date(j.vorortT)) : ""}"></label><label>Ende<input class="input" type="time" name="ende" value="${t(now)}"></label><label>Einsatzkräfte<input class="input" type="number" min="0" max="99" name="kraefte" value="" style="width:6em"></label></div>
     <div class="mass">${MASS.map((m) => `<label class="check"><input type="checkbox" name="mass" value="${esc(m)}"> ${esc(m)}</label>`).join("")}</div>
     <label>Weitere Maßnahmen / Bemerkung<textarea class="input" name="text" rows="3"></textarea></label>
-    <label>Gruppenführer<input class="input" name="gf" value="${esc(((_a4 = V.reg) == null ? void 0 : _a4.gf) || "")}"></label>
+    <label>Gruppenführer<input class="input" name="gf" value="${esc(((_a5 = V.reg) == null ? void 0 : _a5.gf) || "")}"></label>
     <div class="row"><label class="btn">📷 Foto aufnehmen<input type="file" accept="image/*" capture="environment" hidden data-ph></label><span class="hint">Fotos gehen nur an die AFS und werden nicht in der Fotomediathek gespeichert.</span></div>
     <div class="av-thumbs"></div>`;
   const thumbs = body.querySelector(".av-thumbs");
@@ -3075,8 +3075,8 @@ function reportForm(j) {
     }
   });
   thumbs.addEventListener("click", (ev) => {
-    var _a5;
-    const i2 = (_a5 = ev.target.closest("[data-rm]")) == null ? void 0 : _a5.dataset.rm;
+    var _a6;
+    const i2 = (_a6 = ev.target.closest("[data-rm]")) == null ? void 0 : _a6.dataset.rm;
     if (i2 != null) {
       photos.splice(+i2, 1);
       drawThumbs();
@@ -3134,8 +3134,8 @@ async function queue(rows, jobId = null) {
 }
 var flushing = false;
 async function flushOut() {
-  var _a4;
-  if (flushing || !((_a4 = prefs.unit) == null ? void 0 : _a4.id)) return;
+  var _a5;
+  if (flushing || !((_a5 = prefs.unit) == null ? void 0 : _a5.id)) return;
   flushing = true;
   try {
     const items2 = await idbAll("out").catch(() => []);
@@ -3182,13 +3182,13 @@ function startGps() {
   renderVeh();
 }
 function stopGps() {
-  var _a4;
+  var _a5;
   if (!V) return;
   if (V.watch != null) navigator.geolocation.clearWatch(V.watch);
   V.watch = null;
   clearInterval(V.gpsT);
   try {
-    (_a4 = V.wake) == null ? void 0 : _a4.release();
+    (_a5 = V.wake) == null ? void 0 : _a5.release();
   } catch (e) {
   }
   V.wake = null;
@@ -3373,8 +3373,8 @@ function applyFontStyles(element) {
 var defaultChar = "x";
 function calculateTextWidth(text) {
   const width = text.split("").map((char) => {
-    var _a4;
-    return (_a4 = widths[char]) != null ? _a4 : widths[defaultChar];
+    var _a5;
+    return (_a5 = widths[char]) != null ? _a5 : widths[defaultChar];
   }).reduce((a, b) => a + b, 0);
   return width + text.length - 1 * letterSpacing;
 }
@@ -3986,8 +3986,8 @@ var SVG = class extends Container {
     return this;
   }
   registerText() {
-    var _a4;
-    if (!this.isTextRegistered && !((_a4 = this.options) == null ? void 0 : _a4.skipFontRegistration)) {
+    var _a5;
+    if (!this.isTextRegistered && !((_a5 = this.options) == null ? void 0 : _a5.skipFontRegistration)) {
       this.def(createFontStyle(this));
       this.isTextRegistered = true;
     }
@@ -4071,9 +4071,9 @@ function placeComponent({ parent, component, padding = [0, 0], align, svg }) {
   };
 }
 function calculateComponentPosition({ parent, component: { size: [iconWidth, iconHeight], cover = false }, padding = [0, 0, 0, 0], align = ["center", "center"] }) {
-  var _a4;
+  var _a5;
   const [paddingTop, paddingRight, paddingBottom, paddingLeft] = resolvePadding(padding);
-  const paintableArea = (_a4 = parent.paintableArea) != null ? _a4 : [[0, 0], parent.size];
+  const paintableArea = (_a5 = parent.paintableArea) != null ? _a5 : [[0, 0], parent.size];
   const paintableWidth = paintableArea[1][0] - paintableArea[0][0] - paddingLeft - paddingRight;
   const paintableHeight = paintableArea[1][1] - paintableArea[0][1] - paddingTop - paddingBottom;
   const scale = cover ? Math.max(paintableWidth / iconWidth, paintableHeight / iconHeight) : Math.min(paintableWidth / iconWidth, paintableHeight / iconHeight);
@@ -5185,7 +5185,7 @@ function get(id, items2) {
   return item;
 }
 function erzeugeTaktischesZeichen({ text, typ, name, organisationName, farbe, skipFontRegistration, ...spec }) {
-  var _a4, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
+  var _a5, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
   const grund = get(spec.grundzeichen, grundzeichen);
   const org = get(spec.organisation, organisationen);
   const fachaufgabe = get(spec.fachaufgabe, fachaufgaben);
@@ -5204,7 +5204,7 @@ function erzeugeTaktischesZeichen({ text, typ, name, organisationName, farbe, sk
   if (grund) {
     viewBox[1] = grund.size;
     const fill = accepts(grund, "organisation") ? org == null ? void 0 : org.background : void 0;
-    svg.attr("color", (_b2 = (_a4 = accepts(grund, "farbe") && farbe ? farbe : grund.defaultColor) != null ? _a4 : accepts(grund, "organisation") ? org == null ? void 0 : org.textColor : void 0) != null ? _b2 : "black");
+    svg.attr("color", (_b2 = (_a5 = accepts(grund, "farbe") && farbe ? farbe : grund.defaultColor) != null ? _a5 : accepts(grund, "organisation") ? org == null ? void 0 : org.textColor : void 0) != null ? _b2 : "black");
     svg.push(grund.render(svg, { fill }));
     const clipPathId = `tz_${grund.id}`;
     if (grund.clipPath) {
@@ -5534,51 +5534,6 @@ init_util();
 // js/fahrzeuge.js
 init_state();
 init_util();
-var room2 = () => prefs.unit.id + ":fs";
-var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
-async function loadFleet() {
-  const sb4 = await api();
-  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
-  if (error) throw error;
-  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
-  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
-}
-var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
-var symForType = (typ) => {
-  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
-  return m ? "fw-" + m[1] : null;
-};
-var TYPES = {
-  "KdoW": [1, 0, 0, 0],
-  "ELW 1": [1, 0, 2, 0],
-  "ELW 2": [1, 1, 4, 0],
-  "HLF 10": [0, 1, 8, 4],
-  "HLF 20": [0, 1, 8, 4],
-  "LF 10": [0, 1, 8, 4],
-  "LF 20": [0, 1, 8, 4],
-  "LF 20 KatS": [0, 1, 8, 4],
-  "MLF": [0, 1, 5, 2],
-  "TSF": [0, 1, 5, 2],
-  "TSF-W": [0, 1, 5, 2],
-  "StLF 10": [0, 1, 5, 2],
-  "TLF 3000": [0, 1, 2, 2],
-  "TLF 4000": [0, 1, 2, 2],
-  "DLK 23-12": [0, 1, 2, 0],
-  "RW": [0, 1, 2, 0],
-  "GW-L": [0, 1, 2, 0],
-  "GW-G": [0, 1, 2, 0],
-  "GW-A": [0, 1, 2, 0],
-  "MTW": [0, 1, 8, 0],
-  "WLF": [0, 0, 1, 0],
-  "RTW": [0, 0, 2, 0],
-  "NEF": [0, 0, 2, 0],
-  "KTW": [0, 0, 2, 0],
-  "NAW": [0, 0, 3, 0]
-};
-
-// js/foerder.js
-init_state();
-init_util();
 
 // foerderstrecke/js/calc.js
 var HOSE = 20;
@@ -5642,41 +5597,41 @@ function vkey(s) {
 var sameVeh = (a, b) => !!a.id && a.id === b.id || !!a.name && vkey(a.name) === vkey(b.name);
 var vehLabel = (v) => [v.typ, v.name].filter(Boolean).join(" · ") || "Fahrzeug";
 function slots(r) {
-  var _a4;
+  var _a5;
   const c = r.calc;
   if (!c) return [];
   const a = c.pumps.map((p, i2) => ({ k: String(i2), name: `Pumpe ${i2 + 1}`, ll: p.ll, m: p.m, pin: p.pin, pout: p.pout, bad: p.bad }));
-  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!((_a4 = r.opt) == null ? void 0 : _a4.open) });
+  a.push({ k: "e", name: "Einsatzstelle", ll: r.pts[r.pts.length - 1], m: c.len, pin: c.end, pout: null, bad: false, tank: !!((_a5 = r.opt) == null ? void 0 : _a5.open) });
   return a.map((s, i2) => {
-    var _a5, _b2;
+    var _a6, _b2;
     return {
       ...s,
       prev: a[i2 - 1] || null,
       next: a[i2 + 1] || null,
       toNext: a[i2 + 1] ? a[i2 + 1].m - s.m : 0,
-      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a5 = r.opt) == null ? void 0 : _a5.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
+      hoses: a[i2 + 1] ? Math.ceil((a[i2 + 1].m - s.m) / stepLen(((_a6 = r.opt) == null ? void 0 : _a6.extra) || 0) - 0.05) * (((_b2 = r.opt) == null ? void 0 : _b2.lines) || 1) : 0
     };
   });
 }
 var slotName = (r, k) => {
-  var _a4;
-  return k === "x" ? "ohne feste Pumpe" : ((_a4 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a4.name) || "Pumpe";
+  var _a5;
+  return k === "x" ? "ohne feste Pumpe" : ((_a5 = slots(r).find((s) => s.k === k)) == null ? void 0 : _a5.name) || "Pumpe";
 };
 var allVeh = (r) => Object.entries(r.veh || {}).flatMap(([k, l]) => l.map((v) => ({ ...v, k })));
 var has = (r, v, k) => {
-  var _a4;
-  return (((_a4 = r.veh) == null ? void 0 : _a4[k]) || []).some((x) => sameVeh(x, v));
+  var _a5;
+  return (((_a5 = r.veh) == null ? void 0 : _a5[k]) || []).some((x) => sameVeh(x, v));
 };
 function assign2(r, k, v) {
-  var _a4;
+  var _a5;
   if (k === "x" ? allVeh(r).some((x) => sameVeh(x, v)) : has(r, v, k)) return;
   r.veh || (r.veh = {});
   if (k !== "x") drop(r, "x", v);
-  ((_a4 = r.veh)[k] || (_a4[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
+  ((_a5 = r.veh)[k] || (_a5[k] = [])).push({ id: v.id || null, name: v.name || "", typ: v.typ || "" });
 }
 function drop(r, k, v) {
-  var _a4;
-  if (!((_a4 = r.veh) == null ? void 0 : _a4[k])) return;
+  var _a5;
+  if (!((_a5 = r.veh) == null ? void 0 : _a5[k])) return;
   r.veh[k] = r.veh[k].filter((x) => !sameVeh(x, v));
   if (!r.veh[k].length) delete r.veh[k];
 }
@@ -5710,7 +5665,152 @@ function progress(r, mark2) {
 }
 var SEC = "Wasserförderung";
 
+// js/fahrzeuge.js
+var room2 = () => prefs.unit.id + ":fs";
+var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
+async function loadFleet() {
+  const sb4 = await api();
+  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
+  if (error) throw error;
+  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
+  const list = rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName);
+  if (!bad) keepTypes(list);
+  return { list, bad };
+}
+var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF|TROLF|SONLF|SONTLF|FLF)/, "tlf"], [/^(LF|MLF|TSF|TSA|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM|GM|TGM|MAST)/, "dlk"], [/^(ELW|KDOW|FMKW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^(GW|DEKON|MESS|ABC|CBRN|LIMA|KLAF|KRAN|KRAD|TREPPE)/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
+var symForType = (typ) => {
+  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
+  return m ? "fw-" + m[1] : null;
+};
+var TYPES = {
+  "KdoW": [1, 0, 0, 0],
+  "ELW 1": [1, 0, 2, 0],
+  "ELW 2": [1, 1, 4, 0],
+  "HLF 10": [0, 1, 8, 4],
+  "HLF 20": [0, 1, 8, 4],
+  "LF 10": [0, 1, 8, 4],
+  "LF 20": [0, 1, 8, 4],
+  "LF 20 KatS": [0, 1, 8, 4],
+  "MLF": [0, 1, 5, 2],
+  "TSF": [0, 1, 5, 2],
+  "TSF-W": [0, 1, 5, 2],
+  "StLF 10": [0, 1, 5, 2],
+  "TLF 2000": [0, 1, 2, 2],
+  "TLF 3000": [0, 1, 2, 2],
+  "TLF 4000": [0, 1, 2, 2],
+  "DLK 23-12": [0, 1, 2, 0],
+  "RW": [0, 1, 2, 0],
+  "GW-L": [0, 1, 2, 0],
+  "GW-G": [0, 1, 2, 0],
+  "GW-A": [0, 1, 2, 0],
+  "MTW": [0, 1, 8, 0],
+  "WLF": [0, 0, 1, 0],
+  "RTW": [0, 0, 2, 0],
+  "NEF": [0, 0, 2, 0],
+  "KTW": [0, 0, 2, 0],
+  "NAW": [0, 0, 3, 0]
+};
+var KEY = "lk:fztyp";
+function keepTypes(list) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, typ: Object.fromEntries(list.filter((v) => v.name && v.typ).map((v) => [vkey(v.name), v.typ])) }));
+  } catch (e) {
+  }
+}
+function listType(name) {
+  var _a5;
+  try {
+    const c = JSON.parse(localStorage.getItem(KEY)), t = (c == null ? void 0 : c.unit) === ((_a5 = prefs.unit) == null ? void 0 : _a5.id) && c.typ[vkey(name)];
+    return typeof t === "string" ? t : "";
+  } catch (e) {
+    return "";
+  }
+}
+var _a;
+(_a = globalThis.addEventListener) == null ? void 0 : _a.call(globalThis, "lk:unitlost", () => localStorage.removeItem(KEY));
+var FUNK = {
+  10: ["KdoW"],
+  11: ["MZF"],
+  12: ["ELW 1"],
+  13: ["ELW 2"],
+  14: ["MTW"],
+  16: ["FmKW"],
+  17: ["Krad", "WLF"],
+  18: ["FSW"],
+  20: ["TLF 3000"],
+  21: ["TLF 3000"],
+  22: ["TLF 2000"],
+  23: ["TLF 4000"],
+  25: ["TroLF", "TLF 3000"],
+  27: ["SonLF", "TLF 3000"],
+  29: ["TLF", "TLF 4000"],
+  30: ["DLK", "DLK 23-12"],
+  31: ["DLK", "DLK 23-12"],
+  32: ["DLK", "DLK 23-12"],
+  33: ["Mast", "DLK 23-12"],
+  34: ["Kran"],
+  35: ["WLF"],
+  36: ["WLF"],
+  38: ["Treppe"],
+  40: ["HLF 20"],
+  41: ["LF 20"],
+  42: ["HLF 10"],
+  43: ["LF 10"],
+  // 40/42 mit, 41/43 ohne Rettungssatz
+  44: ["TSF"],
+  45: ["TSA", "TSA"],
+  46: ["TSF-W"],
+  47: ["LF", "MLF"],
+  48: ["LF", "LF 10"],
+  49: ["LF", "MLF"],
+  50: ["GW"],
+  51: ["GW-Öl"],
+  52: ["GW-G"],
+  53: ["GW-A"],
+  54: ["GW-San"],
+  55: ["GW-L"],
+  56: ["GW-L"],
+  57: ["SW"],
+  58: ["SW"],
+  59: ["GW"],
+  60: ["RW"],
+  61: ["RW"],
+  62: ["RW"],
+  63: ["LiMa"],
+  65: ["KlaF"],
+  66: ["Mess"],
+  67: ["Dekon-P"],
+  68: ["Dekon-V"],
+  70: ["NAW"],
+  71: ["RTW"],
+  72: ["KTW"],
+  73: ["KTW"],
+  75: ["G-RTW", "RTW"],
+  76: ["NEF"],
+  77: ["ATW", "KTW"],
+  78: ["San-Tr", "RTW"],
+  79: ["FR", "RTW"],
+  90: ["KdoW"],
+  91: ["GW"],
+  94: ["MTW"],
+  95: ["ATV"],
+  98: ["WR-Tr"],
+  99: ["Boot"]
+};
+var RD = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Pelikan|Wasserwacht|Bergwacht)\b/i;
+var THW = /^(Heros|THW)\b/i;
+function vehFromCall(name) {
+  var _a5;
+  const org = THW.test(name) ? "thw" : RD.test(name) ? "rd" : "fw", nr = (_a5 = String(name || "").match(/(\d{1,3})\s*\/\s*\d{1,2}/)) == null ? void 0 : _a5[1];
+  const hit = org === "thw" || org === "rd" && nr < 70 ? null : FUNK[nr];
+  const own = listType(name), typ = own || (hit == null ? void 0 : hit[0]) || "";
+  const d = TYPES[own] || ((hit == null ? void 0 : hit[1]) === "TSA" ? [0, 0, 0, 0] : TYPES[(hit == null ? void 0 : hit[1]) || (hit == null ? void 0 : hit[0])]) || [0, 1, 2, 0];
+  return { typ, staerke: d.slice(0, 3), pa: d[3], org };
+}
+
 // js/foerder.js
+init_state();
+init_util();
 var F = null;
 var redraw2 = () => {
 };
@@ -5730,15 +5830,15 @@ setTimeout(() => {
   track();
 });
 function track() {
-  var _a4, _b2;
-  const e = S.e, room4 = ((_a4 = prefs.unit) == null ? void 0 : _a4.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
+  var _a5, _b2;
+  const e = S.e, room4 = ((_a5 = prefs.unit) == null ? void 0 : _a5.id) && ((_b2 = e == null ? void 0 : e.sync) == null ? void 0 : _b2.room) || null;
   if (((F == null ? void 0 : F.eid) || null) === ((e == null ? void 0 : e.id) || null) && ((F == null ? void 0 : F.room) || null) === room4) return;
   if (F == null ? void 0 : F.ch) dropChannel(F.ch);
   F = e ? { eid: e.id, room: room4, ch: null, list: new Map(Object.entries(e.fs || {})), busy: false } : null;
   load();
 }
 async function load() {
-  var _a4;
+  var _a5;
   const f = F;
   if (!(f == null ? void 0 : f.room) || f.busy || navigator.onLine === false || !hasKey()) return;
   f.busy = true;
@@ -5754,8 +5854,8 @@ async function load() {
     let ch = false;
     for (const h of heads) if (h.deleted && f.list.delete(h.id)) ch = true;
     const want = heads.filter((h) => {
-      var _a5;
-      return !h.deleted && ((_a5 = f.list.get(h.id)) == null ? void 0 : _a5.u) !== h.u;
+      var _a6;
+      return !h.deleted && ((_a6 = f.list.get(h.id)) == null ? void 0 : _a6.u) !== h.u;
     }).map((h) => h.id);
     if (want.length) {
       const r = await sb4.from("lk_items").select("id,data,u").eq("room", f.room + ":fs").in("id", want);
@@ -5765,7 +5865,7 @@ async function load() {
         ch = true;
       }
     }
-    if (F !== f || !ch || ((_a4 = S.e) == null ? void 0 : _a4.id) !== f.eid) return;
+    if (F !== f || !ch || ((_a5 = S.e) == null ? void 0 : _a5.id) !== f.eid) return;
     S.e.fs = Object.fromEntries(f.list);
     saveEinsatz(S.e);
     redraw2();
@@ -5779,17 +5879,17 @@ var num = (v) => Math.round(v).toLocaleString("de-DE");
 var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
 var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
 var markOf = (r) => (k) => {
-  var _a4;
-  return ((_a4 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a4.data) || {};
+  var _a5;
+  return ((_a5 = F == null ? void 0 : F.list.get(`fp:${r.id}:${k}`)) == null ? void 0 : _a5.data) || {};
 };
 var foerderCount = () => routes().length;
 function drawFoerder(L3, layer) {
-  var _a4, _b2;
+  var _a5, _b2;
   layer.clearLayers();
   if (!S.e || (F == null ? void 0 : F.eid) !== S.e.id || prefs.foerder === false) return;
   if (F.list.size || S.e.fs) S.e.fs = Object.fromEntries(F.list);
   for (const r of routes()) {
-    if (!(((_a4 = r.pts) == null ? void 0 : _a4.length) > 1)) continue;
+    if (!(((_a5 = r.pts) == null ? void 0 : _a5.length) > 1)) continue;
     const two = ((_b2 = r.opt) == null ? void 0 : _b2.lines) === 2, info = () => infoDlg(r), ln = (color, weight, o = {}) => L3.polyline(r.pts, { color, weight, interactive: false, pane: "hyd", ...o }).addTo(layer);
     ln("#fff", two ? 11 : 8, { opacity: 0.9 });
     ln("#0b63ce", two ? 8 : 5);
@@ -5810,8 +5910,8 @@ var waterSec = (e) => secOf(e == null ? void 0 : e.sections);
 var isWater = (s) => !!secOf([s]);
 var WATER = SEC;
 var openWater = () => {
-  var _a4;
-  return editSection(((_a4 = waterSec(S.e)) == null ? void 0 : _a4.id) || null, null, SEC);
+  var _a5;
+  return editSection(((_a5 = waterSec(S.e)) == null ? void 0 : _a5.id) || null, null, SEC);
 };
 function waterBox() {
   const b = document.createElement("div"), l = routes();
@@ -5819,21 +5919,21 @@ function waterBox() {
   b.className = "sec-units";
   b.innerHTML = `<b>Förderstrecken</b>${l.map((r, i2) => `<button type="button" class="btn" data-r="${i2}">${esc(r.name || "Förderstrecke")}: Pumpen und Stand</button>`).join("")}`;
   b.addEventListener("click", (e) => {
-    var _a4;
-    const i2 = (_a4 = e.target.closest("[data-r]")) == null ? void 0 : _a4.dataset.r;
+    var _a5;
+    const i2 = (_a5 = e.target.closest("[data-r]")) == null ? void 0 : _a5.dataset.r;
     if (i2) infoDlg(l[i2]);
   });
   return b;
 }
 var crew = (r) => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
 var canWrite = () => {
-  var _a4;
-  return !!(F == null ? void 0 : F.room) && ((_a4 = prefs.unit) == null ? void 0 : _a4.role) !== "guest";
+  var _a5;
+  return !!(F == null ? void 0 : F.room) && ((_a5 = prefs.unit) == null ? void 0 : _a5.role) !== "guest";
 };
 var chain = Promise.resolve();
 var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
 async function writeRoute(id, fn) {
-  var _a4, _b2, _c, _d;
+  var _a5, _b2, _c, _d;
   const f = F, key2 = "fs:" + id;
   try {
     const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key2);
@@ -5847,7 +5947,7 @@ async function writeRoute(id, fn) {
     const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key2, kind: "fs", data: await seal(data), u, deleted: false }]);
     if (error) throw error;
     f.list.set(key2, { u, data });
-    (_c = (_b2 = (_a4 = f.ch) == null ? void 0 : _a4.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+    (_c = (_b2 = (_a5 = f.ch) == null ? void 0 : _a5.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
     });
     if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
       S.e.fs = Object.fromEntries(f.list);
@@ -5861,7 +5961,7 @@ async function writeRoute(id, fn) {
   }
 }
 async function removeRoute(r) {
-  var _a4, _b2, _c, _d;
+  var _a5, _b2, _c, _d;
   const f = F, ids = [...f.list.keys()].filter((k) => k === "fs:" + r.id || k.startsWith(`fp:${r.id}:`));
   try {
     const sb4 = await api(), now = Date.now();
@@ -5872,7 +5972,7 @@ async function removeRoute(r) {
     return false;
   }
   for (const id of ids) f.list.delete(id);
-  (_c = (_b2 = (_a4 = f.ch) == null ? void 0 : _a4.send({ type: "broadcast", event: "m", payload: { t: Date.now() } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+  (_c = (_b2 = (_a5 = f.ch) == null ? void 0 : _a5.send({ type: "broadcast", event: "m", payload: { t: Date.now() } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
   });
   if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
     S.e.fs = Object.fromEntries(f.list);
@@ -5928,8 +6028,8 @@ function infoDlg(r) {
     openWater();
   } }] });
   s.body.addEventListener("click", (e) => {
-    var _a4;
-    const k = (_a4 = e.target.closest("[data-p]")) == null ? void 0 : _a4.dataset.p;
+    var _a5;
+    const k = (_a5 = e.target.closest("[data-p]")) == null ? void 0 : _a5.dataset.p;
     if (k != null) {
       s.close();
       pumpDlg(r, k);
@@ -5964,13 +6064,13 @@ function forceSym(f) {
   if (f.sym) return f.sym;
   const org = f.org || "fw", typ = (f.typ || "").toUpperCase().replace(/[^A-Z]/g, "");
   const hit = SYMBOLS.filter((s) => s.cat === "fzg" && s.id.startsWith(org)).sort((a, b) => b.name.length - a.name.length).find((s) => typ.startsWith(s.name));
-  return (hit == null ? void 0 : hit.id) || { fw: "sonst-fzg", rd: "rd-rtw", thw: "thw-fzg", pol: "pol-fzg" }[org] || "sonst-fzg";
+  return (hit == null ? void 0 : hit.id) || org === "fw" && symForType(f.typ) || { fw: "sonst-fzg", rd: "rd-rtw", thw: "thw-fzg", pol: "pol-fzg" }[org] || "sonst-fzg";
 }
 var symText = (f) => (f.typ || "").replace(/\s.*$/, "") || void 0;
 var forceLabel = (f) => [f.typ, f.name].filter(Boolean).join(" · ") || "Einheit";
 var secName = (id) => {
-  var _a4;
-  return id === "el" ? "Einsatzleitung" : ((_a4 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a4.name) || "";
+  var _a5;
+  return id === "el" ? "Einsatzleitung" : ((_a5 = (E().sections || []).find((s) => s.id === id)) == null ? void 0 : _a5.name) || "";
 };
 var forceInit = false;
 function renderForces() {
@@ -5979,8 +6079,8 @@ function renderForces() {
   if (!forceInit) {
     forceInit = true;
     v.addEventListener("click", (e2) => {
-      var _a4;
-      const a = (_a4 = e2.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+      var _a5;
+      const a = (_a5 = e2.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
       if (a === "add") return editForce(null);
       const sw = e2.target.closest("[data-sw]");
       if (sw) {
@@ -6019,9 +6119,9 @@ function renderForces() {
     ${e.afs ? `<div class="fms-sum"><b>Fahrzeugstatus</b>${Object.keys(FMS).map((n) => `<span class="fms-tag" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b>${FMS[n].name}: ${fmsCnt[n] || 0}</span>`).join("")}</div>` : ""}
     ${list.length ? `<div class="tbl-wrap"><table class="ftable"><thead><tr>${e.afs ? "<th>Funk</th>" : ""}<th>Status</th><th>Einheit</th><th>Stärke</th><th>PA</th><th>Abschnitt</th><th>Ankunft</th><th>Auftrag</th></tr></thead><tbody>
       ${list.map((f) => {
-    var _a4, _b2, _c;
+    var _a5, _b2, _c;
     return `<tr data-force="${f.id}" class="${f.status === "ab" ? "gone" : ""}">${e.afs ? `<td>${((v2) => v2 ? `<span class="fms-tag sm" style="--c:${FMS[fmsOf(v2)].c};--on:${FMS[fmsOf(v2)].on || "#fff"}"><b>${fmsOf(v2)}</b>${FMS[fmsOf(v2)].name}</span>` : "")(fv(f))}</td>` : ""}
-        <td><button class="st-chip" data-status="${f.id}" style="--c:${((_a4 = STATUS2[f.status]) == null ? void 0 : _a4.color) || "#888"}">${((_b2 = STATUS2[f.status]) == null ? void 0 : _b2.name) || f.status}</button></td>
+        <td><button class="st-chip" data-status="${f.id}" style="--c:${((_a5 = STATUS2[f.status]) == null ? void 0 : _a5.color) || "#888"}">${((_b2 = STATUS2[f.status]) == null ? void 0 : _b2.name) || f.status}</button></td>
         <td class="unit">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="34" height="34"')}<div><b>${esc(f.name || f.typ || "Einheit")}</b><small>${esc([f.name ? f.typ : "", ORGS[f.org] && f.org !== "fw" ? ORGS[f.org] : "", f.funk, !e.afs && f.fms ? `FMS ${f.fms.s}` : "", f.vehKey || f.guestKey ? "📱 Tablet an Bord" : "", carrierOf(e, f) ? "auf " + forceLabel(carrierOf(e, f)) : "", leadersOn(e, f.id).length ? "👤 " + leadersOn(e, f.id).map((l) => l.typ || l.name || "Führungskraft").join(", ") : ""].filter(Boolean).join(" · "))}</small></div></td>
         <td class="num">${stText((f.staerke || [0, 0, 0]).map((x) => +x || 0))}</td><td class="num">${+f.pa || ""}</td>
         <td>${secName(f.sec) ? `<span class="sec-tag" style="--c:${((_c = (e.sections || []).find((s) => s.id === f.sec)) == null ? void 0 : _c.color) || "#ffd500"}">${esc(secName(f.sec))}</span>` : '<span class="muted">nicht zugeordnet</span>'}</td>
@@ -6045,8 +6145,8 @@ function renderAfsForces(v, e) {
   const vs = vehicles(), fBy = new Map((e.forces || []).filter((f) => f.afsUid).map((f) => [f.afsUid, f]));
   const sum2 = (a) => a.reduce((x, y) => x + y, 0);
   const crew2 = (x) => {
-    var _a4;
-    return +x.staerke || sum2((((_a4 = fBy.get(x.uid)) == null ? void 0 : _a4.staerke) || []).map((z) => +z || 0));
+    var _a5;
+    return +x.staerke || sum2((((_a5 = fBy.get(x.uid)) == null ? void 0 : _a5.staerke) || []).map((z) => +z || 0));
   };
   const other = (e.forces || []).filter((f) => !f.afsUid || !vs.some((x) => x.uid === f.afsUid)).filter((f) => f.status !== "ab");
   const otherCrew = sum2(other.map((f) => sum2((f.staerke || []).map((z) => +z || 0))));
@@ -6054,11 +6154,11 @@ function renderAfsForces(v, e) {
   const job = (x) => (e.jobs || []).find((j) => j.veh === x.uid && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
   const tool3 = (k) => vs.filter((x) => (x.tools || []).includes(k));
   const card = (x) => {
-    var _a4;
+    var _a5;
     const f = fBy.get(x.uid), j = job(x);
     return `<div class="fc-card" ${f ? `data-force="${f.id}"` : ""}>${symbolSVG(f ? forceSym(f) : "sonst-fzg", { text: f ? symText(f) : void 0 }, 'width="30" height="30"')}
       <div><b>${esc(x.label)}</b><small>${esc([x.typ, crew2(x) ? crew2(x) + " Kräfte" : ""].filter(Boolean).join(" · "))}</small>
-      ${((_a4 = x.tools) == null ? void 0 : _a4.length) ? `<span class="fc-tools">${x.tools.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("")}</span>` : ""}
+      ${((_a5 = x.tools) == null ? void 0 : _a5.length) ? `<span class="fc-tools">${x.tools.filter((k) => TOOLS2[k]).map((k) => `<span class="tool-tag">${TOOLS2[k]}</span>`).join("")}</span>` : ""}
       ${swOn(x) ? `<button class="btn small sw-btn" data-sw="${esc(x.uid)}">Quittieren</button>` : ""}
       ${j ? `<small class="fc-job">ESt ${String(j.nr).padStart(3, "0")} ${esc(j.title || "")}</small>` : ""}</div></div>`;
   };
@@ -6075,8 +6175,8 @@ function renderAfsForces(v, e) {
     return `<div class="fc-col" style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><div class="fc-head"><b>${n}</b><span>${FMS[n].name}</span><i>${list.length}</i></div>${list.map(card).join("") || '<div class="fc-empty">–</div>'}</div>`;
   }).join("")}</div>
     ${other.length ? `<h4 class="sub">Weitere Einheiten (ohne Tablet)</h4><div class="fc-other">${other.map((f) => {
-    var _a4;
-    return `<div class="fc-card" data-force="${f.id}">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="30" height="30"')}<div><b>${esc(f.name || f.typ || "Einheit")}</b><small>${esc([f.name ? f.typ : "", sum2((f.staerke || []).map((z) => +z || 0)) + " Kräfte", (_a4 = STATUS2[f.status]) == null ? void 0 : _a4.name].filter(Boolean).join(" · "))}</small></div></div>`;
+    var _a5;
+    return `<div class="fc-card" data-force="${f.id}">${symbolSVG(forceSym(f), { text: symText(f) }, 'width="30" height="30"')}<div><b>${esc(f.name || f.typ || "Einheit")}</b><small>${esc([f.name ? f.typ : "", sum2((f.staerke || []).map((z) => +z || 0)) + " Kräfte", (_a5 = STATUS2[f.status]) == null ? void 0 : _a5.name].filter(Boolean).join(" · "))}</small></div></div>`;
   }).join("")}</div>` : ""}
     <p class="hint">Den Status setzen die Fahrzeuge selbst über ihre Statustasten. Mannstärke und Gerät geben sie bei der Anmeldung an. Fahrzeug antippen zum Bearbeiten.</p>
   </div>`;
@@ -6086,8 +6186,8 @@ function statusDlg(id) {
   if (!f) return;
   const sh = sheet({ title: forceLabel(f), body: `<div class="list">${ORDER2.map((k) => `<button class="list-btn st-pick ${k === f.status ? "on" : ""}" data-k="${k}"><span class="st-dot" style="--c:${STATUS2[k].color}"></span>${STATUS2[k].name}</button>`).join("")}</div>` });
   sh.body.addEventListener("click", (ev) => {
-    var _a4;
-    const k = (_a4 = ev.target.closest("[data-k]")) == null ? void 0 : _a4.dataset.k;
+    var _a5;
+    const k = (_a5 = ev.target.closest("[data-k]")) == null ? void 0 : _a5.dataset.k;
     if (!k) return;
     sh.close();
     setStatus2(id, k);
@@ -6145,7 +6245,7 @@ function editForce(id, preset = {}) {
   const buttons = [{ label: "Abbrechen" }, { label: id ? "Speichern" : "Anlegen", cls: "primary", onClick: () => {
     const d = new FormData(body);
     commit((ev) => {
-      var _a4;
+      var _a5;
       ev.forces || (ev.forces = []);
       let x = id && ev.forces.find((y) => y.id === id);
       const before = x == null ? void 0 : x.status;
@@ -6170,15 +6270,15 @@ function editForce(id, preset = {}) {
         const at3 = d.get("at");
         if (at3 && at3 !== x.at) attachLeader(ev, x.id, at3);
         else if (!at3 && x.at) detachLeader(ev, x);
-        else if (at3 && (x.sec || null) !== (((_a4 = carrierOf(ev, x)) == null ? void 0 : _a4.sec) || null)) detachLeader(ev, x);
+        else if (at3 && (x.sec || null) !== (((_a5 = carrierOf(ev, x)) == null ? void 0 : _a5.sec) || null)) detachLeader(ev, x);
       }
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(x)} erfasst (${STATUS2[x.status].name}, ${stText(x.staerke)})` });
       else if (before !== x.status) ev.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(x)}: ${STATUS2[x.status].name}` });
     });
   } }];
   if (id) buttons.unshift({ label: "Löschen", cls: "danger", onClick: () => commit((ev) => {
-    var _a4;
-    const o = (_a4 = ev.forces.find((y) => y.id === id)) == null ? void 0 : _a4.obj;
+    var _a5;
+    const o = (_a5 = ev.forces.find((y) => y.id === id)) == null ? void 0 : _a5.obj;
     ev.forces = ev.forces.filter((y) => y.id !== id);
     if (o) ev.map.objects = ev.map.objects.filter((x) => x.id !== o);
   }) });
@@ -6275,7 +6375,7 @@ function followVehicle(f, v) {
   if (f.status !== "anfahrt" && !f.ankunft) f.ankunft = Date.now();
 }
 function attachLeader(e, fid, vid) {
-  var _a4;
+  var _a5;
   const f = e.forces.find((x) => x.id === fid), v = e.forces.find((x) => x.id === vid);
   if (!isLeader(f) || !canCarry(v) || f.id === v.id) return false;
   if (f.obj) {
@@ -6287,7 +6387,7 @@ function attachLeader(e, fid, vid) {
   const was = f.at;
   f.at = v.id;
   followVehicle(f, v);
-  if (was !== v.id) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → auf ${forceLabel(v)}${f.sec ? " (" + (f.sec === "el" ? "Einsatzleitung" : ((_a4 = (e.sections || []).find((s) => s.id === f.sec)) == null ? void 0 : _a4.name) || "Abschnitt") + ")" : ""}` });
+  if (was !== v.id) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → auf ${forceLabel(v)}${f.sec ? " (" + (f.sec === "el" ? "Einsatzleitung" : ((_a5 = (e.sections || []).find((s) => s.id === f.sec)) == null ? void 0 : _a5.name) || "Abschnitt") + ")" : ""}` });
   return true;
 }
 function detachLeader(e, f, log = true) {
@@ -6314,7 +6414,7 @@ var brSections = (e = S.e) => ((e == null ? void 0 : e.sections) || []).filter((
 var brUnits = (e, sid) => ((e == null ? void 0 : e.forces) || []).filter((f) => f.sec === sid && f.status !== "ab");
 var brForObj = (e, oid) => ((e == null ? void 0 : e.sections) || []).find((s) => s.br && s.obj === oid) || null;
 function syncBR(e) {
-  var _a4;
+  var _a5;
   e.sections || (e.sections = []);
   for (const s of e.sections.filter((x) => x.br)) {
     const o = e.map.objects.find((x) => x.id === s.obj);
@@ -6333,7 +6433,7 @@ function syncBR(e) {
     if (!s.br) continue;
     const o = e.map.objects.find((x) => x.id === s.obj);
     if (!o) continue;
-    const last2 = (_a4 = s._n) != null ? _a4 : s.name;
+    const last2 = (_a5 = s._n) != null ? _a5 : s.name;
     if ((o.label || "") !== last2 && o.label) s.name = o.label;
     else if (s.name !== last2) o.label = s.name;
     s._n = s.name;
@@ -6357,12 +6457,12 @@ function moveToBR(fid, sid) {
   });
 }
 function leaveBR(e, f, sec = null) {
-  var _a4;
+  var _a5;
   const br = brOf(e, f.sec);
   if (!br) return;
   f.sec = sec;
   if (f.status === "bereit") f.status = "einsatz";
-  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} aus ${br.name} in den Einsatz${sec ? " → " + (sec === "el" ? "Einsatzleitung" : ((_a4 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a4.name) || "Abschnitt") : ""}` });
+  e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} aus ${br.name} in den Einsatz${sec ? " → " + (sec === "el" ? "Einsatzleitung" : ((_a5 = e.sections.find((s) => s.id === sec)) == null ? void 0 : _a5.name) || "Abschnitt") : ""}` });
 }
 function inArea(ll, pts) {
   const [y, x] = ll;
@@ -6384,14 +6484,14 @@ function areaSecAt(e, ll) {
 }
 var unassigned = (e, f) => !!f && !f.at && f.status !== "ab" && (!f.sec || !(f.sec === "el" || (e.sections || []).some((s) => s.id === f.sec)));
 var secNameOf = (e, id) => {
-  var _a4;
-  return id === "el" ? "Einsatzleitung" : ((_a4 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a4.name) || "Abschnitt";
+  var _a5;
+  return id === "el" ? "Einsatzleitung" : ((_a5 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a5.name) || "Abschnitt";
 };
 function secFromArea(e, f, ll, log = true) {
-  var _a4;
+  var _a5;
   const sec = areaSecAt(e, ll);
   if (!sec || sec === f.sec || !(unassigned(e, f) || isLeader(f))) return false;
-  if (f.sec && f.sec === ((_a4 = waterSec(e)) == null ? void 0 : _a4.id)) dropFromRoutes(f);
+  if (f.sec && f.sec === ((_a5 = waterSec(e)) == null ? void 0 : _a5.id)) dropFromRoutes(f);
   f.sec = sec;
   if (log) e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(f)} → ${secNameOf(e, sec)} (Bereich auf der Lagekarte)` });
   return true;
@@ -6481,12 +6581,12 @@ function forceFromObj(e, o) {
   return id;
 }
 function exportForcesCSV() {
-  var _a4;
+  var _a5;
   const e = E(), q = (v) => `"${String(v != null ? v : "").replace(/"/g, '""')}"`;
   const rows = [["Status", "Fahrzeug", "Funkrufname", "Organisation", "Führer", "Unterführer", "Mannschaft", "Gesamt", "PA", "Einsatzabschnitt", "Ankunft", "Funk", "Auftrag"]];
   for (const f of e.forces || []) {
     const s = (f.staerke || [0, 0, 0]).map((x) => +x || 0);
-    rows.push([(_a4 = STATUS2[f.status]) == null ? void 0 : _a4.name, f.typ, f.name, ORGS[f.org], ...s, sum(f), f.pa || 0, secName(f.sec), f.ankunft ? fmtDateTime(f.ankunft) : "", f.funk, f.auftrag]);
+    rows.push([(_a5 = STATUS2[f.status]) == null ? void 0 : _a5.name, f.typ, f.name, ORGS[f.org], ...s, sum(f), f.pa || 0, secName(f.sec), f.ankunft ? fmtDateTime(f.ankunft) : "", f.funk, f.auftrag]);
   }
   const t = totals(e);
   rows.push([], ["Summe vor Ort", "", "", "", ...t.s, t.s[0] + t.s[1] + t.s[2], t.pa]);
@@ -6501,9 +6601,9 @@ function renderRadio() {
   if (!radioInit) {
     radioInit = true;
     v.addEventListener("click", (e2) => {
-      var _a4;
+      var _a5;
       if (drag == null ? void 0 : drag.moved) return;
-      const a = (_a4 = e2.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+      const a = (_a5 = e2.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
       if (a === "addsec") return editSection(null);
       if (a === "el") return editEL();
       if (a === "addunit") return editForce(null, { status: "anfahrt" });
@@ -6525,11 +6625,11 @@ function renderRadio() {
       <aside class="pool" data-drop="pool:">
         <div class="pool-head"><b>Alarmierte Mittel</b><span class="badge">${pool.length}</span><button class="btn small" data-a="addunit">+ Fahrzeug</button></div>
         <div class="pool-list">${pool.map((p) => {
-    var _a4, _b2;
+    var _a5, _b2;
     return `<div class="pool-card" data-drag="${p.k}" data-k="${p.k}">
             ${symbolSVG(p.sym, { text: p.symText }, 'width="36" height="36"')}
             <div><b>${esc(p.title)}</b><small>${esc(p.sub)}</small></div>
-            <span class="st-dot" style="--c:${((_a4 = STATUS2[p.status]) == null ? void 0 : _a4.color) || "#888"}" title="${((_b2 = STATUS2[p.status]) == null ? void 0 : _b2.name) || ""}"></span></div>`;
+            <span class="st-dot" style="--c:${((_a5 = STATUS2[p.status]) == null ? void 0 : _a5.color) || "#888"}" title="${((_b2 = STATUS2[p.status]) == null ? void 0 : _b2.name) || ""}"></span></div>`;
   }).join("") || '<div class="hint">Alle Fahrzeuge sind verteilt. Neue Fahrzeuge (auch die auf der Lagekarte) landen zuerst hier.</div>'}</div>
       </aside>
       <div class="radio-wrap">${svg}</div>
@@ -6541,8 +6641,8 @@ var poolCount = () => S.e ? poolItems().length : 0;
 function poolItems() {
   const e = E(), ids = /* @__PURE__ */ new Set(["el", ...(e.sections || []).map((s) => s.id)]);
   const list = (e.forces || []).filter((f) => f.status !== "ab" && !ids.has(f.sec)).map((f) => {
-    var _a4;
-    return { k: "force:" + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || "Einheit", sub: [f.name ? f.typ : "", stText((f.staerke || [0, 0, 0]).map((z) => +z || 0)), (_a4 = STATUS2[f.status]) == null ? void 0 : _a4.name].filter(Boolean).join(" · "), status: f.status, t: f.ankunft || f.t };
+    var _a5;
+    return { k: "force:" + f.id, sym: forceSym(f), symText: symText(f), title: f.name || f.typ || "Einheit", sub: [f.name ? f.typ : "", stText((f.staerke || [0, 0, 0]).map((z) => +z || 0)), (_a5 = STATUS2[f.status]) == null ? void 0 : _a5.name].filter(Boolean).join(" · "), status: f.status, t: f.ankunft || f.t };
   });
   return list.sort((a, b) => (a.t || 0) - (b.t || 0));
 }
@@ -6553,14 +6653,14 @@ function bindDrag(root) {
     drag = { k: src.dataset.drag, x: ev.clientX, y: ev.clientY, src, ghost: null, moved: false, over: null, id: ev.pointerId };
   });
   root.addEventListener("pointermove", (ev) => {
-    var _a4, _b2, _c;
+    var _a5, _b2, _c;
     if (!drag || ev.pointerId !== drag.id) return;
     if (!drag.moved) {
       if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 8) return;
       drag.moved = true;
       const g = document.createElement("div");
       g.className = "drag-ghost";
-      g.innerHTML = drag.src.tagName === "g" ? ((_a4 = drag.src.querySelector("text")) == null ? void 0 : _a4.textContent) || "" : drag.src.innerHTML;
+      g.innerHTML = drag.src.tagName === "g" ? ((_a5 = drag.src.querySelector("text")) == null ? void 0 : _a5.textContent) || "" : drag.src.innerHTML;
       document.body.append(g);
       drag.ghost = g;
       drag.src.classList.add("dragging");
@@ -6581,10 +6681,10 @@ function bindDrag(root) {
     }
   });
   const end = (ev) => {
-    var _a4, _b2;
+    var _a5, _b2;
     if (!drag || ev.pointerId !== drag.id) return;
     const d = drag;
-    (_a4 = d.ghost) == null ? void 0 : _a4.remove();
+    (_a5 = d.ghost) == null ? void 0 : _a5.remove();
     d.src.classList.remove("dragging");
     (_b2 = d.over) == null ? void 0 : _b2.classList.remove("drop-on");
     if (d.moved && d.over) assign3(d.k, d.over.dataset.drop);
@@ -6605,12 +6705,12 @@ function assign3(key2, target) {
   });
 }
 function setSec(e, f, sec) {
-  var _a4, _b2;
+  var _a5, _b2;
   if ((f.sec || null) === sec) return;
   const fromBR = brOf(e, f.sec), toBR = brOf(e, sec);
   if (f.at) detachLeader(e, f);
   const prev2 = f.sec;
-  if (prev2 && prev2 === ((_a4 = waterSec(e)) == null ? void 0 : _a4.id)) dropFromRoutes(f);
+  if (prev2 && prev2 === ((_a5 = waterSec(e)) == null ? void 0 : _a5.id)) dropFromRoutes(f);
   f.sec = sec;
   if (isLeader(f)) setSectionLead(e, f, prev2, sec);
   if (toBR) {
@@ -6656,10 +6756,10 @@ function wrapText(s, n) {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
 function radioSVG(forExport = false) {
-  var _a4, _b2, _c, _d;
+  var _a5, _b2, _c, _d;
   const e = E(), el2 = e.el || {};
   const forces = forcesOf(e).filter((f) => f.status !== "ab");
-  const objs = ((_a4 = S.view) == null ? void 0 : _a4.objects) || ((_b2 = e.map) == null ? void 0 : _b2.objects) || [];
+  const objs = ((_a5 = S.view) == null ? void 0 : _a5.objects) || ((_b2 = e.map) == null ? void 0 : _b2.objects) || [];
   const secs = sectionsOf(e).map((s) => ({ ...s, units: forces.filter((f) => f.sec === s.id), area: !s.br && objs.some((o) => o.kind === "area" && o.sec === s.id) }));
   const direct = forces.filter((f) => f.sec === "el");
   if (direct.length) secs.push({ id: "el", name: "Direkt unterstellt", color: "#8a8f98", units: direct, virtual: true });
@@ -6717,11 +6817,11 @@ function radioSVG(forExport = false) {
   return { svg, W, H: H2 };
 }
 function editEL() {
-  var _a4;
+  var _a5;
   const el2 = E().el || {};
   const body = `<form class="form">
     <label>Einsatzleiter (Name / Funkrufname)<input class="input" name="leiter" value="${esc(el2.leiter || "")}" placeholder="z. B. Kdt. Huber, Florian Musterstadt 1"></label>
-    <label>Führungskanal Einsatzleitung ↔ Abschnitte<input class="input" name="fk" list="lkFk" value="${esc((_a4 = el2.fk) != null ? _a4 : "ZA-ED")}" placeholder="ZA-ED"></label>
+    <label>Führungskanal Einsatzleitung ↔ Abschnitte<input class="input" name="fk" list="lkFk" value="${esc((_a5 = el2.fk) != null ? _a5 : "ZA-ED")}" placeholder="ZA-ED"></label>
     <datalist id="lkFk"><option value="ZA-ED"></datalist>
     <div class="hint">Empfehlung: ZA-ED. Wird in der Funkskizze über den Abschnitten angezeigt.</div>
     <label>Funk zur Leitstelle<input class="input" name="funk" value="${esc(el2.funk || "")}" placeholder="z. B. TMO-Gruppe der ILS"></label>
@@ -6738,7 +6838,7 @@ function editEL() {
   } }] });
 }
 function editSection(id, after, name = "") {
-  var _a4;
+  var _a5;
   const e = E(), eas = (e.sections || []).filter((x) => !x.br);
   let nr = eas.length + 1;
   while (eas.some((x) => x.name === `EA ${nr}`)) nr++;
@@ -6755,7 +6855,7 @@ function editSection(id, after, name = "") {
     <label>Auftrag<input class="input" name="auftrag" value="${esc(s.auftrag || "")}"></label>
     <label>Farbe<div class="swatches inline">${SEC_COLORS.map((c) => `<label class="sw ${c === s.color ? "on" : ""}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === s.color ? "checked" : ""}></label>`).join("")}</div></label>`;
   const units = s.br ? [] : (e.forces || []).filter((f) => f.status !== "ab" && !isLeader(f)).sort((a, b) => (b.sec === id) - (a.sec === id) || !!a.sec - !!b.sec || forceLabel(a).localeCompare(forceLabel(b), "de", { numeric: true }));
-  (_a4 = body.querySelector("[data-name]")) == null ? void 0 : _a4.addEventListener("click", (ev) => {
+  (_a5 = body.querySelector("[data-name]")) == null ? void 0 : _a5.addEventListener("click", (ev) => {
     body.elements.name.value = WATER;
     ev.target.hidden = true;
   });
@@ -6805,7 +6905,7 @@ function editSection(id, after, name = "") {
 }
 var radioReportBlob = () => exportRadio(true);
 async function exportRadio(asBlob = false) {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!asBlob) toast("Export wird erstellt…");
   const { svg, W, H: H2 } = radioSVG(true);
   const img = await loadImage(svgDataUrl(svg));
@@ -6815,7 +6915,7 @@ async function exportRadio(asBlob = false) {
   const ctx3 = cv.getContext("2d");
   ctx3.scale(SC, SC);
   ctx3.drawImage(img, 0, 0, W, H2);
-  (_b2 = (_a4 = hooks).stempel) == null ? void 0 : _b2.call(_a4, ctx3, W, H2);
+  (_b2 = (_a5 = hooks).stempel) == null ? void 0 : _b2.call(_a5, ctx3, W, H2);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
@@ -6911,8 +7011,8 @@ var WEGE = {
 // js/ueblauf.js
 var uebTitel = (t) => /^übung/i.test(t) ? t : "ÜBUNG: " + t;
 var abschnitte = (e) => {
-  var _a4, _b2;
-  return ((_b2 = (_a4 = e.uebst) == null ? void 0 : _a4.st) == null ? void 0 : _b2.length) ? e.uebst.st : [[e.ueb.t0, 0, 1]];
+  var _a5, _b2;
+  return ((_b2 = (_a5 = e.uebst) == null ? void 0 : _a5.st) == null ? void 0 : _b2.length) ? e.uebst.st : [[e.ueb.t0, 0, 1]];
 };
 var aktuell = (e, now) => {
   const l = abschnitte(e);
@@ -6937,8 +7037,8 @@ var KX = KY * Math.cos(48.35 * Math.PI / 180);
 var abstand = (a, b) => Math.hypot((a[0] - b[0]) * KY, (a[1] - b[1]) * KX);
 var laengen = /* @__PURE__ */ new WeakMap();
 var wegVon = (e, f) => {
-  var _a4, _b2, _c, _d;
-  return ((_a4 = f.ueb) == null ? void 0 : _a4.p) || ((_d = WEGE[(_b2 = e.ueb) == null ? void 0 : _b2.sc]) == null ? void 0 : _d[(_c = f.ueb) == null ? void 0 : _c.w]) || null;
+  var _a5, _b2, _c, _d;
+  return ((_a5 = f.ueb) == null ? void 0 : _a5.p) || ((_d = WEGE[(_b2 = e.ueb) == null ? void 0 : _b2.sc]) == null ? void 0 : _d[(_c = f.ueb) == null ? void 0 : _c.w]) || null;
 };
 function laenge(w) {
   if (!laengen.has(w)) laengen.set(w, w.slice(1).reduce((s, p, i2) => s + abstand(w[i2], p), 0));
@@ -7004,7 +7104,7 @@ var alarmVon = (sc, fz) => ({
   einsatzmittel: fz.map((v) => v.name).join(", ")
 });
 function einrichten(e, sc, fz) {
-  var _a4;
+  var _a5;
   e.ueb = { sc: sc.id, t0: e.created };
   e.title = uebTitel(sc.name);
   if (e.map) e.map.zoom = 15;
@@ -7012,7 +7112,7 @@ function einrichten(e, sc, fz) {
   for (const v of fz) {
     const f = e.forces.find((x) => x.name === v.name && !x.ueb);
     if (!f) continue;
-    const k = kraft(v), p = (_a4 = sc.wege) == null ? void 0 : _a4[v.weg];
+    const k = kraft(v), p = (_a5 = sc.wege) == null ? void 0 : _a5[v.weg];
     Object.assign(f, k, { ueb: { ...p ? { p } : { w: v.weg }, ab: v.ab, v: v.v, stop: 0, s: 2 } });
     if (f.person) {
       delete f.person;
@@ -7032,8 +7132,8 @@ async function ladeSzenarien() {
   if (error) throw error;
   const { rows } = await openRows(data.filter((r) => !r.deleted));
   return rows.filter((r) => {
-    var _a4;
-    return (_a4 = r.data) == null ? void 0 : _a4.ll;
+    var _a5;
+    return (_a5 = r.data) == null ? void 0 : _a5.ll;
   }).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 
@@ -7068,7 +7168,7 @@ var NACHRUECKEN = 15e3;
 var VERSATZ = Math.random() * 5e3;
 var gesehen = /* @__PURE__ */ new Set();
 function takt() {
-  var _a4, _b2;
+  var _a5, _b2;
   const e = S.e;
   if (!(e == null ? void 0 : e.ueb) || e.closed || !laeuft()) return;
   const l = leitung();
@@ -7083,7 +7183,7 @@ function takt() {
   }
   einlagen(e);
   if (fortschreiben(e, Date.now() - (hosted() ? 0 : e.uebst ? VERSATZ : NACHRUECKEN))) {
-    (_b2 = (_a4 = hooks).reconcile) == null ? void 0 : _b2.call(_a4, e);
+    (_b2 = (_a5 = hooks).reconcile) == null ? void 0 : _b2.call(_a5, e);
     try {
       persist();
     } catch (e2) {
@@ -7135,8 +7235,8 @@ function uebStandort(e = S.e) {
   return { ll: st.ll.map((x) => +x.toFixed(7)), da: st.s === 4, veh: e.uebIch !== void 0 ? { key: "ueb-" + f.id, sym: forceSym(f), text: f.typ, label: f.name } : v };
 }
 function stempel(ctx3, W, H2) {
-  var _a4;
-  if (!((_a4 = S.e) == null ? void 0 : _a4.ueb)) return;
+  var _a5;
+  if (!((_a5 = S.e) == null ? void 0 : _a5.ueb)) return;
   ctx3.save();
   ctx3.translate(W / 2, H2 / 2);
   ctx3.rotate(-Math.atan2(H2, W));
@@ -7148,8 +7248,8 @@ function stempel(ctx3, W, H2) {
   ctx3.restore();
 }
 function uebBalken(host) {
-  var _a4, _b2, _c;
-  document.body.classList.toggle("ueb", !!((_a4 = S.e) == null ? void 0 : _a4.ueb));
+  var _a5, _b2, _c;
+  document.body.classList.toggle("ueb", !!((_a5 = S.e) == null ? void 0 : _a5.ueb));
   const b = $("#uebBar");
   if (!b) return;
   const f = ((_b2 = S.e) == null ? void 0 : _b2.ueb) && !S.e.closed ? tempo(S.e) : 1;
@@ -7157,8 +7257,8 @@ function uebBalken(host) {
 }
 var frist = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
 async function uebungDlg({ einheit, start }) {
-  var _a4;
-  const flotte = einheit ? ((_a4 = await frist(loadFleet().catch(() => null), 3e3)) == null ? void 0 : _a4.list) || [] : [];
+  var _a5;
+  const flotte = einheit ? ((_a5 = await frist(loadFleet().catch(() => null), 3e3)) == null ? void 0 : _a5.list) || [] : [];
   const alle = [...SZENARIEN, ...einheit ? await frist(ladeSzenarien().catch(() => []), 3e3) || [] : []];
   let sc = alle[0], fz = vorschlag(sc, flotte);
   const body = document.createElement("div");
@@ -7203,8 +7303,8 @@ init_state();
 init_state();
 init_util();
 function diary(id, objText2) {
-  var _a4;
-  const e = ((_a4 = S.e) == null ? void 0 : _a4.id) === id ? S.e : loadEinsatz(id);
+  var _a5;
+  const e = ((_a5 = S.e) == null ? void 0 : _a5.id) === id ? S.e : loadEinsatz(id);
   if (!e) return null;
   return [
     ...e.log.map((l) => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || "", erfasst: l.erf || null, own: !!l.m })),
@@ -7273,7 +7373,7 @@ function wxPlace(e = S.e) {
   return o ? o.ll : null;
 }
 async function fetchWeather(lat, lon) {
-  var _a4, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+  var _a5, _b2, _c, _d, _e, _f, _g, _h, _i, _j, _k;
   lat = Math.round(lat * 100) / 100;
   lon = Math.round(lon * 100) / 100;
   const q = `lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&tz=Europe/Berlin`;
@@ -7284,7 +7384,7 @@ async function fetchWeather(lat, lon) {
     getJSON(`${BS}/alerts?${q}`)
   ]);
   const wx = { t: now, lat: +lat.toFixed(4), lon: +lon.toFixed(4), src: "Deutscher Wetterdienst (Bright Sky)" };
-  if (cur.status === "fulfilled" && ((_a4 = cur.value) == null ? void 0 : _a4.weather)) {
+  if (cur.status === "fulfilled" && ((_a5 = cur.value) == null ? void 0 : _a5.weather)) {
     const w = cur.value.weather, st = (cur.value.sources || []).find((s) => s.id === w.source_id) || (cur.value.sources || [])[0];
     wx.obs = Date.parse(w.timestamp) || now;
     wx.station = st ? `${st.station_name}${st.distance != null ? ` (${(st.distance / 1e3).toFixed(1).replace(".", ",")} km)` : ""}` : "";
@@ -7359,7 +7459,7 @@ async function fetchWeather(lat, lon) {
 }
 var loading = false;
 async function refreshWeather(manual = false) {
-  var _a4, _b2;
+  var _a5, _b2;
   const e = S.e;
   if (!e || loading) return;
   const at3 = wxPlace(e);
@@ -7371,7 +7471,7 @@ async function refreshWeather(manual = false) {
   renderWeather();
   try {
     const wx = await fetchWeather(at3[0], at3[1]);
-    if (((_a4 = S.e) == null ? void 0 : _a4.id) !== e.id) return;
+    if (((_a5 = S.e) == null ? void 0 : _a5.id) !== e.id) return;
     {
       const ev = S.e, prev2 = (_b2 = ev.weather) == null ? void 0 : _b2.logged;
       wx.logged = prev2 || null;
@@ -7394,14 +7494,14 @@ async function refreshWeather(manual = false) {
   }
 }
 setInterval(() => {
-  var _a4;
-  if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a4 = S.e.weather) == null ? void 0 : _a4.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
+  var _a5;
+  if (S.e && !S.view && navigator.onLine !== false && Date.now() - (((_a5 = S.e.weather) == null ? void 0 : _a5.t) || 0) > 15 * 6e4 && wxPlace()) refreshWeather(false);
 }, 6e4);
 function windText(wx) {
-  var _a4;
+  var _a5;
   const c = wx == null ? void 0 : wx.cur;
   if (!c || c.wspd == null) return "";
-  return `aus ${dirName2(c.wdir)} (${(_a4 = c.wdir) != null ? _a4 : "–"}°), ${c.wspd} km/h (Bft ${bft(c.wspd)})${c.gust ? `, Böen ${c.gust} km/h` : ""}`;
+  return `aus ${dirName2(c.wdir)} (${(_a5 = c.wdir) != null ? _a5 : "–"}°), ${c.wspd} km/h (Bft ${bft(c.wspd)})${c.gust ? `, Böen ${c.gust} km/h` : ""}`;
 }
 function weatherLine(wx) {
   const c = wx == null ? void 0 : wx.cur;
@@ -7420,14 +7520,14 @@ function windBadge(wx) {
 }
 var init = false;
 function renderWeather() {
-  var _a4, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
+  var _a5, _b2, _c, _d, _e, _f, _g, _h, _i, _j;
   if (!S.e || document.body.dataset.mode !== "weather") return;
   const v = $("#weatherView");
   if (!init) {
     init = true;
     v.addEventListener("click", (e) => {
-      var _a5;
-      const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+      var _a6;
+      const a = (_a6 = e.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
       if (a === "refresh") refreshWeather(true);
       if (a === "log") {
         const wx2 = S.e.weather;
@@ -7453,7 +7553,7 @@ function renderWeather() {
     ${!at3 ? '<div class="empty-state"><p>Noch kein Einsatzort.</p><p class="hint">Auf der Lagekarte die Adresse suchen oder hinzoomen, dann hier aktualisieren.</p></div>' : ""}
     ${c ? `<div class="wx-main">
       <div class="wx-wind">${windArrow(170, c.wdir)}
-        <div><span class="lbl">Wind</span><b class="big">${(_a4 = c.wspd) != null ? _a4 : "–"} km/h</b><div>aus <b>${dirName2(c.wdir)}</b> (${(_b2 = c.wdir) != null ? _b2 : "–"}°) · Bft ${(_c = bft(c.wspd)) != null ? _c : "–"}</div>
+        <div><span class="lbl">Wind</span><b class="big">${(_a5 = c.wspd) != null ? _a5 : "–"} km/h</b><div>aus <b>${dirName2(c.wdir)}</b> (${(_b2 = c.wdir) != null ? _b2 : "–"}°) · Bft ${(_c = bft(c.wspd)) != null ? _c : "–"}</div>
         <div>Böen <b>${(_d = c.gust) != null ? _d : "–"} km/h</b></div><div class="hint">Pfeil zeigt, wohin Rauch und Gase ziehen.</div></div></div>
       <div class="kpis">
         ${card("Temperatur", `${de(c.temp)} °C`, `Taupunkt ${de(c.dew)} °C`)}
@@ -7467,8 +7567,8 @@ function renderWeather() {
       <small>${a.onset ? fmtDateTime(a.onset) : ""}${a.expires ? " bis " + fmtDateTime(a.expires) : ""}</small><p>${esc(a.desc || "")}</p>${a.instr ? `<p class="hint">${esc(a.instr)}</p>` : ""}</div>`).join("")}` : wx && c ? '<p class="hint">Keine aktuellen DWD-Warnungen für diesen Ort.</p>' : ""}
     ${((_j = wx == null ? void 0 : wx.hours) == null ? void 0 : _j.length) ? `<h3 class="sub">Nächste Stunden</h3><div class="tbl-wrap"><table class="ftable wx-hours"><thead><tr><th>Zeit</th><th>Wind</th><th>Böen</th><th>Temp.</th><th>Niederschlag</th><th></th></tr></thead><tbody>
       ${wx.hours.map((h) => {
-    var _a5, _b3, _c2, _d2;
-    return `<tr><td class="num">${fmtTime(h.t)}</td><td><span class="mini-arrow" style="transform:rotate(${((_a5 = h.wdir) != null ? _a5 : 0) + 180}deg)">↑</span> ${dirName2(h.wdir)} ${(_b3 = h.wspd) != null ? _b3 : "–"} km/h</td><td class="num">${(_c2 = h.gust) != null ? _c2 : "–"}</td><td class="num">${de(h.temp)} °C</td><td class="num">${de((_d2 = h.prec) != null ? _d2 : 0)} mm${h.pp != null ? ` (${h.pp} %)` : ""}</td><td>${esc(h.cond || "")}</td></tr>`;
+    var _a6, _b3, _c2, _d2;
+    return `<tr><td class="num">${fmtTime(h.t)}</td><td><span class="mini-arrow" style="transform:rotate(${((_a6 = h.wdir) != null ? _a6 : 0) + 180}deg)">↑</span> ${dirName2(h.wdir)} ${(_b3 = h.wspd) != null ? _b3 : "–"} km/h</td><td class="num">${(_c2 = h.gust) != null ? _c2 : "–"}</td><td class="num">${de(h.temp)} °C</td><td class="num">${de((_d2 = h.prec) != null ? _d2 : 0)} mm${h.pp != null ? ` (${h.pp} %)` : ""}</td><td>${esc(h.cond || "")}</td></tr>`;
   }).join("")}
     </tbody></table></div>` : ""}
     <label class="check"><input type="checkbox" name="windmap" ${prefs.windOnMap !== false ? "checked" : ""}> Windpfeil auf der Lagekarte anzeigen</label>
@@ -7495,13 +7595,13 @@ function attachGestures(el2, h) {
     return { c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 };
   };
   const startNav = () => {
-    var _a4;
+    var _a5;
     mode = "nav";
     nav0 = navState();
-    (_a4 = h.onNavStart) == null ? void 0 : _a4.call(h, nav0.c);
+    (_a5 = h.onNavStart) == null ? void 0 : _a5.call(h, nav0.c);
   };
   el2.addEventListener("pointerdown", (e) => {
-    var _a4, _b2, _c, _d, _e;
+    var _a5, _b2, _c, _d, _e;
     if (e.button > 0) return;
     e.preventDefault();
     try {
@@ -7511,7 +7611,7 @@ function attachGestures(el2, h) {
     const p = pos(e);
     pts.set(e.pointerId, p);
     if (pts.size >= 2) {
-      if (mode === "stroke") (_a4 = h.onStrokeCancel) == null ? void 0 : _a4.call(h);
+      if (mode === "stroke") (_a5 = h.onStrokeCancel) == null ? void 0 : _a5.call(h);
       else if (mode === "nav") (_b2 = h.onNavEnd) == null ? void 0 : _b2.call(h);
       startNav();
       return;
@@ -7527,9 +7627,9 @@ function attachGestures(el2, h) {
     (_e = h.onStrokeStart) == null ? void 0 : _e.call(h, p, e);
   });
   el2.addEventListener("pointermove", (e) => {
-    var _a4, _b2, _c, _d, _e;
+    var _a5, _b2, _c, _d, _e;
     if (!pts.has(e.pointerId)) {
-      (_a4 = h.onHover) == null ? void 0 : _a4.call(h, pos(e), e);
+      (_a5 = h.onHover) == null ? void 0 : _a5.call(h, pos(e), e);
       return;
     }
     const p = pos(e);
@@ -7545,13 +7645,13 @@ function attachGestures(el2, h) {
     }
   });
   const end = (e, cancel) => {
-    var _a4, _b2, _c;
+    var _a5, _b2, _c;
     if (!pts.has(e.pointerId)) return;
     const p = pos(e);
     pts.delete(e.pointerId);
     if (mode === "stroke" && e.pointerId === strokeId) {
       mode = null;
-      if (cancel) (_a4 = h.onStrokeCancel) == null ? void 0 : _a4.call(h);
+      if (cancel) (_a5 = h.onStrokeCancel) == null ? void 0 : _a5.call(h);
       else (_b2 = h.onStrokeEnd) == null ? void 0 : _b2.call(h, p, !moved2, e);
     } else if (mode === "nav") {
       (_c = h.onNavEnd) == null ? void 0 : _c.call(h);
@@ -7562,9 +7662,9 @@ function attachGestures(el2, h) {
   el2.addEventListener("pointerup", (e) => end(e, false));
   el2.addEventListener("pointercancel", (e) => end(e, true));
   el2.addEventListener("wheel", (e) => {
-    var _a4;
+    var _a5;
     e.preventDefault();
-    (_a4 = h.onWheel) == null ? void 0 : _a4.call(h, pos(e), e);
+    (_a5 = h.onWheel) == null ? void 0 : _a5.call(h, pos(e), e);
   }, { passive: false });
   el2.addEventListener("contextmenu", (e) => e.preventDefault());
 }
@@ -7611,17 +7711,17 @@ function sameAddr(a, b) {
 }
 var andererOrt = (a, b) => a.ort && b.ort && !a.ort.includes(b.ort) && !b.ort.includes(a.ort);
 function planForEinsatz(plans2, e) {
-  var _a4;
+  var _a5;
   if (!e) return null;
   const al = e.alarm || {}, adr = [al.strasse && `${al.strasse}, ${al.ort || ""}`, e.ort].map(parseAddr).filter(Boolean);
   const weit = (p) => e.ziel && p.ll ? distM(e.ziel, p.ll) : null;
   const list = plans2.map((p) => ({ p, a: parseAddr(p.adresse), d: weit(p) }));
   const hit = list.filter((x) => adr.some((a) => sameAddr(a, x.a) && !(x.d > FERN_M && andererOrt(a, x.a)))).sort((x, y) => {
-    var _a5, _b2;
-    return ((_a5 = x.d) != null ? _a5 : 1e9) - ((_b2 = y.d) != null ? _b2 : 1e9);
+    var _a6, _b2;
+    return ((_a6 = x.d) != null ? _a6 : 1e9) - ((_b2 = y.d) != null ? _b2 : 1e9);
   })[0];
   if (hit) return hit.p;
-  return ((_a4 = list.filter((x) => x.d != null && x.d <= HIER_M && !(adr.length && x.a)).sort((x, y) => x.d - y.d)[0]) == null ? void 0 : _a4.p) || null;
+  return ((_a5 = list.filter((x) => x.d != null && x.d <= HIER_M && !(adr.length && x.a)).sort((x, y) => x.d - y.d)[0]) == null ? void 0 : _a5.p) || null;
 }
 var NR = "([A-ZÄÖÜ]{1,3})[ _]?(\\d{1,3})\\s?-\\s?(\\d{1,4})(?!\\d)";
 function splitNr(name) {
@@ -7682,8 +7782,8 @@ var ICON = {
 // js/plannotizen.js
 init_state();
 var roomNow = () => {
-  var _a4, _b2;
-  return ((_b2 = (_a4 = prefs.unitActive) == null ? void 0 : _a4.a) == null ? void 0 : _b2.room) || null;
+  var _a5, _b2;
+  return ((_b2 = (_a5 = prefs.unitActive) == null ? void 0 : _a5.a) == null ? void 0 : _b2.room) || null;
 };
 var read = (id) => {
   try {
@@ -7694,13 +7794,13 @@ var read = (id) => {
 };
 var notesEinsatz = () => S.e && !S.e.closed && !S.view ? S.e.id : null;
 var loadNotes = (eid2, plan) => {
-  var _a4, _b2;
-  return eid2 && ((_b2 = (_a4 = read(eid2)) == null ? void 0 : _a4.plans) == null ? void 0 : _b2[plan]) || {};
+  var _a5, _b2;
+  return eid2 && ((_b2 = (_a5 = read(eid2)) == null ? void 0 : _a5.plans) == null ? void 0 : _b2[plan]) || {};
 };
 function saveNotes(eid2, plan, pages) {
-  var _a4;
+  var _a5;
   if (!eid2 || notesEinsatz() !== eid2) return true;
-  const d = read(eid2) || { plans: {} }, room4 = (_a4 = S.e.sync) == null ? void 0 : _a4.room;
+  const d = read(eid2) || { plans: {} }, room4 = (_a5 = S.e.sync) == null ? void 0 : _a5.room;
   d.room = room4 && room4 === roomNow() ? room4 : null;
   const full = Object.entries(pages).filter(([, s]) => s.length);
   if (full.length) d.plans[plan] = Object.fromEntries(full);
@@ -7714,10 +7814,10 @@ function saveNotes(eid2, plan, pages) {
   }
 }
 function sweepNotes() {
-  var _a4;
+  var _a5;
   for (const k of Object.keys(localStorage)) {
     if (!k.startsWith(NOTES)) continue;
-    const room4 = (_a4 = read(k.slice(NOTES.length))) == null ? void 0 : _a4.room;
+    const room4 = (_a5 = read(k.slice(NOTES.length))) == null ? void 0 : _a5.room;
     if (room4 && room4 !== roomNow()) localStorage.removeItem(k);
   }
 }
@@ -7804,22 +7904,22 @@ loadPlans();
 var BUCKET = "lk-plans";
 var LOCAL_ONLY = ["file", "cloud", "unit", "pending", "u", "synced"];
 var unitId = () => {
-  var _a4;
-  return ((_a4 = prefs.unit) == null ? void 0 : _a4.id) || null;
+  var _a5;
+  return ((_a5 = prefs.unit) == null ? void 0 : _a5.id) || null;
 };
 var cloudOn = () => {
-  var _a4;
-  return !!(unitId() && configured() && ((_a4 = prefs.unit) == null ? void 0 : _a4.ek));
+  var _a5;
+  return !!(unitId() && configured() && ((_a5 = prefs.unit) == null ? void 0 : _a5.ek));
 };
 var rights = () => {
-  var _a4;
-  return ((_a4 = prefs.planRights) == null ? void 0 : _a4.unit) === unitId() && prefs.planRights || { edit: false, all: false };
+  var _a5;
+  return ((_a5 = prefs.planRights) == null ? void 0 : _a5.unit) === unitId() && prefs.planRights || { edit: false, all: false };
 };
 var manage = false;
 var canEdit = () => manage && (!cloudOn() || !!rights().edit);
 var planSyncInfo = () => {
-  var _a4;
-  return { on: cloudOn(), ...rights(), at: ((_a4 = prefs.planSyncAt) == null ? void 0 : _a4.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
+  var _a5;
+  return { on: cloudOn(), ...rights(), at: ((_a5 = prefs.planSyncAt) == null ? void 0 : _a5.unit) === unitId() ? prefs.planSyncAt.t : 0, busy: !!syncing, err: syncErr };
 };
 var path = (id) => `${unitId()}/${id}`;
 var metaOf = (p) => {
@@ -7851,7 +7951,7 @@ function syncPlans() {
   return syncing;
 }
 async function doSync() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!cloudOn() || navigator.onLine === false) return;
   const sb4 = await api(), unit3 = unitId();
   const { data: r, error: e0 } = await sb4.rpc("lk_plan_rights", { p_unit: unit3 });
@@ -7894,14 +7994,14 @@ async function doSync() {
   savePrefs();
   if (n) {
     await loadPlans();
-    if (r.all) (_b2 = (_a4 = navigator.storage) == null ? void 0 : _a4.persist) == null ? void 0 : _b2.call(_a4).catch(() => {
+    if (r.all) (_b2 = (_a5 = navigator.storage) == null ? void 0 : _a5.persist) == null ? void 0 : _b2.call(_a5).catch(() => {
     });
   }
 }
 async function fetchPlan(sb4, id, old) {
-  var _a4;
+  var _a5;
   const { data, error } = await sb4.from("lk_plans").select("meta,u").eq("unit", unitId()).eq("id", id);
-  if (error || !((_a4 = data == null ? void 0 : data[0]) == null ? void 0 : _a4.meta)) return;
+  if (error || !((_a5 = data == null ? void 0 : data[0]) == null ? void 0 : _a5.meta)) return;
   const meta = await open(data[0].meta);
   let file = (old == null ? void 0 : old.cloud) && old.fv === meta.fv ? old.file : null;
   if (!file) {
@@ -7937,11 +8037,11 @@ async function pushPending(sb4) {
   if (bad.length) throw new Error(`Upload fehlgeschlagen – ${bad.join("; ")}`);
 }
 var who = () => {
-  var _a4;
-  return ((_a4 = prefs.unit) == null ? void 0 : _a4.accName) || prefs.devName || "";
+  var _a5;
+  return ((_a5 = prefs.unit) == null ? void 0 : _a5.accName) || prefs.devName || "";
 };
 async function upload(sb4, p) {
-  var _a4;
+  var _a5;
   const u = Date.now();
   if (p.pending === "all" || !p.fv) {
     p.fv = u;
@@ -7949,7 +8049,7 @@ async function upload(sb4, p) {
     const { error: error2 } = await sb4.storage.from(BUCKET).upload(path(p.id), new Blob([enc2], { type: "application/octet-stream" }), { upsert: true, contentType: "application/octet-stream", cacheControl: "0" });
     if (error2) throw new Error(`Plan „${p.name}“ konnte nicht hochgeladen werden: ${error2.message}`);
   }
-  const meta = await seal({ ...metaOf(p), type: ((_a4 = p.file) == null ? void 0 : _a4.type) || "application/pdf", by: who() });
+  const meta = await seal({ ...metaOf(p), type: ((_a5 = p.file) == null ? void 0 : _a5.type) || "application/pdf", by: who() });
   const row = { unit: unitId(), id: p.id, meta, size: p.size || 0, u, deleted: false, by_name: who() };
   const { error } = await sb4.from("lk_plans").upsert([row]);
   if (error) throw new Error(`Plan „${p.name}“ konnte nicht gespeichert werden: ${error.message}`);
@@ -8000,8 +8100,8 @@ window.addEventListener("lk:unitlost", async () => {
   if (list.length) await loadPlans();
 });
 window.addEventListener("lk:unit", async () => {
-  var _a4;
-  if (((_a4 = prefs.unitActive) == null ? void 0 : _a4.a) || rights().all) return;
+  var _a5;
+  if (((_a5 = prefs.unitActive) == null ? void 0 : _a5.a) || rights().all) return;
   const list = plans().filter((p) => p.cloud);
   for (const p of list) await dropLocal(p.id);
   if (list.length) await loadPlans();
@@ -8014,8 +8114,8 @@ function shareSoon() {
   shareT = setTimeout(share, 2e3);
 }
 async function share() {
-  var _a4, _b2;
-  const e = S.e, a = (_a4 = prefs.unitActive) == null ? void 0 : _a4.a;
+  var _a5, _b2;
+  const e = S.e, a = (_a5 = prefs.unitActive) == null ? void 0 : _a5.a;
   if (!e || !cloudOn() || !rights().all || !a || ((_b2 = e.sync) == null ? void 0 : _b2.room) !== a.room) return;
   const ids = [objPlan(e), gasPlanFor(e)].filter((x) => x == null ? void 0 : x.cloud).map((x) => x.id);
   if (!ids.length) return;
@@ -8107,8 +8207,8 @@ var PAGE_KINDS = [
 ];
 var FLOOR_RX = /(kellergeschoss|untergeschoss|erdgeschoss|obergeschoss|dachgeschoss|\b[0-9]\.\s?OG\b|\bEG\b|\bKG\b|\bUG\b|\bDG\b)/i;
 var floorOf = (t) => {
-  var _a4, _b2;
-  return ((_a4 = String(t || "").match(/Geschossplan (.+)/)) == null ? void 0 : _a4[1]) || ((_b2 = String(t || "").match(FLOOR_RX)) == null ? void 0 : _b2[0]) || "";
+  var _a5, _b2;
+  return ((_a5 = String(t || "").match(/Geschossplan (.+)/)) == null ? void 0 : _a5[1]) || ((_b2 = String(t || "").match(FLOOR_RX)) == null ? void 0 : _b2[0]) || "";
 };
 var UML = { a: "ä", o: "ö", u: "ü", A: "Ä", O: "Ö", U: "Ü" };
 var cleanText = (s) => String(s || "").normalize("NFC").replace(/([aouAOU])\s?[\u00A8\u0308]/g, (_, v) => UML[v]).replace(/[\u00A8]\s?([aouAOU])/g, (_, v) => UML[v]).replace(/\u00DF\s+(?=e\b|en\b)/g, "ß").replace(/[\u00A0\s]+/g, " ").replace(/^[\s:;,.\-–]+/, "").replace(/\s*,\s*:\s*/g, ", ").trim();
@@ -8256,8 +8356,8 @@ function planLib(body, open2, filter = () => "") {
     }).join("") || (q ? '<div class="empty-state"><p>Kein Plan gefunden.</p></div>' : `<div class="empty-state"><p>Noch keine Feuerwehrpläne.</p>${empty}</div>`)}</div>`;
   };
   body.addEventListener("click", async (e) => {
-    var _a4, _b2, _c;
-    const a = (_a4 = e.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+    var _a5, _b2, _c;
+    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
     if (a === "sync") {
       syncPlans().then(() => syncErr && toast(syncErr, 5e3));
       return;
@@ -8288,8 +8388,8 @@ function planLib(body, open2, filter = () => "") {
 }
 var TAB_NAMES = ["Objektinformation", "Übersichtsplan", "Umgebungsplan", "Wasserplan", "Geschossplan KG", "Geschossplan EG", "Geschossplan 1. OG", "Geschossplan 2. OG", "Geschossplan DG", "Sonderplan"];
 var tabName = (p, n) => {
-  var _a4;
-  return ((_a4 = p.titles) == null ? void 0 : _a4.length) ? p.titles[n - 1] || "" : "Seite " + n;
+  var _a5;
+  return ((_a5 = p.titles) == null ? void 0 : _a5.length) ? p.titles[n - 1] || "" : "Seite " + n;
 };
 function tabsForm(p) {
   const nums = Array.from({ length: p.pages }, (_, k) => k + 1);
@@ -8312,7 +8412,7 @@ async function tabPreviews(p, body) {
   }
 }
 function editPlan(id, after) {
-  var _a4, _b2, _c;
+  var _a5, _b2, _c;
   const p = plans().find((x) => x.id === id);
   if (!p) return;
   if (!canEdit()) return;
@@ -8321,7 +8421,7 @@ function editPlan(id, after) {
   body.className = "form";
   body.onsubmit = (ev) => ev.preventDefault();
   body.innerHTML = `<label>Art<select class="input" name="typ"><option value="fwp">Feuerwehrplan (Objekt)</option><option value="gas" ${isGas(p) ? "selected" : ""}>Gasschieberplan (ganzer Ort)</option></select></label>
-    <label data-gas ${isGas(p) ? "" : "hidden"}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc((_a4 = p.trig) != null ? _a4 : "Gas")}" placeholder="z. B. Gas, #T1234#"></label>
+    <label data-gas ${isGas(p) ? "" : "hidden"}>Öffnet automatisch bei Stichwort/ABEK mit (durch Komma getrennt)<input class="input" name="trig" value="${esc((_a5 = p.trig) != null ? _a5 : "Gas")}" placeholder="z. B. Gas, #T1234#"></label>
     <label>${isGas(p) ? "Bezeichnung" : "Objekt"}<input class="input" name="name" value="${esc(p.name)}"></label>
     <label>Plan-Nr.<input class="input" name="nr" value="${esc(p.nr || "")}" placeholder="z. B. ED 61-440" autocomplete="off"></label>
     <label>Adresse<div class="search-row"><input class="input" name="adresse" value="${esc(p.adresse || "")}" placeholder="Straße Nr, Ort"><button type="button" class="btn" data-a="geo">Position suchen</button></div></label>
@@ -8336,16 +8436,16 @@ function editPlan(id, after) {
     <label>Hinweise (Gefahren, Besonderheiten)<textarea class="input" name="notiz" rows="2">${esc(i2.notiz || "")}</textarea></label>${p.pages > 1 ? tabsForm(p) : ""}`;
   let ll = p.ll || null;
   body.addEventListener("click", (ev) => {
-    var _a5;
-    (_a5 = ev.target.closest(".pt-img")) == null ? void 0 : _a5.closest(".pt-row").classList.toggle("big");
+    var _a6;
+    (_a6 = ev.target.closest(".pt-img")) == null ? void 0 : _a6.closest(".pt-row").classList.toggle("big");
   });
   const pos = body.querySelector("[data-pos]");
   body.querySelector("[name=typ]").addEventListener("change", (ev) => {
     body.querySelector("[data-gas]").hidden = ev.target.value !== "gas";
   });
   body.addEventListener("click", async (ev) => {
-    var _a5;
-    const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    var _a6;
+    const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
     if (a === "here") {
       ll = S.e.map.center.map((v) => +v.toFixed(6));
       pos.textContent = `Position: ${ll[0].toFixed(5)}, ${ll[1].toFixed(5)} (Kartenmitte)`;
@@ -8402,10 +8502,10 @@ function editPlan(id, after) {
 }
 var PENS = [["#d0021b", "Rot"], ["#0a5bd3", "Blau"], ["#12833a", "Grün"], ["#111111", "Schwarz"]];
 async function openViewer(id, pageNo = 1, opt = {}) {
-  var _a4, _b2;
+  var _a5, _b2;
   const p = plans().find((x) => x.id === id);
   if (!p) return toast("Plan nicht gefunden");
-  (_a4 = $("#planViewer")) == null ? void 0 : _a4.remove();
+  (_a5 = $("#planViewer")) == null ? void 0 : _a5.remove();
   const v = document.createElement("div");
   v.id = "planViewer";
   v.className = "plan-viewer";
@@ -8423,11 +8523,11 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   document.body.append(v);
   const stage = v.querySelector(".pv-stage"), cv = v.querySelector("canvas"), busy9 = v.querySelector(".pv-busy");
   const linkBtn = () => {
-    var _a5;
+    var _a6;
     const b = v.querySelector("[data-a=link]");
     if (!b) return;
     const own = S.e.objPlan === p.id;
-    b.hidden = !own && ((_a5 = objPlan()) == null ? void 0 : _a5.id) === p.id;
+    b.hidden = !own && ((_a6 = objPlan()) == null ? void 0 : _a6.id) === p.id;
     b.textContent = own ? "Vom Einsatz lösen" : "Zum Einsatz nehmen";
   };
   linkBtn();
@@ -8515,11 +8615,11 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     toolState();
   };
   const toolState = () => {
-    var _a5;
+    var _a6;
     if (!tools) return;
     tools.querySelectorAll("[data-pen]").forEach((b) => b.classList.toggle("on", b.dataset.pen === tool3));
     tools.querySelector("[data-n=undo]").disabled = !undo2.length;
-    tools.querySelector("[data-n=clear]").disabled = !((_a5 = notes[page]) == null ? void 0 : _a5.length);
+    tools.querySelector("[data-n=clear]").disabled = !((_a6 = notes[page]) == null ? void 0 : _a6.length);
   };
   const setNotes = (pg, list) => {
     notes[pg] = list;
@@ -8707,8 +8807,8 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     }
   }
   v.addEventListener("click", async (e) => {
-    var _a5, _b3, _c, _d, _e;
-    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    var _a6, _b3, _c, _d, _e;
+    const a = (_a6 = e.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
     const pg = (_b3 = e.target.closest(".pv-tabs [data-pg]")) == null ? void 0 : _b3.dataset.pg;
     if (pg) {
       page = +pg;
@@ -8772,12 +8872,12 @@ var isGas = (p) => (p == null ? void 0 : p.typ) === "gas";
 var GAS_PX = 4600;
 var focusPos = (e = S.e) => (e == null ? void 0 : e.ziel) || einsatzPos(e);
 var alarmText = (e) => {
-  var _a4, _b2;
-  return [e == null ? void 0 : e.title, e == null ? void 0 : e.stichwort, (_a4 = e == null ? void 0 : e.alarm) == null ? void 0 : _a4.stichwort, (_b2 = e == null ? void 0 : e.alarm) == null ? void 0 : _b2.schlagwort].filter(Boolean).join(" ").toLowerCase();
+  var _a5, _b2;
+  return [e == null ? void 0 : e.title, e == null ? void 0 : e.stichwort, (_a5 = e == null ? void 0 : e.alarm) == null ? void 0 : _a5.stichwort, (_b2 = e == null ? void 0 : e.alarm) == null ? void 0 : _b2.schlagwort].filter(Boolean).join(" ").toLowerCase();
 };
 var gasTriggers = (p) => {
-  var _a4;
-  return String((_a4 = p == null ? void 0 : p.trig) != null ? _a4 : "Gas").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  var _a5;
+  return String((_a5 = p == null ? void 0 : p.trig) != null ? _a5 : "Gas").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 };
 function gasPlanFor(e = S.e) {
   const t = e ? alarmText(e) : "";
@@ -8846,7 +8946,7 @@ async function gasOverlay(p) {
 }
 function pickMap(n, prev2) {
   return new Promise((res) => {
-    var _a4;
+    var _a5;
     const body = document.createElement("div");
     body.innerHTML = `<div class="hint">Punkt ${n}: denselben Punkt wie im Plan auf der Karte antippen (Zoomen mit zwei Fingern), dann „Übernehmen“.</div><div class="pick-map"></div>`;
     let ll = null, mk = null, done = false;
@@ -8868,7 +8968,7 @@ function pickMap(n, prev2) {
       if (!done) res(null);
     };
     const el2 = body.querySelector(".pick-map");
-    const start = prev2[prev2.length - 1] || focusPos() || ((_a4 = prefs.homeWx) == null ? void 0 : _a4.ll) || [48.3437, 12.1288];
+    const start = prev2[prev2.length - 1] || focusPos() || ((_a5 = prefs.homeWx) == null ? void 0 : _a5.ll) || [48.3437, 12.1288];
     const m = L.map(el2, { zoomControl: true, attributionControl: false }).setView(start, prev2.length ? 17 : 16);
     for (const d of BASES.hybrid.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21 }).addTo(m);
     prev2.forEach((q, i2) => L.circleMarker(q, { radius: 7, color: "#1565c0", fillOpacity: 0.8 }).bindTooltip(String(i2 + 1), { permanent: true }).addTo(m));
@@ -8882,7 +8982,7 @@ function pickMap(n, prev2) {
 }
 var lastAuto = "";
 function autoGas() {
-  var _a4;
+  var _a5;
   const e = S.e;
   if (!e || S.view || e.closed) return;
   const p = gasPlanFor(e);
@@ -8892,22 +8992,22 @@ function autoGas() {
   lastAuto = k;
   prefs.gasShown = [...(prefs.gasShown || []).slice(-40), k];
   savePrefs();
-  if (!$("#planViewer")) openViewer(p.id, ((_a4 = p.geo) == null ? void 0 : _a4.page) || 1, { focus: focusPos(e) });
+  if (!$("#planViewer")) openViewer(p.id, ((_a5 = p.geo) == null ? void 0 : _a5.page) || 1, { focus: focusPos(e) });
 }
 setInterval(autoGas, 3e3);
 var gasOn = false;
 var gasLayerState = () => {
-  var _a4;
-  return { on: gasOn, op: (_a4 = prefs.gasOp) != null ? _a4 : 0.7 };
+  var _a5;
+  return { on: gasOn, op: (_a5 = prefs.gasOp) != null ? _a5 : 0.7 };
 };
 function setGasLayer(on, op) {
-  var _a4, _b2;
+  var _a5, _b2;
   gasOn = on;
   if (op != null) {
     prefs.gasOp = op;
     savePrefs();
   }
-  window.dispatchEvent(new CustomEvent("lk:gaslayer", { detail: { on: gasOn, op: (_a4 = prefs.gasOp) != null ? _a4 : 0.7, plan: ((_b2 = gasPlanFor()) == null ? void 0 : _b2.id) || null } }));
+  window.dispatchEvent(new CustomEvent("lk:gaslayer", { detail: { on: gasOn, op: (_a5 = prefs.gasOp) != null ? _a5 : 0.7, plan: ((_b2 = gasPlanFor()) == null ? void 0 : _b2.id) || null } }));
 }
 function gasCardHTML(e = S.e) {
   const p = gasPlanFor(e);
@@ -8953,8 +9053,8 @@ function bindObjCard(box) {
     if (e.target.dataset.a === "gasop") setGasLayer(true, +e.target.value);
   });
   box.addEventListener("click", (e) => {
-    var _a4, _b2, _c;
-    const a0 = (_a4 = e.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+    var _a5, _b2, _c;
+    const a0 = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
     if (a0 === "gasopen") {
       const g = gasPlanFor();
       if (g) openViewer(g.id, ((_b2 = g.geo) == null ? void 0 : _b2.page) || 1, { focus: focusPos() });
@@ -9005,7 +9105,7 @@ function bindObjCard(box) {
 }
 
 // js/hydranten.js
-var KEY = "lk:hyd2";
+var KEY2 = "lk:hyd2";
 var CELL = 0.02;
 var MAX_AGE = 30 * 864e5;
 var APIS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
@@ -9031,7 +9131,7 @@ var db3 = null;
 function load2() {
   if (db3) return db3;
   try {
-    db3 = JSON.parse(localStorage.getItem(KEY)) || { cells: {} };
+    db3 = JSON.parse(localStorage.getItem(KEY2)) || { cells: {} };
   } catch (e) {
     db3 = { cells: {} };
   }
@@ -9041,7 +9141,7 @@ function save() {
   const d = load2(), keys = Object.keys(d.cells);
   if (keys.length > 400) keys.sort((a, b) => d.cells[a].t - d.cells[b].t).slice(0, keys.length - 400).forEach((k) => delete d.cells[k]);
   try {
-    localStorage.setItem(KEY, JSON.stringify(d));
+    localStorage.setItem(KEY2, JSON.stringify(d));
   } catch (e) {
   }
 }
@@ -9125,7 +9225,7 @@ async function near(ll) {
   }
 }
 function within(b) {
-  var _a4;
+  var _a5;
   const d = load2(), out = [], seen2 = /* @__PURE__ */ new Set();
   const add = (h) => {
     if (!seen2.has(h[0]) && h[1] >= b.s && h[1] <= b.n && h[2] >= b.w && h[2] <= b.e) {
@@ -9133,7 +9233,7 @@ function within(b) {
       out.push(h);
     }
   };
-  for (const [i2, j] of cellsOf(b.s, b.w, b.n, b.e)) (((_a4 = d.cells[ck(i2, j)]) == null ? void 0 : _a4.h) || []).forEach(add);
+  for (const [i2, j] of cellsOf(b.s, b.w, b.n, b.e)) (((_a5 = d.cells[ck(i2, j)]) == null ? void 0 : _a5.h) || []).forEach(add);
   for (const v of Object.values(d.near || {})) v.h.forEach(add);
   return out;
 }
@@ -9673,7 +9773,7 @@ function nextRoomNr(e, fl) {
 }
 var roomLabel = (r) => [r.nr, r.name].filter(Boolean).join(" ");
 function listRooms(e, areaFn) {
-  var _a4, _b2;
+  var _a5, _b2;
   const out = [];
   for (const fl of e.floors) for (const it of fl.items) if (it.type === "room") {
     out.push({
@@ -9687,7 +9787,7 @@ function listRooms(e, areaFn) {
       area: areaFn ? areaFn(fl, it) : null,
       x: it.x,
       y: it.y,
-      search: ((_a4 = it.search) == null ? void 0 : _a4.n) || 0,
+      search: ((_a5 = it.search) == null ? void 0 : _a5.n) || 0,
       searchTimes: ((_b2 = it.search) == null ? void 0 : _b2.t) || []
     });
   }
@@ -9798,8 +9898,8 @@ function polyRegion(it) {
   return { area: Math.abs(a / 2), seen: null, path: "M" + P.map((q) => `${+q[0].toFixed(2)} ${+q[1].toFixed(2)}`).join("L") + "Z" };
 }
 function roomRegion(fl, it) {
-  var _a4;
-  if (((_a4 = it.poly) == null ? void 0 : _a4.length) > 2) return polyRegion(it);
+  var _a5;
+  if (((_a5 = it.poly) == null ? void 0 : _a5.length) > 2) return polyRegion(it);
   const g = grid(fl);
   if (!g) return null;
   const k = `${it.x.toFixed(2)},${it.y.toFixed(2)}`;
@@ -9870,12 +9970,12 @@ function roomRegion(fl, it) {
   return res;
 }
 var roomArea = (fl, it) => {
-  var _a4, _b2;
-  return (_b2 = (_a4 = roomRegion(fl, it)) == null ? void 0 : _a4.area) != null ? _b2 : null;
+  var _a5, _b2;
+  return (_b2 = (_a5 = roomRegion(fl, it)) == null ? void 0 : _a5.area) != null ? _b2 : null;
 };
 function roomAt(fl, x, y) {
-  var _a4;
-  for (const it of fl.items) if (it.type === "room" && ((_a4 = it.poly) == null ? void 0 : _a4.length) > 2 && inPoly(x, y, it.poly)) return it;
+  var _a5;
+  for (const it of fl.items) if (it.type === "room" && ((_a5 = it.poly) == null ? void 0 : _a5.length) > 2 && inPoly(x, y, it.poly)) return it;
   const g = grid(fl);
   if (!g) return null;
   const i2 = cell(g, x, y);
@@ -9918,17 +10018,17 @@ var V2 = { s: 40, ox: 0, oy: 0 };
 var drag2 = null;
 var preview = null;
 var FL = () => {
-  var _a4;
-  return ((_a4 = S.view) == null ? void 0 : _a4.floors) || S.e.floors;
+  var _a5;
+  return ((_a5 = S.view) == null ? void 0 : _a5.floors) || S.e.floors;
 };
 var NORTH = () => {
-  var _a4;
-  return (S.view ? S.view.north : (_a4 = S.e) == null ? void 0 : _a4.north) || 0;
+  var _a5;
+  return (S.view ? S.view.north : (_a5 = S.e) == null ? void 0 : _a5.north) || 0;
 };
 var F2 = () => FL().find((f) => f.id === floorId) || FL()[0];
 var BG = (fl) => {
-  var _a4, _b2;
-  return ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.floorBg) == null ? void 0 : _b2[fl.id]) || null;
+  var _a5, _b2;
+  return ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.floorBg) == null ? void 0 : _b2[fl.id]) || null;
 };
 var PT_M = 0.0254 / 72;
 var toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
@@ -10008,7 +10108,7 @@ function init2() {
   }).observe($("#presFloors"));
 }
 function setTool(t) {
-  var _a4;
+  var _a5;
   tool = t;
   if (t !== "symbol") placingSym = null;
   $$("#floorTools .tool[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
@@ -10029,7 +10129,7 @@ function setTool(t) {
   const chip = $("#floorChip");
   chip.innerHTML = hint ? `${hint} <button class="chip-x" aria-label="Beenden">✕</button>` : "";
   chip.classList.toggle("hidden", !hint);
-  (_a4 = chip.querySelector(".chip-x")) == null ? void 0 : _a4.addEventListener("click", () => setTool("hand"));
+  (_a5 = chip.querySelector(".chip-x")) == null ? void 0 : _a5.addEventListener("click", () => setTool("hand"));
 }
 function contentBounds(fl) {
   const xs = [], ys = [];
@@ -10124,14 +10224,14 @@ function render() {
   renderCompass();
   const rms = fl.items.filter((i2) => i2.type === "room"), cap = $("#floorView .pres-cap");
   if (cap) cap.innerHTML = `Innenansicht ${esc(fl.name)}${rms.length ? ` · <span class="srch s0">${rms.filter((r2) => {
-    var _a4;
-    return !((_a4 = r2.search) == null ? void 0 : _a4.n);
+    var _a5;
+    return !((_a5 = r2.search) == null ? void 0 : _a5.n);
   }).length} offen</span> <span class="srch s1">${rms.filter((r2) => {
-    var _a4;
-    return ((_a4 = r2.search) == null ? void 0 : _a4.n) === 1;
+    var _a5;
+    return ((_a5 = r2.search) == null ? void 0 : _a5.n) === 1;
   }).length} einmal</span> <span class="srch s2">${rms.filter((r2) => {
-    var _a4;
-    return ((_a4 = r2.search) == null ? void 0 : _a4.n) === 2;
+    var _a5;
+    return ((_a5 = r2.search) == null ? void 0 : _a5.n) === 2;
   }).length} zweimal</span>` : ""}`;
   $$("#floorTools [data-act=dims]").forEach((b) => b.classList.toggle("on", prefs.dims));
   $$("#floorTools [data-act=ghost]").forEach((b) => b.classList.toggle("on", prefs.ghost));
@@ -10166,8 +10266,8 @@ function renderPresFloors() {
     const f = f0;
     const b = bb[i2], w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
     const rms = f.items.filter((i3) => i3.type === "room"), done = rms.filter((r) => {
-      var _a4;
-      return (((_a4 = r.search) == null ? void 0 : _a4.n) || 0) > 0;
+      var _a5;
+      return (((_a5 = r.search) == null ? void 0 : _a5.n) || 0) > 0;
     }).length;
     return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ""}</figcaption></figure>`;
@@ -10238,7 +10338,7 @@ function openingSVG(w, inf, o, isSel) {
     <path d="M${P(leaf)} A${f3(r)} ${f3(r)} 0 0 ${sweep} ${P(E2)}" fill="none" stroke="${col}" stroke-width="0.025"/>`;
 }
 function itemSVG(it, isSel, fl) {
-  var _a4;
+  var _a5;
   const selC = isSel ? `stroke="${C.sel}" stroke-width="0.06"` : "";
   if (it.type === "symbol") {
     const s = it.size || 1.2;
@@ -10255,7 +10355,7 @@ function itemSVG(it, isSel, fl) {
     const lines = [it.name ? [it.name, fs, 700] : null, [it.nr, fs * (it.name ? 0.72 : 1), it.name ? 600 : 700], a ? [a.toFixed(1).replace(".", ",") + " m²", fs * 0.62, 400] : null].filter(Boolean);
     const lh = lines.map((l) => l[1] * 1.2), tot = lh.reduce((s, v) => s + v, 0);
     let y = it.y - tot / 2;
-    const sn = ((_a4 = it.search) == null ? void 0 : _a4.n) || 0, st = SEARCH[sn], bw = Math.max(String(it.name || "").length, String(it.nr || "").length) * fs * 0.3 + fs * 0.9;
+    const sn = ((_a5 = it.search) == null ? void 0 : _a5.n) || 0, st = SEARCH[sn], bw = Math.max(String(it.name || "").length, String(it.nr || "").length) * fs * 0.3 + fs * 0.9;
     const badge2 = sn ? `<g transform="translate(${f3(it.x + bw)} ${f3(it.y - tot / 2 + lh[0] / 2)})"><circle r="${f3(fs * 0.62)}" fill="${st.fill}"/><text font-size="${f3(fs * 0.85)}" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${st.mark}</text></g>` : "";
     return `<g>${badge2}${lines.map((l, i2) => {
       const yy = y + lh[i2] / 2;
@@ -10303,17 +10403,17 @@ function dimsSVG(fl) {
   return out;
 }
 function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
-  var _a4;
+  var _a5;
   C = look;
   const sk = fl.sketch.map((s) => `<polyline points="${s.pts.map((p) => p.map(f3).join(",")).join(" ")}" fill="none" stroke="${C.sketch}" stroke-width="${Math.max(0.05, 2.2 / V2.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
   const items2 = fl.items.filter((i2) => i2.type === "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id)).join("");
   const items22 = fl.items.filter((i2) => i2.type !== "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id, fl)).join("");
   const fills = fl.items.filter((i2) => i2.type === "room").map((i2) => {
-    var _a5;
-    const r = roomRegion(fl, i2), st = C.area[((_a5 = i2.search) == null ? void 0 : _a5.n) || 0];
+    var _a6;
+    const r = roomRegion(fl, i2), st = C.area[((_a6 = i2.search) == null ? void 0 : _a6.n) || 0];
     return r ? `<path d="${r.path}" fill="${st[0]}" fill-opacity="${st[1]}"/>` : "";
   }).join("");
-  const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${(_a4 = bg.op) != null ? _a4 : 0.7}" preserveAspectRatio="none"/>` : "";
+  const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${(_a5 = bg.op) != null ? _a5 : 0.7}" preserveAspectRatio="none"/>` : "";
   return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
 }
 function hitTest(w) {
@@ -10423,7 +10523,7 @@ function bindGestures() {
       }
     },
     onStrokeMove(p) {
-      var _a4;
+      var _a5;
       const w = toW(p);
       if (drag2) {
         if (drag2.kind === "erase") return eraseAt(w);
@@ -10481,7 +10581,7 @@ function bindGestures() {
           l == null ? void 0 : l.setAttribute("y1", a[1]);
           l == null ? void 0 : l.setAttribute("x2", p[0]);
           l == null ? void 0 : l.setAttribute("y2", p[1]);
-        } else (_a4 = $("#fPreview polyline")) == null ? void 0 : _a4.setAttribute("points", preview.map((q) => q.join(",")).join(" "));
+        } else (_a5 = $("#fPreview polyline")) == null ? void 0 : _a5.setAttribute("points", preview.map((q) => q.join(",")).join(" "));
       }
     },
     onStrokeCancel() {
@@ -10494,7 +10594,7 @@ function bindGestures() {
       render();
     },
     onStrokeEnd(p, isTap) {
-      var _a4, _b2, _c;
+      var _a5, _b2, _c;
       const w = toW(p);
       if (drag2) {
         const d = drag2;
@@ -10540,7 +10640,7 @@ function bindGestures() {
       if (tool === "door" || tool === "window") return addOpening(w, tool);
       if (tool === "stairs") return commit(() => F2().items.push({ id: uid(), type: "stairs", x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
       if (tool === "search") {
-        const rm = roomAt(F2(), w[0], w[1]) || (((_b2 = (_a4 = hitTest(w)) == null ? void 0 : _a4.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
+        const rm = roomAt(F2(), w[0], w[1]) || (((_b2 = (_a5 = hitTest(w)) == null ? void 0 : _a5.it) == null ? void 0 : _b2.type) === "room" ? hitTest(w).it : null);
         if (rm) return setSearch(rm, ((((_c = rm.search) == null ? void 0 : _c.n) || 0) + 1) % 3);
         if (!BG(F2())) return toast("Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen");
         return planRoomAt(w, true).then((poly) => {
@@ -10617,10 +10717,10 @@ function projLine(pt, p, d) {
   return [p[0] + d[0] * t, p[1] + d[1] * t];
 }
 function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
-  var _a4, _b2;
+  var _a5, _b2;
   const total = pathLen(pts);
   if (total < 0.3) return [];
-  const eps = (_a4 = opt.eps) != null ? _a4 : Math.max(0.18, 9 / scale, Math.min(total * 0.035, 0.45));
+  const eps = (_a5 = opt.eps) != null ? _a5 : Math.max(0.18, 9 / scale, Math.min(total * 0.035, 0.45));
   let simp = rdp(pts, eps);
   if (simp.length < 2) return [];
   let closed = simp.length >= 4 && dist(simp[0], simp[simp.length - 1]) < Math.max(0.5, total * 0.12);
@@ -10903,7 +11003,7 @@ function importOutline(walls, replace, north = null) {
   });
 }
 function editHit(hit) {
-  var _a4;
+  var _a5;
   const fl = F2();
   if (hit.type === "wall") {
     const wall = fl.walls.find((w) => w.id === hit.id);
@@ -10966,8 +11066,8 @@ function editHit(hit) {
     wireRadios(body);
     const st = { flip: o.flip, side: o.side };
     body.addEventListener("click", (e) => {
-      var _a5;
-      const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
+      var _a6;
+      const a = (_a6 = e.target.closest("[data-act]")) == null ? void 0 : _a6.dataset.act;
       if (a === "flip") st.flip = !st.flip;
       if (a === "side") st.side = -(st.side || 1);
       if (a) commit(() => {
@@ -11015,7 +11115,7 @@ function editHit(hit) {
       <label>Länge (m)<input class="input" type="number" step="0.1" name="l" value="${it.l}"></label>
       <button type="button" class="btn" data-act="rot">⟳ Um 90° drehen</button>`;
     wireRadios(body);
-    (_a4 = body.querySelector("[data-act=rot]")) == null ? void 0 : _a4.addEventListener("click", () => commit(() => {
+    (_a5 = body.querySelector("[data-act=rot]")) == null ? void 0 : _a5.addEventListener("click", () => commit(() => {
       const x = F2().items.find((y) => y.id === it.id);
       x.rot = ((x.rot || 0) + 90) % 360;
     }));
@@ -11124,8 +11224,8 @@ function floorMenu() {
     <button class="list-btn danger" data-act="del" ${S.e.floors.length < 2 ? "disabled" : ""}>Geschoss löschen</button></div>`;
   const sh = sheet({ title: "Geschoss " + cur.name, body });
   sh.body.addEventListener("click", async (e) => {
-    var _a4;
-    const a = (_a4 = e.target.closest("[data-act]")) == null ? void 0 : _a4.dataset.act;
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
     if (!a) return;
     sh.close();
     if (a === "bg") bgDlg();
@@ -11188,8 +11288,8 @@ function exportFloorDlg() {
       <button class="list-btn" data-act="all">Alle Geschosse in einem Bild</button></div>`
   });
   sh.body.addEventListener("click", (e) => {
-    var _a4;
-    const a = (_a4 = e.target.closest("[data-act]")) == null ? void 0 : _a4.dataset.act;
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
     if (!a) return;
     sh.close();
     exportFloors(a === "all" ? FL().slice().reverse() : [F2()]);
@@ -11201,7 +11301,7 @@ function floorsReportBlob() {
 }
 var exportGrid = (i2, x, y, W, top, h, px) => `<defs><pattern id="xg${i2}" x="${x}" y="${y}" width="${px}" height="${px}" patternUnits="userSpaceOnUse"><path d="M${px} 0H0V${px}" fill="none" stroke="${BLUE.min}" stroke-width="1.5"/></pattern></defs><rect y="${top}" width="${W}" height="${h}" fill="url(#xg${i2})"/>`;
 async function exportFloors(floors, asBlob = false) {
-  var _a4, _b2, _c, _d;
+  var _a5, _b2, _c, _d;
   if (!asBlob) toast("Export wird erstellt…");
   const PX = 50, PAD = 1.2, HEAD = 70, GAP = 50, WIDTH_MIN = 700;
   const parts = floors.map((fl) => {
@@ -11226,7 +11326,7 @@ async function exportFloors(floors, asBlob = false) {
     <rect width="8" height="${HEAD - 10}" fill="#c8102e"/>
     <text x="22" y="32" font-size="24" font-weight="700" fill="${look.ink}">${esc(S.e.title)} – Grundriss</text>
     <text x="22" y="54" font-size="14" fill="${look.soft}">${esc([S.e.stichwort, S.e.ort].filter(Boolean).join(" · "))}</text>
-    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="${look.soft}">Stand ${esc(fmtDateTime((_b2 = (_a4 = S.view) == null ? void 0 : _a4.t) != null ? _b2 : Date.now()))}</text>
+    <text x="${W - 18}" y="32" font-size="14" text-anchor="end" fill="${look.soft}">Stand ${esc(fmtDateTime((_b2 = (_a5 = S.view) == null ? void 0 : _a5.t) != null ? _b2 : Date.now()))}</text>
     <text x="${W - 18}" y="54" font-size="12" text-anchor="end" fill="${look.soft}">Raster 1 m · Skizze, nicht maßstabsgetreu</text>
     ${body}
     ${compassSVG(W - 60, HEAD + 40, 30, NORTH(), look)}</svg>`;
@@ -11284,17 +11384,17 @@ function compassDlg() {
 }
 var ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
 window.addEventListener("lk:floorbg", (ev) => {
-  var _a4;
+  var _a5;
   const d = ev.detail;
   if (!S.e) return;
   const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
   const body = document.createElement("form");
   body.className = "form";
   body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
-    var _a5;
-    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a5 = F2()) == null ? void 0 : _a5.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
+    var _a6;
+    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a6 = F2()) == null ? void 0 : _a6.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
   }).join("")}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a4 = F2()) == null ? void 0 : _a4.name) || "EG", 1))}"></label>
+    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a5 = F2()) == null ? void 0 : _a5.name) || "EG", 1))}"></label>
     <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
     <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
   body.addEventListener("change", (e) => {
@@ -11312,8 +11412,8 @@ window.addEventListener("lk:floorbg", (ev) => {
     const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
     commit((e) => {
       if (nf) e.floors.splice(e.floors.indexOf(e.floors.find((z) => {
-        var _a5;
-        return z.id === ((_a5 = F2()) == null ? void 0 : _a5.id);
+        var _a6;
+        return z.id === ((_a6 = F2()) == null ? void 0 : _a6.id);
       })) + 1, 0, nf);
       e.floorBg || (e.floorBg = {});
       e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
@@ -11329,13 +11429,13 @@ window.addEventListener("lk:floorbg", (ev) => {
   } }] });
 });
 function bgDlg() {
-  var _a4;
+  var _a5;
   const fl = F2(), bg = BG(fl);
   if (!bg) return;
   const body = document.createElement("form");
   body.className = "form";
   body.innerHTML = `<div class="hint">${esc(bg.name || "Feuerwehrplan")}</div>
-    <label>Deckkraft<input type="range" name="op" min="0.15" max="1" step="0.05" value="${(_a4 = bg.op) != null ? _a4 : 0.7}"></label>
+    <label>Deckkraft<input type="range" name="op" min="0.15" max="1" step="0.05" value="${(_a5 = bg.op) != null ? _a5 : 0.7}"></label>
     <label>Maßstab<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${Math.round(bg.scale)}"></div></label>
     <div class="list">
       <button type="button" class="list-btn" data-act="calib">Mit bekannter Strecke einmessen</button>
@@ -11363,8 +11463,8 @@ function bgDlg() {
     }
   } }] });
   body.addEventListener("click", async (e) => {
-    var _a5;
-    const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
+    var _a6;
+    const a = (_a6 = e.target.closest("[data-act]")) == null ? void 0 : _a6.dataset.act;
     if (!a) return;
     if (snap) {
       persist();
@@ -11417,8 +11517,8 @@ function roomDlg(it, w, poly) {
   body.innerHTML = `<div class="row"><label style="flex:0 0 120px">Nummer<input class="input" name="nr" value="${esc(nr)}" autocomplete="off"></label>
       <label style="flex:1">Name<input class="input" name="name" value="${esc((it == null ? void 0 : it.name) || "")}" placeholder="optional, z. B. Küche" autocomplete="off"></label></div>
     ${it ? `<label>Durchsuchung<div class="seg-row">${SEARCH.map((x) => {
-    var _a4, _b2;
-    return `<label class="seg-btn ${x.n === (((_a4 = it.search) == null ? void 0 : _a4.n) || 0) ? "on" : ""}"><input type="radio" name="search" value="${x.n}" ${x.n === (((_b2 = it.search) == null ? void 0 : _b2.n) || 0) ? "checked" : ""}>${x.name}</label>`;
+    var _a5, _b2;
+    return `<label class="seg-btn ${x.n === (((_a5 = it.search) == null ? void 0 : _a5.n) || 0) ? "on" : ""}"><input type="radio" name="search" value="${x.n}" ${x.n === (((_b2 = it.search) == null ? void 0 : _b2.n) || 0) ? "checked" : ""}>${x.name}</label>`;
   }).join("")}</div></label>` : ""}
     <div class="chips">${ROOM_NAMES.map((n) => `<button type="button" class="name-chip" data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>
     <div class="hint">${a ? `Fläche ca. ${a.toFixed(1).replace(".", ",")} m² · ` : ""}Geschoss ${esc(fl.name)} · Nummer und Name stehen später als Variable zur Verfügung, z. B. <code>{raum:${esc(nr)}}</code>.</div>`;
@@ -11428,9 +11528,9 @@ function roomDlg(it, w, poly) {
   });
   wireRadios(body);
   const save2 = () => {
-    var _a4;
+    var _a5;
     const f = new FormData(body), n = String(f.get("nr")).trim() || nr, name = String(f.get("name")).trim();
-    if (it && f.has("search") && +f.get("search") !== (((_a4 = it.search) == null ? void 0 : _a4.n) || 0)) {
+    if (it && f.has("search") && +f.get("search") !== (((_a5 = it.search) == null ? void 0 : _a5.n) || 0)) {
       commit(() => {
         const x = F2().items.find((y) => y.id === it.id);
         if (x) {
@@ -11475,7 +11575,7 @@ function roomListDlg() {
     <div class="row"><button class="btn" data-a="csv" ${rooms.length ? "" : "disabled"}>Als Tabelle (CSV) teilen</button><button class="btn" data-a="json" ${rooms.length ? "" : "disabled"}>Als Daten (JSON) teilen</button></div>`;
   const sh = sheet({ title: `Räume (${rooms.length})`, body, wide: true });
   sh.body.addEventListener("click", async (e) => {
-    var _a4;
+    var _a5;
     const tr = e.target.closest("tr[data-id]");
     if (tr) {
       sh.close();
@@ -11486,7 +11586,7 @@ function roomListDlg() {
       if (it) roomDlg(it);
       return;
     }
-    const a = (_a4 = e.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
     if (!a) return;
     const name = `${safeName(S.e.title)}_Raeume`;
     if (a === "csv") {
@@ -11503,10 +11603,10 @@ function roomListDlg() {
 function setSearch(rm, n) {
   const fl = F2(), label = roomLabel(rm) || "Raum";
   commit((e) => {
-    var _a4;
+    var _a5;
     const x = F2().items.find((y) => y.id === rm.id);
     if (!x) return;
-    const t = (((_a4 = x.search) == null ? void 0 : _a4.t) || []).slice(0, n);
+    const t = (((_a5 = x.search) == null ? void 0 : _a5.t) || []).slice(0, n);
     while (t.length < n) t.push(Date.now());
     x.search = n ? { n, t } : void 0;
     if (!n) delete x.search;
@@ -11559,8 +11659,8 @@ var placeQueue = [];
 var stroke = null;
 var find = (id) => S.e.map.objects.find((o) => o.id === id);
 var OBJ = () => {
-  var _a4;
-  return ((_a4 = S.view) == null ? void 0 : _a4.objects) || S.e.map.objects;
+  var _a5;
+  return ((_a5 = S.view) == null ? void 0 : _a5.objects) || S.e.map.objects;
 };
 function areaLabelAt(o) {
   const b = L.polygon(o.pts).getBounds();
@@ -11572,7 +11672,7 @@ function eff(o) {
   return s ? { ...o, color: s.color, label: s.name + (o.label ? " – " + o.label : "") } : o;
 }
 function openMap() {
-  var _a4;
+  var _a5;
   if (!inited2) init3();
   const m = S.e.map;
   const c0 = m.center ? [...m.center] : null, z0 = m.zoom;
@@ -11586,9 +11686,9 @@ function openMap() {
     const c = c0, z = z0 != null ? z0 : 17;
     map.setView(c, z, { animate: false });
     setTimeout(() => {
-      var _a5;
+      var _a6;
       map.invalidateSize();
-      if (((_a5 = S.e) == null ? void 0 : _a5.map) === m) map.setView(c, z, { animate: false });
+      if (((_a6 = S.e) == null ? void 0 : _a6.map) === m) map.setView(c, z, { animate: false });
     }, 60);
   } else if (m.image) {
     map.invalidateSize();
@@ -11614,7 +11714,7 @@ function openMap() {
   setTool2("select");
   setTimeout(() => map.invalidateSize(), 50);
   render2();
-  preloadHyd(S.e.ziel || (S.e.map.center && ((_a4 = S.e.map.zoom) != null ? _a4 : 0) >= 15 ? S.e.map.center : null));
+  preloadHyd(S.e.ziel || (S.e.map.center && ((_a5 = S.e.map.zoom) != null ? _a5 : 0) >= 15 ? S.e.map.center : null));
   hydSoon();
 }
 var defaultView = false;
@@ -11666,8 +11766,8 @@ function init3() {
   afsLayer = L.layerGroup().addTo(map);
   uebLayer = L.layerGroup().addTo(map);
   setInterval(() => {
-    var _a4;
-    if (((_a4 = S.e) == null ? void 0 : _a4.ueb) && ["map", "present"].includes(document.body.dataset.mode)) drawUebung(L, uebLayer);
+    var _a5;
+    if (((_a5 = S.e) == null ? void 0 : _a5.ueb) && ["map", "present"].includes(document.body.dataset.mode)) drawUebung(L, uebLayer);
   }, 1e3);
   window.addEventListener("lk:afs", () => {
     if (inited2) drawAfs(L, afsLayer);
@@ -11795,10 +11895,10 @@ function dropFromPalette(item, x, y, hot) {
   }
   let nf = null;
   commit((e) => {
-    var _a4;
+    var _a5;
     if (t.sid) {
       nf = forceFromSym(e, sym2, { status: "bereit", sec: t.sid, ankunft: Date.now() });
-      e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(nf)} → ${((_a4 = brOf(e, t.sid)) == null ? void 0 : _a4.name) || "Bereitstellungsraum"}` });
+      e.log.push({ id: uid(), t: Date.now(), text: `${forceLabel(nf)} → ${((_a5 = brOf(e, t.sid)) == null ? void 0 : _a5.name) || "Bereitstellungsraum"}` });
     } else if (t.vid) {
       nf = forceFromSym(e, sym2, { status: "vorort", ankunft: Date.now() });
       attachLeader(e, nf.id, t.vid);
@@ -11841,7 +11941,7 @@ function markColor() {
   $$("#mapTools .sw").forEach((b) => b.classList.toggle("on", b.dataset.color === prefs.color));
 }
 function setTool2(t) {
-  var _a4, _b2, _c;
+  var _a5, _b2, _c;
   tool2 = t;
   if (t !== "symbol") {
     placingSym2 = null;
@@ -11867,7 +11967,7 @@ function setTool2(t) {
   const autoBtn = t === "building" ? `<button class="chip-opt ${prefs.autoDetect !== false ? "on" : ""}" data-auto>Erkennung ${prefs.autoDetect !== false ? "an" : "aus"}</button>` : "";
   chip.innerHTML = hint ? `${hint} ${autoBtn}<button class="chip-x" aria-label="Beenden">✕</button>` : "";
   chip.classList.toggle("hidden", !hint);
-  (_a4 = chip.querySelector(".chip-x")) == null ? void 0 : _a4.addEventListener("click", () => setTool2("select"));
+  (_a5 = chip.querySelector(".chip-x")) == null ? void 0 : _a5.addEventListener("click", () => setTool2("select"));
   (_b2 = chip.querySelector("[data-skip]")) == null ? void 0 : _b2.addEventListener("click", () => nextForce());
   (_c = chip.querySelector("[data-auto]")) == null ? void 0 : _c.addEventListener("click", () => {
     prefs.autoDetect = prefs.autoDetect === false;
@@ -11880,7 +11980,7 @@ function setTool2(t) {
 var FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
 var FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
 function openPalette(onPick, opt = {}) {
-  var _a4, _b2;
+  var _a5, _b2;
   const live = () => opt.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
   const onMap = (f) => !!(f.obj && S.e.map.objects.some((o) => o.id === f.obj));
   const parked = (f) => !!brOf(S.e, f.sec) || !!carrierOf(S.e, f);
@@ -11898,11 +11998,11 @@ function openPalette(onPick, opt = {}) {
     const list = live().map((f) => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || order(a.f) - order(b.f));
     const n = list.filter((x) => !x.on && !parked(x.f)).length;
     pal.innerHTML = `<h4 class="fav-h">Führung &amp; Lage</h4>` + FAVS.map((id) => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join("") + `<h4 class="fav-h">Alarmierte Kräfte${list.length ? ` <small>${list.length}</small>` : ""}</h4>` + (list.length ? "" : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`) + (n > 1 ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : "") + list.map(({ f, on }) => {
-      var _a5, _b3;
+      var _a6, _b3;
       return `<button class="pal-item kr-item ${on ? "placed" : ""}" data-f="${f.id}" title="${esc(forceLabel(f))}">
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || "Einheit")}</span>
         ${f.name && f.typ ? `<small>${esc(f.typ)}</small>` : ""}
-        <i class="kr-st" style="--c:${((_a5 = STATUS2[f.status]) == null ? void 0 : _a5.color) || "#8a8f98"}">${esc(((_b3 = STATUS2[f.status]) == null ? void 0 : _b3.name) || "")}</i>
+        <i class="kr-st" style="--c:${((_a6 = STATUS2[f.status]) == null ? void 0 : _a6.color) || "#8a8f98"}">${esc(((_b3 = STATUS2[f.status]) == null ? void 0 : _b3.name) || "")}</i>
         ${on ? '<em class="kr-ok">✓ auf Karte</em>' : brOf(S.e, f.sec) ? `<em class="kr-ok kr-br">im ${esc(brOf(S.e, f.sec).name.length > 14 ? "BR" : brOf(S.e, f.sec).name)}</em>` : carrierOf(S.e, f) ? `<em class="kr-ok kr-at">auf ${esc(((c) => c.typ || c.name || "Fahrzeug")(carrierOf(S.e, f)))}</em>` : ""}</button>`;
     }).join("") + (list.length ? `<p class="hint kr-hint">Antippen, dann auf die Karte tippen – oder direkt auf die Karte ziehen: auf ein Bereitstellungsraum-Zeichen bzw. die Bereitstellungs-Leiste, Führungskräfte auch auf ein Fahrzeug. Name und Typ bleiben mit Kräfteübersicht und Funkskizze verknüpft. Bereits platzierte Kräfte sind grün markiert – Antippen zeigt sie auf der Karte.</p>` : "");
   };
@@ -11947,19 +12047,19 @@ function openPalette(onPick, opt = {}) {
       onPick(it.dataset.id);
     }
   });
-  if ((_a4 = opt.forces) == null ? void 0 : _a4.drop) {
+  if ((_a5 = opt.forces) == null ? void 0 : _a5.drop) {
     const hotOff = () => {
-      var _a5, _b3;
-      (_b3 = (_a5 = drag3 == null ? void 0 : drag3.hot) == null ? void 0 : _a5.el) == null ? void 0 : _b3.classList.remove("br-hot");
+      var _a6, _b3;
+      (_b3 = (_a6 = drag3 == null ? void 0 : drag3.hot) == null ? void 0 : _a6.el) == null ? void 0 : _b3.classList.remove("br-hot");
       if (drag3) drag3.hot = null;
     };
     const begin = (ev) => {
-      var _a5, _b3;
+      var _a6, _b3;
       drag3.on = true;
       clearTimeout(drag3.timer);
       const g = document.createElement("div");
       g.className = "drag-ghost pal-ghost";
-      g.innerHTML = ((_a5 = drag3.src.querySelector("svg")) == null ? void 0 : _a5.outerHTML) + `<span>${esc(((_b3 = drag3.src.querySelector("span")) == null ? void 0 : _b3.textContent) || "")}</span>`;
+      g.innerHTML = ((_a6 = drag3.src.querySelector("svg")) == null ? void 0 : _a6.outerHTML) + `<span>${esc(((_b3 = drag3.src.querySelector("span")) == null ? void 0 : _b3.textContent) || "")}</span>`;
       document.body.append(g);
       drag3.ghost = g;
       drag3.src.classList.add("dragging");
@@ -11967,25 +12067,25 @@ function openPalette(onPick, opt = {}) {
       move(ev);
     };
     const move = (ev) => {
-      var _a5, _b3;
+      var _a6, _b3;
       drag3.cx = ev.clientX;
       drag3.cy = ev.clientY;
       drag3.ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 28}px)`;
       const t = opt.forces.target(drag3.item, ev.clientX, ev.clientY);
-      if ((t == null ? void 0 : t.key) !== ((_a5 = drag3.hot) == null ? void 0 : _a5.key)) {
+      if ((t == null ? void 0 : t.key) !== ((_a6 = drag3.hot) == null ? void 0 : _a6.key)) {
         hotOff();
         (_b3 = t == null ? void 0 : t.el) == null ? void 0 : _b3.classList.add("br-hot");
         drag3.hot = t;
       }
     };
     const stop = (ev, cancel) => {
-      var _a5, _b3, _c, _d, _e;
+      var _a6, _b3, _c, _d, _e;
       if (!drag3 || ev.pointerId !== drag3.id) return;
       const d = drag3;
       drag3 = null;
       clearTimeout(d.timer);
       if (!d.on) return;
-      (_a5 = d.ghost) == null ? void 0 : _a5.remove();
+      (_a6 = d.ghost) == null ? void 0 : _a6.remove();
       d.src.classList.remove("dragging");
       (_c = (_b3 = d.hot) == null ? void 0 : _b3.el) == null ? void 0 : _c.classList.remove("br-hot");
       justDragged = true;
@@ -12146,12 +12246,12 @@ function placeForceAt(fid, latlng, sym2, sd) {
   });
 }
 function dropForceOn(fid, t) {
-  var _a4, _b2;
+  var _a5, _b2;
   const f = S.e.forces.find((x) => x.id === fid);
   if (!f) return;
   if (t.sid) {
     moveToBR(fid, t.sid);
-    return toast(`${forceLabel(f)} → ${((_a4 = brOf(S.e, t.sid)) == null ? void 0 : _a4.name) || "Bereitstellungsraum"}`);
+    return toast(`${forceLabel(f)} → ${((_a5 = brOf(S.e, t.sid)) == null ? void 0 : _a5.name) || "Bereitstellungsraum"}`);
   }
   if (t.vid) {
     const v = S.e.forces.find((x) => x.id === t.vid);
@@ -12161,7 +12261,7 @@ function dropForceOn(fid, t) {
   }
 }
 async function takeBuildingAuto(lasso) {
-  var _a4;
+  var _a5;
   if (prefs.autoDetect === false) return takeBuilding(lasso, true);
   const sz = map.getSize(), W = sz.x, H2 = sz.y;
   let res = null, x0 = 0, y0 = 0;
@@ -12176,7 +12276,7 @@ async function takeBuildingAuto(lasso) {
     if (im) {
       const bi = await loadImage(im.src), b = L.latLngBounds(im.bounds);
       const p1 = map.latLngToContainerPoint(b.getNorthWest()), p2 = map.latLngToContainerPoint(b.getSouthEast());
-      ctx3.globalAlpha = (_a4 = im.opacity) != null ? _a4 : 1;
+      ctx3.globalAlpha = (_a5 = im.opacity) != null ? _a5 : 1;
       ctx3.drawImage(bi, p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
       ctx3.globalAlpha = 1;
     }
@@ -12270,8 +12370,8 @@ function assignArea(oid, sec) {
 }
 async function askMove(fids, sec) {
   const secName2 = (id) => {
-    var _a4;
-    return id === "el" ? "Einsatzleitung" : ((_a4 = S.e.sections.find((x) => x.id === id)) == null ? void 0 : _a4.name) || "Abschnitt";
+    var _a5;
+    return id === "el" ? "Einsatzleitung" : ((_a5 = S.e.sections.find((x) => x.id === id)) == null ? void 0 : _a5.name) || "Abschnitt";
   };
   const fs = fids.map((id) => S.e.forces.find((f) => f.id === id)).filter(Boolean);
   if (!fs.length) return;
@@ -12299,8 +12399,8 @@ function areaSecDlg(oid) {
   });
 }
 window.addEventListener("lk:showSec", (ev) => {
-  var _a4;
-  const areas = (((_a4 = S.e) == null ? void 0 : _a4.map.objects) || []).filter((o) => o.kind === "area" && o.sec === ev.detail);
+  var _a5;
+  const areas = (((_a5 = S.e) == null ? void 0 : _a5.map.objects) || []).filter((o) => o.kind === "area" && o.sec === ev.detail);
   window.dispatchEvent(new CustomEvent("lk:mode", { detail: "map" }));
   if (!areas.length) return;
   setTimeout(() => {
@@ -12386,9 +12486,9 @@ function bindBRPanel() {
   const el2 = $("#brPanel");
   let d = null;
   el2.addEventListener("click", (ev) => {
-    var _a4;
+    var _a5;
     if (d == null ? void 0 : d.moved) return;
-    const a = (_a4 = ev.target.closest("[data-brp]")) == null ? void 0 : _a4.dataset.brp;
+    const a = (_a5 = ev.target.closest("[data-brp]")) == null ? void 0 : _a5.dataset.brp;
     if (a === "min") {
       prefs.brMin = !prefs.brMin;
       savePrefs();
@@ -12431,13 +12531,13 @@ function bindBRPanel() {
     d.ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 28}px)`;
   });
   const end = (ev) => {
-    var _a4;
+    var _a5;
     if (!d || ev.pointerId !== d.id) return;
     const x = d;
     setTimeout(() => {
       if (d === x) d = null;
     }, 0);
-    (_a4 = x.ghost) == null ? void 0 : _a4.remove();
+    (_a5 = x.ghost) == null ? void 0 : _a5.remove();
     x.src.classList.remove("dragging");
     if (!x.moved) return;
     const r = $("#map").getBoundingClientRect(), pr = el2.getBoundingClientRect();
@@ -12453,7 +12553,7 @@ function bindBRPanel() {
   el2.addEventListener("pointercancel", end);
 }
 function renderImage() {
-  var _a4, _b2;
+  var _a5, _b2;
   const im = S.e.map.image;
   if (imgLayer && (!im || imgLayer._lkSrc !== im.src)) {
     map.removeLayer(imgLayer);
@@ -12461,7 +12561,7 @@ function renderImage() {
   }
   if (!im) return;
   if (!imgLayer) {
-    imgLayer = L.imageOverlay(im.src, im.bounds, { pane: "bgimg", opacity: (_a4 = im.opacity) != null ? _a4 : 1, interactive: false });
+    imgLayer = L.imageOverlay(im.src, im.bounds, { pane: "bgimg", opacity: (_a5 = im.opacity) != null ? _a5 : 1, interactive: false });
     imgLayer._lkSrc = im.src;
     imgLayer.addTo(map);
   }
@@ -12524,9 +12624,9 @@ function brBadge(o) {
   return `<span class="br-count ${n ? "" : "zero"}">${n}</span>`;
 }
 function leadBadge(o) {
-  var _a4, _b2;
+  var _a5, _b2;
   if (o.sym === BR_SYM) return "";
-  const v = (((_a4 = S.view) == null ? void 0 : _a4.forces) || S.e.forces || []).find((f) => f.obj === o.id);
+  const v = (((_a5 = S.view) == null ? void 0 : _a5.forces) || S.e.forces || []).find((f) => f.obj === o.id);
   if (!v) return "";
   const ls = (((_b2 = S.view) == null ? void 0 : _b2.forces) || S.e.forces || []).filter((f) => f.at === v.id && f.status !== "ab");
   if (!ls.length) return "";
@@ -12563,7 +12663,7 @@ var presenting2 = () => document.body.dataset.mode === "present";
 var brMarkers = /* @__PURE__ */ new Map();
 var vehMarkers = /* @__PURE__ */ new Map();
 function vehTargetAt(latlng, exceptFid) {
-  var _a4;
+  var _a5;
   const p = map.latLngToContainerPoint(latlng);
   let best = null;
   for (const [oid, { mk, fid }] of vehMarkers) {
@@ -12571,7 +12671,7 @@ function vehTargetAt(latlng, exceptFid) {
     const f = S.e.forces.find((x) => x.id === fid), o = find(oid);
     if (!canCarry(f) || !o) continue;
     const d = map.latLngToContainerPoint(o.ll).distanceTo(p);
-    if (d <= 34 && (!best || d < best.d)) best = { d, key: "v" + fid, vid: fid, el: (_a4 = mk.getElement()) == null ? void 0 : _a4.querySelector(".sym") };
+    if (d <= 34 && (!best || d < best.d)) best = { d, key: "v" + fid, vid: fid, el: (_a5 = mk.getElement()) == null ? void 0 : _a5.querySelector(".sym") };
   }
   return best;
 }
@@ -12584,12 +12684,12 @@ function dropTargetAt(latlng, oe, { fid, sym: sym2 }) {
   return null;
 }
 function brTargetAt(latlng, oe) {
-  var _a4, _b2, _c, _d;
-  if (oe && "clientX" in oe || ((_a4 = oe == null ? void 0 : oe.touches) == null ? void 0 : _a4[0])) {
+  var _a5, _b2, _c, _d;
+  if (oe && "clientX" in oe || ((_a5 = oe == null ? void 0 : oe.touches) == null ? void 0 : _a5[0])) {
     const pt = ((_b2 = oe.touches) == null ? void 0 : _b2[0]) || ((_c = oe.changedTouches) == null ? void 0 : _c[0]) || oe;
     const box = document.elementsFromPoint(pt.clientX, pt.clientY).map((el2) => {
-      var _a5;
-      return (_a5 = el2.closest) == null ? void 0 : _a5.call(el2, "[data-br]");
+      var _a6;
+      return (_a6 = el2.closest) == null ? void 0 : _a6.call(el2, "[data-br]");
     }).find(Boolean);
     if (box && brOf(S.e, box.dataset.br)) return { key: "p" + box.dataset.br, sid: box.dataset.br, el: box };
   }
@@ -12604,14 +12704,14 @@ function brTargetAt(latlng, oe) {
   return best;
 }
 function drawObj(o) {
-  var _a4, _b2;
+  var _a5, _b2;
   const sel = tool2 === "select" && !presenting2();
   if (o.kind === "symbol" || o.kind === "text") {
     const mk = L.marker(o.ll, { icon: o.kind === "symbol" ? symIcon(o) : textIcon(o), draggable: sel, keyboard: false, autoPan: false });
     mk.on("click", () => {
       if (sel) editObj(o.id);
     });
-    const fid = o.kind === "symbol" && o.sym !== BR_SYM && ((_b2 = (_a4 = S.e.forces) == null ? void 0 : _a4.find((f) => f.obj === o.id)) == null ? void 0 : _b2.id);
+    const fid = o.kind === "symbol" && o.sym !== BR_SYM && ((_b2 = (_a5 = S.e.forces) == null ? void 0 : _a5.find((f) => f.obj === o.id)) == null ? void 0 : _b2.id);
     if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
     if (fid) vehMarkers.set(o.id, { mk, fid });
     let hot = null;
@@ -12620,17 +12720,17 @@ function drawObj(o) {
       hot = null;
     });
     if (fid) mk.on("drag", (ev) => {
-      var _a5, _b3;
+      var _a6, _b3;
       const t = dropTargetAt(ev.target.getLatLng(), ev.originalEvent, { fid });
       if ((t == null ? void 0 : t.key) !== (hot == null ? void 0 : hot.key)) {
-        (_a5 = hot == null ? void 0 : hot.el) == null ? void 0 : _a5.classList.remove("br-hot");
+        (_a6 = hot == null ? void 0 : hot.el) == null ? void 0 : _a6.classList.remove("br-hot");
         (_b3 = t == null ? void 0 : t.el) == null ? void 0 : _b3.classList.add("br-hot");
         hot = t;
       }
     });
     mk.on("dragend", (ev) => {
-      var _a5, _b3;
-      (_a5 = hot == null ? void 0 : hot.el) == null ? void 0 : _a5.classList.remove("br-hot");
+      var _a6, _b3;
+      (_a6 = hot == null ? void 0 : hot.el) == null ? void 0 : _a6.classList.remove("br-hot");
       if (fid && hot) {
         S.undo.pop();
         dropForceOn(fid, hot);
@@ -12696,9 +12796,9 @@ function wireRadios(root) {
   });
 }
 function leadBlock(o) {
-  var _a4;
+  var _a5;
   if (o.kind !== "symbol" || o.sym === BR_SYM) return "";
-  const v = (_a4 = S.e.forces) == null ? void 0 : _a4.find((f) => f.obj === o.id);
+  const v = (_a5 = S.e.forces) == null ? void 0 : _a5.find((f) => f.obj === o.id);
   if (!v) return "";
   const ls = leadersOn(S.e, v.id);
   if (!ls.length) return "";
@@ -12713,7 +12813,7 @@ function unloadLeader(fid, vehObjId) {
   placeForceAt(fid, map.containerPointToLatLng(p));
 }
 function editObj(id) {
-  var _a4;
+  var _a5;
   const o = find(id);
   if (!o) return;
   const isSym = o.kind === "symbol";
@@ -12733,7 +12833,7 @@ function editObj(id) {
     <label>Notiz<textarea class="input" name="note" rows="2">${esc(o.note || "")}</textarea></label>`;
   wireRadios(body);
   let newSym = null;
-  (_a4 = body.querySelector('[data-act="change"]')) == null ? void 0 : _a4.addEventListener("click", () => openPalette((sid) => {
+  (_a5 = body.querySelector('[data-act="change"]')) == null ? void 0 : _a5.addEventListener("click", () => openPalette((sid) => {
     newSym = sid;
     body.querySelector(".edit-head svg").outerHTML = symbolSVG(sid);
     body.querySelector(".edit-head b").textContent = symbolById(sid).name;
@@ -12794,8 +12894,8 @@ function buildControls() {
     <button class="fab" data-act="park" title="Fahrzeug hier abstellen">${ICON.park}</button>
     <button class="fab" data-act="log" title="Einsatztagebuch">${ICON.list}</button>`;
   c.addEventListener("click", (e) => {
-    var _a4;
-    const a = (_a4 = e.target.closest("[data-act]")) == null ? void 0 : _a4.dataset.act;
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-act]")) == null ? void 0 : _a5.dataset.act;
     if (a === "search") searchDlg();
     if (a === "layers") layerDlg();
     if (a === "locate") locate();
@@ -12808,13 +12908,13 @@ function buildControls() {
   });
 }
 function layerDlg() {
-  var _a4;
+  var _a5;
   const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("") + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div><h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>` + (S.e.map.image ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
-         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a4 = S.e.map.image.opacity) != null ? _a4 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label><div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
+         <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${(_a5 = S.e.map.image.opacity) != null ? _a5 : 1}" style="flex:1"></label>` : `<button class="btn primary" data-img="load">Bild laden…</button>`) + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? "checked" : ""}> Beschriftungen anzeigen</label><label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? "checked" : ""}> Uhrzeiten an Zeichen anzeigen</label><label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label><div class="hint">Hydranten und Rettungstreffpunkte erscheinen ab Straßenebene. Einmal geladene Gebiete bleiben offline verfügbar. Daten ohne Gewähr.</div>` + (foerderCount() ? `<label class="check"><input type="checkbox" name="foerder" ${prefs.foerder !== false ? "checked" : ""}> Förderstrecken anzeigen</label>` : "");
   const sh = sheet({ title: "Kartenansicht", body });
   sh.body.addEventListener("click", (e) => {
-    var _a5, _b2;
-    const k = (_a5 = e.target.closest("[data-k]")) == null ? void 0 : _a5.dataset.k;
+    var _a6, _b2;
+    const k = (_a6 = e.target.closest("[data-k]")) == null ? void 0 : _a6.dataset.k;
     if (k) {
       setBase(k);
       persist();
@@ -12902,9 +13002,9 @@ async function drawHyd(fetchMissing = true) {
   if (fetchMissing && await ensure(b)) drawHyd(false);
 }
 function navDlg(e = S.e) {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!e) return;
-  const ll = e.ziel, addr = e.ort || [((_a4 = e.alarm) == null ? void 0 : _a4.strasse) || "", ((_b2 = e.alarm) == null ? void 0 : _b2.ort) || ""].filter(Boolean).join(", ");
+  const ll = e.ziel, addr = e.ort || [((_a5 = e.alarm) == null ? void 0 : _a5.strasse) || "", ((_b2 = e.alarm) == null ? void 0 : _b2.ort) || ""].filter(Boolean).join(", ");
   if (!ll && !addr) return toast("Kein Einsatzort bekannt – bitte unter „Einsatzdaten“ eintragen oder auf der Karte suchen.", 4500);
   openNav(ll ? `${ll[0]},${ll[1]}` : addr);
 }
@@ -12981,8 +13081,8 @@ function searchDlg() {
       }
       res.innerHTML = (used !== q ? `<div class="hint">Genaue Adresse nicht gefunden – Treffer für „${esc(used)}“:</div>` : "") + list.map((x, i2) => `<button class="list-btn" data-i="${i2}">${esc(x.display_name)}</button>`).join("");
       res.onclick = (ev) => {
-        var _a4;
-        const i2 = (_a4 = ev.target.closest("[data-i]")) == null ? void 0 : _a4.dataset.i;
+        var _a5;
+        const i2 = (_a5 = ev.target.closest("[data-i]")) == null ? void 0 : _a5.dataset.i;
         if (i2 == null) return;
         const x = list[i2];
         map.setView([+x.lat, +x.lon], 18);
@@ -12997,7 +13097,7 @@ function searchDlg() {
   });
 }
 function vehicleDlg(after, opt = {}) {
-  var _a4;
+  var _a5;
   const v = { sym: "fw-hlf", text: "", label: "", ...prefs.myVeh || {} };
   const body = document.createElement("form");
   body.className = "form";
@@ -13016,13 +13116,13 @@ function vehicleDlg(after, opt = {}) {
     const it = e.target.closest(".pal-item");
     if (it) pick(it.dataset.id);
   });
-  if (((_a4 = prefs.unit) == null ? void 0 : _a4.id) && prefs.unit.role !== "guest" && navigator.onLine !== false) loadFleet().then(({ list }) => {
+  if (((_a5 = prefs.unit) == null ? void 0 : _a5.id) && prefs.unit.role !== "guest" && navigator.onLine !== false) loadFleet().then(({ list }) => {
     if (!list.length) return;
     const box = body.querySelector("[data-fleet]");
     box.innerHTML = `<div class="hint">Fahrzeug der Einheit antippen oder unten selbst eintragen:</div><div class="row wrap">${list.map((f, i2) => `<button type="button" class="btn small" data-f="${i2}">${esc([f.typ, f.name].filter(Boolean).join(" · "))}</button>`).join("")}</div>`;
     box.addEventListener("click", (e) => {
-      var _a5;
-      const f = list[(_a5 = e.target.closest("[data-f]")) == null ? void 0 : _a5.dataset.f];
+      var _a6;
+      const f = list[(_a6 = e.target.closest("[data-f]")) == null ? void 0 : _a6.dataset.f];
       if (!f) return;
       body.elements.label.value = f.name;
       body.elements.text.value = f.typ || "";
@@ -13057,8 +13157,8 @@ function vehicleDlg(after, opt = {}) {
   };
 }
 function vehName(v) {
-  var _a4;
-  return v.text || ((_a4 = symbolById(v.sym)) == null ? void 0 : _a4.name) || "Fahrzeug";
+  var _a5;
+  return v.text || ((_a5 = symbolById(v.sym)) == null ? void 0 : _a5.name) || "Fahrzeug";
 }
 function parkVehicle() {
   if (!prefs.myVeh && !(S.e.ueb && S.e.uebIch !== void 0)) return vehicleDlg(parkVehicle);
@@ -13200,8 +13300,8 @@ function editLog(id) {
   });
 }
 function timelineEntries() {
-  var _a4, _b2;
-  const lim = (_b2 = (_a4 = S.view) == null ? void 0 : _a4.t) != null ? _b2 : Infinity;
+  var _a5, _b2;
+  const lim = (_b2 = (_a5 = S.view) == null ? void 0 : _a5.t) != null ? _b2 : Infinity;
   return [
     ...S.e.log.filter((l) => l.t <= lim).map((l) => ({ id: l.id, t: l.t, type: "log", text: l.text, bem: l.bem, own: l.m })),
     ...OBJ().map((o) => ({ id: o.id, t: o.t, type: "obj", text: objText(o), o }))
@@ -13223,7 +13323,7 @@ function renderLog() {
   list.scrollTop = list.scrollHeight;
 }
 async function exportMap(asBlob = false) {
-  var _a4, _b2, _c;
+  var _a5, _b2, _c;
   if (!asBlob) toast("Export wird erstellt…", 4e3);
   const size = map.getSize(), W = size.x, H2 = size.y;
   const HEAD = 76, SIDE = asBlob ? 0 : Math.round(clamp(W * 0.34, 300, 420)), SC = 2;
@@ -13247,7 +13347,7 @@ async function exportMap(asBlob = false) {
       ctx3.beginPath();
       ctx3.rect(0, HEAD, W, H2);
       ctx3.clip();
-      ctx3.globalAlpha = (_a4 = im.opacity) != null ? _a4 : 1;
+      ctx3.globalAlpha = (_a5 = im.opacity) != null ? _a5 : 1;
       ctx3.drawImage(bi, p1.x, HEAD + p1.y, p2.x - p1.x, p2.y - p1.y);
       ctx3.restore();
     } catch (e) {
@@ -13465,7 +13565,7 @@ function roundRect(ctx3, x, y, w, h, r) {
   ctx3.closePath();
 }
 function drawNorthAndScale(ctx3, W, H2) {
-  var _a4;
+  var _a5;
   ctx3.save();
   ctx3.translate(W - 34, 40);
   ctx3.fillStyle = "rgba(255,255,255,.9)";
@@ -13484,7 +13584,7 @@ function drawNorthAndScale(ctx3, W, H2) {
   ctx3.textAlign = "center";
   ctx3.fillText("N", 0, 21);
   ctx3.restore();
-  const wc = (_a4 = S.e.weather) == null ? void 0 : _a4.cur;
+  const wc = (_a5 = S.e.weather) == null ? void 0 : _a5.cur;
   if (wc && wc.wdir != null && prefs.windOnMap !== false) {
     ctx3.save();
     ctx3.translate(W - 34, 98);
@@ -13699,8 +13799,8 @@ function stats(objects, floors, forces = []) {
     waende: floors.reduce((s, f) => s + f.walls.length, 0),
     raeume: rooms.length,
     durchsucht: rooms.filter((r) => {
-      var _a4;
-      return (((_a4 = r.search) == null ? void 0 : _a4.n) || 0) > 0;
+      var _a5;
+      return (((_a5 = r.search) == null ? void 0 : _a5.n) || 0) > 0;
     }).length,
     kraefte: forces.filter((f) => f.status !== "ab" && f.status !== "anfahrt").reduce((a, f) => a + (f.staerke || []).reduce((x, y) => x + (+y || 0), 0), 0)
   };
@@ -13805,15 +13905,15 @@ async function recordDlg() {
   draw();
 }
 function showSnap(snap) {
-  var _a4;
+  var _a5;
   S.view = snap;
-  (_a4 = recState.onView) == null ? void 0 : _a4.call(recState, snap);
+  (_a5 = recState.onView) == null ? void 0 : _a5.call(recState, snap);
 }
 function leaveSnap() {
-  var _a4;
+  var _a5;
   if (!S.view) return;
   S.view = null;
-  (_a4 = recState.onView) == null ? void 0 : _a4.call(recState, null);
+  (_a5 = recState.onView) == null ? void 0 : _a5.call(recState, null);
 }
 async function stepSnap(dir) {
   if (!S.view || !S.e) return;
@@ -13831,8 +13931,8 @@ function viewBar() {
 }
 function bindViewBar(el2) {
   el2.addEventListener("click", (e) => {
-    var _a4;
-    const a = (_a4 = e.target.closest("[data-rec]")) == null ? void 0 : _a4.dataset.rec;
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-rec]")) == null ? void 0 : _a5.dataset.rec;
     if (!a) return;
     if (a === "prev") stepSnap(-1);
     if (a === "next") stepSnap(1);
@@ -13903,7 +14003,7 @@ window.addEventListener("resize", () => {
   }
 });
 function init4() {
-  var _a4;
+  var _a5;
   map2 = L.map("freeMapEl", { zoomControl: false, zoomSnap: 0, zoomDelta: 0.5, maxZoom: 21, minZoom: 3, tap: false, boxZoom: false });
   map2.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   L.control.scale({ imperial: false, position: "bottomright", maxWidth: 160 }).addTo(map2);
@@ -13912,7 +14012,7 @@ function init4() {
   locLayer2 = L.layerGroup().addTo(map2);
   planLayer2 = L.layerGroup().addTo(map2);
   drawPlans(planLayer2, true);
-  setBase2(((_a4 = prefs.freeMap) == null ? void 0 : _a4.base) || "hybrid");
+  setBase2(((_a5 = prefs.freeMap) == null ? void 0 : _a5.base) || "hybrid");
   const v = prefs.freeMap || {};
   map2.setView(v.c || START.c, v.z || START.z);
   map2.on("moveend", () => {
@@ -13928,8 +14028,8 @@ function init4() {
     <button class="fab" data-a="base" title="Kartenart">${ICON.layers}</button>
     <button class="fab" data-a="locate" title="Mein Standort">${ICON.locate}</button>`;
   fabs.addEventListener("click", (e) => {
-    var _a5;
-    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    var _a6;
+    const a = (_a6 = e.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
     if (a === "search") search();
     if (a === "base") baseDlg();
     if (a === "locate") locate2();
@@ -13944,13 +14044,13 @@ function setBase2(key2) {
   savePrefs();
 }
 function baseDlg() {
-  var _a4;
-  const cur = ((_a4 = prefs.freeMap) == null ? void 0 : _a4.base) || "hybrid";
+  var _a5;
+  const cur = ((_a5 = prefs.freeMap) == null ? void 0 : _a5.base) || "hybrid";
   const sh = sheet({ title: "Kartenart", body: `<div class="list">${Object.entries(BASES).filter(([k]) => k !== "none").map(([k, b]) => `<button class="list-btn ${k === cur ? "on" : ""}" data-k="${k}">${esc(b.name)}</button>`).join("")}</div>
     <label class="check"><input type="checkbox" name="hyd" ${prefs.hydrants !== false ? "checked" : ""}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>` });
   sh.body.addEventListener("click", (e) => {
-    var _a5;
-    const k = (_a5 = e.target.closest("[data-k]")) == null ? void 0 : _a5.dataset.k;
+    var _a6;
+    const k = (_a6 = e.target.closest("[data-k]")) == null ? void 0 : _a6.dataset.k;
     if (k) {
       setBase2(k);
       sh.close();
@@ -14080,7 +14180,7 @@ async function loadWx(manual) {
   }
 }
 function renderWx() {
-  var _a4, _b2, _c;
+  var _a5, _b2, _c;
   const el2 = $("#homeInfo [data-wx]");
   if (!el2) return;
   const wx = prefs.homeWx, c = wx == null ? void 0 : wx.cur;
@@ -14089,7 +14189,7 @@ function renderWx() {
     return;
   }
   const num3 = (v) => String(v).replace(".", ",");
-  const al = (_a4 = wx.alerts) == null ? void 0 : _a4[0];
+  const al = (_a5 = wx.alerts) == null ? void 0 : _a5[0];
   const next = (wx.hours || []).find((h) => h.t > Date.now() + 2 * 36e5);
   el2.innerHTML = `${windArrow(52, c.wdir)}
     <div class="hi-wx-main"><b>${c.temp != null ? num3(c.temp) + " °C" : "–"}${c.cond ? ` <small>${esc(c.cond)}</small>` : ""}</b>
@@ -14103,8 +14203,8 @@ init_state();
 init_util();
 var SAVER_OPTS = [0, 1, 2, 5, 10, 15, 30];
 var mins = () => {
-  var _a4;
-  return (_a4 = prefs.saverMin) != null ? _a4 : 5;
+  var _a5;
+  return (_a5 = prefs.saverMin) != null ? _a5 : 5;
 };
 var last = Date.now();
 var el;
@@ -14197,7 +14297,7 @@ var TILES = [
 ];
 var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
 function showTiles(tiles, veh) {
-  var _a4;
+  var _a5;
   let n = 1;
   for (const t of TILES) {
     const b = document.getElementById(t.btn);
@@ -14205,19 +14305,19 @@ function showTiles(tiles, veh) {
     b.hidden = veh && !tileOn(tiles, t);
     if (!b.hidden) n++;
   }
-  const box = (_a4 = document.getElementById("newBtn")) == null ? void 0 : _a4.parentNode;
+  const box = (_a5 = document.getElementById("newBtn")) == null ? void 0 : _a5.parentNode;
   if (box) box.dataset.n = n;
 }
 
 // js/fahrzeugbild.js
-var KEY2 = "lk:fzbild";
+var KEY3 = "lk:fzbild";
 var SAFE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 var room3 = () => prefs.unit.id + ":bild";
 async function loadImage2(id) {
-  var _a4;
+  var _a5;
   const { data, error } = await (await api()).from("lk_items").select("id,data").eq("room", room3()).eq("id", "fb:" + id);
   if (error) throw error;
-  const src = ((_a4 = data == null ? void 0 : data[0]) == null ? void 0 : _a4.data) && (await open(data[0].data)).src;
+  const src = ((_a5 = data == null ? void 0 : data[0]) == null ? void 0 : _a5.data) && (await open(data[0].data)).src;
   return SAFE.test(src || "") ? src : null;
 }
 var EVERY = 15 * 6e4;
@@ -14225,28 +14325,28 @@ var at2 = 0;
 var seen = "";
 var busy6 = false;
 var mine = () => {
-  var _a4;
-  return ((_a4 = prefs.unit) == null ? void 0 : _a4.id) && prefs.unit.role !== "guest" && prefs.myVeh ? vkey(prefs.myVeh.label || prefs.myVeh.text) : "";
+  var _a5;
+  return ((_a5 = prefs.unit) == null ? void 0 : _a5.id) && prefs.unit.role !== "guest" && prefs.myVeh ? vkey(prefs.myVeh.label || prefs.myVeh.text) : "";
 };
 var cached = () => {
   try {
-    return JSON.parse(localStorage.getItem(KEY2)) || null;
+    return JSON.parse(localStorage.getItem(KEY3)) || null;
   } catch (e) {
     return null;
   }
 };
 function keep(c) {
   try {
-    if (c) localStorage.setItem(KEY2, JSON.stringify(c));
-    else localStorage.removeItem(KEY2);
+    if (c) localStorage.setItem(KEY3, JSON.stringify(c));
+    else localStorage.removeItem(KEY3);
   } catch (e) {
   }
 }
 function show2() {
-  var _a4, _b2;
+  var _a5, _b2;
   const el2 = $("#homeVeh");
   if (!el2) return;
-  const c = cached(), own = c && c.unit === ((_a4 = prefs.unit) == null ? void 0 : _a4.id) && c.veh === mine() ? c : null, src = SAFE.test((own == null ? void 0 : own.src) || "") ? own.src : "";
+  const c = cached(), own = c && c.unit === ((_a5 = prefs.unit) == null ? void 0 : _a5.id) && c.veh === mine() ? c : null, src = SAFE.test((own == null ? void 0 : own.src) || "") ? own.src : "";
   showTiles(own == null ? void 0 : own.tiles, !!own);
   if (el2.hidden === !src && (((_b2 = el2.firstChild) == null ? void 0 : _b2.src) || "") === src) return;
   el2.hidden = !src;
@@ -14260,15 +14360,16 @@ function show2() {
   window.dispatchEvent(new Event("resize"));
 }
 async function vehImage(ok) {
-  var _a4, _b2;
+  var _a5, _b2;
   show2();
-  const veh = mine(), unit3 = (_a4 = prefs.unit) == null ? void 0 : _a4.id;
-  if (!ok || !veh || busy6 || veh === seen && Date.now() - at2 < EVERY) return;
+  const veh = mine(), unit3 = (_a5 = prefs.unit) == null ? void 0 : _a5.id;
+  if (!ok || !unit3 || prefs.unit.role === "guest" || busy6 || veh === seen && Date.now() - at2 < EVERY) return;
   busy6 = true;
   at2 = Date.now();
   seen = veh;
   try {
     const { list, bad } = await loadFleet(), f = list.find((x) => vkey(x.name) === veh), c = cached(), same2 = (c == null ? void 0 : c.unit) === unit3 && c.veh === veh;
+    if (!veh) return;
     if (!f) {
       if (same2 && !bad) keep(null);
     } else {
@@ -14289,8 +14390,8 @@ async function vehImage(ok) {
   show2();
   if (mine() && mine() !== veh) vehImage(ok);
 }
-var _a;
-(_a = globalThis.addEventListener) == null ? void 0 : _a.call(globalThis, "lk:unitlost", () => {
+var _a2;
+(_a2 = globalThis.addEventListener) == null ? void 0 : _a2.call(globalThis, "lk:unitlost", () => {
   keep(null);
   seen = "";
   show2();
@@ -14339,7 +14440,7 @@ function passwdDlg() {
     <label>Neues Passwort (mind. 10 Zeichen)<input class="input" name="pw" type="password" autocomplete="new-password"></label>
     <label>Neues Passwort wiederholen<input class="input" name="pw2" type="password" autocomplete="new-password"></label>`;
   sheet({ title: "Passwort ändern", body, buttons: [{ label: "Abbrechen" }, { label: "Ändern", cls: "primary", onClick: async (dlg) => {
-    var _a4;
+    var _a5;
     const f = new FormData(body), pw = pwOk(f);
     if (!pw) return false;
     try {
@@ -14350,7 +14451,7 @@ function passwdDlg() {
         return false;
       }
       toast("Passwort geändert", 3500);
-      (_a4 = dlg.close) == null ? void 0 : _a4.call(dlg);
+      (_a5 = dlg.close) == null ? void 0 : _a5.call(dlg);
     } catch (err) {
       toast("Fehler: " + ((err == null ? void 0 : err.message) || err), 6e3);
     }
@@ -16150,8 +16251,8 @@ var FIELDS = [
   ["status", "FMS-Status (Ziffer)", "status, fms, state"]
 ];
 var names = (c, f) => {
-  var _a4, _b2;
-  return String((_b2 = (_a4 = c == null ? void 0 : c.map) == null ? void 0 : _a4[f]) != null ? _b2 : FIELDS.find((x) => x[0] === f)[2]).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  var _a5, _b2;
+  return String((_b2 = (_a5 = c == null ? void 0 : c.map) == null ? void 0 : _a5[f]) != null ? _b2 : FIELDS.find((x) => x[0] === f)[2]).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 };
 var EC = { name: "ECDH", namedCurve: "P-256" };
 async function readCfg(sb4) {
@@ -16250,8 +16351,8 @@ function parseAlarmFax(text) {
   let pending = [], hnr = "", funk2 = [];
   const phone = (t) => /^[+\d][\d\s/()-]{5,}$/.test(t);
   const fits = (k, t) => {
-    var _a4;
-    return (_a4 = {
+    var _a5;
+    return (_a5 = {
       fax: phone(t),
       ruf: phone(t),
       nr: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
@@ -16264,7 +16365,7 @@ function parseAlarmFax(text) {
       name: !phone(t),
       koord: /\d{5}/.test(t),
       schlagwort: !phone(t)
-    }[k]) != null ? _a4 : true;
+    }[k]) != null ? _a5 : true;
   };
   function assign4(k, v) {
     if (k === "koord") {
@@ -16781,9 +16882,9 @@ async function settle(w, ok) {
   ctx2.notify();
 }
 var inE = () => {
-  var _a4;
+  var _a5;
   const a = ctx2.active();
-  return !!(a && !a.ueb && S.e && !S.e.ueb && !S.e.closed && ((_a4 = S.e.sync) == null ? void 0 : _a4.room) === a.room);
+  return !!(a && !a.ueb && S.e && !S.e.ueb && !S.e.closed && ((_a5 = S.e.sync) == null ? void 0 : _a5.room) === a.room);
 };
 var norm3 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 function onHint(p) {
@@ -16791,7 +16892,7 @@ function onHint(p) {
   checkFe2();
 }
 async function checkFe2() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!(ctx2 == null ? void 0 : ctx2.fixed())) {
     if (waiting.length) {
       waiting = [];
@@ -16858,7 +16959,7 @@ async function checkFe2() {
       if (kind === "status" || kind === "book") {
         if (!inE()) continue;
         const u = mapUpdate(a.p, c);
-        if (at3 < (S.e.created || 0) - 10 * 6e4 || u.nr && ((_a4 = S.e.alarm) == null ? void 0 : _a4.nr) && norm3(u.nr) !== norm3(S.e.alarm.nr)) {
+        if (at3 < (S.e.created || 0) - 10 * 6e4 || u.nr && ((_a5 = S.e.alarm) == null ? void 0 : _a5.nr) && norm3(u.nr) !== norm3(S.e.alarm.nr)) {
           await take(r.id);
           continue;
         }
@@ -16919,7 +17020,6 @@ var FMS_NAME = {
   8: "Am Transportziel",
   9: "Sonstiges"
 };
-var FUNK_TYP = [[/^10$/, "KdoW"], [/^11$/, "ELW 1"], [/^12$/, "ELW 2"], [/^14$/, "MTW"], [/^2\d$/, "TLF 3000"], [/^3\d$/, "DLK 23-12"], [/^4\d$/, "LF 20"], [/^61$/, "RW"]];
 function findForce2(e, name) {
   const n = norm3(name), list = (e.forces || []).filter((f) => !f.person);
   const ex = (e.forces || []).find((f) => norm3(f.fe2) === n || norm3(f.name) === n);
@@ -16935,11 +17035,8 @@ function findForce2(e, name) {
   return same2.length === 1 ? same2[0] : null;
 }
 function newForce(e, name, status, t) {
-  var _a4;
-  const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = m && ((_a4 = FUNK_TYP.find(([rx]) => rx.test(m[1]))) == null ? void 0 : _a4[1]) || "";
-  const d = TYPES[typ] || [0, 1, 2, 0];
-  const pr = personRole(name);
-  const f = { id: uid(), t, typ, name, org: "fw", staerke: d.slice(0, 3), pa: d[3], status, sec: null, funk: "", auftrag: "", fe2: name, ...pr ? personFields(pr) : {} };
+  const v = vehFromCall(name), pr = personRole(name);
+  const f = { id: uid(), t, name, ...v, status, sec: null, funk: "", auftrag: "", fe2: name, ...pr ? personFields(pr) : {} };
   if (status !== "anfahrt") f.ankunft = t;
   (e.forces || (e.forces = [])).push(f);
   return f;
@@ -17074,18 +17171,18 @@ if (!prefs.devId) {
 var U2 = () => prefs.unit;
 var ROOM2 = () => U2().id + ":unit";
 var unitReady = () => {
-  var _a4;
-  return !!(((_a4 = U2()) == null ? void 0 : _a4.id) && configured() && ustate === "ok");
+  var _a5;
+  return !!(((_a5 = U2()) == null ? void 0 : _a5.id) && configured() && ustate === "ok");
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
 var activeRoom = () => (active == null ? void 0 : active.room) || null;
 var uebLeitung = () => {
-  var _a4, _b2, _c;
-  return (active == null ? void 0 : active.ueb) && active.room === ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) ? { st: (uebst == null ? void 0 : uebst.room) === active.room ? uebst.st : null, ich: (_c = active.teil) == null ? void 0 : _c[myUid()] } : null;
+  var _a5, _b2, _c;
+  return (active == null ? void 0 : active.ueb) && active.room === ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) ? { st: (uebst == null ? void 0 : uebst.room) === active.room ? uebst.st : null, ich: (_c = active.teil) == null ? void 0 : _c[myUid()] } : null;
 };
 var ohneMich = () => {
-  var _a4;
-  return !!((active == null ? void 0 : active.ueb) && active.teil && ((_a4 = U2()) == null ? void 0 : _a4.role) !== "guest" && !(myUid() in active.teil));
+  var _a5;
+  return !!((active == null ? void 0 : active.ueb) && active.teil && ((_a5 = U2()) == null ? void 0 : _a5.role) !== "guest" && !(myUid() in active.teil));
 };
 function setUeb(d, u) {
   if (d && u > ((uebst == null ? void 0 : uebst.u) || 0)) uebst = { ...d, u };
@@ -17093,22 +17190,22 @@ function setUeb(d, u) {
 var isHost = () => !!active && !!myUid() && active.host === myUid();
 var pendingCount = () => isFixed() ? members.filter((m) => m.status === "pending").length : 0;
 var notHost = () => {
-  var _a4, _b2;
-  return !!active && ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === active.room && !isHost();
+  var _a5, _b2;
+  return !!active && ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room && !isHost();
 };
 var isFixed = () => {
-  var _a4;
-  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a4 = U2()) == null ? void 0 : _a4.role);
+  var _a5;
+  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a5 = U2()) == null ? void 0 : _a5.role);
 };
 var isAdmin = () => {
-  var _a4;
-  return ustate === "ok" && ["admin", "fixed"].includes((_a4 = U2()) == null ? void 0 : _a4.role);
+  var _a5;
+  return ustate === "ok" && ["admin", "fixed"].includes((_a5 = U2()) == null ? void 0 : _a5.role);
 };
 function myName() {
-  var _a4;
+  var _a5;
   const v = prefs.myVeh;
   if (prefs.devName) return prefs.devName;
-  if (v) return v.label || v.text || ((_a4 = symbolById(v.sym)) == null ? void 0 : _a4.name) || "Fahrzeug";
+  if (v) return v.label || v.text || ((_a5 = symbolById(v.sym)) == null ? void 0 : _a5.name) || "Fahrzeug";
   return "Tablet " + prefs.devId.slice(0, 4).toUpperCase();
 }
 var hhmm3 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
@@ -17122,8 +17219,8 @@ async function initUnit(hooks4) {
     notify: () => chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "fe2" } }).catch(() => {
     }),
     create: (r, at3, auto, claim2) => {
-      var _a4;
-      return (_a4 = app.alarm) == null ? void 0 : _a4.call(app, r, at3, auto, claim2);
+      var _a5;
+      return (_a5 = app.alarm) == null ? void 0 : _a5.call(app, r, at3, auto, claim2);
     }
   });
   if (prefs.unitActive) {
@@ -17147,9 +17244,9 @@ async function initUnit(hooks4) {
   }, 3e4);
 }
 async function connectUnit() {
-  var _a4;
+  var _a5;
   disconnectUnit();
-  if (!((_a4 = U2()) == null ? void 0 : _a4.id) || !configured()) return render4();
+  if (!((_a5 = U2()) == null ? void 0 : _a5.id) || !configured()) return render4();
   ustate = "busy";
   uerr = "";
   render4();
@@ -17227,10 +17324,10 @@ async function connectUnit() {
 }
 var unitLost = () => window.dispatchEvent(new Event("lk:unitlost"));
 async function checkPending() {
-  var _a4;
+  var _a5;
   if (!sb3 || ustate !== "pending") return clearInterval(poll);
   const { data } = await sb3.from("lk_members").select("status,role").eq("unit", U2().id).eq("uid", myUid());
-  const st = (_a4 = data == null ? void 0 : data[0]) == null ? void 0 : _a4.status;
+  const st = (_a5 = data == null ? void 0 : data[0]) == null ? void 0 : _a5.status;
   if (st === "ok") {
     clearInterval(poll);
     toast("Freigegeben – dieses Tablet ist jetzt mit der Einheit verbunden", 4e3);
@@ -17266,8 +17363,8 @@ function disconnectUnit() {
   ustate = "off";
 }
 async function refresh() {
-  var _a4;
-  if (!((_a4 = U2()) == null ? void 0 : _a4.id) || !configured()) return;
+  var _a5;
+  if (!((_a5 = U2()) == null ? void 0 : _a5.id) || !configured()) return;
   if (ustate !== "ok") return connectUnit();
   const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U2().id).eq("uid", myUid());
   if (!(data == null ? void 0 : data[0]) || data[0].status !== "ok") {
@@ -17285,8 +17382,8 @@ async function refresh() {
   window.dispatchEvent(new Event("lk:unitok"));
 }
 async function pushAccPrefs() {
-  var _a4;
-  if (((_a4 = U2()) == null ? void 0 : _a4.kind) !== "device" || !sb3 || ustate !== "ok") return;
+  var _a5;
+  if (((_a5 = U2()) == null ? void 0 : _a5.kind) !== "device" || !sb3 || ustate !== "ok") return;
   const o = {};
   for (const k of ACC_PREFS) if (prefs[k] !== void 0) o[k] = prefs[k];
   const j = JSON.stringify(o);
@@ -17304,32 +17401,32 @@ async function pushAccPrefs() {
   }
 }
 function guestDone() {
-  var _a4, _b2, _c, _d;
-  const n = ((_a4 = U2()) == null ? void 0 : _a4.name) || "Einheit";
+  var _a5, _b2, _c, _d;
+  const n = ((_a5 = U2()) == null ? void 0 : _a5.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
   if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
   leave(true);
   toast(`Gastzugang bei „${n}“ beendet – die Verbindung wurde getrennt`, 6e3);
 }
 function removed() {
-  var _a4, _b2, _c, _d, _e;
-  const n = ((_a4 = U2()) == null ? void 0 : _a4.name) || "Einheit";
+  var _a5, _b2, _c, _d, _e;
+  const n = ((_a5 = U2()) == null ? void 0 : _a5.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
   if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
   leave(((_e = U2()) == null ? void 0 : _e.role) === "guest");
   toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt oder das Konto wurde gelöscht. Zum erneuten Beitritt bitte mit einem Benutzerkonto anmelden.`, 7e3);
 }
 function lostAccess() {
-  var _a4, _b2, _c;
-  if (((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.unit) === ((_c = U2()) == null ? void 0 : _c.id)) {
+  var _a5, _b2, _c;
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.unit) === ((_c = U2()) == null ? void 0 : _c.id)) {
     toast("Zugriff auf die Einheit wurde beendet", 5e3);
     app.home();
   }
 }
 function track2() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!chU || ustate !== "ok") return;
-  chU.track({ uid: myUid(), name: myName(), role: U2().role, room: ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
+  chU.track({ uid: myUid(), name: myName(), role: U2().role, room: ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
   });
 }
 async function loadMembers() {
@@ -17362,10 +17459,10 @@ function closeDialogs() {
   for (const b of document.querySelectorAll(".sheet-wrap .close, #planViewer [data-a=close]")) b.click();
 }
 function setActive(a, u) {
-  var _a4, _b2, _c, _d, _e;
+  var _a5, _b2, _c, _d, _e;
   if (u < activeU) return;
   const prev2 = active;
-  if ((a == null ? void 0 : a.ueb) && prev2 && !prev2.ueb && prev2.host === myUid() && ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === prev2.room && !S.e.closed) {
+  if ((a == null ? void 0 : a.ueb) && prev2 && !prev2.ueb && prev2.host === myUid() && ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === prev2.room && !S.e.closed) {
     activeU = u;
     writeActive(prev2);
     return;
@@ -17396,8 +17493,8 @@ function setActive(a, u) {
   follow();
 }
 async function follow(force = false, forceFull = false) {
-  var _a4, _b2, _c, _d;
-  if (ustate !== "ok" || !(active == null ? void 0 : active.room) || ((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === active.room || following === active.room) return;
+  var _a5, _b2, _c, _d;
+  if (ustate !== "ok" || !(active == null ? void 0 : active.room) || ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room || following === active.room) return;
   if (ohneMich() && force !== "hand") return;
   if (!force && prefs.unitFollowed === active.room) return;
   if (active.afs && ((_c = prefs.guestAs) == null ? void 0 : _c.kind) === "veh" && !forceFull) {
@@ -17430,8 +17527,8 @@ function asDlg(opt = {}) {
       if (!done) res(null);
     };
     sh.body.addEventListener("click", (ev) => {
-      var _a4, _b2;
-      const k = (_a4 = ev.target.closest("[data-k]")) == null ? void 0 : _a4.dataset.k;
+      var _a5, _b2;
+      const k = (_a5 = ev.target.closest("[data-k]")) == null ? void 0 : _a5.dataset.k;
       if (!k) return;
       done = true;
       sh.close();
@@ -17471,17 +17568,17 @@ function formDlg(kind, p, key2, res) {
   };
 }
 function applyAs(as, u = Date.now()) {
-  var _a4, _b2;
+  var _a5, _b2;
   prefs.guestAs = as;
   prefs.asU = u;
   prefs.devName = [as.label, as.typ].filter(Boolean).filter((x, i2, a) => a.indexOf(x) === i2).join(" · ");
-  if (as.kind === "veh") prefs.myVeh = { key: ((_a4 = prefs.myVeh) == null ? void 0 : _a4.key) || as.key, sym: as.sym || ((_b2 = prefs.myVeh) == null ? void 0 : _b2.sym) || "fw-hlf", text: as.typ || "", label: as.label };
+  if (as.kind === "veh") prefs.myVeh = { key: ((_a5 = prefs.myVeh) == null ? void 0 : _a5.key) || as.key, sym: as.sym || ((_b2 = prefs.myVeh) == null ? void 0 : _b2.sym) || "fw-hlf", text: as.typ || "", label: as.label };
   else delete prefs.myVeh;
   savePrefs();
 }
 async function announceName() {
-  var _a4;
-  if (sb3 && ((_a4 = U2()) == null ? void 0 : _a4.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() }).then(() => {
+  var _a5;
+  if (sb3 && ((_a5 = U2()) == null ? void 0 : _a5.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() }).then(() => {
   }, () => {
   });
   track2();
@@ -17495,14 +17592,14 @@ function vehAsSaved() {
   announceName();
 }
 async function changeAs() {
-  var _a4;
+  var _a5;
   const as = await asDlg({ cur: prefs.guestAs });
   if (!as) return;
   applyAs(as);
   await announceName();
   toast(`Dieses Tablet: ${asText(as)}`, 3500);
   if (S.e) {
-    delete ((_a4 = prefs).asIn || (_a4.asIn = {}))[S.e.id];
+    delete ((_a5 = prefs).asIn || (_a5.asIn = {}))[S.e.id];
     savePrefs();
     addAsForce();
   }
@@ -17529,9 +17626,9 @@ async function pullAs() {
 }
 var linkT = null;
 function linkMyVeh() {
-  var _a4, _b2;
+  var _a5, _b2;
   const v = prefs.myVeh, e = S.e;
-  if (!(v == null ? void 0 : v.label) || !((_a4 = e == null ? void 0 : e.forces) == null ? void 0 : _a4.length) || e.closed || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") return;
+  if (!(v == null ? void 0 : v.label) || !((_a5 = e == null ? void 0 : e.forces) == null ? void 0 : _a5.length) || e.closed || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") return;
   if (e.forces.some((f) => f.vehKey === v.key)) return;
   const f0 = matchForce(e, v.label);
   if (!f0) return;
@@ -17553,8 +17650,8 @@ onChange(() => {
   }, 400);
 });
 function addAsForce() {
-  var _a4, _b2, _c;
-  const g = prefs.guestAs, e = S.e, guest = ((_a4 = U2()) == null ? void 0 : _a4.role) === "guest";
+  var _a5, _b2, _c;
+  const g = prefs.guestAs, e = S.e, guest = ((_a5 = U2()) == null ? void 0 : _a5.role) === "guest";
   if (!(g == null ? void 0 : g.label) || !e || e.closed || !((_b2 = e.sync) == null ? void 0 : _b2.room) || g.kind === "work") return;
   if (g.kind === "veh" && !guest) return;
   if (((_c = prefs).asIn || (_c.asIn = {}))[e.id] || (e.forces || []).some((f) => f.guestKey === g.key)) return;
@@ -17677,13 +17774,13 @@ async function still(room4) {
   return false;
 }
 async function endForAll() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!active) return;
   const room4 = active.room;
   if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, "Beenden", true)) return;
   if (!await still(room4)) return;
   const t = active.title;
-  if (((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
   await new Promise((r) => setTimeout(r, 800));
   await beforeEnd(room4);
   if (await writeActive(null)) {
@@ -17695,25 +17792,25 @@ async function endForAll() {
   }
 }
 async function handover(d) {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!active || !await still(active.room)) return;
-  if (((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
   await writeActive({ ...active, host: d.uid, hostName: d.name });
 }
 async function takeover() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!active) return;
   const room4 = active.room;
   if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, "Übernehmen") || !await still(room4)) return;
-  if (((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) === active.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
   await writeActive({ ...active, host: myUid(), hostName: myName() });
 }
 async function setMember(m, status) {
-  var _a4, _b2;
+  var _a5, _b2;
   const { error } = await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: status });
   if (error) return toast(error.message, 4e3);
   const txt2 = { ok: "freigegeben", blocked: "gesperrt", pending: "Freigabe entzogen" }[status];
-  if (((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
   notifyMembers();
   await loadMembers();
   toast(`${m.name}: ${txt2}`);
@@ -17769,8 +17866,8 @@ function nameDlg() {
   });
 }
 function leave(guest = false) {
-  var _a4, _b2;
-  if (!guest && sb3 && ((_a4 = U2()) == null ? void 0 : _a4.id)) sb3.rpc("lk_leave", { p_unit: U2().id }).then(() => {
+  var _a5, _b2;
+  if (!guest && sb3 && ((_a5 = U2()) == null ? void 0 : _a5.id)) sb3.rpc("lk_leave", { p_unit: U2().id }).then(() => {
   }, () => {
   });
   if (guest || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") {
@@ -17789,15 +17886,15 @@ function leave(guest = false) {
   unitLost();
 }
 async function unitDlg() {
-  var _a4, _b2, _c;
-  if (!((_a4 = U2()) == null ? void 0 : _a4.id)) {
+  var _a5, _b2, _c;
+  if (!((_a5 = U2()) == null ? void 0 : _a5.id)) {
     const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Geräte deiner Feuerwehr. Geräte der Einheit melden sich mit einem <b>Benutzerkonto</b> (Name + Passwort) an, das ein Admin angelegt hat. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) kommen per Gast-Link und müssen freigegeben werden. Startet ein Gerät einen Einsatz, werden alle anderen automatisch eingebucht.</div>
       <div class="list"><button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden (Name + Passwort)</button>
       <button class="list-btn" data-a="scan">📷 Als Gast beitreten: Einladungs-QR-Code scannen</button>
       <button class="list-btn" data-a="join">Einladungslink einfügen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
-      var _a5;
-      const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+      var _a6;
+      const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
       if (!a) return;
       sh2.close();
       if (a === "scan") {
@@ -17820,8 +17917,8 @@ async function unitDlg() {
     }[ustate];
     const sh2 = sheet({ title: "Einheit " + U2().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
-      var _a5;
-      const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+      var _a6;
+      const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
       if (!a) return;
       sh2.close();
       if (a === "retry") {
@@ -17839,8 +17936,8 @@ async function unitDlg() {
       <div class="hint">Die App versucht es selbst erneut. Die Einheit und die Daten auf diesem Tablet bleiben erhalten.</div>
       <div class="list"><button class="list-btn" data-a="retry">Jetzt erneut verbinden</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
-      var _a5;
-      const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+      var _a6;
+      const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
       if (!a) return;
       sh2.close();
       if (a === "retry") {
@@ -17899,7 +17996,7 @@ async function unitDlg() {
     </div>`;
   const sh = sheet({ title: "Einheit", body, wide: true });
   sh.body.addEventListener("click", async (ev) => {
-    var _a5, _b3, _c2, _d, _e;
+    var _a6, _b3, _c2, _d, _e;
     const mb = ev.target.closest("[data-m]");
     if (mb) {
       const m = list.find((x) => x.uid === mb.closest("[data-uid]").dataset.uid);
@@ -17908,7 +18005,7 @@ async function unitDlg() {
         if (!await confirmDlg(`${m.name} aus der Einheit entfernen? Das Gast-Tablet wird getrennt.`, "Entfernen", true)) return;
         const { error } = await sb3.rpc("lk_remove_member", { p_unit: U2().id, p_uid: m.uid });
         if (error) return toast(sbError(error), 5e3);
-        if (((_b3 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b3.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
+        if (((_b3 = (_a6 = S.e) == null ? void 0 : _a6.sync) == null ? void 0 : _b3.room) && (active == null ? void 0 : active.room) === S.e.sync.room) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
         notifyMembers();
         sh.close();
         await loadMembers();
@@ -17940,10 +18037,10 @@ async function unitDlg() {
         "Auf dem neuen Tablet in der App: ⋯ › Einheit › „Einladungs-QR-Code scannen“. Das Gast-Tablet muss danach hier freigegeben werden. Der Gastzugang endet automatisch mit dem Einsatz.",
         [
           { label: "Link teilen…", onClick: () => {
-            var _a6;
+            var _a7;
             if (navigator.share) navigator.share({ title: `Lagekarte – Gast bei ${U2().name}`, url: l }).catch(() => {
             });
-            else (_a6 = navigator.clipboard) == null ? void 0 : _a6.writeText(l).then(() => toast("Link kopiert"), () => toast(l, 8e3));
+            else (_a7 = navigator.clipboard) == null ? void 0 : _a7.writeText(l).then(() => toast("Link kopiert"), () => toast(l, 8e3));
             return false;
           } },
           { label: "Fertig", cls: "primary" }
@@ -17976,8 +18073,8 @@ async function unitDlg() {
 async function accLogin2(name, pw, k) {
   sb3 = await api();
   return signIn(name, pw, k, (unit3) => {
-    var _a4;
-    if (((_a4 = U2()) == null ? void 0 : _a4.id) && U2().id !== unit3) {
+    var _a5;
+    if (((_a5 = U2()) == null ? void 0 : _a5.id) && U2().id !== unit3) {
       disconnectUnit();
       delete prefs.unitActive;
       delete prefs.unitFollowed;
@@ -17987,16 +18084,16 @@ async function accLogin2(name, pw, k) {
   });
 }
 var canManage = () => {
-  var _a4;
-  return isAdmin() || isFixed() && ((_a4 = U2()) == null ? void 0 : _a4.kind) === "person";
+  var _a5;
+  return isAdmin() || isFixed() && ((_a5 = U2()) == null ? void 0 : _a5.kind) === "person";
 };
 function openAdmin() {
   if (window.__lkLegacy) return toast("Die Verwaltung läuft auf diesem Gerät nicht. Bitte am PC oder iPad öffnen.", 5e3);
   location.href = "verwaltung/";
 }
 function loginDlg(force = false) {
-  var _a4;
-  if (((_a4 = U2()) == null ? void 0 : _a4.id) && ustate === "ok" && !force) return unitDlg();
+  var _a5;
+  if (((_a5 = U2()) == null ? void 0 : _a5.id) && ustate === "ok" && !force) return unitDlg();
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
@@ -18006,7 +18103,7 @@ function loginDlg(force = false) {
     <div class="row wrap"><button type="button" class="btn small" data-link>Stattdessen Einladungslink einfügen (Gast)</button></div>`;
   let busy9 = false;
   const go = async (api2) => {
-    var _a5, _b2;
+    var _a6, _b2;
     if (busy9) return false;
     const f = new FormData(body), name = String(f.get("name")).trim(), pw = String(f.get("pw"));
     if (!name || !pw) {
@@ -18017,7 +18114,7 @@ function loginDlg(force = false) {
       toast("Keine Supabase-Verbindung eingerichtet", 5e3);
       return false;
     }
-    const btn = (_a5 = api2.el) == null ? void 0 : _a5.querySelector(".btn.primary");
+    const btn = (_a6 = api2.el) == null ? void 0 : _a6.querySelector(".btn.primary");
     busy9 = true;
     if (btn) {
       btn.disabled = true;
@@ -18067,13 +18164,13 @@ function loginDlg(force = false) {
   });
 }
 function render4() {
-  var _a4, _b2, _c, _d, _e, _f, _g;
+  var _a5, _b2, _c, _d, _e, _f, _g;
   const bar2 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
   if (chip) {
     const v = prefs.myVeh, vname = v ? v.label || v.text || "" : "", vsub = (v == null ? void 0 : v.label) && v.text && v.text !== v.label ? v.text : "";
-    const label = !((_a4 = U2()) == null ? void 0 : _a4.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
+    const label = !((_a5 = U2()) == null ? void 0 : _a5.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
     const sub = [vsub, ((_b2 = U2()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U2().name)} · ${label}` : label].filter(Boolean).join(" · ");
     chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
@@ -18147,25 +18244,25 @@ var setQueue = (q) => {
   }
 };
 var unitId2 = () => {
-  var _a4;
-  return (_a4 = prefs.unit) == null ? void 0 : _a4.id;
+  var _a5;
+  return (_a5 = prefs.unit) == null ? void 0 : _a5.id;
 };
 function area() {
   if (document.body.dataset.screen !== "editor") return "Startseite";
   return AREAS[document.body.dataset.mode] || document.body.dataset.mode || "";
 }
 function device() {
-  var _a4, _b2;
+  var _a5, _b2;
   const ua = navigator.userAgent;
   const os = /iPad|Macintosh.*Mobile|Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : "anderes";
-  const osv = ((_a4 = ua.match(/OS (\d+)[._](\d+)/)) == null ? void 0 : _a4.slice(1).join(".")) || ((_b2 = ua.match(/Android (\d+(\.\d+)?)/)) == null ? void 0 : _b2[1]) || "";
+  const osv = ((_a5 = ua.match(/OS (\d+)[._](\d+)/)) == null ? void 0 : _a5.slice(1).join(".")) || ((_b2 = ua.match(/Android (\d+(\.\d+)?)/)) == null ? void 0 : _b2[1]) || "";
   const br = /CriOS|Chrome/.test(ua) ? "Chrome" : /FxiOS|Firefox/.test(ua) ? "Firefox" : /Safari/.test(ua) ? "Safari" : "";
   const pwa = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "als App" : "im Browser";
   return `${os}${osv ? " " + osv : ""} · ${br} ${pwa} · ${screen.width}×${screen.height}`;
 }
 function myName2() {
-  var _a4, _b2;
-  return prefs.devName || ((_a4 = prefs.myVeh) == null ? void 0 : _a4.label) || ((_b2 = prefs.myVeh) == null ? void 0 : _b2.text) || "";
+  var _a5, _b2;
+  return prefs.devName || ((_a5 = prefs.myVeh) == null ? void 0 : _a5.label) || ((_b2 = prefs.myVeh) == null ? void 0 : _b2.text) || "";
 }
 async function shrink2(file) {
   const url = URL.createObjectURL(file);
@@ -18237,7 +18334,7 @@ function feedbackDlg() {
       ${ready ? "" : "<br><b>Dieses Gerät ist gerade nicht mit der Einheit verbunden:</b> Die Meldung bleibt auf dem Gerät und wird automatisch gesendet, sobald die Verbindung steht."}
       ${waiting2 ? `<br>${waiting2} Meldung(en) warten noch auf das Senden.` : ""}</div></form>`,
     buttons: [{ label: "Abbrechen" }, { label: "Senden", cls: "primary", onClick: async (api2) => {
-      var _a4;
+      var _a5;
       const f = new FormData(api2.body.querySelector("form"));
       const text = String(f.get("text") || "").trim();
       if (text.length < 5) {
@@ -18258,7 +18355,7 @@ function feedbackDlg() {
         t: Date.now(),
         img: image
       };
-      if (f.get("tech")) Object.assign(data, { ver: version, sys: device(), lvl: ((_a4 = S.e) == null ? void 0 : _a4.level) || "" });
+      if (f.get("tech")) Object.assign(data, { ver: version, sys: device(), lvl: ((_a5 = S.e) == null ? void 0 : _a5.level) || "" });
       if (!unitId2()) return offerShare(data);
       const item = { id: uid(), unit: unitId2(), data };
       if (unitReady() && navigator.onLine) {
@@ -18275,10 +18372,10 @@ function feedbackDlg() {
   });
   const form = sh.body.querySelector("form");
   form.addEventListener("change", async (e) => {
-    var _a4;
+    var _a5;
     if (e.target.name === "kind") form.querySelectorAll(".fb-kind .seg-btn").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
     if (e.target.type === "file") {
-      const file = (_a4 = e.target.files) == null ? void 0 : _a4[0];
+      const file = (_a5 = e.target.files) == null ? void 0 : _a5[0];
       if (!file) return;
       const lab = form.querySelector(".fb-img-name");
       lab.textContent = "wird vorbereitet…";
@@ -18310,8 +18407,8 @@ function offerShare(d) {
       <textarea class="input mono" rows="8" readonly>${esc(text)}</textarea>`,
       buttons: [
         { label: "Kopieren", onClick: () => {
-          var _a4;
-          (_a4 = navigator.clipboard) == null ? void 0 : _a4.writeText(text).then(() => toast("Text kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
+          var _a5;
+          (_a5 = navigator.clipboard) == null ? void 0 : _a5.writeText(text).then(() => toast("Text kopiert"), () => toast("Kopieren nicht möglich – bitte markieren"));
           return false;
         } },
         ...navigator.share ? [{ label: "Teilen…", cls: "primary", onClick: () => {
@@ -18379,8 +18476,13 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 138;
+var BUILD = 139;
 var NEUES = [
+  { v: "2.13.1", d: "23.12.2026", t: [
+    "Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst richtet sie sich nach der Zahl im Funkrufnamen, zum Beispiel 40 = HLF 20, 42 = HLF 10, 21 = TLF 3000.",
+    "Auch Rüst- und Gerätewagen, Dekon, Messfahrzeuge und andere seltene Fahrzeuge werden am Funkrufnamen erkannt.",
+    "THW-Einheiten („Heros“) aus dem Alarmfax erscheinen nicht mehr als Rettungswagen."
+  ] },
   { v: "2.13.0", d: "23.12.2026", t: [
     "Drohnenflüge aus dem Flugcheck liegen jetzt als Flugprotokoll in der Einsatzdoku, neben Messprotokoll und Lagebesprechung. Das gilt nur für Einsätze und auf dem Gerät, auf dem der Flugcheck geführt wurde."
   ] },
@@ -18464,15 +18566,15 @@ var APP_VERSION = `${NEUES[0].v} (${BUILD})`;
 // js/app.js
 var NEWS_KEY = "lk:neues";
 var showNews = () => {
-  var _a4;
+  var _a5;
   newsDlg(NEWS_KEY, NEUES);
-  (_a4 = $("#newsLink .badge")) == null ? void 0 : _a4.remove();
+  (_a5 = $("#newsLink .badge")) == null ? void 0 : _a5.remove();
 };
 document.addEventListener("submit", (e) => e.preventDefault(), true);
 function showHome() {
-  var _a4;
+  var _a5;
   document.body.dataset.screen = "home";
-  (_a4 = window.__lkUpdate) == null ? void 0 : _a4.call(window);
+  (_a5 = window.__lkUpdate) == null ? void 0 : _a5.call(window);
   disconnect();
   stopAfs();
   S.e = null;
@@ -18506,7 +18608,7 @@ $("#uebBtn").addEventListener("click", async () => {
   uebungDlg({ einheit: unitReady(), start: startUebung });
 });
 async function startUebung(sc, fz, alle) {
-  var _a4;
+  var _a5;
   const run = alle && await runningUnit();
   if (run && !run.ueb) return toast("Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich", 5e3);
   if (run && !await confirmDlg(`„${run.title}“ läuft noch. Beenden und die neue Übung starten?`, "Neue Übung starten")) return;
@@ -18517,7 +18619,7 @@ async function startUebung(sc, fz, alle) {
   if (S.e) return deleteEinsatz(e.id);
   openEinsatz(e.id, true);
   if (alle && !await startForUnit(S.e)) {
-    if (((_a4 = S.e) == null ? void 0 : _a4.id) === e.id) {
+    if (((_a5 = S.e) == null ? void 0 : _a5.id) === e.id) {
       delete S.e.sync;
       disconnect();
       showHome();
@@ -18527,9 +18629,9 @@ async function startUebung(sc, fz, alle) {
   }
 }
 $("#uebBar").addEventListener("click", async (ev) => {
-  var _a4, _b2;
+  var _a5, _b2;
   if (!ev.target.closest("[data-ueb-end]")) return;
-  if ((_a4 = S.e.sync) == null ? void 0 : _a4.room) return endForAll();
+  if ((_a5 = S.e.sync) == null ? void 0 : _a5.room) return endForAll();
   const id = S.e.id;
   if (!await confirmDlg("Übung beenden?", "Beenden") || ((_b2 = S.e) == null ? void 0 : _b2.id) !== id) return;
   S.e.closed = Date.now();
@@ -18552,8 +18654,8 @@ $("#einsatzList").addEventListener("click", async (e) => {
       <button class="list-btn" data-a="export">Als Datei sichern / teilen (.lagekarte)</button>
       <button class="list-btn danger" data-a="del">Löschen</button></div>` });
     sh.body.addEventListener("click", async (ev) => {
-      var _a4;
-      const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+      var _a5;
+      const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
       if (!a) return;
       sh.close();
       if (a === "open") openEinsatz(id);
@@ -18765,11 +18867,11 @@ function openEinsatz(id, fresh = false) {
   autoSearch = !!e.ort;
 }
 var uebHost = () => {
-  var _a4, _b2;
-  return !((_b2 = (_a4 = S.e) == null ? void 0 : _a4.sync) == null ? void 0 : _b2.room) || isHost();
+  var _a5, _b2;
+  return !((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) || isHost();
 };
 function setMode(m) {
-  var _a4, _b2, _c, _d, _e, _f;
+  var _a5, _b2, _c, _d, _e, _f;
   if (S.e && !allowed(m)) {
     setLevel(MODE_LV[m] === 2 ? "karte" : "gross", false);
     toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`);
@@ -18784,11 +18886,11 @@ function setMode(m) {
   }
   if (m === "menu") renderMenu();
   else if (m === "map") {
-    const ask = autoSearch && !((_a4 = S.e) == null ? void 0 : _a4.map.center) && !((_b2 = S.e) == null ? void 0 : _b2.ziel);
+    const ask = autoSearch && !((_a5 = S.e) == null ? void 0 : _a5.map.center) && !((_b2 = S.e) == null ? void 0 : _b2.ziel);
     openMap();
     if (ask) locateEinsatz(S.e.ort).then((ok) => {
-      var _a5;
-      if (!ok && document.body.dataset.mode === "map") (_a5 = $("#mapCtl [data-act=search]")) == null ? void 0 : _a5.click();
+      var _a6;
+      if (!ok && document.body.dataset.mode === "map") (_a6 = $("#mapCtl [data-act=search]")) == null ? void 0 : _a6.click();
     });
     autoSearch = false;
   } else if (m === "floor") openFloor();
@@ -18823,9 +18925,8 @@ function bestFaxRaw(text) {
   return n(a) >= 3 || n(a) >= n(b) ? m : { ...a, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v)) };
 }
 var pendingFax = null;
-var FUNK_TYP2 = [[/^10$/, "KdoW"], [/^11$/, "ELW 1"], [/^12$/, "ELW 2"], [/^14$/, "MTW"], [/^2\d$/, "TLF 3000"], [/^3\d$/, "DLK 23-12"], [/^4\d$/, "LF 20"], [/^61$/, "RW"]];
 function applyFax(e, r, src = "Alarmfax") {
-  var _a4, _b2;
+  var _a5;
   pendingFax = { id: e.id, data: r };
   e.alarm = { prio: r.prio || "", nr: r.nr || "", schlagwort: r.schlagwort || "", stichwort: r.stichwort || "", strasse: r.strasse || "", ort: r.ort || "", objekt: r.objekt || "", einsatzmittel: r.einsatzmittel || "", alarm: fmtDateTime(e.created) };
   if (r.koord) {
@@ -18837,21 +18938,18 @@ function applyFax(e, r, src = "Alarmfax") {
   }
   if (r.funk) {
     e.el || (e.el = {});
-    (_a4 = e.el).za || (_a4.za = String(r.funk).replace(/\s*\/\s*KW\s*=\s*/i, " · KW ").replace(/\s+/g, " ").trim());
+    (_a5 = e.el).za || (_a5.za = String(r.funk).replace(/\s*\/\s*KW\s*=\s*/i, " · KW ").replace(/\s+/g, " ").trim());
   }
   e.forces || (e.forces = []);
   for (const name of String(r.einsatzmittel || "").split(/\s*,\s*/).filter(Boolean)) {
-    const rd = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Heros|Pelikan)\b/i.test(name);
-    const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = m && (rd ? /^7\d$/.test(m[1]) ? "RTW" : "" : (_b2 = FUNK_TYP2.find(([rx]) => rx.test(m[1]))) == null ? void 0 : _b2[1]) || "";
-    const d = TYPES[typ] || [0, 1, 2, 0];
-    const pr = !rd && personRole(name);
-    e.forces.push({ id: uid(), t: Date.now(), typ, name, org: "fw", staerke: d.slice(0, 3), pa: d[3], status: "anfahrt", sec: null, funk: "", auftrag: "", ...rd ? { org: "rd" } : {}, ...pr ? personFields(pr) : {} });
+    const v = vehFromCall(name), pr = v.org !== "rd" && personRole(name);
+    e.forces.push({ id: uid(), t: Date.now(), name, ...v, status: "anfahrt", sec: null, funk: "", auftrag: "", ...pr ? personFields(pr) : {} });
   }
   e.log.push({ id: uid(), t: Date.now(), text: `${src} übernommen${r.nr ? " – Einsatz-Nr. " + r.nr : ""}${e.forces.length ? ` · ${e.forces.length} Einsatzmittel` : ""}` });
   saveEinsatz(e);
 }
 async function alarmEinsatz(r02, at3, auto, claim2) {
-  var _a4;
+  var _a5;
   const mode = await beforeNew(true);
   if (!mode || mode === "join") return false;
   if (claim2 && !await claim2()) {
@@ -18875,7 +18973,7 @@ async function alarmEinsatz(r02, at3, auto, claim2) {
     deleteEinsatz(e.id);
     throw err;
   }
-  if ((_a4 = S.e) == null ? void 0 : _a4.ueb) closeDialogs();
+  if ((_a5 = S.e) == null ? void 0 : _a5.ueb) closeDialogs();
   if (S.e) showHome();
   openEinsatz(e.id, true);
   if (mode === "new") await startForUnit(S.e);
@@ -18921,14 +19019,14 @@ async function buildReport() {
   if (!slim || e.floors.some((f) => (f.items || []).length || (f.walls || []).length)) await add("Grundriss", floorsReportBlob());
   if ((e.forces || []).length || (e.sections || []).length) await add("Funkskizze / Einsatzabschnitte", radioReportBlob());
   const secName2 = (id) => {
-    var _a4;
-    return id === "el" ? "Einsatzleitung" : ((_a4 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a4.name) || "nicht zugeordnet";
+    var _a5;
+    return id === "el" ? "Einsatzleitung" : ((_a5 = (e.sections || []).find((s) => s.id === id)) == null ? void 0 : _a5.name) || "nicht zugeordnet";
   };
   const t = totals(e);
   const staerke = {
     rows: (e.forces || []).map((f) => {
-      var _a4;
-      return [forceLabel(f), secName2(f.sec), ((_a4 = STATUS2[f.status]) == null ? void 0 : _a4.name) || "", stText((f.staerke || [0, 0, 0]).map((z) => +z || 0)), String(+f.pa || 0)];
+      var _a5;
+      return [forceLabel(f), secName2(f.sec), ((_a5 = STATUS2[f.status]) == null ? void 0 : _a5.name) || "", stText((f.staerke || [0, 0, 0]).map((z) => +z || 0)), String(+f.pa || 0)];
     }),
     total: `${stText(t.s)} · ${t.n} Einheiten vor Ort${t.pa ? ` · ${t.pa} PA-Träger` : ""}`
   };
@@ -18950,8 +19048,8 @@ async function withDoku(fn) {
   if (!S.e) return;
   setMode("doku");
   const get2 = () => {
-    var _a4, _b2;
-    return (_b2 = (_a4 = $("#dokuView iframe")) == null ? void 0 : _a4.contentWindow) == null ? void 0 : _b2.EDEmbed;
+    var _a5, _b2;
+    return (_b2 = (_a5 = $("#dokuView iframe")) == null ? void 0 : _a5.contentWindow) == null ? void 0 : _b2.EDEmbed;
   };
   if (!get2()) await new Promise((r) => {
     dokuWait.push(r);
@@ -18989,8 +19087,8 @@ function closedDlg(fresh = false) {
       ${forAll ? '<button class="list-btn danger" data-a="end">Einsatz für alle Tablets beenden</button>' : ""}
     </div>`, buttons: [{ label: "Fertig", cls: "primary" }] });
   sh.body.addEventListener("click", (ev) => {
-    var _a4;
-    const a = (_a4 = ev.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+    var _a5;
+    const a = (_a5 = ev.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
     if (!a) return;
     if (a === "zip") withDoku((ed) => ed.zip());
     if (a === "json") exportJSON(S.e);
@@ -19041,8 +19139,8 @@ function levelDlg() {
     <div class="list lv-list">${Object.entries(LEVELS).map(([k, l]) => `<button class="list-btn lv-opt${k === cur ? " on" : ""}" data-lv="${k}">${lvBars(k)}<span><b>Stufe ${l.n}: ${l.name}</b><small>${l.sub}</small></span>${k === cur ? "<em>aktuell</em>" : ""}</button>`).join("")}</div>
     ${unitReady() ? '<div class="hint">Die Stufe gilt für alle verbundenen Tablets dieses Einsatzes.</div>' : ""}` });
   sh.body.addEventListener("click", (ev) => {
-    var _a4;
-    const k = (_a4 = ev.target.closest("[data-lv]")) == null ? void 0 : _a4.dataset.lv;
+    var _a5;
+    const k = (_a5 = ev.target.closest("[data-lv]")) == null ? void 0 : _a5.dataset.lv;
     if (!k) return;
     sh.close();
     setLevel(k);
@@ -19067,13 +19165,13 @@ var TILE_ICONS = {
   rec: TI('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>')
 };
 function renderMenu() {
-  var _a4;
+  var _a5;
   if (!S.e || document.body.dataset.mode !== "menu") return;
   const e = S.e, t = totals(e);
   const rooms = e.floors.flatMap((f) => f.items.filter((i2) => i2.type === "room"));
   const done = rooms.filter((r) => {
-    var _a5;
-    return (((_a5 = r.search) == null ? void 0 : _a5.n) || 0) > 0;
+    var _a6;
+    return (((_a6 = r.search) == null ? void 0 : _a6.n) || 0) > 0;
   }).length;
   const veh = e.map.objects.filter((o) => o.kind === "symbol").length;
   const pool = poolCount(), last2 = e.log.reduce((a, l) => !a || l.t >= a.t ? l : a, null);
@@ -19089,7 +19187,7 @@ function renderMenu() {
     ["map", "Lagekarte", `${veh} Zeichen · Grundriss ${e.floors.length} Geschoss${e.floors.length === 1 ? "" : "e"}${rooms.length ? `, ${done}/${rooms.length} Räume durchsucht` : ""}`, "#c8102e"],
     ["forces", "Kräfte", e.afs ? `${crewTotal(e)} Einsatzkräfte · ${vehicles().length} Fahrzeuge` : t.all ? `Stärke ${stText(t.s)}${t.pa ? ` · PA ${t.pa}` : ""}` : "Noch keine Einheiten", "#0a84ff"],
     ...e.afs ? [] : [["radio", "Funkskizze", `${(e.sections || []).length} Abschnitt${(e.sections || []).length === 1 ? "" : "e"}${pool ? ` · ${pool} nicht verteilt` : ""}`, "#f5a623"]],
-    ["weather", "Wetter", ((_a4 = e.weather) == null ? void 0 : _a4.cur) ? `Wind ${windText(e.weather).replace(/ \(\d+°\)/, "").replace(/ \(Bft \d+\)/, "")}` : "Wind, Temperatur, Warnungen", "#0057b8"],
+    ["weather", "Wetter", ((_a5 = e.weather) == null ? void 0 : _a5.cur) ? `Wind ${windText(e.weather).replace(/ \(\d+°\)/, "").replace(/ \(Bft \d+\)/, "")}` : "Wind, Temperatur, Warnungen", "#0057b8"],
     ["doku", "Doku und Einsatztagebuch", last2 ? `${hhmm4(last2.t)} ${last2.text}` : "Einsatztagebuch, Fotos, Protokolle", "#5b21b6"],
     ["present", "Präsentation", "Alles auf einen Blick für den großen Bildschirm", "#34c759"],
     ["plans", "Feuerwehrpläne", (() => {
@@ -19111,8 +19209,8 @@ function renderMenu() {
     <p class="hint">Zwischen den Bereichen wechselst du jederzeit oben in der Leiste; das Kachel-Symbol ganz links bringt dich hierher zurück.</p></div>`;
 }
 $("#menuView").addEventListener("click", (e) => {
-  var _a4, _b2;
-  const go = (_a4 = e.target.closest("[data-go]")) == null ? void 0 : _a4.dataset.go;
+  var _a5, _b2;
+  const go = (_a5 = e.target.closest("[data-go]")) == null ? void 0 : _a5.dataset.go;
   if (go) return setMode(go);
   const a = (_b2 = e.target.closest("[data-menu]")) == null ? void 0 : _b2.dataset.menu;
   if (a === "meta") editMeta();
@@ -19125,7 +19223,7 @@ $("#menuView").addEventListener("click", (e) => {
 });
 var hhmm4 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 function renderPresent() {
-  var _a4;
+  var _a5;
   if (document.body.dataset.mode !== "present" || !S.e) return;
   const e = S.e, rows = timelineEntries(), v = S.view;
   document.body.classList.toggle("viewing", !!v);
@@ -19137,7 +19235,7 @@ function renderPresent() {
   })() : "") + (e.afs ? "" : (() => {
     const t = totals(e);
     return t.n ? `<span class="pm">Stärke <b>${stText(t.s)}</b>${t.pa ? ` · PA ${t.pa}` : ""}</span>` : "";
-  })()) + (((_a4 = e.weather) == null ? void 0 : _a4.cur) && !v ? `<span class="pm">Wind ${esc(windText(e.weather).replace(/ \(\d+°\)/, ""))}</span>` : "") + (v ? viewBar() : '<button class="btn small" data-rec="list">Aufzeichnungen</button>') + `<span class="pc">${hhmm4(v ? v.t : Date.now())}</span>`;
+  })()) + (((_a5 = e.weather) == null ? void 0 : _a5.cur) && !v ? `<span class="pm">Wind ${esc(windText(e.weather).replace(/ \(\d+°\)/, ""))}</span>` : "") + (v ? viewBar() : '<button class="btn small" data-rec="list">Aufzeichnungen</button>') + `<span class="pc">${hhmm4(v ? v.t : Date.now())}</span>`;
   if (e.afs) renderPresAfs(rows);
   else renderPresPanels(rows);
   const last2 = rows.slice(-5).reverse();
@@ -19148,12 +19246,12 @@ var diaryT = null;
 onChange(() => {
   clearTimeout(diaryT);
   diaryT = setTimeout(() => {
-    var _a4, _b2, _c;
-    return (_c = (_b2 = (_a4 = $("#dokuView iframe")) == null ? void 0 : _a4.contentWindow) == null ? void 0 : _b2.EDEmbed) == null ? void 0 : _c.diary();
+    var _a5, _b2, _c;
+    return (_c = (_b2 = (_a5 = $("#dokuView iframe")) == null ? void 0 : _a5.contentWindow) == null ? void 0 : _b2.EDEmbed) == null ? void 0 : _c.diary();
   }, 300);
 });
 function renderPresPanels(rows) {
-  var _a4, _b2;
+  var _a5, _b2;
   const e = S.e, v = S.view, forces = (v && v.forces || e.forces || []).filter((f) => f.status !== "ab");
   const t = totals(e), secs = sectionsOf(e);
   presLayout(e, v, forces, secs);
@@ -19167,13 +19265,13 @@ function renderPresPanels(rows) {
     <div class="pp-big"><b>${stText(t.s)}</b><span>${t.pa ? `PA ${t.pa} · ` : ""}${t.n} Einheit${t.n === 1 ? "" : "en"} vor Ort</span></div>
     <div class="pp-scroll">${groups.map((g) => `<div class="pp-sec" style="--c:${g.color}"><b>${esc(g.name)}</b>${g.funk ? `<span>📻 ${esc(g.funk)}</span>` : ""}</div>
       ${g.units.map((f) => {
-    var _a5;
-    return `<div class="pp-unit"><i style="background:${((_a5 = STATUS2[f.status]) == null ? void 0 : _a5.color) || "#888"}"></i><span>${esc(f.name || f.typ)}${f.name && f.typ ? ` <small>${esc(f.typ)}</small>` : ""}</span><em>${st(f)}</em></div>`;
+    var _a6;
+    return `<div class="pp-unit"><i style="background:${((_a6 = STATUS2[f.status]) == null ? void 0 : _a6.color) || "#888"}"></i><span>${esc(f.name || f.typ)}${f.name && f.typ ? ` <small>${esc(f.typ)}</small>` : ""}</span><em>${st(f)}</em></div>`;
   }).join("")}`).join("") || '<p class="muted">Noch keine Einheiten erfasst.</p>'}</div>`;
   const { svg } = radioSVG();
   $("#presRadio").innerHTML = `<h3>Funkskizze</h3><div class="pp-svg">${svg.replace(/ width="[\d.]+" height="[\d.]+"/, ' preserveAspectRatio="xMidYMid meet"')}</div>`;
   const wx = e.weather, c = wx == null ? void 0 : wx.cur;
-  $("#presSide").innerHTML = `<h3>Wetter</h3>${c ? `<div class="pp-wx">${windArrow(86, c.wdir)}<div><b>${dirName2(c.wdir)} ${(_a4 = c.wspd) != null ? _a4 : "–"} km/h</b><span>Böen ${(_b2 = c.gust) != null ? _b2 : "–"} km/h · Bft ${c.wspd != null ? [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => c.wspd < x) + 1 || 12 : "–"}</span>
+  $("#presSide").innerHTML = `<h3>Wetter</h3>${c ? `<div class="pp-wx">${windArrow(86, c.wdir)}<div><b>${dirName2(c.wdir)} ${(_a5 = c.wspd) != null ? _a5 : "–"} km/h</b><span>Böen ${(_b2 = c.gust) != null ? _b2 : "–"} km/h · Bft ${c.wspd != null ? [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].findIndex((x) => c.wspd < x) + 1 || 12 : "–"}</span>
       <span>${c.temp != null ? String(c.temp).replace(".", ",") + " °C" : ""}${c.hum != null ? " · " + c.hum + " %" : ""}${c.cond ? " · " + esc(c.cond) : ""}</span><small>Stand ${hhmm4(wx.obs || wx.t)}</small></div></div>
       ${(wx.alerts || []).slice(0, 2).map((a) => `<div class="pp-alert">${esc(a.head || a.ev)}</div>`).join("")}` : '<p class="muted">Noch keine Wetterdaten.</p>'}
     <h3>${v ? "Meldungen bis " + hhmm4(v.t) : "Letzte Meldungen"}</h3>
@@ -19214,7 +19312,7 @@ function presLayout(e, v, forces, secs) {
   setTimeout(resizeMap, 50);
 }
 function renderPresAfs(rows) {
-  var _a4, _b2;
+  var _a5, _b2;
   const e = S.e, c = jobCounts(e), vs = vehicles(), crew2 = crewTotal(e);
   const open2 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
   $("#presRadio").innerHTML = `<h3>Einsatzstellen</h3>
@@ -19225,20 +19323,20 @@ function renderPresAfs(rows) {
     <div class="pp-big"><b>${crew2}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
     <div class="pp-fms">${Object.keys(FMS).map((n) => `<div style="--c:${FMS[n].c};--on:${FMS[n].on || "#fff"}"><b>${n}</b><span>${FMS[n].name}</span><em>${byF(+n)}</em></div>`).join("")}</div>`;
   const wx = e.weather, cu = wx == null ? void 0 : wx.cur, hrs = ((wx == null ? void 0 : wx.hours) || []).filter((h) => h.t >= Date.now() - 30 * 6e4).slice(0, 8);
-  $("#presSide").innerHTML = `<h3>Wetter</h3>${cu ? `<div class="pp-wx">${windArrow(86, cu.wdir)}<div><b>${dirName2(cu.wdir)} ${(_a4 = cu.wspd) != null ? _a4 : "–"} km/h</b><span>Böen ${(_b2 = cu.gust) != null ? _b2 : "–"} km/h${cu.temp != null ? " · " + String(cu.temp).replace(".", ",") + " °C" : ""}${cu.cond ? " · " + esc(cu.cond) : ""}</span><small>Stand ${hhmm4(wx.obs || wx.t)}</small></div></div>
+  $("#presSide").innerHTML = `<h3>Wetter</h3>${cu ? `<div class="pp-wx">${windArrow(86, cu.wdir)}<div><b>${dirName2(cu.wdir)} ${(_a5 = cu.wspd) != null ? _a5 : "–"} km/h</b><span>Böen ${(_b2 = cu.gust) != null ? _b2 : "–"} km/h${cu.temp != null ? " · " + String(cu.temp).replace(".", ",") + " °C" : ""}${cu.cond ? " · " + esc(cu.cond) : ""}</span><small>Stand ${hhmm4(wx.obs || wx.t)}</small></div></div>
       ${(wx.alerts || []).slice(0, 2).map((a) => `<div class="pp-alert">${esc(a.head || a.ev)}</div>`).join("")}` : '<p class="muted">Noch keine Wetterdaten – unter „Wetter“ abrufen.</p>'}
     ${hrs.length ? `<h3>Nächste Stunden</h3><table class="pp-hours"><tr>${hrs.map((h) => `<th>${hhmm4(h.t)}</th>`).join("")}</tr>
       <tr>${hrs.map((h) => {
-    var _a5, _b3;
-    return `<td><span class="mini-arrow" style="display:inline-block;transform:rotate(${((_a5 = h.wdir) != null ? _a5 : 0) + 180}deg)">↑</span> ${(_b3 = h.wspd) != null ? _b3 : "–"}</td>`;
+    var _a6, _b3;
+    return `<td><span class="mini-arrow" style="display:inline-block;transform:rotate(${((_a6 = h.wdir) != null ? _a6 : 0) + 180}deg)">↑</span> ${(_b3 = h.wspd) != null ? _b3 : "–"}</td>`;
   }).join("")}</tr>
       <tr>${hrs.map((h) => {
-    var _a5;
-    return `<td class="gust">${(_a5 = h.gust) != null ? _a5 : "–"}</td>`;
+    var _a6;
+    return `<td class="gust">${(_a6 = h.gust) != null ? _a6 : "–"}</td>`;
   }).join("")}</tr>
       <tr>${hrs.map((h) => {
-    var _a5;
-    return `<td class="rain">${String((_a5 = h.prec) != null ? _a5 : 0).replace(".", ",")}</td>`;
+    var _a6;
+    return `<td class="rain">${String((_a6 = h.prec) != null ? _a6 : 0).replace(".", ",")}</td>`;
   }).join("")}</tr></table>
       <small class="muted">Wind / Böen in km/h · Niederschlag in mm</small>` : ""}`;
 }
@@ -19308,19 +19406,19 @@ $("#backBtn").addEventListener("click", () => {
 $("#undoBtn").addEventListener("click", () => undo() || toast("Nichts rückgängig zu machen"));
 $("#redoBtn").addEventListener("click", () => redo());
 $("#exportBtn").addEventListener("click", () => {
-  var _a4;
+  var _a5;
   const md = document.body.dataset.mode;
   if (md === "floor") return exportFloorDlg();
   if (md === "map") return exportMap();
   if (md === "forces") return exportForcesCSV();
   if (md === "radio") return exportRadio();
-  if (md === "weather") return (_a4 = $("#weatherView [data-a=log]")) == null ? void 0 : _a4.click();
+  if (md === "weather") return (_a5 = $("#weatherView [data-a=log]")) == null ? void 0 : _a5.click();
   if (md === "menu") return exportJSON(S.e);
   const sh = sheet({ title: S.view ? "Aufzeichnung " + fmtDateTime(S.view.t) + " exportieren" : "Exportieren", body: `<div class="list">
     <button class="list-btn" data-a="map">Lagekarte als Bild</button><button class="list-btn" data-a="floor">Grundriss als Bild</button></div>` });
   sh.body.addEventListener("click", (e) => {
-    var _a5;
-    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
+    var _a6;
+    const a = (_a6 = e.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
     if (!a) return;
     sh.close();
     if (a === "map") exportMap();
@@ -19329,8 +19427,8 @@ $("#exportBtn").addEventListener("click", () => {
 });
 $("#eTitle").addEventListener("click", editMeta);
 $("#menuBtn").addEventListener("click", () => settingsDlg(true));
-var _a2;
-(_a2 = $("#homeMenuBtn")) == null ? void 0 : _a2.addEventListener("click", () => settingsDlg(false));
+var _a3;
+(_a3 = $("#homeMenuBtn")) == null ? void 0 : _a3.addEventListener("click", () => settingsDlg(false));
 window.addEventListener("lk:unit", () => {
   renderMenu();
   if (S.e) uebBalken(uebHost());
@@ -19355,8 +19453,8 @@ function settingsDlg(inE2) {
       <label class="check"><input type="checkbox" name="einsatzTon" ${prefs.einsatzTon !== false ? "checked" : ""}> Ton bei neuem Einsatz <small>(Fünftonfolge ${ALARM_CODE})</small> <button type="button" class="btn small" data-tone>Anhören</button></label>
       ${isFixed() ? `<label class="check"><input type="checkbox" name="fe2Auto" ${prefs.fe2Auto !== false ? "checked" : ""}> FE2-Alarme auf diesem Gerät automatisch als Einsatz anlegen</label>` : ""}
       <label class="check">Bildschirmschoner auf der Startseite <select class="input small" name="saverMin">${SAVER_OPTS.map((m) => {
-    var _a4;
-    return `<option value="${m}" ${((_a4 = prefs.saverMin) != null ? _a4 : 5) === m ? "selected" : ""}>${m ? `nach ${m} min` : "aus"}</option>`;
+    var _a5;
+    return `<option value="${m}" ${((_a5 = prefs.saverMin) != null ? _a5 : 5) === m ? "selected" : ""}>${m ? `nach ${m} min` : "aus"}</option>`;
   }).join("")}</select></label>
     </div>
     <h4 class="list-head">Hilfe und App</h4>
@@ -19394,8 +19492,8 @@ function settingsDlg(inE2) {
     prefs.einsatzTon = on;
   });
   sh.body.addEventListener("click", (e) => {
-    var _a4;
-    const a = (_a4 = e.target.closest("[data-a]")) == null ? void 0 : _a4.dataset.a;
+    var _a5;
+    const a = (_a5 = e.target.closest("[data-a]")) == null ? void 0 : _a5.dataset.a;
     if (!a) return;
     sh.close();
     if (a === "level") levelDlg();
@@ -19542,9 +19640,9 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   });
   let reg0 = null, ready = false;
   const apply = () => {
-    var _a4;
+    var _a5;
     if (S.e) persist();
-    (_a4 = reg0 == null ? void 0 : reg0.waiting) == null ? void 0 : _a4.postMessage("skip");
+    (_a5 = reg0 == null ? void 0 : reg0.waiting) == null ? void 0 : _a5.postMessage("skip");
   };
   const onReady = () => {
     if (!hadController) return;
@@ -19568,9 +19666,9 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
       });
     });
     const check2 = () => {
-      var _a4, _b2, _c;
+      var _a5, _b2, _c;
       try {
-        (_c = (_b2 = (_a4 = reg == null ? void 0 : reg.update) == null ? void 0 : _a4.call(reg)) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
+        (_c = (_b2 = (_a5 = reg == null ? void 0 : reg.update) == null ? void 0 : _a5.call(reg)) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
         });
       } catch (e) {
       }
@@ -19583,11 +19681,11 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   });
 }
 async function hardUpdate() {
-  var _a4, _b2;
+  var _a5, _b2;
   if (S.e) persist();
   toast("App wird neu geladen…");
   try {
-    for (const r of await ((_b2 = (_a4 = navigator.serviceWorker) == null ? void 0 : _a4.getRegistrations) == null ? void 0 : _b2.call(_a4)) || []) await r.unregister();
+    for (const r of await ((_b2 = (_a5 = navigator.serviceWorker) == null ? void 0 : _a5.getRegistrations) == null ? void 0 : _b2.call(_a5)) || []) await r.unregister();
     for (const k of await caches.keys()) if (!k.startsWith("lk-tiles")) await caches.delete(k);
   } catch (e) {
   }
@@ -19612,8 +19710,8 @@ $("#fbLink").addEventListener("click", (e) => {
   feedbackDlg();
 });
 initFeedback(APP_VERSION);
-var _a3, _b;
-(_b = (_a3 = navigator.storage) == null ? void 0 : _a3.persist) == null ? void 0 : _b.call(_a3).catch(() => {
+var _a4, _b;
+(_b = (_a4 = navigator.storage) == null ? void 0 : _a4.persist) == null ? void 0 : _b.call(_a4).catch(() => {
 });
 setTimeout(() => preload(), 15e3);
 showHome();
@@ -19621,16 +19719,16 @@ window.Lagekarte = {
   rooms: () => S.e ? listRooms(S.e, roomArea) : [],
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
   einsatz: () => {
-    var _a4, _b2;
-    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a4 = S.e.alarm) == null ? void 0 : _a4.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, ueb: !!S.e.ueb };
+    var _a5, _b2;
+    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a5 = S.e.alarm) == null ? void 0 : _a5.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, ueb: !!S.e.ueb };
   },
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => prefs.myVeh ? prefs.myVeh.text || prefs.myVeh.label || "" : "",
   setVehicle: (name) => {
-    var _a4, _b2, _c;
+    var _a5, _b2, _c;
     name = String(name || "").trim();
     if (!name) return;
-    prefs.myVeh = { key: ((_a4 = prefs.myVeh) == null ? void 0 : _a4.key) || Math.random().toString(36).slice(2, 10), sym: ((_b2 = prefs.myVeh) == null ? void 0 : _b2.sym) || "fw-hlf", label: ((_c = prefs.myVeh) == null ? void 0 : _c.label) || "", ...prefs.myVeh, text: name };
+    prefs.myVeh = { key: ((_a5 = prefs.myVeh) == null ? void 0 : _a5.key) || Math.random().toString(36).slice(2, 10), sym: ((_b2 = prefs.myVeh) == null ? void 0 : _b2.sym) || "fw-hlf", label: ((_c = prefs.myVeh) == null ? void 0 : _c.label) || "", ...prefs.myVeh, text: name };
     savePrefs();
   },
   // Lagebericht für das Einsatztagebuch: Lagekarte, Grundriss, Funkskizze als Bilder, Stärkemeldung und Wetter
@@ -19638,16 +19736,16 @@ window.Lagekarte = {
   // Gemeinsames Einsatztagebuch. Schreiben geht nur im geöffneten Einsatz, sonst kommt null/false zurück
   diary: (id) => diary(id, objText),
   diaryAdd: (id, text, bem) => {
-    var _a4;
-    return ((_a4 = S.e) == null ? void 0 : _a4.id) === id ? addEntry(text, bem) : null;
+    var _a5;
+    return ((_a5 = S.e) == null ? void 0 : _a5.id) === id ? addEntry(text, bem) : null;
   },
   diaryEdit: (id, entry2, v, nachtrag) => {
-    var _a4;
-    return ((_a4 = S.e) == null ? void 0 : _a4.id) === id && editEntry(entry2, v, nachtrag);
+    var _a5;
+    return ((_a5 = S.e) == null ? void 0 : _a5.id) === id && editEntry(entry2, v, nachtrag);
   },
   diaryDel: (id, entry2) => {
-    var _a4;
-    return ((_a4 = S.e) == null ? void 0 : _a4.id) === id && removeEntry(entry2);
+    var _a5;
+    return ((_a5 = S.e) == null ? void 0 : _a5.id) === id && removeEntry(entry2);
   },
   // Fax-Foto lesen (für die Doku beim Abschließen)
   readFax: async (file) => bestFax(await readFaxImage(file)),
@@ -19684,8 +19782,8 @@ function checkJoinHash() {
 }
 initUnit({ open: (id) => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 initUebung(uebHost, () => {
-  var _a4;
-  return !((_a4 = S.e.sync) == null ? void 0 : _a4.room) || S.e.sync.room === activeRoom();
+  var _a5;
+  return !((_a5 = S.e.sync) == null ? void 0 : _a5.room) || S.e.sync.room === activeRoom();
 }, uebLeitung);
 checkJoinHash();
 window.addEventListener("hashchange", checkJoinHash);
