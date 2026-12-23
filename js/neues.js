@@ -2,8 +2,12 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 131;
+export const BUILD = 133;
 export const NEUES = [
+  { v: '2.8.0', d: '23.12.2026', t: [
+    'Neue Startseite mit großen Kacheln: Neuer Einsatz, Feuerwehrpläne, Förderstrecke und Übung lassen sich auch mit Handschuhen treffen. Die Karte steht rechts über die ganze Höhe, hochkant unter dem Wetter.',
+    'Die Kachel „Feuerwehrpläne“ zeigt, wie viele Pläne auf dem Gerät liegen. Förderstrecke und Verwaltung öffnen sich direkt von der Startseite.',
+  ] },
   { v: '2.7.0', d: '23.12.2026', t: [
     'Feuerwehrplan: Der Plan bleibt nach dem Zoomen so stehen, wie du ihn eingestellt hast. Doppeltippen zeigt wieder die ganze Seite.',
     'Neu im Feuerwehrplan: Mit „Notizen“ kannst du in den Plan zeichnen. Die Notizen bleiben nur auf diesem Gerät und verschwinden mit dem Einsatzende, ohne Einsatz beim Schließen des Plans.',

@@ -195,7 +195,7 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
   if (!r.ok) return;
   const b = document.createElement('button');
   b.className = 'btn'; b.textContent = 'Demo: Taufkirchen';
-  $('.home-actions').prepend(b);
+  $('.home-foot').prepend(b);
   b.onclick = async () => {
     const blob = await (await fetch('demo/karte.jpg')).blob();
     const src = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
@@ -209,6 +209,12 @@ fetch('demo/karte.jpg', { method: 'HEAD' }).then(r => {
 }).catch(() => {});
 
 $('#plansBtn').addEventListener('click', () => planLibDlg());
+$('#admBtn').addEventListener('click', openAdmin);
+$('#fsBtn').addEventListener('click', () => {
+  if (window.__lkLegacy) return toast('Die Förderstrecke läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
+  try { window.sessionStorage.setItem('lk:vonFA', '1'); } catch {}   // dort erscheint dann der Rückweg
+  location.href = 'foerderstrecke/';
+});
 initPreview();
 initHomeInfo();
 initSaver();

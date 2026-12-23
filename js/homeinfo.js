@@ -1,7 +1,8 @@
-// Startseite: Datum/Uhrzeit und Wetter am Standort der Wache (Bright Sky/DWD, Ersatz Open-Meteo)
+// Startseite: Datum/Uhrzeit und Wetter am Standort der Wache (Bright Sky/DWD, Ersatz Open-Meteo), Anzahl der Feuerwehrpläne
 import { prefs, savePrefs } from './state.js';
 import { $, esc, fmtTime } from './util.js';
 import { fetchWeather, windArrow, dirName, bft } from './wetter.js';
+import { plans, planStale } from './plaene.js';
 
 const HOME = [48.3445, 12.13];   // Taufkirchen (Vils)
 const SEV_COL = { minor: '#ffd500', moderate: '#ff9500', severe: '#c8102e', extreme: '#8b008b' };
@@ -13,10 +14,18 @@ export function initHomeInfo() {
   box.innerHTML = `<div class="hi-tile hi-clock"><b data-time></b><span data-date></span></div>
     <button class="hi-tile hi-wx" data-wx aria-label="Wetter aktualisieren"></button>`;
   box.querySelector('[data-wx]').addEventListener('click', () => loadWx(true));
+  renderPlans(); window.addEventListener('lk:plans', renderPlans);
   tick(); setInterval(tick, 1000);
   renderWx(); loadWx(false);
   setInterval(() => loadWx(false), 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWx(false); });
+}
+
+function renderPlans() {
+  const b = $('#plansBtn'), n = plans().length;
+  b.querySelector('[data-n]').textContent = n;
+  b.querySelector('em').hidden = !planStale();
+  b.setAttribute('aria-label', `Feuerwehrpläne, ${n} auf diesem Gerät${planStale() ? ', nicht aktuell' : ''}`);
 }
 
 function tick() {
