@@ -5,6 +5,7 @@
 // (SQL in js/sync.js). Die Fahrzeugliste darf auf dem Server jedes Gerät der Einheit ändern, weil die Förderstrecken-App sie mitbenutzt.
 import { prefs, savePrefs } from '../../js/state.js';
 import { $, esc, toast, sheet, confirmDlg, newsDlg, newsUnread } from '../../js/util.js';
+import { anleitungDlg } from '../../js/anleitung.js';
 import { api, configured, sbError, dropChannel } from '../../js/sync.js';
 import { KIND, roleName, sqlHint, signIn, firstPwDlg, newAccountDlg, resetDlg, passwdDlg } from '../../js/konten.js';
 import { enableManage, planLib, openViewer, plans } from '../../js/plaene.js';
@@ -105,9 +106,10 @@ function render() {
   const box = document.createElement('div'); page.append(box);
   TABS[tab()][1](box, () => g === gen);
   const f = document.createElement('p'); f.className = 'vw-foot';
-  f.innerHTML = `Version ${APP_VERSION} · <a href="#" data-f="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a>${U().acc ? ' · <a href="#" data-f="pw">Eigenes Passwort ändern</a>' : ''} · <a href="#" data-f="out">Abmelden</a>`;
+  f.innerHTML = `Version ${APP_VERSION} · <a href="#" data-f="anl">Anleitung</a> · <a href="#" data-f="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a>${U().acc ? ' · <a href="#" data-f="pw">Eigenes Passwort ändern</a>' : ''} · <a href="#" data-f="out">Abmelden</a>`;
   f.addEventListener('click', e => {
     const a = e.target.closest('[data-f]')?.dataset.f; if (!a) return; e.preventDefault();
+    if (a === 'anl') anleitungDlg('adm', 'QuickStart Verwaltung');
     if (a === 'news') { newsDlg(NEWS_KEY, NEUES); f.querySelector('.badge')?.remove(); }
     if (a === 'pw') passwdDlg();
     if (a === 'out') askLogout();

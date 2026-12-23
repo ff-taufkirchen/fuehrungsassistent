@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Förderstrecken-App. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in foerderstrecke/sw.js.
-export const BUILD = 20;
+export const BUILD = 21;
 export const NEUES = [
+  { v: '1.3.0', d: '23.12.2026', t: [
+    'Die QuickStart-Anleitung mit Bildern ist jetzt in der App: auf der Startseite „Anleitung“ antippen. Sie geht auch ohne Netz.',
+  ] },
   { v: '1.2.0', d: '23.12.2026', t: [
     'Wer die Förderstrecke von der Startseite des Führungsassistenten öffnet, kommt oben mit „Zurück“ wieder dorthin.',
   ] },
