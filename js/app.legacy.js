@@ -14192,7 +14192,8 @@ init_util();
 var TILES = [
   { id: "plaene", btn: "plansBtn", name: "Feuerwehrpläne", def: true },
   { id: "fs", btn: "fsBtn", name: "Förderstrecke", def: true },
-  { id: "ueb", btn: "uebBtn", name: "Übung", def: true }
+  { id: "ueb", btn: "uebBtn", name: "Übung", def: true },
+  { id: "fc", btn: "fcBtn", name: "Flugcheck Drohne", def: false }
 ];
 var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
 function showTiles(tiles, veh) {
@@ -18378,8 +18379,12 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 136;
+var BUILD = 137;
 var NEUES = [
+  { v: "2.12.0", d: "23.12.2026", t: [
+    "Neue Kachel „Flugcheck“ für die Drohne DJI Matrice 4T: Checkliste mit Ampel, Wetterprüfung und Flugbuch, auch ohne Netz.",
+    "Auf Fahrzeug-Tablets erscheint die Kachel erst, wenn sie in der Verwaltung beim Fahrzeug angehakt ist."
+  ] },
   { v: "2.11.0", d: "23.12.2026", t: [
     "In der Verwaltung lässt sich je Fahrzeug wählen, welche Kacheln auf der Startseite seines Tablets stehen. „Neuer Einsatz“ ist immer da."
   ] },
@@ -18705,6 +18710,10 @@ $("#fsBtn").addEventListener("click", () => {
   } catch (e) {
   }
   location.href = "foerderstrecke/";
+});
+$("#fcBtn").addEventListener("click", () => {
+  if (window.__lkLegacy) return toast("Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
+  location.href = "flugcheck/";
 });
 initPreview();
 initHomeInfo();
