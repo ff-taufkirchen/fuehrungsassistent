@@ -1,8 +1,8 @@
 // Service Worker des Flugchecks: Programm offline vorhalten. Die Checks liegen im Speicher des Browsers (localStorage).
 // Bei jeder Änderung VERSION hochzählen, gleich wie BUILD in js/neues.js (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'fc-v3';
-const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/liste.js', 'js/logik.js', 'js/umgebung.js', 'js/pdf.js', 'js/neues.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  '../js/state.js', '../js/util.js', '../js/wetter.js', '../js/afspdf.js', '../css/app.css', '../doku/icons/logo.png', '../doku/vendor/pdf-lib.min.js', '../vendor/taktische-zeichen/RobotoSlab-Bold.woff'];
+const VERSION = 'fc-v4';
+const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/liste.js', 'js/logik.js', 'js/umgebung.js', 'js/karte.js', 'js/pdf.js', 'js/neues.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  '../js/state.js', '../js/util.js', '../js/karten.js', '../vendor/leaflet/leaflet.js', '../vendor/leaflet/leaflet.css', '../js/wetter.js', '../js/afspdf.js', '../css/app.css', '../doku/icons/logo.png', '../doku/vendor/pdf-lib.min.js', '../vendor/taktische-zeichen/RobotoSlab-Bold.woff'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)
   .then(c => c.addAll(APP.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));

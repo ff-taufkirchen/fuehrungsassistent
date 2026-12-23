@@ -60,7 +60,7 @@ const meter = d => (d >= 1000 ? `${(d / 1000).toFixed(1).replace('.', ',')} km` 
 export const fundText = x => `${x.art}${x.name ? ` ${x.name}` : ''}${x.d < 10 ? ' direkt am Einsatzort' : `, ${meter(x.d)} ${dirName(x.dir)}`}`;
 
 // ---- Amtliche geografische Gebiete der dipul (DFS/BKG, CC BY-ND 4.0, nicht kommerziell), Abfrage je Punkt über WMS GetFeatureInfo
-const DIPUL = 'https://uas-betrieb.de/geoservices/dipul/wms';
+export const DIPUL = 'https://uas-betrieb.de/geoservices/dipul/wms';
 // Kartenebene: [Bezeichnung, 1 = für den BOS-Flug wichtig, wird gelb]. Der Rest gilt nach § 21k LuftVO nicht für BOS im Einsatz und wird nur genannt
 const ZONEN = {
   kontrollzonen: ['Kontrollzone', 1], flugbeschraenkungsgebiete: ['Flugbeschränkungsgebiet', 1], temporaere_betriebseinschraenkungen: ['Vorübergehende Flugbeschränkung', 1], flughaefen: ['Flughafen', 1], flugplaetze: ['Flugplatz', 1],
@@ -70,10 +70,14 @@ const ZONEN = {
   sicherheitsbehoerden: ['Sicherheitsbehörde'], diplomatische_vertretungen: ['Diplomatische Vertretung'], internationale_organisationen: ['Internationale Organisation'], wohngrundstuecke: ['Wohngrundstücke'], freibaeder: ['Freibad'],
   naturschutzgebiete: ['Naturschutzgebiet'], nationalparks: ['Nationalpark'], 'ffh-gebiete': ['FFH-Gebiet'], vogelschutzgebiete: ['Vogelschutzgebiet'],
 };
-// Ort auf rund 100 m gerundet. 101 × 101 Bildpunkte zu 2 m, buffer 75 = Gebiete im Umkreis von 150 m
-export function zonenUrl([lat, lon]) {
-  const a = +lat.toFixed(3), b = +lon.toFixed(3), d = 101 / 110574, e = d / Math.cos(a * RAD), l = Object.keys(ZONEN).map(k => 'dipul:' + k).join(',');
-  return `${DIPUL}?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=${l}&query_layers=${l}&styles=&format=image/png&crs=EPSG:4326&bbox=${[a - d, b - e, a + d, b + e].map(v => v.toFixed(6))}&width=101&height=101&i=50&j=50&buffer=75&info_format=text/plain&feature_count=100`;
+export const WICHTIGE = Object.keys(ZONEN).filter(k => ZONEN[k][1]);
+// Weiträumig gesucht wird nur, was den Luftraum betrifft; Krankenhäuser wegen der Hubschrauber
+const LUFT = ['kontrollzonen', 'flugbeschraenkungsgebiete', 'temporaere_betriebseinschraenkungen', 'flughaefen', 'flugplaetze', 'modellflugplaetze', 'haengegleiter'];
+const WEIT = [...LUFT, 'krankenhaeuser', 'militaerische_anlagen'];
+// Alle Gebiete im Umkreis von r Metern, die Bildmitte ist der Ort. 50 Bildpunkte entsprechen r
+export function zonenUrl([a, b], r, ebenen) {
+  const d = 101 * r / 100 / 110574, e = d / Math.cos(a * RAD), l = ebenen.map(k => 'dipul:' + k).join(',');
+  return `${DIPUL}?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=${l}&query_layers=${l}&styles=&format=image/png&crs=EPSG:4326&bbox=${[a - d, b - e, a + d, b + e].map(v => v.toFixed(6))}&width=101&height=101&i=50&j=50&buffer=50&info_format=text/plain&feature_count=200`;
 }
 // Klartext-Antwort → [{ k: Ebene, name, ab: Untergrenze in m über Grund oder null }], null = keine gültige Antwort
 export function zonenLesen(txt) {
@@ -93,20 +97,36 @@ export function zonenLesen(txt) {
 }
 export const wichtig = z => !!ZONEN[z.k]?.[1];
 export const zoneName = z => ZONEN[z.k]?.[0] || z.k;
-// Betroffen, sobald die geplante Flughöhe die Untergrenze erreicht; unbekannte Untergrenze zählt als betroffen
-export const betroffen = (z, hoehe) => wichtig(z) && (z.ab == null || hoehe >= z.ab);
-export const zoneText = z => { const a = zoneName(z); return `${z.name.toLowerCase().includes(a.toLowerCase()) ? '' : a + (z.name ? ' ' : '')}${z.name}${z.ab ? `, ab ${Math.round(z.ab)} m über Grund` : ''}`; };
-export async function zonenSuchen(ll) {
+// Gelb: direkt am Ort (r = 0) alles Wichtige, bis 1,5 km nur der Luftraum. Und nur, wenn die Flughöhe die Untergrenze erreicht; unbekannte Untergrenze zählt als erreicht
+export const betroffen = (z, hoehe) => wichtig(z) && (!z.r || (z.r <= 1500 && LUFT.includes(z.k))) && (z.ab == null || hoehe >= z.ab);
+export const zoneText = z => { const a = zoneName(z); return `${z.name.toLowerCase().includes(a.toLowerCase()) ? '' : a + (z.name ? ' ' : '')}${z.name}${z.ab ? `, ab ${Math.round(z.ab)} m über Grund` : ''}${z.r ? `, im Umkreis von ${meterKm(z.r)}` : ''}`; };
+const meterKm = r => `${String(r / 1000).replace('.', ',')} km`;
+async function abrufen(url) {
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
-  try { const r = await fetch(zonenUrl(ll), { signal: ctl.signal }); return r.ok ? zonenLesen(await r.text()) : null; } catch { return null; } finally { clearTimeout(to); }
+  try { const r = await fetch(url, { signal: ctl.signal }); return r.ok ? zonenLesen(await r.text()) : null; } catch { return null; } finally { clearTimeout(to); }
 }
+// Ringe von innen nach außen zusammenführen, jede Zone zählt nur im engsten Ring. Fehlt ein Ring, gilt die Suche als gescheitert
+export function ringe(listen) {
+  if (listen.some(l => !l)) return null;
+  const out = [];
+  listen.forEach((l, i) => { for (const z of l) if (!out.some(x => x.k === z.k && x.name === z.name && x.ab === z.ab)) out.push({ ...z, r: [0, 1500, 5000][i] }); });
+  return out;
+}
+// Umkreis 5 km. Der Ort wird auf rund 100 m gerundet, dafür reicht jeder Ring entsprechend weiter
+export async function zonenSuchen(ll) {
+  const o = ll.map(v => +v.toFixed(3));
+  return ringe(await Promise.all([abrufen(zonenUrl(o, 150, Object.keys(ZONEN))), abrufen(zonenUrl(o, 1570, WEIT)), abrufen(zonenUrl(o, 5070, WEIT))]));
+}
+// Angetippte Stelle in der Karte
+export const zonenHier = ll => abrufen(zonenUrl(ll, 10, WICHTIGE));
 
+export const dunkelText = typ => `${typ === 'm300' ? 'Nicht auf die Hinderniserkennung verlassen' : 'Die Drohne weicht beim Rückflug nicht aus'}, Beleuchtung einschalten`;
 // Gelbe Hinweise für die Ampel. f.ll = Einsatzort oder, solange unbekannt, die Wache
 export function hinweise(f, now = Date.now()) {
   const out = [];
   if (f.ll) {
     const l = licht(f.ll, now);
-    if (l.dunkel) out.push('Dunkelheit: Die Drohne weicht beim Rückflug nicht aus, Beleuchtung einschalten');
+    if (l.dunkel) out.push('Dunkelheit: ' + dunkelText(f.typ));
     else if (l.bis) out.push(`Sonnenuntergang um ${new Date(l.bis).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`);
   }
   for (const z of f.umg?.zonen || []) if (betroffen(z, f.hoehe)) out.push('Flugzone: ' + zoneText(z));

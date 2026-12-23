@@ -95,5 +95,27 @@ test('Flugzonen: Antwort der dipul lesen, Höhe entscheidet', () => {
   assert.deepEqual(z.map(x => U.betroffen(x, 50)), [false, true, false]); assert.equal(U.betroffen(z[0], 100), true); assert.equal(U.betroffen({ k: 'flugplaetze', name: '', ab: null }, 10), true);
   assert.deepEqual(U.zonenLesen('no features were found\n'), []); assert.equal(U.zonenLesen('<ServiceExceptionReport/>'), null);
   const f = fertig(); f.hoehe = 50; f.umg = { zonen: [z[0]] }; assert.equal(L.ampel(f), 'gruen'); f.hoehe = 110; assert.equal(L.ampel(f), 'gelb');
-  assert.ok(!U.zonenUrl([48.12345, 12.98765]).includes('48.12345'));
+  const [n, w, r] = [z[0], { k: 'flugplaetze', name: 'X', ab: 0 }, { k: 'krankenhaeuser', name: 'Y', ab: 0 }], g = U.ringe([[n], [n, w, r], [n, w, r, z[1]]]);
+  assert.deepEqual(g.map(x => [x.k, x.r]), [['kontrollzonen', 0], ['flugplaetze', 1500], ['krankenhaeuser', 1500], ['flughaefen', 5000]]);
+  assert.deepEqual(g.map(x => U.betroffen(x, 50)), [false, true, false, false]); assert.ok(U.zoneText(g[1]).endsWith(', im Umkreis von 1,5 km')); assert.equal(U.ringe([[n], null, []]), null);
+});
+test('Matrice 300 RTK: eigene Punkte, Grenzen und Mängel', () => {
+  const f = { ...fertig(), typ: 'm300' }; assert.equal(L.ampel(f), 'offen'); f.items.ports = { s: 'ok' }; assert.equal(L.ampel(f), 'gruen');
+  assert.ok(!L.punkte(fertig(), 'geraet').some(p => p.id === 'ports')); assert.equal(L.punkt('akku', f).t, 'Beide Akkus sitzen fest'); assert.equal(L.punkt('akku', fertig()).t, 'Akku sitzt fest');
+  for (const ph of PHASEN) for (const p of L.punkte(f, ph.id)) { assert.ok(QUELLEN[p.q]); assert.notEqual(p.q, 'dji'); }
+  const s = (o, typ) => L.wetterPruefen({ ...gut(), ...o }, undefined, typ).stufe;
+  assert.equal(s({ temp: -15 }, 'm300'), 'gelb'); assert.equal(s({ temp: -15 }), 'rot'); assert.equal(s({ nass: true }, 'm300'), 'gelb'); assert.equal(s({ nass: true }), 'rot'); assert.equal(s({ boe: 13 }, 'm300'), 'rot');
+});
+test('Drohne wechseln: Geräteprüfung verfällt, nach dem ersten Flug gesperrt', () => {
+  const f = fertig(); assert.equal(L.typWechseln(f, 'm300'), true);
+  assert.equal(f.items.akku, undefined); assert.equal(f.items.rth, undefined); assert.ok(f.items.funk && f.items.geo); assert.equal(L.ampel(f), 'offen');
+  const g = fertig(); L.starten(g); assert.equal(L.typWechseln(g, 'm300'), false); assert.equal(L.typVon(g), 'm4t');
+});
+test('Flugprotokoll für die Doku: nur Einsatzflüge mit Einsatz und Landung', () => {
+  const f = { ...fertig(), lk: 'e1', hoehe: 60 }; assert.equal(L.protokoll(f), null);
+  L.starten(f, Date.now()); assert.equal(L.protokoll(f), null); L.landen(f, 40, Date.now() + 10 * 60e3);
+  f.items.prop = { s: 'warn', n: 'Kratzer' }; const p = L.protokoll(f);
+  assert.deepEqual(p.teile.map(t => t.t), ['Flugdaten', 'Fluglog', 'Checkliste']); assert.equal(p.ts, f.fluege[0].start);
+  assert.ok(p.teile[1].z.some(z => z[1] === '10 min')); assert.deepEqual(p.teile[2].z[0], ['Gelb', 'Propeller in Ordnung: Kratzer']); assert.ok(p.teile.every(t => t.z.every(z => typeof z[1] === 'string')));
+  assert.equal(L.protokoll({ ...f, art: 'uebung' }), null); assert.equal(L.protokoll({ ...f, lk: undefined }), null);
 });

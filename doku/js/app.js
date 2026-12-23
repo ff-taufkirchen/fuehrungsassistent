@@ -179,7 +179,7 @@
   async function renderEinsatz(id) {
     const e = await Repo.einsatz(id); if (!e) { view = { name: 'home' }; return renderHome(); }
     const fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
-    cur = { e, fotos, notes }; const open = e.status === 'offen';
+    cur = { e, fotos, notes }; await flugAbgleich(e); const open = e.status === 'offen';
     const data = FIELDS.filter(([k]) => e[k]);
     app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div></div>
       <div class="row">${open && !(LK && e.lk && LK.canClose && !LK.canClose()) ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
@@ -340,11 +340,31 @@
     ['lb', 'Lagebesprechung', 'Teilnehmer, Lage, Beurteilung, Entschluss, Aufträge, nächste Besprechung'],
     ['hv', 'Hochvoltspeicher', 'Elektro-/Hybridfahrzeug: Sicherung, Zustand Akku, Temperaturmessungen, Übergabe'],
   ];
+  /* Flugprotokolle aus dem Flugcheck (gleiches Gerät, localStorage fc:checks): Einsatzflüge dieses Einsatzes, sobald gelandet wurde.
+     Die Doku behält eine Kopie. e.flugWeg merkt sich hier gelöschte, damit sie nicht wiederkommen. Übungen bleiben außen vor. */
+  async function flugAbgleich(e) {
+    if (!e.lk || e.status !== 'offen' || e.uebung) return false;
+    let l = []; try { l = JSON.parse(localStorage.getItem('fc:checks')) || []; } catch (err) { return false; }
+    let neu = false;
+    for (const c of l) {
+      if (c.lk !== e.lk || c.art !== 'einsatz' || !c.prot || (e.flugWeg || []).includes(c.id)) continue;
+      const alt = (e.prots || []).find(x => x.fc === c.id);
+      if (alt) { if (JSON.stringify(alt.teile) !== JSON.stringify(c.prot.teile)) { alt.teile = c.prot.teile; neu = true; } continue; }
+      const pr = { id: C.uid(), type: 'flug', fc: c.id, ts: c.prot.ts, teile: c.prot.teile, v: {}, rows: {} };
+      (e.prots || (e.prots = [])).push(pr); neu = true;
+      const text = `Drohnenflug ${c.prot.drohne}`, bem = 'Details im separaten Flugprotokoll';
+      pr.note = await addNote(text, bem); await editNote(pr.note, { ts: pr.ts, text, bemerkung: bem }, false);
+    }
+    if (neu) await Repo.saveEinsatz(e);
+    return neu;
+  }
+  // Flugcheck in einem zweiten Fenster offen
+  window.addEventListener('storage', async ev => { if (ev.key === 'fc:checks' && view.name === 'einsatz' && cur && await flugAbgleich(cur.e)) { renderTL(); renderProtCard(); renderProts(); } });
   function renderProtCard() {
     const c = $('#protcard'), e = cur.e; if (!c) return;
     const n = (e.mess ? 1 : 0) + (e.prots || []).length;
     c.innerHTML = `<div class="cardh m0"><h3>Protokolle${n ? ` (${n})` : ''}</h3>${e.locked ? '' : '<button class="btn n" id="pnew">Protokoll einfügen</button>'}</div>
-      <p class="small mut m0 mt">Messprotokoll, Lagebesprechung oder Hochvoltspeicher. Jedes Protokoll wird als eigene PDF-Datei im Einsatzordner abgelegt; im Einsatztagebuch steht ein Hinweis.</p>`;
+      <p class="small mut m0 mt">Messprotokoll, Lagebesprechung oder Hochvoltspeicher. Das Flugprotokoll der Drohne kommt von selbst aus dem Flugcheck dieses Geräts. Jedes Protokoll wird als eigene PDF-Datei im Einsatzordner abgelegt; im Einsatztagebuch steht ein Hinweis.</p>`;
     if ($('#pnew')) $('#pnew').onclick = () => {
       const m = modal(`<h2>Protokoll einfügen</h2><div class="pchoice">${PCHOICE.map(([k, t, h]) => `<button class="pch" data-p="${k}" ${k === 'mess' && e.mess ? 'disabled' : ''}><b>${t}</b><span class="small mut">${k === 'mess' && e.mess ? 'schon angelegt – siehe unten' : h}</span></button>`).join('')}</div><div class="row end"><button class="btn g" data-x>Abbrechen</button></div>`);
       m.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => { m.remove(); await addProt(b.dataset.p); });
@@ -382,7 +402,7 @@
             <div class="row"><button class="btn n" data-tadd="${k}">Messung mit Uhrzeit speichern</button></div>`}
             ${list.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Zeit</th>${opt.map(([, cl]) => `<th>${esc(cl)}</th>`).join('')}<th></th></tr></thead><tbody>${list.map(r => `<tr><td>${fT(r.ts)}</td>${opt.map(([ck]) => `<td>${esc(r[ck] || '')}</td>`).join('')}<td>${ro ? '' : `<button class="x" data-tdel="${k}:${esc(r.id)}" aria-label="Messung löschen">✕</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mut m0">Noch keine Messungen.</p>'}</div>`; }
         return '';
-      }).join('');
+      }).join('') + (pr.teile || []).map(t => `<h4 class="ph4 w">${esc(t.t)}</h4><div class="dgrid w">${t.z.map(([k, v]) => `<div class="di${String(v).length > 40 ? ' w' : ''}"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</div>`).join('');
       const open = pr.id === openId || was.has(pr.id) || (!openId && !was.size && pr === e.prots[e.prots.length - 1]);
       return `<details class="card prot" data-prot="${pr.id}" ${open ? 'open' : ''}><summary class="cardh m0"><h3>${esc(P.name)} <span class="small mut">${fT(pr.ts)} Uhr</span></h3><span class="small mut">${esc(P.sub)}</span></summary>
         <div class="fg mt">${f}</div>${ro ? '' : `<div class="row end mt"><button class="btn sm g" data-pdel="${pr.id}">Protokoll löschen</button></div>`}</details>`;
@@ -404,7 +424,8 @@
       });
       const del = d.querySelector('[data-pdel]');
       if (del) del.onclick = async () => {
-        if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
+        if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', pr.fc ? 'Im Flugcheck bleibt der Flug erhalten.' : 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
+        if (pr.fc) (e.flugWeg || (e.flugWeg = [])).push(pr.fc);
         e.prots = e.prots.filter(x => x.id !== pr.id);
         if (pr.note) { await delNote(pr.note); }
         await Repo.saveEinsatz(e); renderTL(); renderProtCard(); renderProts();
@@ -488,6 +509,7 @@
     m.querySelector('#ok').onclick = async () => {
       for (const [k] of FIELDS) e[k] = form.elements[k].value.trim();
       if (closing) {
+        await flugAbgleich(e);
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
         e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
@@ -528,6 +550,7 @@
   async function zipEinsatz(id) {
     const key = 'zip' + id; if (busy[key]) return; busy[key] = 1;
     try {
+      if (cur && cur.e.id === id && await flugAbgleich(cur.e)) { renderTL(); renderProtCard(); renderProts(); }
       const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       if (cur && cur.e.id === id && e.status === 'offen' && e.lk && LK && LK.report) { prog(id, 'Lage aus der Lagekarte wird übernommen …', 0); try { e.lage = await LK.report(); } catch (err) {} }
       const root = folderName(e), files = [], pdfImgs = {}, total = fotos.length + 2; let step = 0;

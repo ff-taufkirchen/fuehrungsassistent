@@ -1,19 +1,22 @@
-// Flugcheck für die DJI Matrice 4T: Checkliste mit Ampel, Flugzeiten, Flugbuch (eigene App unter flugcheck/).
+// Flugcheck für DJI Matrice 4T und Matrice 300 RTK: Checkliste mit Ampel, Flugzeiten, Flugbuch (eigene App unter flugcheck/).
 // Alles bleibt auf diesem Gerät (localStorage fc:checks). Inhalt der Checkliste: liste.js, Regeln: logik.js, Bericht: pdf.js.
 import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDownload, safeName, fmtDate, fmtTime } from '../../js/util.js';
 import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
-import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
-import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
-import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht } from './umgebung.js';
+import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, DROHNEN } from './liste.js';
+import { HOEHE_MAX, protokoll, typVon, drohne, fassung, wechsel, nachStart, typWechseln, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
+import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht, dunkelText } from './umgebung.js';
+import { vorschau, gross } from './karte.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
 const KEY = 'fc:checks', NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
 const page = $('#page'), foot = $('#foot'), steps = $('#steps');
 let list = []; try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
-let f = null, ph = 'auftrag', wxBusy = false, umgBusy = false, wake = null;
-function save() { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { toast('Speichern fehlgeschlagen, der Speicher ist voll. Bitte alte Checks löschen.', 6000); } }
+let f = null, ph = 'auftrag', neuTyp = 'm4t', wxBusy = false, umgBusy = false, wake = null;
+function save() {
+  if (f) { const p = protokoll(f); if (p) f.prot = p; else delete f.prot; }   // für die Einsatzdoku
+  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { toast('Speichern fehlgeschlagen, der Speicher ist voll. Bitte alte Checks löschen.', 6000); } }
 // Ein zweites Fenster (z. B. aus dem Führungsassistenten geöffnet) hat gespeichert: dessen Stand übernehmen
 window.addEventListener('storage', e => { if (e.key !== KEY) return; try { list = JSON.parse(e.newValue) || []; } catch { return; } f = f && list.find(x => x.id === f.id) || null; render(); });
 
@@ -40,7 +43,9 @@ function render() {
   page.dataset.v = f ? f.id + ph : 'home';
   $('#back').textContent = f ? '‹ Übersicht' : '‹ FA'; $('#back').setAttribute('aria-label', f ? 'Zur Übersicht' : 'Zum Führungsassistenten');
   $('#title').textContent = f ? f.titel || artName(f) : 'Flugcheck';
-  $('#sub').textContent = f ? `${artName(f)} · ${fmtDate(f.created)}${f.ort ? ' · ' + f.ort : ''}` : 'DJI Matrice 4T';
+  const typ = f ? typVon(f) : neuTyp;
+  $('#typ').textContent = DROHNEN[typ].kurz; $('#typ').classList.toggle('andere', typ !== 'm4t');
+  $('#sub').textContent = f ? `${artName(f)} · ${fmtDate(f.created)}${f.ort ? ' · ' + f.ort : ''}` : '';
   steps.hidden = foot.hidden = !f;
   if (!f) home(); else { drawSteps(); f.ende ? fertig() : SEITE[ph](); drawFoot(); }
   window.scrollTo(0, same ? top : 0);
@@ -62,10 +67,10 @@ function drawFoot() {
 
 function home() {
   const lauf = list.filter(x => !x.ende), alt = list.filter(x => x.ende), offen = offeneMaengel(list);
-  const zeile = x => `<button class="fc-row" data-open="${x.id}"><span><b>${esc(x.titel || artName(x))}</b><small>${fmtDate(x.created)} · ${artName(x)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.fluege.length ? ` · ${x.fluege.length === 1 ? '1 Flug' : x.fluege.length + ' Flüge'}, ${minuten(x)} min` : ''}</small></span></button>`;
+  const zeile = x => `<button class="fc-row" data-open="${x.id}"><span><b>${esc(x.titel || artName(x))}</b><small>${fmtDate(x.created)} · ${typVon(x) === 'm4t' ? '' : drohne(x).kurz + ' · '}${artName(x)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.fluege.length ? ` · ${x.fluege.length === 1 ? '1 Flug' : x.fluege.length + ' Flüge'}, ${minuten(x)} min` : ''}</small></span></button>`;
   page.innerHTML = `<div class="fc-start"><button class="rot" data-neu="einsatz">Einsatzflug</button><button data-neu="uebung">Übungsflug</button></div>
     ${lauf.length ? `<h2>Läuft gerade</h2>${lauf.map(zeile).join('')}` : ''}
-    ${offen.length ? `<h2>Offene Mängel</h2>${offen.map((m, n) => `<div class="fc-row mangel ${m.i.s === 'bad' ? 'rot' : 'gelb'}"><span><b>${esc(m.text)}</b><small>${m.i.n ? esc(m.i.n) + ' · ' : ''}${fmtDate(m.i.t || m.x.created)}</small></span><button class="btn" data-fix="${n}">Behoben</button></div>`).join('')}` : ''}
+    ${offen.length ? `<h2>Offene Mängel</h2>${offen.map((m, n) => `<div class="fc-row mangel ${m.i.s === 'bad' ? 'rot' : 'gelb'}"><span><b>${esc(m.text)}</b><small>${typVon(m.x) === 'm4t' ? '' : drohne(m.x).kurz + ' · '}${m.i.n ? esc(m.i.n) + ' · ' : ''}${fmtDate(m.i.t || m.x.created)}</small></span><button class="btn" data-fix="${n}">Behoben</button></div>`).join('')}` : ''}
     <h2>Flugbuch</h2>${alt.map(zeile).join('') || '<p class="hint">Abgeschlossene Checks stehen hier. Sie bleiben auf diesem Gerät.</p>'}
     ${list.some(x => x.fluege.some(y => y.land)) ? '<button class="btn fc-csv" data-a="csv">Flugbuch als Tabelle teilen</button>' : ''}
     <p class="fc-info">Die Checkliste ist ein Muster. Es gilt das Betriebshandbuch eurer Wehr. <a href="#" data-a="quellen">Quellen</a><br>Version ${APP_VERSION} · <a href="#" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a></p>`;
@@ -93,20 +98,21 @@ const SEITE = {
       <div><small>Geschwindigkeit</small>${wahl('langsam', [['', 'Normal'], ['1', 'Bis 4 m/s']])}</div></div>
       <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>
       <h2>Prüfen</h2>${liste(punkte(f, 'luft'))}`;
+    vorschau(page.querySelector('.fc-mapknopf'), f.ll);
   },
   geraet() {
-    const o = offeneMaengel(list);
+    const o = offeneMaengel(list.filter(x => typVon(x) === typVon(f)));
     page.innerHTML = `${o.length ? `<div class="fc-tip warn"><b>Vom letzten Flug noch offen</b>${o.map(m => `<br>${esc(m.text)}${m.i.n ? ': ' + esc(m.i.n) : ''}`).join('')}</div>` : ''}<h2>Vor dem Einschalten</h2>${liste(punkte(f, 'geraet'))}`;
   },
   ein() { page.innerHTML = `<h2>Einschalten und einstellen</h2>${liste(punkte(f, 'ein'))}`; },
   flug() {
     const x = inDerLuft(f), n = f.fluege.length, c = ampel(f);
-    const bisher = f.fluege.filter(y => y.land).map(y => `<li>Flug ${f.fluege.indexOf(y) + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, Akku ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('');
+    const bisher = f.fluege.filter(y => y.land).map(y => `<li>Flug ${f.fluege.indexOf(y) + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, ${drohne(f).akku} ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('');
     page.innerHTML = x ? `<div class="fc-karte fc-luft"><small>Flug ${n}${x.akku ? ' · Akku ' + esc(x.akku) : ''} · Start ${fmtTime(x.start)}</small><b data-uhr>${uhr(Date.now() - x.start)}</b><button class="fc-land" data-a="land">Gelandet</button></div>
-      <h2>Direkt nach dem Start</h2>${liste(NACH_START)}`
-      : `${n ? `<h2>Vor dem nächsten Flug</h2>${liste(WECHSEL)}` : ''}
+      <h2>Direkt nach dem Start</h2>${liste(nachStart(f))}`
+      : `${n ? `<h2>Vor dem nächsten Flug</h2>${liste(wechsel(f))}` : ''}
       <div class="fc-frei ${c}">${ampelBild(c)}<div><h2>${FARBE[c][0]}</h2>${grundListe()}</div></div>
-      <h2>Akku</h2><div class="fc-karte">${wahl('akku', [1, 2, 3, 4, 5, 6, 7, 8].map(k => [k, k]))}<small>Ladestand beim Start</small>${plusMinus('von', f.von + ' %')}</div>
+      <h2>${drohne(f).akku}</h2><div class="fc-karte">${wahl('akku', drohne(f).akkus.map(k => [k, k]))}<small>Ladestand beim Start</small>${plusMinus('von', f.von + ' %')}</div>
       <button class="fc-los ${c}" data-a="los" ${darfStarten(f) ? '' : 'disabled'}>${n ? `Flug ${n + 1} gestartet` : 'Gestartet'}</button>`;
     if (bisher) page.innerHTML += `<h2>Bisherige Flüge</h2><ul class="fc-fl">${bisher}</ul>`;
   },
@@ -121,39 +127,40 @@ function grundListe() {
   return `<ul>${g.sort((a, b) => r[a.farbe] - r[b.farbe]).map(x => `<li><button data-ph="${x.ph}" class="${x.farbe}"><i></i>${esc(x.text)}</button></li>`).join('')}</ul>`;
 }
 function wetterKarte() {
-  const w = f.wx, p = wetterPruefen(w), c = p.stufe === 'ok' ? 'gruen' : p.stufe || 'offen';
+  const w = f.wx, G = drohne(f), p = wetterPruefen(w, undefined, typVon(f)), c = p.stufe === 'ok' ? 'gruen' : p.stufe || 'offen';
   return `<div class="fc-karte fc-wx ${c}">${w ? `<div class="fc-werte"><div><small>Wind${w.dir != null ? ' aus ' + dirName(w.dir) : ''}</small><b>${de(w.wind)} m/s</b></div><div><small>Böen</small><b>${de(w.boe)} m/s</b></div><div><small>Temperatur</small><b>${de(w.temp)} °C</b></div><div><small>Niederschlag</small><b>${w.nass ? 'ja' : 'nein'}</b></div></div>
     <ul>${[...p.rot.map(t => ['rot', t]), ...p.gelb.map(t => ['gelb', t])].map(([k, t]) => `<li class="${k}"><i></i>${esc(t)}</li>`).join('') || '<li class="gruen"><i></i>Innerhalb der Grenzen der Drohne</li>'}</ul>
-    <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : '<p>Noch keine Werte. Erlaubt sind Wind bis 12 m/s und −10 bis 40 °C, kein Regen, Schnee oder Nebel.</p>'}
+    <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : `<p>Noch keine Werte. Erlaubt sind Wind bis ${G.wind} m/s und −${-G.tMin} bis ${G.tMax} °C, ${G.regen ? 'höchstens leichter Regen, kein Schnee oder Nebel' : 'kein Regen, Schnee oder Nebel'}.</p>`}
     <div class="fc-knopf"><button class="btn primary" data-a="wx" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Wird geladen…' : w ? 'Neu laden' : 'Wetter laden'}</button><button class="btn" data-a="wxhand">Selbst eintragen</button></div></div>`;
 }
 const punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
 // Stand einer Suche in Worten: l = Ergebnis (Liste) oder leer
 const suchStand = (l, leer) => (umgBusy ? 'Wird gesucht…' : l ? (l.length ? '' : leer) : f.umg?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : f.umg ? 'Gerade nicht erreichbar. Bitte selbst prüfen.' : 'Noch nicht gesucht.');
 const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fmtTime(f.umg.t)} · ` : ''}${quelle}</p>${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${f.umg ? 'Neu suchen' : 'Suchen'}</button></div>`}`;
+const ortBekannt = () => !!(f.ll && f.umg && f.umg.fehler !== 'ort');
 function zonenKarte() {
   const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
-  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
-    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
-    ${rest.length ? `<p class="hint">Außerdem in der Nähe: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
+  return `<div class="fc-karte fc-umg">${ortBekannt() ? '<button class="fc-mapknopf" data-a="karte" aria-label="Karte der Flugzonen vergrößern"><span>Vergrößern</span></button>' : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Gesucht wird im Umkreis von 5 km. Gelb wird, was direkt am Ort liegt, beim Luftraum alles bis 1,5 km. Das ersetzt keine Freigabe, vor dem Start in der dipul-Karte prüfen.</p>
+    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Im Umkreis von 5 km keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
+    ${rest.length ? `<p class="hint">Außerdem direkt am Ort: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
 }
 function umgebungKarte() {
   const u = f.umg?.funde, l = licht(f.ll || WACHE);
-  const tag = l.dunkel ? punkt('gelb', 'Es ist dunkel: Die Drohne weicht beim Rückflug nicht aus, Beleuchtung einschalten') : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
+  const tag = l.dunkel ? punkt('gelb', 'Es ist dunkel: ' + dunkelText(typVon(f))) : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
   return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p>
     <ul>${tag}${(u || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul><p>${suchStand(u, 'In der Karte ist in der Nähe nichts verzeichnet.')}</p>${suchFuss('© OpenStreetMap-Mitwirkende', u)}</div>`;
 }
 function fertig() {
   const m = maengel(f);
   page.innerHTML = `<div class="fc-karte"><dl class="fc-dl">${[['Fernpilot', f.pilot], ['Luftraumbeobachter', f.lrb], ['Führung / Kamera', f.leitung], ['Einsatzgebiet', GEBIETE[f.gebiet]?.[0]], ['Flüge', f.fluege.length], ['Flugzeit', f.fluege.length ? minuten(f) + ' min' : '–'], ['Bemerkung', f.notiz]].filter(r => r[1] || r[1] === 0).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
-    ${f.fluege.length ? `<h2>Flüge</h2><ul class="fc-fl">${f.fluege.map((y, i) => `<li>Flug ${i + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, Akku ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('')}</ul>` : ''}
+    ${f.fluege.length ? `<h2>Flüge</h2><ul class="fc-fl">${f.fluege.map((y, i) => `<li>Flug ${i + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, ${drohne(f).akku} ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('')}</ul>` : ''}
     ${m.length ? `<h2>Auffälligkeiten</h2><ul class="fc-fl">${m.map(x => `<li>${x.i.s === 'bad' ? 'Rot' : 'Gelb'}: ${esc(x.text)}${x.wo ? ` (${x.wo})` : ''}${x.i.n ? `, ${esc(x.i.n)}` : ''}${x.i.fix ? `, behoben am ${fmtDate(x.i.fix)}` : ''}</li>`).join('')}</ul>` : ''}
     <div class="fc-knopf"><button class="btn" data-a="auf">Wieder öffnen</button><button class="btn danger" data-a="del">Löschen</button></div>`;
 }
 
 // ---------------------------------------------------------------- Aktionen
 function neu(art) {
-  f = { id: uid(), created: Date.now(), art, titel: '', ort: '', pilot: '', lrb: '', leitung: '', gebiet: '', hoehe: 50, langsam: '', akku: '', von: 100, items: {}, wx: null, umg: null, ll: WACHE, fluege: [], notiz: '' };
+  f = { id: uid(), created: Date.now(), typ: neuTyp, art, titel: '', ort: '', pilot: '', lrb: '', leitung: '', gebiet: '', hoehe: 50, langsam: '', akku: '', von: 100, items: {}, wx: null, umg: null, ll: WACHE, fluege: [], notiz: '' };
   const l = laufende(listEinsaetze(), art), e = eindeutig(l, prefs.unitActive?.a?.room, x => loadEinsatz(x.id)?.sync?.room);
   if (e) uebernehmen(e.id);
   list.unshift(f); ph = 'auftrag'; save(); render();
@@ -243,7 +250,24 @@ async function abschliessen() {
   f.ende = Date.now(); save(); render(); toast('Im Flugbuch gespeichert');
 }
 const notfall = () => sheet({ title: 'Notfall', wide: true, body: `<div class="fc-not">${NOTFALL.map((n, i) => `<details name="not" ${i ? '' : 'open'}><summary>${esc(n.t)}</summary><ol>${n.s.map(t => `<li>${esc(t)}</li>`).join('')}</ol></details>`).join('')}</div><p class="hint">Muster, es gilt das Betriebshandbuch eurer Wehr.</p>` });
-const quellen = () => sheet({ title: 'Quellen', wide: true, body: `<p>Grundlage der Checkliste, Stand 23.12.2026:</p><dl class="fc-q">${Object.entries(QUELLEN).map(([k, [n, z]]) => `<dt>${esc(n)}</dt><dd>${esc(z)}<br><small>${[...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL].filter(p => p.q === k).map(p => esc(p.t)).join(' · ')}</small></dd>`).join('')}</dl>` });
+const quellen = () => sheet({ title: 'Quellen', wide: true, body: `<p>Grundlage der Checkliste, Stand 23.12.2026, ${DROHNEN[f ? typVon(f) : neuTyp].name}:</p><dl class="fc-q">${Object.entries(QUELLEN).filter(([k]) => k !== ((f ? typVon(f) : neuTyp) === 'm4t' ? 'dji300' : 'dji')).map(([k, [n, z]]) => `<dt>${esc(n)}</dt><dd>${esc(z)}<br><small>${fassung([...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL, ...NOTFALL.map(n => ({ q: n.q, t: `Notfall: ${n.t}` }))], f ? typVon(f) : neuTyp).filter(p => p.q === k).map(p => esc(p.t)).join(' · ')}</small></dd>`).join('')}</dl>` });
+
+// Drohne wechseln: lange auf den Drohnentyp in der Kopfleiste drücken. Kurzes Tippen erklärt das nur, damit es nicht aus Versehen passiert
+async function drohneWechseln() {
+  const c = f, ziel = (f ? typVon(f) : neuTyp) === 'm4t' ? 'm300' : 'm4t', n = DROHNEN[ziel].kurz;
+  if (c && (c.fluege.length || c.ende)) return toast('Nach dem ersten Flug lässt sich die Drohne nicht mehr wechseln. Bitte einen neuen Check beginnen.', 5000);
+  if (!await confirmDlg(c ? `Auf ${n} wechseln? Die Punkte zu Gerät und Einschalten werden geleert.` : `Neue Checks für die ${n} beginnen?`, 'Wechseln')) return;
+  if (c) { if (!typWechseln(c, ziel)) return; save(); } else neuTyp = ziel;
+  render(); toast(`Checkliste für die ${n}`);
+}
+{
+  const k = $('#kopf'); let t = 0, x = 0, y = 0, lang = false; const aus = () => { clearTimeout(t); t = 0; };
+  k.addEventListener('pointerdown', e => { aus(); lang = false; x = e.clientX; y = e.clientY; t = setTimeout(() => { lang = true; drohneWechseln(); }, 600); });
+  k.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 12) aus(); });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) k.addEventListener(n, aus);
+  k.addEventListener('contextmenu', e => e.preventDefault());
+  k.addEventListener('click', () => { if (!lang) toast('Zum Wechseln der Drohne lange auf den Drohnentyp drücken'); lang = false; });
+}
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button, a'); if (!b || b.closest('#sheets')) return;
@@ -261,13 +285,13 @@ document.addEventListener('click', async e => {
   const it = b.closest('.fc-item')?.dataset.id;
   if (it && d.s) return setze(it, d.s);
   if (it && 'note' in d) return notiz(it);
-  const A = { wx: laden, wxhand: wetterHand, los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
+  const A = { wx: laden, wxhand: wetterHand, karte: () => gross(f.ll), los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
     news: () => { newsDlg(NEWS_KEY, NEUES); render(); },
     csv: () => shareOrDownload(new Blob([csv(list)], { type: 'text/csv' }), `Flugbuch_${new Date().toLocaleDateString('sv')}.csv`),
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
     lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; ortNeu(); save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
-    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; list = list.filter(y => y !== x); f = null; save(); render(); } }[d.a];
+    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor
