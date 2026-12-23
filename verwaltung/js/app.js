@@ -11,6 +11,7 @@ import { KIND, roleName, sqlHint, signIn, firstPwDlg, newAccountDlg, resetDlg, p
 import { enableManage, planLib, openViewer, plans } from '../../js/plaene.js';
 import { loadFleet, saveVehicle, removeVehicle } from '../../js/fahrzeuge.js';
 import { readImage, saveImage, removeImage, loadImage } from '../../js/fahrzeugbild.js';
+import { TILES, tileOn, tilesOf } from '../../js/kacheln.js';
 import { LOAD, loadOf, sameVeh, vehLabel } from '../../foerderstrecke/js/team.js';
 import { normOf, moduleOf } from '../../foerderstrecke/js/norm.js';
 import { fbStatus, feedbackPage } from './meldungen.js';
@@ -291,6 +292,9 @@ function vehicleDlg(f, done) {
     <h4 class="list-head">Bild für die Startseite</h4>
     <div class="vw-img"><div data-img><span class="hint">Kein Bild</span></div><div><button type="button" class="btn small" data-pick>Bild wählen</button> <button type="button" class="btn small danger" data-noimg hidden>Entfernen</button>
       <p class="hint">Seitenansicht als SVG-Datei, auch PNG oder JPG. Leerer Rand wird abgeschnitten. Zu sehen auf allen Tablets, die diesem Fahrzeug zugeordnet sind.</p></div></div>
+    <h4 class="list-head">Kacheln auf der Startseite</h4>
+    <div class="vw-tiles">${TILES.map(t => `<label class="check"><input type="checkbox" name="k_${t.id}" ${tileOn(v.tiles, t) ? 'checked' : ''}> ${esc(t.name)}</label>`).join('')}</div>
+    <p class="hint">Gilt für Tablets, die diesem Fahrzeug zugeordnet sind. „Neuer Einsatz“, „Einstellungen“ und „Anmelden“ sind immer da.</p>
     <h4 class="list-head">Beladung für die Wasserförderung</h4>
     <div class="grid2 form">${Object.entries(LOAD).map(([k, n]) => `<label>${n}<input class="input" name="${k}" type="number" inputmode="numeric" min="0" max="999" value="${v[k] ?? ''}"></label>`).join('')}</div>
     <p class="hint" data-norm></p><button type="button" class="btn small" data-mod hidden></button>`;
@@ -323,7 +327,7 @@ function vehicleDlg(f, done) {
     ...(f ? [{ label: 'Löschen', cls: 'danger', onClick: async () => await confirmDlg(`„${vehLabel(f)}“ aus der Fahrzeugliste löschen?`, 'Löschen', true) && run(async () => { await removeVehicle(f); removeImage(f.img).catch(() => {}); }) }] : []),
     { label: 'Abbrechen' },
     { label: 'Speichern', cls: 'primary', onClick: async () => {
-      const d = { ...v, name: E.name.value.trim().replace(/\s+/g, ' '), typ: E.typ.value.trim() };
+      const d = { ...v, name: E.name.value.trim().replace(/\s+/g, ' '), typ: E.typ.value.trim(), tiles: tilesOf(Object.fromEntries(TILES.map(t => [t.id, E['k_' + t.id].checked])), v.tiles) };
       if (!d.name) { toast('Bitte den Funkrufnamen eintragen', 3500); return false; }
       if (fleet.some(x => x.id !== v.id && sameVeh({ name: x.name }, { name: d.name }))) { toast(`„${d.name}“ gibt es schon in der Liste`, 4000); return false; }
       for (const k of Object.keys(LOAD)) { const n = parseInt(E[k].value, 10); d[k] = isFinite(n) ? Math.max(0, Math.min(999, n)) : null; }

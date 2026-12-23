@@ -8,6 +8,7 @@ import { $, uid } from './util.js';
 import { api } from './sync.js';
 import * as E2E from './e2e.js';
 import { loadFleet } from './fahrzeuge.js';
+import { showTiles } from './kacheln.js';
 import { vkey } from '../foerderstrecke/js/team.js';
 
 const W = 720, H = 360, MAX = 250000, KEY = 'lk:fzbild', RAW = 15e6;
@@ -66,7 +67,7 @@ export async function loadImage(id) {
   return SAFE.test(src || '') ? src : null;
 }
 
-// ---------------------------------------------------------------- Anzeige (Startseite des FA)
+// ---------------------------------------------------------------- Anzeige (Startseite des FA): Bild und Kacheln des eigenen Fahrzeugs
 const EVERY = 15 * 60e3;   // so oft nachsehen, ob es ein neues Bild gibt
 let at = 0, seen = '', busy = false;
 const mine = () => (prefs.unit?.id && prefs.unit.role !== 'guest' && prefs.myVeh ? vkey(prefs.myVeh.label || prefs.myVeh.text) : '');
@@ -74,7 +75,8 @@ const cached = () => { try { return JSON.parse(localStorage.getItem(KEY)) || nul
 function keep(c) { try { if (c) localStorage.setItem(KEY, JSON.stringify(c)); else localStorage.removeItem(KEY); } catch { /* Speicher voll: Bild nur bis zum Neustart */ } }
 function show() {
   const el = $('#homeVeh'); if (!el) return;
-  const c = cached(), src = c && c.unit === prefs.unit?.id && c.veh === mine() && SAFE.test(c.src) ? c.src : '';
+  const c = cached(), own = c && c.unit === prefs.unit?.id && c.veh === mine() ? c : null, src = SAFE.test(own?.src || '') ? own.src : '';
+  showTiles(own?.tiles, !!own);
   if (el.hidden === !src && (el.firstChild?.src || '') === src) return;
   el.hidden = !src; el.textContent = '';
   if (src) { const i = new Image(); i.alt = prefs.myVeh.text || prefs.myVeh.label || 'Fahrzeug'; i.src = src; el.append(i); }
@@ -88,8 +90,13 @@ export async function vehImage(ok) {
   busy = true; at = Date.now(); seen = veh;
   try {
     const { list, bad } = await loadFleet(), f = list.find(x => vkey(x.name) === veh), c = cached(), same = c?.unit === unit && c.veh === veh;
-    if (!f?.img) { if (same && !bad) keep(null); }
-    else if (!same || c.id !== f.img) { const src = await loadImage(f.img); if (src && prefs.unit?.id === unit) keep({ unit, veh, id: f.img, src }); }
+    if (!f) { if (same && !bad) keep(null); }
+    else {
+      const n = { unit, veh, id: null, src: '', tiles: f.tiles || null };
+      if (f.img && same && c.id === f.img) Object.assign(n, { id: c.id, src: c.src });
+      keep(n); show();
+      if (f.img && !n.id) { const src = await loadImage(f.img); if (src && prefs.unit?.id === unit) keep({ ...n, id: f.img, src }); }
+    }
   } catch { at = Date.now() - EVERY + 60e3; /* in einer Minute noch einmal */ } finally { busy = false; }
   show();
   if (mine() && mine() !== veh) vehImage(ok);   // Fahrzeug inzwischen gewechselt
