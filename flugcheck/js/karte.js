@@ -11,7 +11,7 @@ function bauen(el, ll, opt, zoom) {
   for (const d of BASES.basemap.layers) L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, attribution: d.attr }).addTo(m);
   const z = L.tileLayer.wms(DIPUL, { layers: WICHTIGE.map(k => 'dipul:' + k).join(','), format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, opacity: .75, attribution: QUELLE }).addTo(m);
   const ort = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3, fillColor: '#c8102e', fillOpacity: 1, interactive: false }).addTo(m);
-  new ResizeObserver(() => m.invalidateSize()).observe(el);
+  const ro = new ResizeObserver(() => m.invalidateSize()); ro.observe(el); m.on('unload', () => ro.disconnect());
   return { m, z, ort };
 }
 
