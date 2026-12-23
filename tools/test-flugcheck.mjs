@@ -129,3 +129,20 @@ test('Flugbuch: löschen trifft nur den abgeschlossenen Eintrag', async () => {
   loeschen('a'); loeschen('b');
   assert.deepEqual(laden().map(x => x.id), ['b', 'c']);
 });
+
+test('Karte der Hindernisse: Leitungen gekürzt, Masten und Plätze als Punkte', () => {
+  const ll = [48.34, 12.13], p = (n, o) => ({ lat: ll[0] + n / 110574, lon: ll[1] + o / (111320 * Math.cos(ll[0] * Math.PI / 180)) });
+  const l = U.kartenfunde([
+    { type: 'way', tags: { power: 'line' }, geometry: [-9000, -3000, -300, 300, 3000, 9000].map(n => p(n, 80)) },
+    { type: 'node', tags: { power: 'tower' }, ...p(300, 80) }, { type: 'node', tags: { power: 'tower' }, ...p(3000, 80) },
+    { type: 'way', tags: { aeroway: 'helipad', name: 'Klinik' }, geometry: [p(1990, 0), p(2010, 0), p(2010, 20), p(1990, 0)] }], ll);
+  assert.deepEqual(l.map(x => [x.art, x.d]), [['Hochspannungsleitung', 80], ['Strommast', 310], ['Hubschrauberlandeplatz', 1990]]);
+  assert.equal(l[0].l.length, 4);
+  assert.ok(Math.abs(l[2].p[0] - p(2000, 0).lat) < 1e-4);
+});
+
+test('Checkliste: Punkte einer Gruppe stehen hintereinander, jeder Punkt der Umgebung hat seine Karte', () => {
+  for (const ph of PHASEN) { const g = ph.punkte.map(x => x.g), k = g.filter((x, i) => x !== g[i - 1]); assert.equal(k.length, new Set(k).size, ph.id); }
+  const luft = PHASEN.find(x => x.id === 'luft').punkte;
+  assert.ok(luft.every(x => ['zonen', 'hind', 'abstand', 'platz'].includes(x.g)));
+});

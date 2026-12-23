@@ -81,7 +81,10 @@ function home() {
     <p class="fc-info">Die Checkliste ist ein Muster. Es gilt das Betriebshandbuch eurer Wehr. <a href="#" data-a="quellen">Quellen</a><br>Version ${APP_VERSION} · <a href="#" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a></p>`;
   home.offen = offen;
 }
-const liste = l => l.map(reihe).join('') + (l.some(p => !f.items[p.id]?.s) && l.length > 1 ? '<p class="hint fc-leg">Grün: in Ordnung. Gelb: auffällig, Flug möglich. Rot: Mangel, kein Start.</p>' : '');
+const LEGENDE = l => (l.some(p => !f.items[p.id]?.s) && l.length > 1 ? '<p class="hint fc-leg">Grün: in Ordnung. Gelb: auffällig, Flug möglich. Rot: Mangel, kein Start.</p>' : '');
+const liste = l => l.map(reihe).join('') + LEGENDE(l);
+// Punkte eines Schritts unter ihren Zwischenüberschriften
+const gruppen = l => [...new Set(l.map(p => p.g))].map(g => `<h2>${esc(g)}</h2>${l.filter(p => p.g === g).map(reihe).join('')}`).join('') + LEGENDE(l);
 const feld = (k, t, x = '') => `<label>${t}<input class="input" data-f="${k}" value="${esc(f[k] || '')}" autocomplete="off" ${x}></label>`;
 
 const SEITE = {
@@ -95,21 +98,21 @@ const SEITE = {
       <h2>Prüfen</h2>${liste(punkte(f, 'auftrag'))}`;
   },
   luft() {
-    const a = abstand(f.hoehe, f.langsam);
-    page.innerHTML = `<h2>Wetter</h2>${wetterKarte()}
-      <h2>Flugzonen</h2>${zonenKarte()}
-      <h2>Hindernisse und Landeplätze</h2>${umgebungKarte()}
+    const a = abstand(f.hoehe, f.langsam), l = punkte(f, 'luft'), bei = g => l.filter(p => p.g === g).map(reihe).join('');
+    page.innerHTML = `<h2>Wetter und Licht</h2>${wetterKarte()}
+      <h2>Flugzonen und Luftverkehr</h2>${zonenKarte()}${bei('zonen')}
+      <h2>Hindernisse und Landeplätze</h2>${umgebungKarte()}${bei('hind')}
       <h2>Abstand zu Unbeteiligten</h2><div class="fc-karte"><div class="fc-zwei"><div><small>Flughöhe über Grund</small>${plusMinus('hoehe', f.hoehe + ' m')}</div>
       <div><small>Geschwindigkeit</small>${wahl('langsam', [['', 'Normal'], ['1', 'Bis 4 m/s']])}</div></div>
-      <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>
-      <h2>Prüfen</h2>${liste(punkte(f, 'luft'))}`;
-    vorschau(page.querySelector('.fc-mapknopf'), f.ll);
+      <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>${bei('abstand')}
+      <h2>Startplatz</h2>${bei('platz')}${LEGENDE(l)}`;
+    for (const b of page.querySelectorAll('.fc-mapknopf')) vorschau(b, b.dataset.k, f.ll, f.umg.geo);
   },
   geraet() {
     const o = offeneMaengel(list.filter(x => typVon(x) === typVon(f)));
-    page.innerHTML = `${o.length ? `<div class="fc-tip warn"><b>Vom letzten Flug noch offen</b>${o.map(m => `<br>${esc(m.text)}${m.i.n ? ': ' + esc(m.i.n) : ''}`).join('')}</div>` : ''}<h2>Vor dem Einschalten</h2>${liste(punkte(f, 'geraet'))}`;
+    page.innerHTML = `${o.length ? `<div class="fc-tip warn"><b>Vom letzten Flug noch offen</b>${o.map(m => `<br>${esc(m.text)}${m.i.n ? ': ' + esc(m.i.n) : ''}`).join('')}</div>` : ''}${gruppen(punkte(f, 'geraet'))}`;
   },
-  ein() { page.innerHTML = `<h2>Einschalten und einstellen</h2>${liste(punkte(f, 'ein'))}`; },
+  ein() { page.innerHTML = gruppen(punkte(f, 'ein')); },
   flug() {
     const x = inDerLuft(f), n = f.fluege.length, c = ampel(f);
     const bisher = f.fluege.filter(y => y.land).map(y => `<li>Flug ${f.fluege.indexOf(y) + 1}: ${fmtTime(y.start)} bis ${fmtTime(y.land)}${y.akku ? `, ${drohne(f).akku} ${esc(y.akku)}` : ''}, ${y.von} auf ${y.bis} %</li>`).join('');
@@ -122,7 +125,7 @@ const SEITE = {
     if (bisher) page.innerHTML += `<h2>Bisherige Flüge</h2><ul class="fc-fl">${bisher}</ul>`;
   },
   nach() {
-    page.innerHTML = `${f.fluege.length ? '' : '<p class="fc-tip">Es wurde noch kein Flug eingetragen.</p>'}<h2>Nach dem Flug</h2>${liste(punkte(f, 'nach'))}
+    page.innerHTML = `${f.fluege.length ? '' : '<p class="fc-tip">Es wurde noch kein Flug eingetragen.</p>'}${gruppen(punkte(f, 'nach'))}
       <h2>Bemerkung</h2><textarea class="input" rows="3" data-f="notiz" placeholder="Besonderheiten, Schäden, Ergebnis">${esc(f.notiz || '')}</textarea>`;
   },
 };
@@ -134,26 +137,30 @@ function grundListe() {
 function wetterKarte() {
   const w = f.wx, G = drohne(f), p = wetterPruefen(w, undefined, typVon(f)), c = p.stufe === 'ok' ? 'gruen' : p.stufe || 'offen';
   return `<div class="fc-karte fc-wx ${c}">${w ? `<div class="fc-werte"><div><small>Wind${w.dir != null ? ' aus ' + dirName(w.dir) : ''}</small><b>${de(w.wind)} m/s</b></div><div><small>Böen</small><b>${de(w.boe)} m/s</b></div><div><small>Temperatur</small><b>${de(w.temp)} °C</b></div><div><small>Niederschlag</small><b>${w.nass ? 'ja' : 'nein'}</b></div></div>
-    <ul>${[...p.rot.map(t => ['rot', t]), ...p.gelb.map(t => ['gelb', t])].map(([k, t]) => `<li class="${k}"><i></i>${esc(t)}</li>`).join('') || '<li class="gruen"><i></i>Innerhalb der Grenzen der Drohne</li>'}</ul>
-    <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : `<p>Noch keine Werte. Erlaubt sind Wind bis ${G.wind} m/s und −${-G.tMin} bis ${G.tMax} °C, ${G.regen ? 'höchstens leichter Regen, kein Schnee oder Nebel' : 'kein Regen, Schnee oder Nebel'}.</p>`}
+    <ul>${[...p.rot.map(t => ['rot', t]), ...p.gelb.map(t => ['gelb', t])].map(([k, t]) => `<li class="${k}"><i></i>${esc(t)}</li>`).join('') || '<li class="gruen"><i></i>Innerhalb der Grenzen der Drohne</li>'}${lichtPunkt()}</ul>
+    <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : `<p>Noch keine Werte. Erlaubt sind Wind bis ${G.wind} m/s und −${-G.tMin} bis ${G.tMax} °C, ${G.regen ? 'höchstens leichter Regen, kein Schnee oder Nebel' : 'kein Regen, Schnee oder Nebel'}.</p><ul>${lichtPunkt()}</ul>`}
     <div class="fc-knopf"><button class="btn primary" data-a="wx" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Wird geladen…' : w ? 'Neu laden' : 'Wetter laden'}</button><button class="btn" data-a="wxhand">Selbst eintragen</button></div></div>`;
+}
+function lichtPunkt() {
+  const l = licht(f.ll || WACHE);
+  return l.dunkel ? punkt('gelb', 'Es ist dunkel: ' + dunkelText(typVon(f))) : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
 }
 const punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
 // Stand einer Suche in Worten: l = Ergebnis (Liste) oder leer
 const suchStand = (l, leer) => (umgBusy ? 'Wird gesucht…' : l ? (l.length ? '' : leer) : f.umg?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : f.umg ? 'Gerade nicht erreichbar. Bitte selbst prüfen.' : 'Noch nicht gesucht.');
 const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fmtTime(f.umg.t)} · ` : ''}${quelle}</p>${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${f.umg ? 'Neu suchen' : 'Suchen'}</button></div>`}`;
 const ortBekannt = () => !!(f.ll && f.umg && f.umg.fehler !== 'ort');
+const kartenKnopf = (k, name) => (ortBekannt() ? `<button class="fc-mapknopf" data-a="karte" data-k="${k}" aria-label="Karte ${name} vergrößern"><span>Vergrößern</span></button>` : '');
 function zonenKarte() {
   const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
-  return `<div class="fc-karte fc-umg">${ortBekannt() ? '<button class="fc-mapknopf" data-a="karte" aria-label="Karte der Flugzonen vergrößern"><span>Vergrößern</span></button>' : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Gesucht wird im Umkreis von 5 km. Gelb wird, was direkt am Ort liegt, beim Luftraum alles bis 1,5 km. Das ersetzt keine Freigabe, vor dem Start in der dipul-Karte prüfen.</p>
+  return `<div class="fc-karte fc-umg">${kartenKnopf('zonen', 'der Flugzonen')}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Gesucht wird im Umkreis von 5 km. Gelb wird, was direkt am Ort liegt, beim Luftraum alles bis 1,5 km. Das ersetzt keine Freigabe, vor dem Start in der dipul-Karte prüfen.</p>
     <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Im Umkreis von 5 km keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
     ${rest.length ? `<p class="hint">Außerdem direkt am Ort: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
 }
 function umgebungKarte() {
-  const u = f.umg?.funde, l = licht(f.ll || WACHE);
-  const tag = l.dunkel ? punkt('gelb', 'Es ist dunkel: ' + dunkelText(typVon(f))) : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
-  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p>
-    <ul>${tag}${(u || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul><p>${suchStand(u, 'In der Karte ist in der Nähe nichts verzeichnet.')}</p>${suchFuss('© OpenStreetMap-Mitwirkende', u)}</div>`;
+  const u = f.umg?.funde;
+  return `<div class="fc-karte fc-umg">${kartenKnopf('hind', 'der Hindernisse')}${ortBekannt() ? `<p class="hint fc-leg2">${f.umg.geo ? '<i class="ltg"></i>Leitung <i class="mast"></i>Strommast <i class="hind"></i>anderes Hindernis <i class="heli"></i>Landeplatz <i class="amt"></i>amtliche Zone um Leitungen und Anlagen' : '<i class="amt"></i>amtliche Zone um Leitungen und Anlagen. Einzelne Masten und Leitungen erscheinen nach „Neu suchen“.'}. Kreise: 100 und 500 m.</p>` : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p>
+    <ul>${(u || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul><p>${suchStand(u, 'In der Karte ist in der Nähe nichts verzeichnet.')}</p>${suchFuss('© OpenStreetMap-Mitwirkende', u)}</div>`;
 }
 function fertig() {
   const m = maengel(f);
@@ -208,8 +215,8 @@ async function laden() {
   };
   // Beide Suchen laufen getrennt: Was da ist, wird gleich angezeigt. Fällt eine aus, bleibt ihr letztes Ergebnis für diesen Ort stehen
   const umgebung = async () => {
-    const alt = c.umg || {}, teil = async (k, p) => { const l = await p; if (l && gilt()) { c.umg = { ...(c.umg || alt), t: Date.now(), wo: o.wo, fehler: undefined, [k]: l }; save(); if (f) render(); } };
-    if (o.genau) await Promise.all([teil('zonen', zonenSuchen(o.ll)), teil('funde', suchen(o.ll))]);
+    const alt = c.umg || {}, teil = async p => { const l = await p; if (l && gilt()) { c.umg = { ...(c.umg || alt), t: Date.now(), wo: o.wo, fehler: undefined, ...l }; save(); if (f) render(); } };
+    if (o.genau) await Promise.all([teil(zonenSuchen(o.ll).then(zonen => zonen && { zonen })), teil(suchen(o.ll))]);
     if (gilt() && !c.umg) c.umg = { t: Date.now(), wo: o.wo, fehler: o.genau ? undefined : 'ort' };
     save(); umgBusy = false; if (f) render();
   };
@@ -252,7 +259,8 @@ function gelandet() {
 async function abschliessen() {
   const o = punkte(f, 'nach').filter(p => !f.items[p.id]).length;
   if (o && !await confirmDlg(o === 1 ? 'Ein Punkt ist noch offen. Trotzdem abschließen?' : `${o} Punkte sind noch offen. Trotzdem abschließen?`, 'Abschließen')) return;
-  f.ende = Date.now(); save(); render(); toast('Im Flugbuch gespeichert');
+  f.ende = Date.now(); delete f.umg?.geo; save();   // Kartendaten nur während des Checks, spart Speicher
+  render(); toast('Im Flugbuch gespeichert');
 }
 const notfall = () => sheet({ title: 'Notfall', wide: true, body: `<div class="fc-not">${NOTFALL.map((n, i) => `<details name="not" ${i ? '' : 'open'}><summary>${esc(n.t)}</summary><ol>${n.s.map(t => `<li>${esc(t)}</li>`).join('')}</ol></details>`).join('')}</div><p class="hint">Muster, es gilt das Betriebshandbuch eurer Wehr.</p>` });
 const quellen = () => sheet({ title: 'Quellen', wide: true, body: `<p>Grundlage der Checkliste, Stand 23.12.2026, ${DROHNEN[f ? typVon(f) : neuTyp].name}:</p><dl class="fc-q">${Object.entries(QUELLEN).filter(([k]) => k !== ((f ? typVon(f) : neuTyp) === 'm4t' ? 'dji300' : 'dji')).map(([k, [n, z]]) => `<dt>${esc(n)}</dt><dd>${esc(z)}<br><small>${fassung([...PHASEN.flatMap(p => p.punkte), ...NACH_START, ...WECHSEL, ...NOTFALL.map(n => ({ q: n.q, t: `Notfall: ${n.t}` }))], f ? typVon(f) : neuTyp).filter(p => p.q === k).map(p => esc(p.t)).join(' · ')}</small></dd>`).join('')}</dl>` });
@@ -290,7 +298,7 @@ document.addEventListener('click', async e => {
   const it = b.closest('.fc-item')?.dataset.id;
   if (it && d.s) return setze(it, d.s);
   if (it && 'note' in d) return notiz(it);
-  const A = { wx: laden, wxhand: wetterHand, karte: () => gross(f.ll), los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
+  const A = { wx: laden, wxhand: wetterHand, karte: () => gross(d.k, f.ll, f.umg?.geo), los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
     news: () => { newsDlg(NEWS_KEY, NEUES); render(); },
     csv: () => shareOrDownload(new Blob([csv(list)], { type: 'text/csv' }), `Flugbuch_${new Date().toLocaleDateString('sv')}.csv`),
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
