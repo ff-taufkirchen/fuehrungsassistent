@@ -6,7 +6,8 @@
 // erst danach wird der Alarm auf dem Server gelöscht. Eingerichtet wird das in der Verwaltung (Technik).
 import { S, prefs, commit } from './state.js';
 import { toast, esc, confirmDlg, uid } from './util.js';
-import { TYPES, matchForce, funkKey, forceLabel, STATUS, personRole, personFields } from './kraefte.js';
+import { vehFromCall } from './fahrzeuge.js';
+import { matchForce, funkKey, forceLabel, STATUS, personRole, personFields } from './kraefte.js';
 import { FIELDS, names, EC, readCfg } from './fe2conf.js';
 import { parseKoord } from './faxocr.js';
 
@@ -190,7 +191,6 @@ export async function checkFe2() {
 // ---------------------------------------------------------------- Status und Nachbuchungen → Kräfteübersicht
 export const FMS_NAME = { 0: 'Notruf', 1: 'Einsatzbereit über Funk', 2: 'Einsatzbereit auf Wache', 3: 'Einsatz übernommen', 4: 'Am Einsatzort',
   5: 'Sprechwunsch', 6: 'Nicht einsatzbereit', 7: 'Patient aufgenommen', 8: 'Am Transportziel', 9: 'Sonstiges' };
-const FUNK_TYP = [[/^10$/, 'KdoW'], [/^11$/, 'ELW 1'], [/^12$/, 'ELW 2'], [/^14$/, 'MTW'], [/^2\d$/, 'TLF 3000'], [/^3\d$/, 'DLK 23-12'], [/^4\d$/, 'LF 20'], [/^61$/, 'RW']];
 function findForce(e, name) {
   const n = norm(name), list = (e.forces || []).filter(f => !f.person);
   // Genauer Name zuerst – auch Personen aus der Alarmierung (KBM, Kater …)
@@ -202,10 +202,8 @@ function findForce(e, name) {
   return same.length === 1 ? same[0] : null;
 }
 function newForce(e, name, status, t) {
-  const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = (m && FUNK_TYP.find(([rx]) => rx.test(m[1]))?.[1]) || '';
-  const d = TYPES[typ] || [0, 1, 2, 0];
-  const pr = personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
-  const f = { id: uid(), t, typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status, sec: null, funk: '', auftrag: '', fe2: name, ...(pr ? personFields(pr) : {}) };
+  const v = vehFromCall(name), pr = personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
+  const f = { id: uid(), t, name, ...v, status, sec: null, funk: '', auftrag: '', fe2: name, ...(pr ? personFields(pr) : {}) };
   if (status !== 'anfahrt') f.ankunft = t;
   (e.forces ||= []).push(f);
   return f;

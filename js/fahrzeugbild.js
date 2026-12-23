@@ -86,10 +86,12 @@ function show() {
 export async function vehImage(ok) {
   show();
   const veh = mine(), unit = prefs.unit?.id;
-  if (!ok || !veh || busy || (veh === seen && Date.now() - at < EVERY)) return;
+  // Auch ohne eigenes Fahrzeug laden: loadFleet merkt sich die Fahrzeugtypen für Alarmfax und FE2
+  if (!ok || !unit || prefs.unit.role === 'guest' || busy || (veh === seen && Date.now() - at < EVERY)) return;
   busy = true; at = Date.now(); seen = veh;
   try {
     const { list, bad } = await loadFleet(), f = list.find(x => vkey(x.name) === veh), c = cached(), same = c?.unit === unit && c.veh === veh;
+    if (!veh) return;
     if (!f) { if (same && !bad) keep(null); }
     else {
       const n = { unit, veh, id: null, src: '', tiles: f.tiles || null };

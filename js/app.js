@@ -3,7 +3,8 @@ import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMa
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
-import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, TYPES, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
+import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
+import { vehFromCall } from './fahrzeuge.js';
 import { renderWeather, refreshWeather, windText, windArrow, dirName, weatherLine } from './wetter.js';
 import { planLibDlg, nearPlans, plans as allPlans } from './plaene.js';
 import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, leaveSnap, deleteSnaps, exportSnaps, importSnaps } from './record.js';
@@ -314,7 +315,6 @@ function bestFaxRaw(text) {
 }
 // Vollständige Faxdaten (inkl. Mitteiler) nur im Arbeitsspeicher, bis die Doku sie verschlüsselt übernimmt
 let pendingFax = null;
-const FUNK_TYP = [[/^10$/, 'KdoW'], [/^11$/, 'ELW 1'], [/^12$/, 'ELW 2'], [/^14$/, 'MTW'], [/^2\d$/, 'TLF 3000'], [/^3\d$/, 'DLK 23-12'], [/^4\d$/, 'LF 20'], [/^61$/, 'RW']];
 function applyFax(e, r, src = 'Alarmfax') {
   pendingFax = { id: e.id, data: r };
   e.alarm = { prio: r.prio || '', nr: r.nr || '', schlagwort: r.schlagwort || '', stichwort: r.stichwort || '', strasse: r.strasse || '', ort: r.ort || '', objekt: r.objekt || '', einsatzmittel: r.einsatzmittel || '', alarm: fmtDateTime(e.created) };
@@ -325,11 +325,8 @@ function applyFax(e, r, src = 'Alarmfax') {
   // Alarmierte Einsatzmittel landen als „Anfahrt“ im Pool der Funkskizze
   e.forces ||= [];
   for (const name of String(r.einsatzmittel || '').split(/\s*,\s*/).filter(Boolean)) {
-    const rd = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Heros|Pelikan)\b/i.test(name);   // Rettungsdienst: 71/x = RTW
-    const m = name.match(/(\d{1,2})\/\d{1,2}/), typ = (m && (rd ? (/^7\d$/.test(m[1]) ? 'RTW' : '') : FUNK_TYP.find(([rx]) => rx.test(m[1]))?.[1])) || '';
-    const d = TYPES[typ] || [0, 1, 2, 0];
-    const pr = !rd && personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
-    e.forces.push({ id: uid(), t: Date.now(), typ, name, org: 'fw', staerke: d.slice(0, 3), pa: d[3], status: 'anfahrt', sec: null, funk: '', auftrag: '', ...(rd ? { org: 'rd' } : {}), ...(pr ? personFields(pr) : {}) });
+    const v = vehFromCall(name), pr = v.org !== 'rd' && personRole(name);   // Führungskräfte (KBM, Kater …) als Person, nicht als Fahrzeug
+    e.forces.push({ id: uid(), t: Date.now(), name, ...v, status: 'anfahrt', sec: null, funk: '', auftrag: '', ...(pr ? personFields(pr) : {}) });
   }
   e.log.push({ id: uid(), t: Date.now(), text: `${src} übernommen${r.nr ? ' – Einsatz-Nr. ' + r.nr : ''}${e.forces.length ? ` · ${e.forces.length} Einsatzmittel` : ''}` });
   saveEinsatz(e);
