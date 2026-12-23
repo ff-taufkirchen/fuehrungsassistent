@@ -13,6 +13,8 @@ import { api, configured } from './sync.js';
 import * as E2E from './e2e.js';
 import { BASES } from './karten.js';
 import { distM, planForEinsatz, fillNr } from './planort.js';
+import { ICON } from './icons.js';
+import { notesEinsatz, loadNotes, saveNotes, sweepNotes, strokePath, hitsStroke } from './plannotizen.js';
 
 const DB = 'lagekarte-plaene', ST = 'plans', NEAR_M = 300;
 let dbp = null, cache = null;
@@ -221,6 +223,7 @@ async function share() {
 onChange(shareSoon);
 window.addEventListener('lk:plans', shareSoon);
 window.addEventListener('lk:unit', shareSoon);
+window.addEventListener('lk:unit', sweepNotes);
 
 // ---------------------------------------------------------------- Geometrie
 function einsatzPos(e = S.e) {
@@ -530,6 +533,7 @@ export async function importBundle(f) {
 }
 
 // ---------------------------------------------------------------- Betrachter
+const PENS = [['#d0021b', 'Rot'], ['#0a5bd3', 'Blau'], ['#12833a', 'Grün'], ['#111111', 'Schwarz']];
 export async function openViewer(id, pageNo = 1, opt = {}) {
   const p = plans().find(x => x.id === id); if (!p) return toast('Plan nicht gefunden');
   $('#planViewer')?.remove();
@@ -539,12 +543,13 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc([p.nr, p.adresse].filter(Boolean).join(' · '))}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
+      ${manage ? '' : `<button class="btn small pv-draw" data-a="draw">${ICON.free}Notizen</button>`}
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
         : S.e ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? 'Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan.' : 'Noch nicht eingemessen. Das geht in der Verwaltung.'}</span></div>` : ''}
     ${p.titles?.length > 1 && p.titles.some(Boolean) ? `<div class="pv-tabs">${p.titles.map((t, k) => (t ? `<button data-pg="${k + 1}">${esc(t)}</button>` : '')).join('')}</div>` : ''}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join('')}</div>` : ''}
-    <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
+    <div class="pv-stage"><canvas></canvas><svg class="pv-notes"><g></g></svg><div class="pv-busy">Plan wird geladen…</div></div>`;
   document.body.append(v);
   const stage = v.querySelector('.pv-stage'), cv = v.querySelector('canvas'), busy = v.querySelector('.pv-busy');
   // Plan von Hand zum Einsatz nehmen, wenn die Adresse nicht passt (z. B. Alarm für das Nebengebäude)
@@ -553,23 +558,38 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
     const own = S.e.objPlan === p.id; b.hidden = !own && objPlan()?.id === p.id; b.textContent = own ? 'Vom Einsatz lösen' : 'Zum Einsatz nehmen';
   };
   linkBtn();
-  let page = pageNo, T = { s: 1, x: 0, y: 0 }, base = null, fitS = 1;
-  const apply = () => { cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`; };
+  let page = pageNo, T = { s: 1, x: 0, y: 0 }, base = null, fitS = 1, atFit = true, box = null, run = 0;
+  const pageW = () => cv.width / 2 || 1;   // Seitenbreite in CSS-Pixeln (Canvas mit doppelter Auflösung)
+  const ink = v.querySelector('.pv-notes g');
+  const apply = () => {
+    cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`;
+    ink.setAttribute('transform', `translate(${T.x} ${T.y}) scale(${T.s * pageW()})`);
+  };
   const focusAt = (x, y, k) => {   // x/y in CSS-Pixeln des Canvas
-    const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k);
+    const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k); atFit = false;
     T = { s, x: r.width / 2 - x * s, y: r.height / 2 - y * s }; apply();
   };
   const fit = () => {
-    const r = stage.getBoundingClientRect(), w = cv.width / 2, h = cv.height / 2;   // Canvas mit doppelter Auflösung
+    const r = stage.getBoundingClientRect(), w = pageW(), h = cv.height / 2; box = r; atFit = true;
     fitS = Math.min(r.width / w, r.height / h);
     T = { s: fitS, x: (r.width - w * fitS) / 2, y: (r.height - h * fitS) / 2 }; apply();
+  };
+  // Gerät gedreht: ganze Seite neu einpassen, einen gezoomten Ausschnitt aber behalten (Mitte bleibt Mitte)
+  const onResize = () => {
+    if (!v.isConnected) return window.removeEventListener('resize', onResize);
+    if (atFit || !box) return fit();
+    const r = stage.getBoundingClientRect();
+    T.x += (r.width - box.width) / 2; T.y += (r.height - box.height) / 2; box = r;
+    fitS = Math.min(r.width / pageW(), r.height / (cv.height / 2)); apply();
   };
   const show = async () => {
     v.querySelector('.pv-pages span').textContent = `Seite ${page} / ${p.pages}`;
     v.querySelectorAll('.pv-tabs [data-pg]').forEach(b => b.classList.toggle('on', +b.dataset.pg === page));
-    busy.hidden = false;
+    busy.hidden = false; ink.innerHTML = ''; stroke = null;
+    const my = ++run;
     try {
       const c = await renderPage(p, page, isGas(p) ? GAS_PX : 3000);
+      if (my !== run) return;   // inzwischen weitergeblättert
       cv.width = c.width; cv.height = c.height; cv.style.width = c.width / 2 + 'px'; cv.style.height = c.height / 2 + 'px';
       const ctx = cv.getContext('2d'); ctx.drawImage(c, 0, 0); fit();
       // Gasschieberplan: Einsatzort markieren und heranzoomen
@@ -584,28 +604,106 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
           focusAt(X / 2, Y / 2, 5);
         } else if (opt.focus) toast('Der Einsatzort liegt außerhalb dieses Plans', 3500);
       }
-    } catch (err) { toast('Seite konnte nicht angezeigt werden', 3500); }
+      drawNotes();
+    } catch (err) { if (my !== run) return; toast('Seite konnte nicht angezeigt werden', 3500); }
     busy.hidden = true;
   };
+  // Notizen: ein Finger oder Stift zeichnet, zwei Finger zoomen und verschieben weiter
+  const eid = notesEinsatz(), notes = loadNotes(eid, p.id), undo = [];
+  let drawing = false, tool = PENS[0][0], stroke = null, wiped = false, tools = null;
+  const line = s => `<path d="${strokePath(s.p)}" stroke="${s.c}" stroke-width="${s.w}"/>`;
+  const drawNotes = () => { ink.innerHTML = (notes[page] || []).map(line).join(''); toolState(); };
+  const toolState = () => {
+    if (!tools) return;
+    tools.querySelectorAll('[data-pen]').forEach(b => b.classList.toggle('on', b.dataset.pen === tool));
+    tools.querySelector('[data-n=undo]').disabled = !undo.length;
+    tools.querySelector('[data-n=clear]').disabled = !notes[page]?.length;
+  };
+  const setNotes = (pg, list) => {
+    notes[pg] = list;
+    if (!saveNotes(eid, p.id, notes)) toast('Notiz konnte nicht gespeichert werden (Speicher voll). Sie verschwindet beim Schließen des Plans.', 5000);
+  };
+  const change = list => { undo.push([page, notes[page] || []]); setNotes(page, list); drawNotes(); };
+  const at = q => { const k = T.s * pageW(); return [+((q[0] - T.x) / k).toFixed(5), +((q[1] - T.y) / k).toFixed(5)]; };
+  const wipe = q => {
+    const list = notes[page] || [], rest = list.filter(s => !hitsStroke(s, at(q), 14 / (T.s * pageW())));
+    if (rest.length === list.length) return;
+    if (!wiped) { undo.push([page, list]); wiped = true; }   // einmal Wischen = ein Schritt zurück
+    setNotes(page, rest); drawNotes();
+  };
+  const toggleDraw = () => {
+    drawing = !drawing; stroke = null;
+    v.querySelector('[data-a=draw]').classList.toggle('on', drawing);
+    tools?.remove(); tools = null;
+    if (!drawing) return;
+    tools = document.createElement('div'); tools.className = 'pv-tools';
+    tools.innerHTML = `<div>${PENS.map(([c, n]) => `<button data-pen="${c}" aria-label="${n}"><i style="background:${c}"></i></button>`).join('')}
+      <button data-pen="wipe" aria-label="Radierer">${ICON.eraser}</button><button data-n="undo" aria-label="Rückgängig">${ICON.undo}</button>
+      <button data-n="clear" aria-label="Alle Notizen dieser Seite löschen">${ICON.trash}</button><button class="btn small primary" data-a="draw">Fertig</button></div>
+      <small>Nur auf diesem Gerät. ${eid ? 'Verschwindet mit dem Einsatzende.' : 'Verschwindet beim Schließen des Plans.'}</small>`;
+    tools.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.pen) tool = b.dataset.pen;
+      if (b.dataset.n === 'clear') return change([]);
+      if (b.dataset.n === 'undo' && undo.length) {
+        const [pg, list] = undo.pop(); setNotes(pg, list);
+        if (pg !== page) { page = pg; show(); } else drawNotes();
+      }
+      toolState();
+    });
+    v.append(tools); toolState();
+  };
+  // Einsatz beendet, während der Plan offen ist: Notizen auch aus der Anzeige nehmen
+  const onUnit = () => {
+    if (!v.isConnected) return window.removeEventListener('lk:unit', onUnit);
+    setTimeout(() => { if (!eid || notesEinsatz() === eid) return; for (const k in notes) delete notes[k]; undo.length = 0; drawNotes(); });
+  };
+  window.addEventListener('lk:unit', onUnit);
   attachGestures(stage, {
-    navFirst: () => true,
-    onNavStart: () => { base = { ...T }; },
+    navFirst: () => !drawing || !busy.hidden,
+    penOnly: () => prefs.penOnly,
+    onStrokeStart: q => {
+      wiped = false;
+      if (tool === 'wipe') return wipe(q);
+      stroke = { c: tool, w: +(4 / (T.s * pageW())).toFixed(6), p: [at(q)] };
+      ink.insertAdjacentHTML('beforeend', line(stroke));
+    },
+    onStrokeMove: q => {
+      if (tool === 'wipe') return wipe(q);
+      if (!stroke) return;
+      const n = at(q), l = stroke.p[stroke.p.length - 1];
+      if (Math.hypot(n[0] - l[0], n[1] - l[1]) * T.s * pageW() < 2) return;
+      stroke.p.push(n); ink.lastElementChild.setAttribute('d', strokePath(stroke.p));
+    },
+    onStrokeEnd: () => { if (stroke) { const s = stroke; stroke = null; change([...(notes[page] || []), s]); } },
+    onStrokeCancel: () => {   // zweiter Finger dazu: zoomen statt zeichnen oder radieren
+      stroke = null;
+      if (wiped) { wiped = false; setNotes(...undo.pop()); }
+      drawNotes();
+    },
+    onNavStart: () => { base = { ...T }; atFit = false; },
     onNav: ({ c0, c, scale }) => {
       const s = Math.max(fitS * 0.5, Math.min(fitS * 12, base.s * scale)), k = s / base.s;
       T = { s, x: c[0] - (c0[0] - base.x) * k, y: c[1] - (c0[1] - base.y) * k }; apply();
     },
-    onWheel: (p0, e) => { const k = Math.exp(-e.deltaY / 300), s = Math.max(fitS * 0.5, Math.min(fitS * 12, T.s * k)), kk = s / T.s; T = { s, x: p0[0] - (p0[0] - T.x) * kk, y: p0[1] - (p0[1] - T.y) * kk }; apply(); },
+    onWheel: (p0, e) => { atFit = false; const k = Math.exp(-e.deltaY / 300), s = Math.max(fitS * 0.5, Math.min(fitS * 12, T.s * k)), kk = s / T.s; T = { s, x: p0[0] - (p0[0] - T.x) * kk, y: p0[1] - (p0[1] - T.y) * kk }; apply(); },
   });
-  let lastTap = 0, pickCb = null, down = null;
-  stage.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  // Doppeltipp = ganze Seite. Nur echte Tipps mit einem Finger zählen: Beim Loslassen nach dem Zoomen kommen zwei Finger
+  // kurz nacheinander hoch, das ist kein Doppeltipp.
+  let lastTap = null, pickCb = null, down = null;
+  const fingers = new Set();
+  stage.addEventListener('pointerdown', e => { fingers.add(e.pointerId); down = fingers.size === 1 ? [e.clientX, e.clientY] : null; if (!down) lastTap = null; });
+  stage.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); down = lastTap = null; });
   stage.addEventListener('pointerup', e => {
+    fingers.delete(e.pointerId);
     // Einmessen: einfacher Tipp wählt den Punkt im Plan
     if (pickCb && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) {
       const r = stage.getBoundingClientRect(), u = (e.clientX - r.left - T.x) / T.s / (cv.width / 2), vv = (e.clientY - r.top - T.y) / T.s / (cv.height / 2);
       if (u >= 0 && u <= 1 && vv >= 0 && vv <= 1) { const cb = pickCb; pickCb = null; cb([+u.toFixed(5), +vv.toFixed(5)]); }
       return;
     }
-    const n = Date.now(); if (n - lastTap < 320) fit(); lastTap = n;
+    const tap = !drawing && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 10 ? { t: Date.now(), x: e.clientX, y: e.clientY } : null;
+    if (tap && lastTap && tap.t - lastTap.t < 320 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40) { fit(); lastTap = null; } else lastTap = tap;
   });
   // Einmessen: dreimal Punkt im Plan antippen, dann denselben Punkt auf der Karte
   const pickPlan = () => new Promise(res => { pickCb = res; });
@@ -636,6 +734,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     const pg = e.target.closest('.pv-tabs [data-pg]')?.dataset.pg; if (pg) { page = +pg; show(); return; }
     if (a === 'close') v.remove();
+    if (a === 'draw') toggleDraw();
     if (a === 'link') {
       const on = S.e.objPlan !== p.id; commit(ev => { ev.objPlan = on ? p.id : null; }); hiddenCards.delete(S.e.id + ':' + p.id); linkBtn();
       toast(on ? 'Plan gehört jetzt zum Einsatz und steht auf der Lagekarte' : 'Plan vom Einsatz gelöst', 3000);
@@ -660,7 +759,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
       } catch (err) { toast('Seite konnte nicht übernommen werden: ' + err.message, 4000); }
     }
   });
-  window.addEventListener('resize', fit, { once: true });
+  window.addEventListener('resize', onResize);
   show();
 }
 
