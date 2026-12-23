@@ -2,7 +2,7 @@
 import { drawAfs } from './afs.js';
 import { drawUebung, uebStandort, stempel } from './uebung.js';
 import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
-import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
+import { S, commit, snapshot, persist, emit, prefs, savePrefs, locked, refuse } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection } from './kraefte.js';
@@ -124,6 +124,7 @@ function init() {
   map.on('moveend', hydSoon);
   window.addEventListener('lk:plans', () => { if (S.e) render(); });
   window.addEventListener('lk:gaslayer', () => drawGas());
+  window.addEventListener('lk:zu', () => setTool('select'));
   bindObjCard($('#planHint'));
   bindBRPanel();
   $('#placeBox').addEventListener('click', () => { if (unplacedForces().length) openMapPalette('kr'); });
@@ -172,6 +173,7 @@ function buildToolbar() {
 }
 // Zeichen-Menü der Lagekarte: taktische Zeichen + Bereich „Alarmierte Kräfte“
 function openMapPalette(cat) {
+  if (refuse()) return;
   openPalette(id => { placeQueue = []; placingForce = null; placingSym = id; setTool('symbol'); }, {
     cat,
     forces: {
@@ -195,6 +197,7 @@ function clientToLL(x, y) {
 }
 // Aus dem Zeichen-Menü auf die Karte gezogen. true = erledigt (Menü schließt), false = Menü wieder einblenden
 function dropFromPalette(item, x, y, hot) {
+  if (refuse()) return true;
   const ll = clientToLL(x, y); if (!ll) return false;
   const t = hot || dropTargetAt(ll, { clientX: x, clientY: y }, item);
   setTool('select');
@@ -240,6 +243,7 @@ function nextForce() {
 function markColor() { $$('#mapTools .sw').forEach(b => b.classList.toggle('on', b.dataset.color === prefs.color)); }
 
 function setTool(t) {
+  if (t !== 'select' && refuse()) t = 'select';
   tool = t;
   if (t !== 'symbol') { placingSym = null; placingForce = null; }
   $$('#mapTools .tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -544,6 +548,7 @@ function takeBuilding(pts, auto = false) {
 const llArr = ll => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
 
 function addObj(o) {
+  if (refuse()) return;
   o.id = uid(); o.t = Date.now();
   commit(e => e.map.objects.push(o));
   if (o.kind === 'area' && secsOn()) areaSecDlg(o.id);
@@ -612,7 +617,7 @@ export function render() {
       .on('click', () => openViewer(p.id, p.overview || 1)).addTo(planLayer);
   }
   $('#planHint').innerHTML = objCardHTML();
-  const up = presenting() || S.view ? [] : unplacedForces();
+  const up = presenting() || S.view || locked() ? [] : unplacedForces();
   $('#placeBox').innerHTML = up.length ? `<button class="plan-hint" data-a="place"><b>${up.length}</b>&nbsp;Einheit${up.length === 1 ? '' : 'en'} noch nicht auf der Karte</button>` : '';
   const wb = $('#windBox');
   if (wb) wb.innerHTML = windBadge(S.e.weather);
@@ -662,7 +667,7 @@ function bindBRPanel() {
     const u = ev.target.closest('[data-bru]'); if (u) { placeQueue = []; startForce(u.dataset.bru); }
   });
   el.addEventListener('pointerdown', ev => {
-    const u = ev.target.closest('[data-bru]'); if (!u || ev.button > 0) return;
+    const u = ev.target.closest('[data-bru]'); if (!u || ev.button > 0 || locked()) return;
     d = { fid: u.dataset.bru, x: ev.clientX, y: ev.clientY, src: u, ghost: null, moved: false, id: ev.pointerId };
   });
   el.addEventListener('pointermove', ev => {
@@ -825,7 +830,7 @@ function brTargetAt(latlng, oe) {
 function drawObj(o) {
   const sel = tool === 'select' && !presenting();
   if (o.kind === 'symbol' || o.kind === 'text') {
-    const mk = L.marker(o.ll, { icon: o.kind === 'symbol' ? symIcon(o) : textIcon(o), draggable: sel, keyboard: false, autoPan: false });
+    const mk = L.marker(o.ll, { icon: o.kind === 'symbol' ? symIcon(o) : textIcon(o), draggable: sel && !locked(), keyboard: false, autoPan: false });
     mk.on('click', () => { if (sel) editObj(o.id); });
     const fid = o.kind === 'symbol' && o.sym !== BR_SYM && S.e.forces?.find(f => f.obj === o.id)?.id;
     if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
@@ -934,7 +939,7 @@ function editObj(id) {
     ev.preventDefault(); edSh?.close(); unloadLeader(b.dataset.unlead, o.id);
   });
   const edSh = sheet({
-    title: isSym ? 'Zeichen bearbeiten' : (KIND_NAME[o.kind] || 'Objekt') + ' bearbeiten', body,
+    title: isSym ? 'Zeichen bearbeiten' : (KIND_NAME[o.kind] || 'Objekt') + ' bearbeiten', body, edit: true,
     buttons: [
       { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { dropBRForObj(e, id); e.map.objects = e.map.objects.filter(x => x.id !== id); }) },
       { label: 'Duplizieren', onClick: () => commit(e => {
@@ -985,11 +990,11 @@ function buildControls() {
 function layerDlg() {
   const body = Object.entries(BASES).map(([k, b]) => `<button class="list-btn ${k === S.e.map.base ? 'on' : ''}" data-k="${k}">${esc(b.name)}</button>`).join('')
     + `<div class="hint">Kartenbereiche, die online angesehen wurden, bleiben offline verfügbar.</div>`
-    + `<h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>`
+    + (locked() ? '' : `<h4 class="sub">Eigenes Kartenbild</h4><div class="hint">Luftbild, Screenshot oder Feuerwehrplan (JPG/PNG) über den aktuellen Ausschnitt legen – funktioniert auch ohne Internet.</div>`
     + (S.e.map.image
       ? `<div class="row"><button class="btn" data-img="load">Anderes Bild…</button><button class="btn" data-img="fit">An Ausschnitt anpassen</button><button class="btn danger" data-img="del">Entfernen</button></div>
          <label class="check">Deckkraft <input type="range" name="opacity" min="0.2" max="1" step="0.05" value="${S.e.map.image.opacity ?? 1}" style="flex:1"></label>`
-      : `<button class="btn primary" data-img="load">Bild laden…</button>`)
+      : `<button class="btn primary" data-img="load">Bild laden…</button>`))
     + `<label class="check"><input type="checkbox" name="labels" ${prefs.showLabels ? 'checked' : ''}> Beschriftungen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="times" ${prefs.showTimes ? 'checked' : ''}> Uhrzeiten an Zeichen anzeigen</label>`
     + `<label class="check"><input type="checkbox" name="hydrants" ${prefs.hydrants !== false ? 'checked' : ''}> Hydranten und Rettungstreffpunkte (OpenStreetMap) anzeigen</label>`
@@ -1082,7 +1087,7 @@ export async function locateEinsatz(q) {
         skipSave = false;
         const exact = v === q || v === searchVariants(q)[1];
         map.setView([+x.lat, +x.lon], exact ? 18 : 15, { animate: false });
-        if (exact && !S.e.ziel) { S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)]; persist(); preloadHyd(S.e.ziel); }
+        if (exact && !S.e.ziel && !locked()) { S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)]; persist(); preloadHyd(S.e.ziel); }
         toast(exact ? 'Karte auf Einsatzort gestellt' : `Genaue Adresse nicht gefunden – Karte auf „${v}“ gestellt`, 3500);
         return true;
       }
@@ -1136,8 +1141,8 @@ function searchDlg() {
         const i = ev.target.closest('[data-i]')?.dataset.i; if (i == null) return;
         const x = list[i];
         map.setView([+x.lat, +x.lon], 18);
-        if (!S.e.ziel) S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)];
-        if (!S.e.ort) S.e.ort = q;
+        if (!S.e.ziel && !locked()) S.e.ziel = [+(+x.lat).toFixed(6), +(+x.lon).toFixed(6)];
+        if (!S.e.ort && !locked()) S.e.ort = q;
         persist();
         sh.close();
       };
@@ -1185,6 +1190,7 @@ export function vehicleDlg(after, opt = {}) {
 }
 function vehName(v) { return v.text || symbolById(v.sym)?.name || 'Fahrzeug'; }
 function parkVehicle() {
+  if (refuse()) return;
   if (!prefs.myVeh && !(S.e.ueb && S.e.uebIch !== undefined)) return vehicleDlg(parkVehicle);
   if (S.e.ueb) {   // Übung: vorgegebener Standort statt GPS
     const p = uebStandort();
@@ -1283,7 +1289,7 @@ function editLog(id) {
     <label>Bemerkung<input class="input" name="bem" value="${esc(l.bem || '')}" autocomplete="off"></label></form>
     ${l.erf ? `<div class="hint">Nachgetragen, erfasst ${fmtDateTime(l.erf)}</div>` : ''}`;
   sheet({
-    title: 'Eintrag bearbeiten', body, buttons: [
+    title: 'Eintrag bearbeiten', edit: true, body, buttons: [
       { label: 'Löschen', cls: 'danger', onClick: () => removeEntry(id) },
       { label: 'Fertig', cls: 'primary', onClick: api => {
         const f = new FormData(api.body.querySelector('form'));

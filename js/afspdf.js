@@ -1,6 +1,6 @@
 // AFS-Lage: Berichte als PDF (pdf-lib aus doku/vendor) – Gesamtbericht mit Unterschrift Leiter AFS,
 // Kurzberichte je Einsatzstelle einzeln, Einsatzliste; alles zusammen als Berichtsmappe (ZIP)
-import { S, commit } from './state.js';
+import { S, commit, saveEinsatz } from './state.js';
 import { esc, sheet, toast, shareOrDownload, safeName, fmtTime, fmtDateTime } from './util.js';
 
 let hooks = {};
@@ -206,7 +206,8 @@ function signDlg() {
       if (!name) { toast('Bitte den Namen des Leiters AFS eintragen', 3000); return false; }
       if (!drawn) { toast('Bitte unterschreiben', 3000); return false; }
       const sign = { name, png: cv.toDataURL('image/png'), t: Date.now() };
-      commit(ev => { ev.afsSign = sign; ev.log.push({ id: Math.random().toString(36).slice(2), t: sign.t, text: `Gesamtbericht AFS unterschrieben (${name})` }); });
+      if (S.e.closed) { S.e.afsSign = sign; saveEinsatz(S.e); }   // Unterschrift gehört nur zum Bericht, der Einsatz bleibt unverändert
+      else commit(ev => { ev.afsSign = sign; ev.log.push({ id: Math.random().toString(36).slice(2), t: sign.t, text: `Gesamtbericht AFS unterschrieben (${name})` }); });
       ok = true;
     } }] });
     const close = sh.onClose; sh.onClose = () => { close?.(); res(ok); };

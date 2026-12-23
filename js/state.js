@@ -1,4 +1,4 @@
-import { uid } from './util.js';
+import { uid, toast, sheetLock } from './util.js';
 
 const IDX = 'lk:index', PRE = 'lk:e:', PREFS = 'lk:prefs';
 export const NOTES = 'lk:pn:';   // Notizen im Feuerwehrplan je Einsatz (plannotizen.js), verschwinden mit dem Einsatzende
@@ -81,14 +81,42 @@ export function setCurrent(e) { S.e = e; S.undo = []; S.redo = []; emit(); }
 export function onChange(fn) { S.listeners.add(fn); }
 export function emit() { for (const fn of S.listeners) fn(); }
 
+// Abgeschlossene Einsätze sind nur noch lesbar. Alle Änderungen laufen über commit(), persist(), undo() und redo();
+// diese vier lassen dann nichts mehr durch. Zeichnen, Ziehen und Dialoge fragen zusätzlich selbst nach.
+export const locked = () => !!S.e?.closed;
+sheetLock.on = locked;
+// Für Bedienelemente: Hinweis zeigen, true = nichts tun
+export function refuse() {
+  if (locked()) toast('Der Einsatz ist abgeschlossen und kann nur noch angesehen werden', 3500);
+  return locked();
+}
+// Offenen Einsatz abschließen (letzte erlaubte Änderung)
+export function closeCurrent() {
+  if (!S.e || locked()) return;
+  commit(e => { e.closed = Date.now(); e.log.push({ id: uid(), t: e.closed, text: 'Einsatz abgeschlossen' }); });
+}
+// Auf einem anderen Tablet abgeschlossen, während dieses nicht verbunden war. rooms: Raum → Zeitpunkt
+export function closeByRoom(rooms) {
+  for (const x of listEinsaetze()) {
+    if (x.closed) continue;
+    const cur = S.e?.id === x.id, e = cur ? S.e : loadEinsatz(x.id), t = e && !e.closed && rooms[e.sync?.room];
+    if (!t) continue;
+    e.closed = t;
+    try { saveEinsatz(e, true); } catch { /* Speicher voll: gilt trotzdem, solange der Einsatz offen ist */ }
+    if (cur) emit();
+  }
+}
+
 export function snapshot() {
+  if (locked()) return;
   S.undo.push(JSON.stringify(S.e));
   if (S.undo.length > 80) S.undo.shift();
   S.redo = [];
 }
 export const hooks = { afterPersist: null, reconcile: null, stempel: null };
-export function persist() { saveEinsatz(S.e); hooks.afterPersist?.(); }
-export function commit(fn) { snapshot(); fn(S.e); hooks.reconcile?.(S.e); persist(); emit(); }
+function store() { saveEinsatz(S.e); hooks.afterPersist?.(); }
+export function persist() { if (!locked()) store(); }
+export function commit(fn) { if (refuse()) return; snapshot(); fn(S.e); hooks.reconcile?.(S.e); store(); emit(); }
 // Von Hand geschriebene Tagebucheinträge gehören nicht zu Rückgängig/Wiederholen: immer den aktuellen Stand behalten
 function keepOwn(now, back) {
   const own = now.log.filter(l => l.m), ids = new Set(own.map(l => l.id));
@@ -96,11 +124,11 @@ function keepOwn(now, back) {
   return back;
 }
 export function undo() {
-  if (!S.undo.length) return false;
+  if (locked() || !S.undo.length) return false;
   S.redo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.undo.pop())); persist(); emit(); return true;
 }
 export function redo() {
-  if (!S.redo.length) return false;
+  if (locked() || !S.redo.length) return false;
   S.undo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.redo.pop())); persist(); emit(); return true;
 }
 

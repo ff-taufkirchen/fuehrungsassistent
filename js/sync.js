@@ -722,7 +722,7 @@ export function newRoom() {
 // ---------------------------------------------------------------- Einsatz <-> Einzelteile
 export function items(e) {
   const m = new Map();
-  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}) } });
+  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}), ...(e.closed ? { closed: e.closed } : {}) } });
   for (const j of e.jobs || []) m.set('j:' + j.id, { kind: 'job', data: j });
   for (const f of e.forces || []) m.set('k:' + f.id, { kind: 'force', data: f });
   for (const s of e.sections || []) m.set('s:' + s.id, { kind: 'section', data: s });
@@ -752,6 +752,7 @@ function applyRow(e, r) {
     if (d.ziel) e.ziel = d.ziel;
     if (d.afs) e.afs = true;
     if (d.ueb) e.ueb = d.ueb;
+    if (d.closed) e.closed ||= d.closed;   // abgeschlossen bleibt abgeschlossen
   } else if (p === 'o') put(e.map.objects, id, r);
   else if (p === 'l') put(e.log, id, r);
   else if (p === 'f') put(e.floors, id, r);
@@ -839,6 +840,7 @@ function receive(rows, fromDb = false) {
   if (!S.e || S.e.id !== eid || !rows?.length) return;
   const refs = [];
   let changed = false, merged = false;
+  const war = S.e.closed;
   const applied = [], lost = [], local = items(S.e);
   for (const r of rows) {
     if (r.ref && !fromDb) { if (!hashes[r.id] || hashes[r.id][1] < r.u) refs.push(r.id); continue; }
@@ -874,6 +876,7 @@ function receive(rows, fromDb = false) {
   try { saveEinsatz(S.e, true); saveHashes(); }
   catch { setState('err', FULL); toast(FULL, 8000); }
   emit();
+  if (S.e.closed && !war) toast('Der Einsatz wurde abgeschlossen. Er kann nur noch angesehen werden.', 6000);
   if (lost.length) lostHint(lost);
   if (merged) schedule();   // zusammengeführten Stand an die anderen Geräte geben
 }
@@ -893,11 +896,14 @@ function lostHint(list) {
 export function schedule() {
   if (!sb) return;
   clearTimeout(timer);
-  timer = setTimeout(push, 500);
+  timer = setTimeout(() => push(), 500);
   setState('busy');
 }
 
-async function push() {
+// Steht der Abschluss schon auf dem Server? Dann überträgt kein Tablet mehr etwas in diesen Einsatz
+const sealed = () => !!(S.e.closed && hashes.meta?.[2]?.closed);
+const lateHint = new Set();
+async function push(checked = false) {
   if (!sb || !S.e || S.e.id !== eid) return;
   const g = gen, c = sb, its = items(S.e), rows = [], now = Date.now();
   for (const [k, v] of its) {
@@ -907,19 +913,33 @@ async function push() {
   }
   for (const k of Object.keys(hashes)) if (!its.has(k) && hashes[k][0] !== 'x') rows.push({ unit, room, id: k, kind: 'del', data: null, u: now, deleted: true, _e: ['x', now] });
   if (!rows.length) return setState('ok');
-  let sealed;
-  try { sealed = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await E2E.seal(r.data) }))); }
+  if (sealed()) {
+    // Ohne Netz Eingetragenes bleibt auf diesem Tablet stehen, statt verloren zu gehen
+    if (rows.some(r => r.kind !== 'wx') && !lateHint.has(eid)) { lateHint.add(eid); toast('Der Einsatz war schon abgeschlossen. Was noch nicht übertragen war, steht nur auf diesem Tablet.', 9000); }
+    return setState('ok');
+  }
+  // Wurde der Einsatz inzwischen woanders abgeschlossen? Der Live-Hinweis darauf kann fehlen (Funkloch, Standby)
+  if (!checked) {
+    const { data, error } = await c.from('lk_items').select('id,u').eq('room', room).eq('id', 'meta');
+    if (g !== gen) return;
+    if (error) { setState(navigator.onLine === false ? 'offline' : 'err', error.message); scheduleRetry(); return; }
+    if (S.e.closed && !data.length && hashes.meta) return setState('ok');   // für alle beendet, auf dem Server liegt nichts mehr
+    if (data[0] && data[0].u !== hashes.meta?.[1] && !await pull(['meta'])) return;
+    return g === gen ? push(true) : undefined;
+  }
+  let enc;
+  try { enc = await Promise.all(rows.map(async ({ _e, ...r }) => ({ ...r, data: await E2E.seal(r.data) }))); }
   catch (err) { if (g === gen) setState('err', err.message); return; }
   if (g !== gen) return;
   for (const r of rows) sending.set(r.id, now);
-  const { error } = await c.from('lk_items').upsert(sealed);
+  const { error } = await c.from('lk_items').upsert(enc);
   if (g !== gen) return;
   for (const r of rows) if (sending.get(r.id) === now) sending.delete(r.id);
   if (error) { setState(navigator.onLine === false ? 'offline' : 'err', error.message); scheduleRetry(); return; }
   for (const r of rows) hashes[r.id] = r._e;
   saveHashes();
   // Live an die anderen Geräte – große Teile nur als Hinweis
-  const live = sealed.map(({ room: _r, unit: _u, ...r }) => (JSON.stringify(r.data || '').length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r));
+  const live = enc.map(({ room: _r, unit: _u, ...r }) => (JSON.stringify(r.data || '').length > BROADCAST_MAX ? { id: r.id, u: r.u, ref: true } : r));
   for (let i = 0; i < live.length; i += 20) chan?.send({ type: 'broadcast', event: 'rows', payload: { rows: live.slice(i, i + 20) } }).catch(() => {});
   setState('ok');
 }

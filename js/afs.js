@@ -11,7 +11,7 @@
 //   r:<job>  Kurzbericht {id,beginn,ende,mass,text,kraefte,gf,photos,t,uid}
 //   p:<id>   Foto {id,job,data}
 // Live-Hinweise: lk:<room>:x (AFS → Fahrzeuge), lk:<room>:in (Fahrzeuge → AFS), lk:<room>:gps (nur an die AFS).
-import { S, prefs, savePrefs, commit } from './state.js';
+import { S, prefs, savePrefs, commit, locked, refuse } from './state.js';
 import { uid, toast, sheet, esc, $, $$, confirmDlg, fmtTime, fmtDateTime, shareOrDownload, safeName, openNav } from './util.js';
 import { api, allRows } from './sync.js';
 import * as E2E from './e2e.js';
@@ -109,7 +109,7 @@ export const afsOn = (e = S.e) => !!e?.afs;
 
 export async function startAfs(e) {
   stopAfs();
-  if (!e?.afs || !e.sync?.room) return;
+  if (!e?.afs || e.closed || !e.sync?.room) return;
   const room = e.sync.room;
   A = { room, veh: new Map(), q: new Map(), sw: new Map(), lastU: 0, timer: null };
   try { await client(); } catch { return; }
@@ -257,7 +257,7 @@ async function sendJob(j) {
   notify(`lk:${A.room}:x`, { type: 'job' });
 }
 export function jobDlg(j0 = null, geocode = null) {
-  const e = S.e; if (!e?.afs) return;
+  const e = S.e; if (!e?.afs || (!j0 && refuse())) return;
   const j = j0 || {};
   const vs = vehicles();
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = ev => ev.preventDefault();
@@ -290,7 +290,7 @@ export function jobDlg(j0 = null, geocode = null) {
       st.textContent = 'Übernommen – bitte prüfen';
     } catch (err) { st.textContent = 'Texterkennung fehlgeschlagen: ' + err.message; }
   }));
-  sheet({ title: j0 ? `Einsatzstelle ${nr3(j.nr)}` : 'Neue Einsatzstelle', body, wide: true, buttons: [
+  sheet({ title: j0 ? `Einsatzstelle ${nr3(j.nr)}` : 'Neue Einsatzstelle', body, wide: true, edit: true, buttons: [
     ...(j0 ? [{ label: 'Löschen', cls: 'danger', onClick: async () => {
       if (!await confirmDlg(`Einsatzstelle ${nr3(j.nr)} löschen?`, 'Löschen', true)) return false;
       commit(e => { e.jobs = e.jobs.filter(x => x.id !== j.id); e.log.push({ id: uid(), t: Date.now(), text: `ESt ${nr3(j.nr)} gelöscht` }); });
@@ -330,6 +330,7 @@ export function jobDlg(j0 = null, geocode = null) {
   ] });
 }
 export function assign(jobId, vehUid) {
+  if (refuse()) return redraw();
   const v = vehicles().find(x => x.uid === vehUid);
   const j0 = S.e.jobs.find(y => y.id === jobId);
   if (v && j0?.veh !== vehUid && !canTake(v)) { toast(`${v.label} ist auf Status ${dispFms(v)} – Aufträge nur an Fahrzeuge auf Status 1 oder 2`, 4500); redraw(); return; }
@@ -345,7 +346,7 @@ export function assign(jobId, vehUid) {
 }
 const busy = (vuid, except) => (S.e?.jobs || []).some(j => j.veh === vuid && j.id !== except && ['zugewiesen', 'uebernommen', 'vorort'].includes(j.status));
 export async function kick(v) {
-  if (!A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, 'Ausbuchen', true)) return;
+  if (refuse() || !A || !await confirmDlg(`${v.label} aus der Lage ausbuchen? Die Ortung auf dem Gerät endet sofort, offene Aufträge werden wieder frei.`, 'Ausbuchen', true)) return;
   await sb.from('lk_items').delete().eq('unit', prefs.unit.id).eq('room', XR(A.room)).eq('id', 'v:' + v.uid);
   notify(`lk:${A.room}:x`, { type: 'kick', uid: v.uid });
   commit(e => {

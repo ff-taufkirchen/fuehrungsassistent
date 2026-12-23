@@ -1,4 +1,4 @@
-import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, prefs, savePrefs } from './state.js';
+import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, prefs, savePrefs } from './state.js';
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob, objText } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
@@ -14,7 +14,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
@@ -34,7 +34,7 @@ function showHome() {
   document.body.dataset.screen = 'home';
   window.__lkUpdate?.();   // wartendes Update jetzt einspielen
   syncDisconnect(); AFS.stopAfs();
-  S.e = null; S.view = null; document.body.classList.remove('afs');
+  S.e = null; S.view = null; document.body.classList.remove('afs'); applyLock();
   uebBalken();
   unitTrack(); unitRender(); refreshPreview();
   const all = listEinsaetze(), list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
@@ -80,7 +80,7 @@ $('#uebBar').addEventListener('click', async ev => {
   if (S.e.sync?.room) return endForAll();
   const id = S.e.id;
   if (!await confirmDlg('Übung beenden?', 'Beenden') || S.e?.id !== id) return;
-  S.e.closed = Date.now(); persist(); showHome();
+  closeCurrent(); showHome();
 });
 $('#einsatzList').addEventListener('click', async e => {
   if (e.target.closest('[data-act=delueb]')) {
@@ -269,7 +269,7 @@ function openEinsatz(id, fresh = false) {
 const uebHost = () => !S.e?.sync?.room || isHost();
 function setMode(m) {
   // Bereich gehört zu einer höheren Stufe (z. B. Aufzeichnung ansehen → Präsentation): Stufe automatisch erweitern
-  if (S.e && !allowed(m)) { setLevel(MODE_LV[m] === 2 ? 'karte' : 'gross', false); toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`); }
+  if (S.e && !allowed(m) && !locked()) { setLevel(MODE_LV[m] === 2 ? 'karte' : 'gross', false); toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`); }
   if (m !== 'present') S.view = null;
   if (m === 'map' || m === 'floor') lastMapSub = m;
   document.body.dataset.mode = m;
@@ -407,15 +407,32 @@ async function withDoku(fn) {
   return fn(ed);
 }
 // „Einsatz abschließen“ läuft über die Doku: dort Abschlussdaten, Tagebuch-PDF (mit Lagekarte & Co.) und OneDrive-Upload
-function closeEinsatz() { withDoku(ed => ed.close()); }
+async function closeEinsatz() {
+  const run = S.e?.afs ? AFS.jobCounts(S.e).run : 0;
+  if (run && !await confirmDlg(`${run === 1 ? 'Eine Einsatzstelle ist' : `${run} Einsatzstellen sind`} noch in Arbeit. Kurzberichte, die nach dem Abschluss kommen, werden nicht mehr übernommen.`, 'Trotzdem abschließen', true)) return;
+  withDoku(ed => ed.close());
+}
 async function onClosed(id) {
   if (!S.e || S.e.id !== id) return;
   if (!S.e.closed) {
-    commit(x => { x.closed = Date.now(); x.log.push({ id: uid(), t: Date.now(), text: 'Einsatz abgeschlossen' }); });
+    closeCurrent();
+    if (S.e.sync?.room === activeRoom()) noteClosed(S.e);   // gemeinsamer Einsatz: gilt für alle Tablets
     capture(true).catch(() => {});   // letzter Stand in die Aufzeichnungen
   }
   closedDlg(true);
 }
+// Anzeige und Werkzeuge umstellen, sobald der offene Einsatz abgeschlossen ist (hier oder auf einem anderen Tablet)
+let lockId = null;
+function applyLock() {
+  const on = locked(), id = on ? S.e.id : null;
+  document.body.classList.toggle('zu', on);
+  if (id === lockId) return;
+  lockId = id; if (!on) return;
+  $('#zuBar').textContent = `Abgeschlossen am ${fmtDateTime(S.e.closed)} – nur noch ansehen`;
+  AFS.stopAfs();
+  window.dispatchEvent(new Event('lk:zu'));
+}
+onChange(applyLock);
 function closedDlg(fresh = false) {
   const forAll = unitReady() && isHost();
   const sh = sheet({ title: fresh ? 'Einsatz abgeschlossen' : 'Abgeschlossener Einsatz', body: `
@@ -457,14 +474,14 @@ function applyLevel() {
   if (document.body.dataset.screen === 'editor' && md && !allowed(md)) setMode(lv === 'doku' ? 'doku' : 'menu');
 }
 function setLevel(lv, go = true) {
-  if (!S.e || !LEVELS[lv] || lvOf(S.e) === lv) return;
+  if (!S.e || !LEVELS[lv] || lvOf(S.e) === lv || refuse()) return;
   const up = LEVELS[lv].n > LEVELS[lvOf(S.e)].n;
   commit(x => { x.level = lv; x.log.push({ id: uid(), t: Date.now(), text: `${up ? 'Lage erweitert' : 'Umfang reduziert'}: ${LEVELS[lv].name}` }); });
   applyLevel();
   if (go) setMode(lv === 'doku' ? 'doku' : 'menu');
 }
 function levelDlg() {
-  if (!S.e) return;
+  if (!S.e || refuse()) return;
   const cur = lvOf(S.e);
   const sh = sheet({ title: 'Umfang des Einsatzes', body: `
     <div class="hint">Für kleine Einsätze reicht oft die Doku oder die Lagekarte. Bei größeren Lagen schaltest du weitere Module dazu. Es geht nichts verloren: beim Zurückstufen werden Bereiche nur ausgeblendet.</div>
@@ -523,7 +540,7 @@ function renderMenu() {
     ${allowed('map') ? `<div class="tiles small">
       <button class="tile" data-menu="rec" style="--c:#6b7280"><span class="tile-ic">${TILE_ICONS.rec}</span><b>Aufzeichnungen</b><small>${prefs.recMin ? `automatisch alle ${prefs.recMin} min` : 'automatisch aus'}</small></button>
     </div>` : ''}
-    ${lvOf(e) !== 'gross' ? `<button class="lv-more" data-menu="level">${lvBars(lvOf(e))}<span><b>Lage größer? Weitere Module zuschalten</b><small>${lvOf(e) === 'doku' ? 'Lagekarte mit Grundriss und Feuerwehrplänen, später Kräfte, Funkskizze, Wetter, Präsentation' : 'Kräfte, Funkskizze, Wetter und Präsentation'} – alle Daten bleiben erhalten</small></span><b class="lv-plus">+</b></button>` : ''}
+    ${lvOf(e) !== 'gross' && !e.closed ? `<button class="lv-more" data-menu="level">${lvBars(lvOf(e))}<span><b>Lage größer? Weitere Module zuschalten</b><small>${lvOf(e) === 'doku' ? 'Lagekarte mit Grundriss und Feuerwehrplänen, später Kräfte, Funkskizze, Wetter, Präsentation' : 'Kräfte, Funkskizze, Wetter und Präsentation'} – alle Daten bleiben erhalten</small></span><b class="lv-plus">+</b></button>` : ''}
     <p class="hint">Zwischen den Bereichen wechselst du jederzeit oben in der Leiste; das Kachel-Symbol ganz links bringt dich hierher zurück.</p></div>`;
 }
 $('#menuView').addEventListener('click', e => {
@@ -703,7 +720,7 @@ function settingsDlg(inE) {
   const sh = sheet({ title: 'Einstellungen', body: `
     <h4 class="list-head">${E1 ? 'Dieser Einsatz' : 'Einsätze'}</h4>
     <div class="list">
-      ${E1 ? `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>
+      ${E1 ? `${locked() ? '' : `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>`}
       <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
@@ -753,7 +770,7 @@ function settingsDlg(inE) {
 function editMeta() {
   const e = S.e;
   sheet({
-    title: 'Einsatzdaten', body: `<form class="form">
+    title: 'Einsatzdaten', edit: true, body: `<form class="form">
       <label>Einsatz / Stichwort<input class="input" name="title" value="${esc(e.title)}"></label>
       <label>Einsatzort<input class="input" name="ort" value="${esc(e.ort || '')}"></label>
       <label>Zusatz (z. B. Alarmstufe, Einsatznummer)<input class="input" name="stichwort" value="${esc(e.stichwort || '')}"></label></form>`,

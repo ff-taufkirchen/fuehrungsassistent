@@ -70,13 +70,13 @@ export async function fetchWeather(lat, lon) {
 
 let loading = false;
 export async function refreshWeather(manual = false) {
-  const e = S.e; if (!e || loading) return;
+  const e = S.e; if (!e || e.closed || loading) return;
   const at = wxPlace(e);
   if (!at) { if (manual) toast('Kein Einsatzort – bitte zuerst auf der Lagekarte die Adresse suchen.', 4000); return; }
   loading = true; renderWeather();
   try {
     const wx = await fetchWeather(at[0], at[1]);
-    if (S.e?.id !== e.id) return;
+    if (S.e?.id !== e.id || S.e.closed) return;
     { // ohne Rückgängig-Eintrag: Wetter ist kein Bearbeitungsschritt
       const ev = S.e, prev = ev.weather?.logged;
       wx.logged = prev || null;
@@ -137,7 +137,7 @@ export function renderWeather() {
   const de = v2 => (v2 == null ? '–' : String(v2).replace('.', ','));
   v.innerHTML = `<div class="page">
     <div class="page-head"><h2>Wetter am Einsatzort</h2>
-      <div class="row"><button class="btn" data-a="log" ${c ? '' : 'disabled'}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lädt…' : 'Aktualisieren'}</button></div></div>
+      <div class="row aendern"><button class="btn" data-a="log" ${c ? '' : 'disabled'}>Ins Einsatztagebuch</button><button class="btn primary" data-a="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Lädt…' : 'Aktualisieren'}</button></div></div>
     ${!at ? '<div class="empty-state"><p>Noch kein Einsatzort.</p><p class="hint">Auf der Lagekarte die Adresse suchen oder hinzoomen, dann hier aktualisieren.</p></div>' : ''}
     ${c ? `<div class="wx-main">
       <div class="wx-wind">${windArrow(170, c.wdir)}
