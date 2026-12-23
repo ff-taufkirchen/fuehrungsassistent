@@ -52,7 +52,11 @@ export function toast(msg, ms = 2200) {
 }
 
 // ---------- UI: Sheet / Dialog ----------
-export function sheet({ title, body = '', buttons = [], onOpen, wide = false }) {
+// edit: Dialog ändert den Einsatz. Ist der abgeschlossen (sheetLock.on, siehe state.js), zeigt er die Angaben nur noch an
+export const sheetLock = { on: () => false };
+export function sheet({ title, body = '', buttons = [], onOpen, wide = false, edit = false }) {
+  const ro = edit && sheetLock.on();
+  if (ro) { buttons = [{ label: 'Schließen', cls: 'primary' }]; onOpen = null; }
   const root = $('#sheets');
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
@@ -61,6 +65,7 @@ export function sheet({ title, body = '', buttons = [], onOpen, wide = false }) 
     <div class="sheet-body"></div><div class="sheet-foot"></div></div>`;
   const bodyEl = wrap.querySelector('.sheet-body');
   if (typeof body === 'string') bodyEl.innerHTML = body; else bodyEl.append(body);
+  if (ro) for (const x of bodyEl.querySelectorAll('input, select, textarea, button')) x.disabled = true;
   const foot = wrap.querySelector('.sheet-foot');
   let closed = false;
   const api = {

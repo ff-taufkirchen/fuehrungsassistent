@@ -1,6 +1,6 @@
 // Einsatztagebuch: eine gemeinsame Liste für Lagekarte und Doku. Sie liegt in e.log und wird mit allen Tablets des
 // Einsatzes abgeglichen. Eintrag: { id, t, text, bem: Bemerkung, erf: ursprüngliche Zeit bei Nachträgen, m: 1 = von Hand }
-import { S, loadEinsatz, persist, emit } from './state.js';
+import { S, loadEinsatz, persist, emit, refuse } from './state.js';
 import { uid } from './util.js';
 
 // Alle Einträge samt Zeichen der Lagekarte, älteste zuerst; null, wenn der Einsatz nicht (mehr) auf dem Gerät ist
@@ -15,6 +15,7 @@ export function diary(id, objText) {
 
 // Ohne Rückgängig-Schritt: „Rückgängig“ auf der Karte darf keinen Tagebucheintrag löschen (siehe keepOwn in state.js)
 function change(fn) {
+  if (refuse()) return false;
   const before = S.e.log;
   S.e.log = fn(before);
   try { persist(); } catch { S.e.log = before; return false; }   // Speicher voll

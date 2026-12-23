@@ -40,13 +40,17 @@
   const fzName = () => clean(st.fahrzeug || 'Fahrzeug');
   // Dateinamen: Einsatznummer – Datum – Fahrzeug, z. B. B_1_1_1234567_2026-12-06_HLF_20_Foto_001.jpg
   const filePrefix = e => { const d = new Date(e.start), day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; return clean(e.nr ? `${e.nr}_${day}_${fzName()}` : `ohne_Nr_${day}_${p2(d.getHours())}${p2(d.getMinutes())}_${fzName()}`); };
-  const folderName = e => `${e.uebung ? 'Übungen/' : ''}${einsatzOrdner(e)}/${fzName()}`;
+  // forts: nach dem Hochladen wieder geöffnet; eigener Ordner, damit nichts vom ersten Teil überschrieben wird
+  const folderName = e => `${e.uebung ? 'Übungen/' : ''}${einsatzOrdner(e)}/${fzName()}${e.forts ? '_Fortsetzung_' + fT(e.forts).replace(':', '') : ''}`;
   // Einbindung in die Lagekarte (gleiche Adresse): Einsatzdaten und Räume aus dem Grundriss
   const LK = (() => { try { return window.parent !== window && window.parent.Lagekarte ? window.parent.Lagekarte : null; } catch (e) { return null; } })();
   const lkId = (location.hash.match(/lk=([\w-]+)/) || [])[1] || null;
   const title = e => e.stichwort || e.schlagwort || `Einsatz ab ${fT(e.start)} Uhr`;
   const statusPill = e => (e.uebung ? '<span class="pill uebung">Übung</span> ' : '') + statusPill0(e);
-  const statusPill0 = e => e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
+  // Abgeschlossene Einsätze sind nur noch lesbar. ohneInhalt: hier wurde nichts dokumentiert, es gibt nichts hochzuladen
+  const zu = e => e.locked || e.status !== 'offen';
+  const wartet = e => e.status === 'abgeschlossen' && !e.ohneInhalt;
+  const statusPill0 = e => e.ohneInhalt && e.status === 'abgeschlossen' ? '<span class="pill">abgeschlossen</span>' : e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
 
   /* ---------- Einstellungen laden (nicht vertraulich, unverschlüsselt) ---------- */
   async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; delete s.lockMin; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
@@ -104,7 +108,12 @@
       window.EDEmbed = {
         settings: () => settings(),
         // Tagebuch hat sich in der Lagekarte geändert
-        diary: () => { if (view.name === 'einsatz' && cur && isLive(cur.e) && JSON.stringify(allNotes(cur.e, cur.notes)) !== tlShown) renderTL(); },
+        diary: async () => {
+          if (await wiederOeffnen()) return render();
+          if (await mitAbschliessen()) { await render(); return runQueue(); }
+          if (view.name === 'home' && lkClosed()) return render();
+          if (view.name === 'einsatz' && cur && isLive(cur.e) && JSON.stringify(allNotes(cur.e, cur.notes)) !== tlShown) renderTL(); },
+        fertig: async () => { if (await mitAbschliessen()) await render(); await lageJob; },
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
           if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
@@ -125,12 +134,46 @@
     if (!e && LK.einsatz && LK.einsatz()?.closed) { view = { name: 'home' }; return; }
     if (!e) {
       const info = (LK.einsatz && LK.einsatz()) || {}, fax = (LK.takeFax && LK.takeFax(lkId)) || {};
-      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}) };
+      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}), ...(info.auf ? { forts: info.auf } : {}) };
       for (const [k] of FIELDS) { const v = fax[k] || info[k]; if (v) e[k] = v; }
       if (!e.alarm) e.alarm = fDT(e.start);
       await Repo.saveEinsatz(e);
     }
     view = { name: 'einsatz', id: e.id };
+    cur = { e, fotos: await Repo.fotos(e.id), notes: await Repo.notizen(e.id) };
+    // Beim Mitabschließen unterbrochen (App geschlossen): Kartenbilder nachholen
+    await wiederOeffnen();
+    if (!await mitAbschliessen() && e.mit && !e.lage && e.status === 'abgeschlossen' && lkClosed()) holeLage(e);
+  }
+  const lkClosed = () => { const x = LK && lkId && LK.einsatz && LK.einsatz(); return (x && x.id === lkId && x.closed) || null; };
+  // Der Einsatz wurde in der Lagekarte abgeschlossen (meist auf einem anderen Tablet): die Doku dieses Geräts ebenso
+  // abschließen, mit allem, was bis dahin erfasst ist, nur ohne Unterschriften
+  // Ein Admin hat den Einsatz wieder geöffnet: weiterschreiben, beim nächsten Abschluss wird neu unterschrieben und hochgeladen
+  async function wiederOeffnen() {
+    const x = LK && lkId && LK.einsatz && LK.einsatz(), e = cur && cur.e;
+    if (!x || x.id !== lkId || x.closed || !x.auf) return false;
+    if (view.name === 'home') { if (!homeZu) return false; await openLinked(); return true; }
+    if (!e || e.lk !== lkId || zu(e) !== true || e.locked || e.ende >= x.auf || busy[e.id]) return false;
+    e.status = 'offen'; for (const k of ['ende', 'sig', 'mit', 'ohneInhalt', 'lage', 'upload']) delete e[k];
+    await Repo.saveEinsatz(e); return true;
+  }
+  let lageJob = null, homeZu = false;
+  async function mitAbschliessen() {
+    const e = cur && cur.e, t = lkClosed();
+    if (!t || !e || e.lk !== lkId || e.status !== 'offen') return false;
+    const { fotos, notes } = cur;
+    document.querySelectorAll('.ov').forEach(o => o.remove());
+    await flugAbgleich(e);
+    if (e.status !== 'offen') return false;   // inzwischen von einem zweiten Aufruf erledigt
+    e.verlauf = shared(e); e.status = 'abgeschlossen'; e.ende = t; e.mit = true;
+    if (!fotos.length && !notes.length && !e.mess && !(e.prots || []).length) e.ohneInhalt = true;
+    await Repo.saveEinsatz(e);
+    holeLage(e);
+    return true;
+  }
+  // Die Kartenbilder können dauern: Ansicht gleich sperren, nur der Upload wartet darauf
+  function holeLage(e) {
+    if (LK.report && !e.ohneInhalt) lageJob = LK.report().then(l => { e.lage = l; return Repo.saveEinsatz(e); }).catch(err => console.warn('Lage nicht übernommen', err));
   }
   // Hochgeladene Einsätze nach eingestellter Frist vom iPad löschen
   async function housekeeping() {
@@ -163,16 +206,19 @@
   async function renderHome() {
     const list = (await Repo.einsaetze()).sort((a, b) => (a.status === 'offen' ? 0 : 1) - (b.status === 'offen' ? 0 : 1) || b.start - a.start);
     const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, n + shared(e).length]; }));
-    const waiting = list.filter(e => e.status === 'abgeschlossen').length;
+    const waiting = list.filter(wartet).length, lkZu = lkClosed(), tb = lkZu ? LK.diary(lkId) || [] : [];
+    homeZu = !!lkZu;
     app.innerHTML = `${st.fahrzeug ? '' : '<div class="note"><b>Fahrzeugname fehlt.</b> Bitte unter Einstellungen festlegen – er steht im Ordnernamen.</div>'}
     ${Cloud.ready() ? '' : '<div class="note"><b>OneDrive ist noch nicht eingerichtet.</b> Einsätze bleiben verschlüsselt auf dem iPad, bis der Upload eingerichtet ist.</div>'}
     ${waiting ? `<div class="note"><b>${waiting} Einsatz${waiting > 1 ? 'e warten' : ' wartet'} auf den Upload.</b> ${(await Cloud.status()).in ? 'Wird hochgeladen, sobald Internet da ist.' : 'Bitte bei OneDrive anmelden.'}</div>` : ''}
-    <div class="hero"><div><h2>Neuer Einsatz</h2><p>Ein Tipp legt den Einsatzordner an. Fotos und Tagebucheinträge werden sofort verschlüsselt gespeichert, die Einsatzdaten kommen beim Abschließen aus dem Alarmfax.</p></div><div class="row"><button class="btn p xl" id="neu">+ Neuer Einsatz</button><button class="btn g" id="neuu">+ Übung</button></div></div>
+    ${lkZu ? `<div class="hero"><div><h2>Einsatz abgeschlossen</h2><p>Abgeschlossen am ${fDT(lkZu)} Uhr. Auf diesem Gerät liegt dazu keine eigene Dokumentation.</p></div></div>
+    <section class="card"><h3>Einsatztagebuch</h3><ol class="tl">${tb.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}</p></li>`).join('') || '<li class="mut tl-empty">Keine Einträge.</li>'}</ol></section>`
+      : `<div class="hero"><div><h2>Neuer Einsatz</h2><p>Ein Tipp legt den Einsatzordner an. Fotos und Tagebucheinträge werden sofort verschlüsselt gespeichert, die Einsatzdaten kommen beim Abschließen aus dem Alarmfax.</p></div><div class="row"><button class="btn p xl" id="neu">+ Neuer Einsatz</button><button class="btn g" id="neuu">+ Übung</button></div></div>`}
     <h3>Einsätze auf diesem iPad</h3>
     ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · mit alter PIN gesperrt' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
       : '<div class="empty">Keine Einsätze auf diesem iPad. Hochgeladene Einsätze werden automatisch entfernt.</div>'}`;
-    $('#neuu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen', uebung: true }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
-    $('#neu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen' }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
+    if (!lkZu) $('#neuu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen', uebung: true }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
+    if (!lkZu) $('#neu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen' }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
     app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await openOld(b.dataset.open))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
   }
 
@@ -186,15 +232,15 @@
     <div class="stack"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
       <div class="grid" id="grid"></div></section>
       <section class="card"><h3>Einsatztagebuch</h3>
-        <div class="tlin"><textarea id="nt" rows="3" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
+        ${open ? `<div class="tlin"><textarea id="nt" rows="3" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
         <div class="tlside"><input type="text" id="nb" placeholder="Bemerkung (optional)" autocomplete="off">
         <div class="row"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
-        <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>
+        <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>` : ''}
         <ol class="tl" id="tl"></ol></section>
       <section class="card" id="protcard"></section>
       <section class="card" id="messcard" hidden></section>
       <div class="stack" id="protlist"></div>
-      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3><button class="btn sm" id="edit">Bearbeiten</button></div>
+      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3>${open ? '<button class="btn sm" id="edit">Bearbeiten</button>' : ''}</div>
         ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
       <section class="card" id="upcard"></section></div>`;
     renderGrid(); renderTL(); renderProtCard(); renderMess(); renderProts(); renderUpload();
@@ -205,10 +251,10 @@
       catch (err) { toast('Foto konnte nicht gespeichert werden: ' + err.message, 6000); }
       delete busy.cam; render();
     };
-    $('#cam').onchange = ev => take(ev, null);
+    if (open) $('#cam').onchange = ev => take(ev, null);
     app.querySelectorAll('[data-shot]').forEach(i => i.onchange = ev => take(ev, SHOTS.find(s => s.k === i.dataset.shot)));
-    $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); await addNote(t, $('#nb').value.trim()); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
-    $('#edit').onclick = () => dataDialog(false);
+    if (open) $('#nsave').onclick = async () => { const t = $('#nt').value.trim(); if (!t) return toast('Erst einen Eintrag eingeben oder diktieren.'); await addNote(t, $('#nb').value.trim()); $('#nt').value = ''; $('#nb').value = ''; renderTL(); };
+    if (open) $('#edit').onclick = () => dataDialog(false);
     // In der Gesamt-App läuft der Knopf über denselben Abschluss wie Startmenü/Einstellungen der Lagekarte
     if ($('#close')) $('#close').onclick = () => (LK && e.lk && LK.close ? LK.close() : closeFlow());
     $('#del').onclick = async () => {
@@ -219,16 +265,16 @@
   }
 
   async function renderGrid() {
-    const g = $('#grid'), sh = SHOTS[0], has = cur.fotos.some(f => f.tag === sh.k);
-    g.innerHTML = (has ? '' : `<label class="ph shotph"><input type="file" accept="image/*" capture="environment" hidden data-shot="${sh.k}"><span class="pic">${PICTO}</span><span class="pm"><b>${esc(sh.t)} fotografieren</b> <span class="pill">Pflicht</span><span class="small mut">${esc(sh.h)}</span></span></label>`)
-      + `<label class="ph camph"><input type="file" accept="image/*" capture="environment" hidden id="cam"><span class="pic">${CAM}</span><span class="pm"><b>Foto aufnehmen</b><span class="small mut">${cur.fotos.length ? 'Weiteres Foto vom Einsatz' : 'Noch kein Foto – antippen, um die Kamera zu öffnen'}</span></span></label>`
+    const g = $('#grid'), ro = zu(cur.e), sh = SHOTS[0], has = cur.fotos.some(f => f.tag === sh.k);
+    g.innerHTML = (has || ro ? '' : `<label class="ph shotph"><input type="file" accept="image/*" capture="environment" hidden data-shot="${sh.k}"><span class="pic">${PICTO}</span><span class="pm"><b>${esc(sh.t)} fotografieren</b> <span class="pill">Pflicht</span><span class="small mut">${esc(sh.h)}</span></span></label>`)
+      + (ro ? (cur.fotos.length ? '' : '<p class="mut m0">Keine Fotos.</p>') : `<label class="ph camph"><input type="file" accept="image/*" capture="environment" hidden id="cam"><span class="pic">${CAM}</span><span class="pm"><b>Foto aufnehmen</b><span class="small mut">${cur.fotos.length ? 'Weiteres Foto vom Einsatz' : 'Noch kein Foto – antippen, um die Kamera zu öffnen'}</span></span></label>`)
       + cur.fotos.map(f => `<article class="ph" data-id="${esc(f.id)}"><button class="thumb" data-a="big" aria-label="Foto ${f.nr} groß anzeigen"><img alt=""><span class="nr">${p3(f.nr)}</span>${f.tag === sh.k ? `<span class="tagb" title="${esc(sh.t)}">${PICTO}</span>` : ''}</button>
-      <div class="pm"><small class="mut">${fDT(f.ts)} Uhr</small><textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div></div></article>`).join('');
+      <div class="pm"><small class="mut">${fDT(f.ts)} Uhr</small>${ro ? `<p class="m0">${esc(f.kommentar)}</p>` : `<textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div>`}</div></article>`).join('');
     for (const el of g.querySelectorAll('article.ph')) {
       const f = cur.fotos.find(x => x.id === el.dataset.id), ta = el.querySelector('textarea'); let tm;
-      ta.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { f.kommentar = ta.value; Repo.saveFotoMeta(f); }, 400); });
+      if (!ro) ta.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { f.kommentar = ta.value; Repo.saveFotoMeta(f); }, 400); });
       el.querySelector('[data-a=big]').onclick = async () => modal(`<img src="${url(await Repo.full(f.id))}" alt="Foto ${f.nr}"><div class="row between"><b>Foto ${p3(f.nr)} · ${fDT(f.ts)} Uhr</b><button class="btn" data-x>Schließen</button></div>${f.kommentar ? `<p class="m0">${esc(f.kommentar)}</p>` : ''}`, 'big');
-      el.querySelector('[data-a=delf]').onclick = async () => { if (!(await ask(`Foto ${p3(f.nr)} löschen?`, 'Löschen'))) return; await DB.del('fotos', f.id); render(); };
+      if (!ro) el.querySelector('[data-a=delf]').onclick = async () => { if (!(await ask(`Foto ${p3(f.nr)} löschen?`, 'Löschen'))) return; await DB.del('fotos', f.id); render(); };
     }
     for (const el of g.querySelectorAll('article.ph')) { try { el.querySelector('img').src = url(await Repo.thumb(el.dataset.id)); } catch (e) {} }
   }
@@ -265,9 +311,9 @@
   }
   function renderTL() {
     const tl = $('#tl'); if (!tl) return;
-    const e = cur.e, list = allNotes(e, cur.notes), can = n => n.local || (!n.map && isLive(e));
+    const e = cur.e, list = allNotes(e, cur.notes), can = n => !zu(e) && (n.local || (!n.map && isLive(e)));
     tlShown = JSON.stringify(list); keepDiary();
-    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.map ? '<br><span class="small mut">Zeichen auf der Lagekarte</span>' : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${n.own && can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.map ? '<br><span class="small mut">Zeichen auf der Lagekarte</span>' : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${n.own && can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : zu(e) ? '<li class="mut tl-empty">Keine Einträge.</li>' : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
     tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(list.find(n => n.id === b.dataset.t)));
     tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen', isLive(e) && !list.find(n => n.id === b.dataset.n).local ? 'Er verschwindet auf allen Tablets dieses Einsatzes.' : ''))) return; await delNote(b.dataset.n); renderTL(); });
   }
@@ -309,6 +355,10 @@
       ${M.list.length ? `<div class="scroll mt"><table class="mtab"><thead><tr><th>Nr.</th><th>Zeit</th><th>Messort</th>${GASE.map(g => `<th>${g.n}<br><span class="mut">${g.u}</span></th>`).join('')}<th>Bemerkung</th><th></th></tr></thead><tbody>
         ${M.list.map((r, i) => `<tr><td>${i + 1}</td><td>${fT(r.ts)}</td><td>${esc(r.ort)}</td>${GASE.map(g => `<td class="lv${level(g.k, r.v[g.k])}">${fmtN(r.v[g.k])}</td>`).join('')}<td>${esc(r.bem)}</td><td><button class="x" data-m="${esc(r.id)}" aria-label="Messung löschen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small mut">Noch keine Messungen.</p>'}
       <p class="small mut m0 mt">Alarmschwellen: O2 &lt; ${fmtN(L.o2min)} bzw. &gt; ${fmtN(L.o2max)} Vol-% · CO A1 ${fmtN(L.coA1)} / A2 ${fmtN(L.coA2)} ppm · H2S A1 ${fmtN(L.h2sA1)} / A2 ${fmtN(L.h2sA2)} ppm · Ex A1 ${fmtN(L.exA1)} / A2 ${fmtN(L.exA2)} %UEG (Einstellungen). Gelb = A1, Rot = A2.</p>`;
+    if (zu(e)) {
+      c.querySelector('.step').remove(); c.querySelectorAll('.x').forEach(b => b.remove()); c.querySelectorAll('input').forEach(i => { i.disabled = true; });
+      return;
+    }
     if ($('#mraum')) $('#mraum').onchange = ev => { if (ev.target.value) { $('#mo').value = ev.target.value; $('#mv_o2').focus(); } };
     if ($('#mos')) $('#mos').onchange = ev => { if (ev.target.value) { $('#mo').value = ev.target.value; $('#mv_o2').focus(); } };
     for (const [id, k] of [['#mg', 'geraet'], ['#mn', 'nr'], ['#mt', 'test'], ['#mm', 'messender']]) $(id).onchange = async ev => { M[k] = ev.target.value.trim(); await Repo.saveEinsatz(e); };
@@ -363,7 +413,7 @@
   function renderProtCard() {
     const c = $('#protcard'), e = cur.e; if (!c) return;
     const n = (e.mess ? 1 : 0) + (e.prots || []).length;
-    c.innerHTML = `<div class="cardh m0"><h3>Protokolle${n ? ` (${n})` : ''}</h3>${e.locked ? '' : '<button class="btn n" id="pnew">Protokoll einfügen</button>'}</div>
+    c.innerHTML = `<div class="cardh m0"><h3>Protokolle${n ? ` (${n})` : ''}</h3>${zu(e) ? '' : '<button class="btn n" id="pnew">Protokoll einfügen</button>'}</div>
       <p class="small mut m0 mt">Messprotokoll, Lagebesprechung oder Hochvoltspeicher. Das Flugprotokoll der Drohne kommt von selbst aus dem Flugcheck dieses Geräts. Jedes Protokoll wird als eigene PDF-Datei im Einsatzordner abgelegt; im Einsatztagebuch steht ein Hinweis.</p>`;
     if ($('#pnew')) $('#pnew').onclick = () => {
       const m = modal(`<h2>Protokoll einfügen</h2><div class="pchoice">${PCHOICE.map(([k, t, h]) => `<button class="pch" data-p="${k}" ${k === 'mess' && e.mess ? 'disabled' : ''}><b>${t}</b><span class="small mut">${k === 'mess' && e.mess ? 'schon angelegt – siehe unten' : h}</span></button>`).join('')}</div><div class="row end"><button class="btn g" data-x>Abbrechen</button></div>`);
@@ -389,7 +439,7 @@
     const was = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.prot));
     box.innerHTML = (e.prots || []).map(pr => {
       const P = PROT[pr.type]; if (!P) return '';
-      const V = pr.v || {}, ro = e.locked ? 'disabled' : '';
+      const V = pr.v || {}, ro = zu(e) ? 'disabled' : '';
       const f = P.fields.map(([k, l, kind, opt]) => {
         if (kind === 'head') return `<h4 class="ph4 w">${esc(l)}</h4>`;
         if (kind === 'text') return `<label>${esc(l)}<input type="text" data-k="${k}" value="${esc(V[k] || '')}" placeholder="${esc(opt || '')}" autocomplete="off" ${ro}></label>`;
@@ -512,7 +562,7 @@
         await flugAbgleich(e);
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
-        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
+        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }
       }
@@ -540,9 +590,10 @@
   }
   const prog = (id, txt, frac) => { if (!cur || cur.e.id !== id) return; const s = $('#upst'), b = $('#upbar'); if (s) s.textContent = txt; if (b) { b.parentNode.hidden = false; b.style.width = Math.round(frac * 100) + '%'; } };
   async function runQueue() {
+    await lageJob;
     if (!Cloud.ready() || !navigator.onLine) return;
     if (!(await Cloud.status()).in) return;
-    for (const e of await Repo.einsaetze()) if (e.status === 'abgeschlossen' && !busy[e.id]) await uploadEinsatz(e.id);
+    for (const e of await Repo.einsaetze()) if (wartet(e) && !busy[e.id]) await uploadEinsatz(e.id);
   }
   window.addEventListener('online', runQueue);
 
@@ -577,6 +628,7 @@
 
   async function uploadEinsatz(id) {
     if (busy[id]) return; busy[id] = 1;
+    await lageJob;
     let e = await Repo.einsatz(id);
     try {
       if (cur && cur.e.id === id) renderUpload();
