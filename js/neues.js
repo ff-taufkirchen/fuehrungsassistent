@@ -2,8 +2,13 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 126;
+export const BUILD = 127;
 export const NEUES = [
+  { v: '2.5.0', d: '23.12.2026', t: [
+    'Neu: Übungsmodus für Planspiele. Auf der Startseite „Übung“ antippen und Zimmerbrand, Verkehrsunfall oder kleine Gefahrgutlage wählen. Die alarmierten Fahrzeuge fahren von selbst auf der Lagekarte an.',
+    'Übungen sind überall deutlich als ÜBUNG gekennzeichnet, stehen getrennt von den Einsätzen und lassen sich zusammen löschen.',
+    'Kommt während einer Übung ein echter Alarm, geht er vor und die Übung endet.',
+  ] },
   { v: '2.4.0', d: '22.12.2026', t: [
     'Einsatzverlauf und Doku sind zusammengelegt: Es gibt nur noch ein Einsatztagebuch. Statusmeldungen, Zeichen der Lagekarte und eigene Einträge stehen in einer Liste und zusammen im PDF.',
     'Was du in der Doku einträgst, sehen jetzt alle Tablets des Einsatzes. Der Listen-Knopf auf der Lagekarte öffnet dasselbe Tagebuch.',

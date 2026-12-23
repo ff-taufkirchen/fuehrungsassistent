@@ -13,8 +13,9 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, beforeNew, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
+import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
@@ -32,17 +33,59 @@ function showHome() {
   window.__lkUpdate?.();   // wartendes Update jetzt einspielen
   syncDisconnect(); AFS.stopAfs();
   S.e = null; S.view = null; document.body.classList.remove('afs');
+  uebBalken();
   unitTrack(); unitRender(); refreshPreview();
-  const list = listEinsaetze();
-  $('#einsatzList').innerHTML = list.length ? list.map(e => `
+  const all = listEinsaetze(), list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
+  const card = e => `
     <li class="card" data-id="${e.id}">
       <div class="card-main"><b>${esc(e.title)}${e.closed ? ' <span class="closed-chip">abgeschlossen</span>' : ''}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || '')}</span></div>
       <div class="card-meta">${fmtDateTime(e.updated)}</div>
       <button class="icon-btn" data-act="more" aria-label="Optionen">${ICON.more}</button>
-    </li>`).join('') : '<li class="empty">Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.</li>';
+    </li>`;
+  // Übungen stehen getrennt unter den echten Einsätzen
+  $('#einsatzList').innerHTML = (list.map(card).join('') || '<li class="empty">Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.</li>')
+    + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join('')}` : '');
 }
 
+// Übungen samt Aufzeichnungen und Doku vom Gerät entfernen
+async function deleteUebungen(ids) {
+  $('#dokuView').innerHTML = '';
+  for (const id of ids) { deleteEinsatz(id); deleteSnaps(id); }
+  showHome(); await dokuLoeschen(ids);
+}
+$('#uebBtn').addEventListener('click', async () => {
+  const run = await runningUnit();
+  if (run && !run.ueb) return toast('Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich', 5000);
+  uebungDlg({ einheit: unitReady(), start: startUebung });
+});
+async function startUebung(sc, fz, alle) {
+  const run = alle && await runningUnit();
+  if (run && !run.ueb) return toast('Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich', 5000);
+  if (run && !await confirmDlg(`„${run.title}“ läuft noch. Beenden und die neue Übung starten?`, 'Neue Übung starten')) return;
+  const e = createEinsatz({ title: uebTitel(sc.name), ort: `${sc.strasse}, ${sc.ort}`, stichwort: sc.stichwort, level: newLevel() });
+  applyFax(e, alarmVon(sc, fz), 'Übungsalarm');
+  einrichten(e, sc, fz); saveEinsatz(e);
+  if (S.e) return deleteEinsatz(e.id);   // in der Zwischenzeit kam ein Einsatz herein
+  openEinsatz(e.id, true);
+  if (alle && !await startForUnit(S.e)) {
+    if (S.e?.id === e.id) { delete S.e.sync; syncDisconnect(); showHome(); }
+    deleteEinsatz(e.id);
+    toast('Die Übung wurde nicht für die Einheit gestartet', 5000);
+  }
+}
+$('#uebBar').addEventListener('click', async ev => {
+  if (!ev.target.closest('[data-ueb-end]')) return;
+  if (S.e.sync?.room) return endForAll();
+  const id = S.e.id;
+  if (!await confirmDlg('Übung beenden?', 'Beenden') || S.e?.id !== id) return;
+  S.e.closed = Date.now(); persist(); showHome();
+});
 $('#einsatzList').addEventListener('click', async e => {
+  if (e.target.closest('[data-act=delueb]')) {
+    const ids = listEinsaetze().filter(x => x.ueb).map(x => x.id);
+    if (await confirmDlg(`${ids.length === 1 ? 'Die Übung' : `Alle ${ids.length} Übungen`} mit Fotos und Tagebuch von diesem Tablet löschen?`, 'Löschen', true)) deleteUebungen(ids);
+    return;
+  }
   const li = e.target.closest('[data-id]'); if (!li) return;
   const id = li.dataset.id;
   if (e.target.closest('[data-act=more]')) {
@@ -56,7 +99,7 @@ $('#einsatzList').addEventListener('click', async e => {
       sh.close();
       if (a === 'open') openEinsatz(id);
       if (a === 'export') exportJSON(ein);
-      if (a === 'del' && await confirmDlg(`„${ein.title}“ endgültig löschen?`, 'Löschen', true)) { deleteEinsatz(id); deleteSnaps(id); showHome(); }
+      if (a === 'del' && await confirmDlg(`„${ein.title}“ endgültig löschen?`, 'Löschen', true)) { if (ein.ueb) deleteUebungen([id]); else { deleteEinsatz(id); deleteSnaps(id); showHome(); } }
     });
     return;
   }
@@ -198,6 +241,7 @@ function openEinsatz(id, fresh = false) {
   einsatzOpened(e.id);   // Fünftonfolge beim ersten Öffnen eines neuen Einsatzes
   document.body.dataset.screen = 'editor';
   $('#eTitle').textContent = e.title;
+  uebBalken(uebHost());
   applyLevel();
   // Nur Doku: gleich in die Dokumentation, sonst Übersicht
   setMode(e.afs ? 'afs' : lvOf(e) === 'doku' ? 'doku' : 'menu');
@@ -209,6 +253,8 @@ function openEinsatz(id, fresh = false) {
   autoSearch = !!e.ort;   // ohne Kartenausschnitt: beim Öffnen der Karte Einsatzort anfahren
 }
 
+// Beenden kann eine gemeinsame Übung nur ihr Host, eine eigene jedes Tablet
+const uebHost = () => !S.e?.sync?.room || isHost();
 function setMode(m) {
   // Bereich gehört zu einer höheren Stufe (z. B. Aufzeichnung ansehen → Präsentation): Stufe automatisch erweitern
   if (S.e && !allowed(m)) { setLevel(MODE_LV[m] === 2 ? 'karte' : 'gross', false); toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`); }
@@ -281,7 +327,7 @@ function applyFax(e, r, src = 'Alarmfax') {
 // ---------------------------------------------------------------- FE2-Alarm (Alamos) → Einsatz
 // auto: vom Tablet selbst ausgelöst (Alarm schon abgeholt); sonst per Knopf, claim() holt den Alarm erst nach der Rückfrage ab
 async function alarmEinsatz(r0, at, auto, claim) {
-  const mode = await beforeNew();
+  const mode = await beforeNew(true);
   if (!mode || mode === 'join') return false;
   if (claim && !await claim()) { toast('Dieser Alarm wurde schon von einem anderen Tablet übernommen', 4000); return false; }
   const r = { ...r0 }; delete r._text;
@@ -292,6 +338,7 @@ async function alarmEinsatz(r0, at, auto, claim) {
   e.created = Math.min(e.created, t0.getTime());
   try { applyFax(e, r, 'FE2-Alarm'); }
   catch (err) { deleteEinsatz(e.id); throw err; }   // Speicher voll: nichts Halbes stehen lassen, der Alarm geht an die anderen Tablets zurück
+  if (S.e?.ueb) closeDialogs();
   if (S.e) showHome();
   openEinsatz(e.id, true);
   if (mode === 'new') await startForUnit(S.e);
@@ -594,6 +641,7 @@ recState.onView = snap => {
 onChange(() => {
   if (!S.e) return;
   $('#eTitle').textContent = S.e.title;
+  uebBalken(uebHost());
   if (document.body.dataset.level !== lvOf(S.e)) applyLevel();
   $('#undoBtn').disabled = !S.undo.length;
   $('#redoBtn').disabled = !S.redo.length;
@@ -640,7 +688,7 @@ $('#exportBtn').addEventListener('click', () => {
 $('#eTitle').addEventListener('click', editMeta);
 $('#menuBtn').addEventListener('click', () => settingsDlg(true));
 $('#homeMenuBtn')?.addEventListener('click', () => settingsDlg(false));
-window.addEventListener('lk:unit', () => renderMenu());
+window.addEventListener('lk:unit', () => { renderMenu(); if (S.e) uebBalken(uebHost()); });
 // Einstellungen: im Einsatz mit allen Punkten, auf der Startseite nur die allgemeinen
 function settingsDlg(inE) {
   const E1 = inE && S.e;
@@ -701,7 +749,7 @@ function editMeta() {
       <label>Zusatz (z. B. Alarmstufe, Einsatznummer)<input class="input" name="stichwort" value="${esc(e.stichwort || '')}"></label></form>`,
     buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: api => {
       const f = new FormData(api.body.querySelector('form'));
-      commit(x => { x.title = f.get('title').trim() || x.title; if (x.ort !== f.get('ort').trim()) x.ziel = null; x.ort = f.get('ort').trim(); x.stichwort = f.get('stichwort').trim(); });
+      commit(x => { x.title = f.get('title').trim() || x.title; if (x.ueb) x.title = uebTitel(x.title); if (x.ort !== f.get('ort').trim()) x.ziel = null; x.ort = f.get('ort').trim(); x.stichwort = f.get('stichwort').trim(); });
     } }],
   });
 }
@@ -737,6 +785,10 @@ function help() {
     <li>Fahrzeuge treten mit dem Gast-Link bei (QR-Code unter „Einheit“), melden sich als Fahrzeug an und tragen den Gruppenführer ein. Sie sehen nur ihre Aufträge: Navigation, Status, Kurzbericht mit Fotos. Auf den Fahrzeuggeräten wird nichts dauerhaft gespeichert.</li>
     <li>Solange ein Fahrzeug angemeldet ist, geht sein Standort an die AFS (📍 auf dem Gerät). Ende beim Ausbuchen oder Lageende.</li>
     <li>„Liste Landkreis (CSV)“ und „Berichte (PDF)“ fassen alle Einsatzstellen zusammen.</li></ul>
+    <h4>Übung (Planspiel)</h4>
+    <ul><li>Startseite › <b>Übung</b>: Szenario und Fahrzeuge wählen, für alle Tablets oder nur auf diesem starten. Die Fahrzeuge fahren von selbst auf der Lagekarte an und melden Status 3 und 4.</li>
+    <li>Oben steht dauerhaft <b>ÜBUNG</b>, auch auf Bildern und im Tagebuch-PDF. „Fahrzeug abstellen“ nimmt den vorgegebenen Standort statt GPS.</li>
+    <li>Kommt ein echter Alarm, endet die Übung und alle Tablets wechseln in den Einsatz. Übungen stehen auf der Startseite getrennt und lassen sich zusammen löschen.</li></ul>
     <h4>Umfang (Stufen)</h4>
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
     <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
@@ -853,7 +905,7 @@ showHome();
 window.Lagekarte = {
   rooms: () => (S.e ? listRooms(S.e, roomArea) : []),
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
-  einsatz: () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null },
+  einsatz: () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null, ueb: !!S.e.ueb },
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => (prefs.myVeh ? (prefs.myVeh.text || prefs.myVeh.label || '') : ''),
   setVehicle: name => { name = String(name || '').trim(); if (!name) return; prefs.myVeh = { key: prefs.myVeh?.key || Math.random().toString(36).slice(2, 10), sym: prefs.myVeh?.sym || 'fw-hlf', label: prefs.myVeh?.label || '', ...prefs.myVeh, text: name }; savePrefs(); },
@@ -885,6 +937,7 @@ function checkJoinHash() {
   }
 }
 initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+initUebung(uebHost, () => !S.e.sync?.room || S.e.sync.room === activeRoom());
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);
 window.__lkReady = true;   // Start-Wächter (js/boot.js): App ist vollständig gestartet

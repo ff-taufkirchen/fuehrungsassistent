@@ -17,9 +17,9 @@ async function alarm(id, x = {}, pub = kp.publicKey) {
   const c = await wc.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ at: Date.now(), p: { stichwort: 'B 3', ort: 'Musterort', nr: id } })));
   db.set('U:fe2|' + id, { unit: 'U', room: 'U:fe2', id, kind: 'fe2', u: Date.now(), data: { e2e: 2, epk: b64(epk), iv: b64(iv), c: b64(new Uint8Array(c)) }, ...x });
 }
-let anlegen;
-fe2.initFe2({ sb: () => client, unit: () => ({ id: 'U' }), fixed: () => true, admin: () => true, active: () => null, notify() {}, create: (...a) => anlegen(...a) });
-beforeEach(() => { leeren(); anlegen = async r => { state.createEinsatz({ title: r.stichwort }); return true; }; });
+let anlegen, aktiv = null;
+fe2.initFe2({ sb: () => client, unit: () => ({ id: 'U' }), fixed: () => true, admin: () => true, active: () => aktiv, notify() {}, create: (...a) => anlegen(...a) });
+beforeEach(() => { leeren(); aktiv = null; anlegen = async r => { state.createEinsatz({ title: r.stichwort }); return true; }; });
 after(() => setTimeout(() => process.exit(), 50));
 const zeileVon = id => db.get('U:fe2|' + id);
 
@@ -58,4 +58,16 @@ test('Unlesbarer Alarm (alter Schlüssel) wird entfernt', async () => {
   await alarm('a6', {}, (await wc.subtle.generateKey(EC, true, ['deriveBits'])).publicKey);
   await fe2.checkFe2();
   assert.equal(zeileVon('a6'), undefined);
+});
+
+test('Übung läuft: echter Alarm wird trotzdem sofort angelegt', async () => {
+  const e = state.createEinsatz({ title: 'ÜBUNG: Zimmerbrand' }); e.ueb = { sc: 'brand', t0: Date.now() }; e.sync = { room: 'rue', unit: 'U' }; state.S.e = e;
+  aktiv = { room: 'rue', title: e.title, ueb: true };
+  await alarm('u1'); await fe2.checkFe2();
+  assert.equal(state.listEinsaetze().length, 2); assert.equal(zeileVon('u1'), undefined);
+});
+test('Echter Einsatz läuft: weiterer Alarm wird nicht von selbst angelegt', async () => {
+  aktiv = { room: 'r', title: 'B 3' };
+  await alarm('u2'); await fe2.checkFe2();
+  assert.equal(state.listEinsaetze().length, 0); assert.equal(zeileVon('u2').kind, 'fe2');
 });
