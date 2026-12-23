@@ -4,7 +4,7 @@ import { S, commit, hooks, locked, refuse } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
-import { TYPES, symForType } from './fahrzeuge.js';
+import { TYPES, symForType, vorrang } from './fahrzeuge.js';
 import { waterSec, isWater, waterBox, dropFromRoutes, WATER } from './foerder.js';
 
 export const STATUS = {
@@ -248,11 +248,11 @@ export function funkKey(s) {
   const place = (m[1] || '').replace(/[.-]+$/, '');
   return { place: ['fl', 'florian', 'flo', 'rk', 'rotkreuz'].includes(place) ? '' : place, nr: `${+m[2]}/${+m[3]}` };
 }
-// Einheit der eigenen Wehr (Ort im Funkrufnamen): steht beim Platzieren auf der Karte vorne
-const HEIM = 'taufkirchen';
-export const isHeim = f => funkKey(f.name)?.place === HEIM;
-// Reihenfolge zum Platzieren: eigene Wehr zuerst, dann nach Ankunft
-export const placeOrder = (a, b) => isHeim(b) - isHeim(a) || (a.ankunft || a.t || 0) - (b.ankunft || b.t || 0);
+// Reihenfolge zum Platzieren: Vorrang aus der Fahrzeugliste der Verwaltung, dann nach Ankunft
+export function placeOrder() {
+  const vor = vorrang();
+  return (a, b) => vor(a.name) - vor(b.name) || (a.ankunft || a.t || 0) - (b.ankunft || b.t || 0);
+}
 // Noch nicht angemeldete Einheit mit gleichem Funkrufnamen (z. B. aus dem Alarmfax)
 export function matchForce(e, name) {
   // Nur mit Ortsnamen: „40/1“ allein gibt es in mehreren Orten

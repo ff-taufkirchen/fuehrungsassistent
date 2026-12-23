@@ -408,7 +408,7 @@ export function openPalette(onPick, opt = {}) {
   body.innerHTML = `${onlyKr ? '' : `<div class="seg-row">${cats}</div>`}<div class="palette"></div>`;
   const pal = body.querySelector('.palette');
   const showForces = () => {
-    const list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || placeOrder(a.f, b.f));
+    const byRank = placeOrder(), list = live().map(f => ({ f, on: onMap(f) })).sort((a, b) => a.on - b.on || parked(a.f) - parked(b.f) || byRank(a.f, b.f));
     const n = list.filter(x => !x.on && !parked(x.f)).length;
     if (!onlyKr) { pal.innerHTML = FAVS.map(id => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join(''); return; }
     pal.innerHTML = (list.length ? '' : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`)
@@ -434,7 +434,7 @@ export function openPalette(onPick, opt = {}) {
     if (justDragged) { e.preventDefault(); e.stopPropagation(); return; }
     const c = e.target.closest('[data-cat]'); if (c) return show(c.dataset.cat);
     if (e.target.closest('[data-all]')) {
-      const ids = live().filter(f => !onMap(f) && !parked(f)).sort(placeOrder).map(f => f.id);
+      const ids = live().filter(f => !onMap(f) && !parked(f)).sort(placeOrder()).map(f => f.id);
       if (ids.length) { sh.close(); opt.forces.place(ids); }
       return;
     }

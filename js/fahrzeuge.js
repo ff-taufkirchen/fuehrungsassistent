@@ -1,6 +1,6 @@
 // Fahrzeuge der Einheit: gemeinsame Liste für Führungsassistent, Verwaltung und Förderstrecken-App.
 // Ablage wie in foerderstrecke/js/cloud.js: lk_items, Raum „<Einheit>:fs“, Zeile fv:<id>, Ende-zu-Ende-verschlüsselt.
-// Felder: name (Funkrufname), typ, img (Bild, siehe fahrzeugbild.js), tiles (Kacheln, siehe kacheln.js), b/p/d/s (Beladung, siehe LOAD in team.js). Unbekannte Felder bleiben beim Speichern erhalten.
+// Felder: name (Funkrufname), typ, img (Bild, siehe fahrzeugbild.js), tiles (Kacheln, siehe kacheln.js), vor (Vorrang beim Platzieren, siehe VORRANG), b/p/d/s (Beladung, siehe LOAD in team.js). Unbekannte Felder bleiben beim Speichern erhalten.
 import { prefs } from './state.js';
 import { uid } from './util.js';
 import { api, allRows } from './sync.js';
@@ -49,14 +49,23 @@ export const TYPES = {
 };
 
 // ---------------------------------------------------------------- Fahrzeugtyp zum Funkrufnamen (Alarmfax, FE2)
-// Alarmfax und FE2 nennen nur den Funkrufnamen. Den genauen Typ kennt nur die Fahrzeugliste der Verwaltung. Kopie der Typen auf dem
+// Alarmfax und FE2 nennen nur den Funkrufnamen. Den genauen Typ kennt nur die Fahrzeugliste der Verwaltung. Kopie der Typen und des Vorrangs auf dem
 // Gerät, damit sie beim Alarm sofort und ohne Netz da sind.
 const KEY = 'lk:fztyp';
 function keepTypes(list) {
-  try { localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, typ: Object.fromEntries(list.filter(v => v.name && v.typ).map(v => [vkey(v.name), v.typ])) })); } catch { /* Speicher voll: dann gilt nur die Kennzahl */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, typ: Object.fromEntries(list.filter(v => v.name && v.typ).map(v => [vkey(v.name), v.typ])),
+    vor: Object.fromEntries(list.filter(v => v.name && VORRANG[v.vor]).map(v => [vkey(v.name), v.vor])) })); } catch { /* Speicher voll: dann gilt nur die Kennzahl */ }
 }
 function listType(name) {
   try { const c = JSON.parse(localStorage.getItem(KEY)), t = c?.unit === prefs.unit?.id && c.typ[vkey(name)]; return typeof t === 'string' ? t : ''; } catch { return ''; }
+}
+// Vorrang beim Platzieren auf der Lagekarte, je Fahrzeug in der Verwaltung eingestellt. Ohne Eintrag: normal, nach allen Stufen
+export const VORRANG = { 1: 'Stufe 1', 2: 'Stufe 2', 3: 'Stufe 3' };
+// → Funktion Funkrufname → 1 bis 3, 9 = normal
+export function vorrang() {
+  let m = {};
+  try { const c = JSON.parse(localStorage.getItem(KEY)); if (c?.unit === prefs.unit?.id && c.vor) m = c.vor; } catch { /* keine Liste auf dem Gerät: alle gleich */ }
+  return name => { const n = m[vkey(name)]; return VORRANG[n] ? n : 9; };
 }
 globalThis.addEventListener?.('lk:unitlost', () => localStorage.removeItem(KEY));
 
