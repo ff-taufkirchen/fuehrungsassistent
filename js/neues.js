@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 138;
+export const BUILD = 139;
 export const NEUES = [
+  { v: '2.13.1', d: '23.12.2026', t: [
+    'Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst zeigt sie nur, was der Funkrufname sicher hergibt, zum Beispiel „HLF“, „LF“ oder „TSF“.',
+  ] },
   { v: '2.13.0', d: '23.12.2026', t: [
     'Drohnenflüge aus dem Flugcheck liegen jetzt als Flugprotokoll in der Einsatzdoku, neben Messprotokoll und Lagebesprechung. Das gilt nur für Einsätze und auf dem Gerät, auf dem der Flugcheck geführt wurde.',
   ] },

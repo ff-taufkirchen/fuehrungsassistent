@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, vonAnderem, lesen } from './testumgebung.mjs';
-const { loadFleet, saveVehicle, removeVehicle, symForType } = await import('../js/fahrzeuge.js');
+const { loadFleet, saveVehicle, removeVehicle, symForType, vehFromCall } = await import('../js/fahrzeuge.js');
 
 test('anlegen, ändern, löschen; fremde Felder und andere Zeilen bleiben', async () => {
   db.clear();
@@ -31,4 +31,23 @@ test('inzwischen anderswo geändert: nicht überschreiben', async () => {
 });
 test('Zeichen zum Fahrzeugtyp', () => {
   assert.deepEqual(['HLF 20', 'LF 20 KatS', 'TLF 3000', 'DLK 23/12', 'MZF', 'GW-L2', 'KdoW', 'Boot', ''].map(symForType), ['fw-hlf', 'fw-lf', 'fw-tlf', 'fw-dlk', 'fw-mtw', 'fw-gw', 'fw-elw', null, null]);
+});
+test('Typ aus dem Funkrufnamen: nur so genau wie die Kennzahl', () => {
+  db.clear(); localStorage.removeItem('lk:fztyp');
+  const t = n => vehFromCall(n).typ;
+  assert.deepEqual([40, 41, 42, 43, 44, 46, 47, 48, 49].map(n => t(`Florian Musterdorf ${n}/1`)), ['HLF', 'LF', 'HLF', 'LF', 'TSF', 'TSF-W', 'LF', 'LF', 'LF']);
+  assert.deepEqual([10, 11, 12, 13, 14, 21, 30, 34, 36, 45, 56, 61].map(n => t(`FL Musterdorf ${n} / 2`)), ['KdoW', 'MZF', 'ELW 1', 'ELW 2', 'MTW', 'TLF', 'DLK', '', 'WLF', '', 'GW-L', 'RW']);
+  assert.deepEqual([71, 72, 76, 40].map(n => t(`Rotkreuz Musterstadt ${n}/1`)), ['RTW', 'KTW', 'NEF', '']);
+  assert.deepEqual(['Florian Musterdorf 71/1', 'Florian Musterdorf', 'Kater Musterstadt 1/1', ''].map(t), ['', '', '', '']);
+  assert.deepEqual(vehFromCall('Florian Musterdorf 47/1'), { typ: 'LF', staerke: [0, 1, 5], pa: 2, org: 'fw' });
+  assert.equal(vehFromCall('Rotkreuz Musterstadt 71/1').org, 'rd');
+});
+test('Typ aus der Fahrzeugliste geht vor, auch ohne Netz, nur beim richtigen Ort und nur für die eigene Einheit', async () => {
+  db.clear();
+  await vonAnderem('U:fs', 'fv:a', 'fv', { name: 'Florian Musterdorf 43/1', typ: 'MLF' });
+  await loadFleet(); db.clear();
+  assert.deepEqual(vehFromCall('ED-T FL Musterdorf 43/1'), { typ: 'MLF', staerke: [0, 1, 5], pa: 2, org: 'fw' });
+  assert.equal(vehFromCall('Florian Nachbarort 43/1').typ, 'LF');
+  const { prefs } = await import('../js/state.js'), u = prefs.unit;
+  prefs.unit = { ...u, id: 'X' }; assert.equal(vehFromCall('Florian Musterdorf 43/1').typ, 'LF'); prefs.unit = u;
 });

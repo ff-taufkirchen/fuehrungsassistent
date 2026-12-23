@@ -5,6 +5,7 @@ import { prefs } from './state.js';
 import { uid } from './util.js';
 import { api, allRows } from './sync.js';
 import * as E2E from './e2e.js';
+import { vkey } from '../foerderstrecke/js/team.js';
 
 const room = () => prefs.unit.id + ':fs';
 const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'de', { numeric: true });
@@ -13,7 +14,9 @@ export async function loadFleet() {
   const { data, error } = await allRows(() => sb.from('lk_items').select('id,data,u,deleted').eq('room', room()).like('id', 'fv:%'));
   if (error) throw error;
   const { rows, bad } = await E2E.openRows(data.filter(r => !r.deleted));
-  return { list: rows.filter(r => r.data).map(r => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
+  const list = rows.filter(r => r.data).map(r => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName);
+  if (!bad) keepTypes(list);
+  return { list, bad };
 }
 // v.u = Stand beim Laden. Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben (Fehler mit stale)
 async function write(v, del) {
@@ -44,3 +47,37 @@ export const TYPES = {
   'GW-L': [0, 1, 2, 0], 'GW-G': [0, 1, 2, 0], 'GW-A': [0, 1, 2, 0], 'MTW': [0, 1, 8, 0], 'WLF': [0, 0, 1, 0],
   'RTW': [0, 0, 2, 0], 'NEF': [0, 0, 2, 0], 'KTW': [0, 0, 2, 0], 'NAW': [0, 0, 3, 0],
 };
+
+// ---------------------------------------------------------------- Fahrzeugtyp zum Funkrufnamen (Alarmfax, FE2)
+// Alarmfax und FE2 nennen nur den Funkrufnamen. Den genauen Typ kennt nur die Fahrzeugliste der Verwaltung. Kopie der Typen auf dem
+// Gerät, damit sie beim Alarm sofort und ohne Netz da sind.
+const KEY = 'lk:fztyp';
+function keepTypes(list) {
+  try { localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, typ: Object.fromEntries(list.filter(v => v.name && v.typ).map(v => [vkey(v.name), v.typ])) })); } catch { /* Speicher voll: dann gilt nur die Kennzahl */ }
+}
+function listType(name) {
+  try { const c = JSON.parse(localStorage.getItem(KEY)), t = c?.unit === prefs.unit?.id && c.typ[vkey(name)]; return typeof t === 'string' ? t : ''; } catch { return ''; }
+}
+globalThis.addEventListener?.('lk:unitlost', () => localStorage.removeItem(KEY));
+
+// Kennzahlen nach der bayerischen Funkrufnamenrichtlinie (Anlagen 2.1 bis 2.7). Unter vielen Zahlen stehen mehrere Typen (40 = HLF 20 oder
+// LF 16/12), deshalb nur so genau, wie es die Zahl hergibt: [Typ, Besatzung wie]. Fehlt eine Zahl, bleibt der Typ leer.
+const FUNK = {
+  10: ['KdoW'], 11: ['MZF'], 12: ['ELW 1'], 13: ['ELW 2'], 14: ['MTW'],
+  20: ['TLF', 'TLF 3000'], 21: ['TLF', 'TLF 3000'], 22: ['TLF', 'TLF 3000'], 23: ['TLF', 'TLF 4000'],
+  30: ['DLK', 'DLK 23-12'], 31: ['DLK', 'DLK 23-12'], 32: ['DLK', 'DLK 23-12'], 35: ['WLF'], 36: ['WLF'],
+  40: ['HLF', 'HLF 20'], 41: ['LF', 'LF 20'], 42: ['HLF', 'HLF 10'], 43: ['LF', 'LF 10'],   // 40/42 mit, 41/43 ohne Rettungssatz
+  44: ['TSF'], 46: ['TSF-W'], 47: ['LF', 'MLF'], 48: ['LF', 'LF 10'], 49: ['LF', 'MLF'],
+  50: ['GW'], 51: ['GW-Öl'], 52: ['GW-G'], 53: ['GW-A'], 55: ['GW-L'], 56: ['GW-L'], 57: ['SW'], 58: ['SW'], 59: ['GW'],
+  60: ['RW'], 61: ['RW'], 62: ['RW'],
+  71: ['RTW'], 72: ['KTW'], 73: ['KTW'], 76: ['NEF'],
+};
+const RD = /^(Rotkreuz|RK|Akkon|Johannes|Sama|Heros|Pelikan)\b/i;
+// → { typ, staerke, pa, org } für eine neue Einheit
+export function vehFromCall(name) {
+  const rd = RD.test(name), nr = String(name || '').match(/(\d{1,3})\s*\/\s*\d{1,2}/)?.[1];
+  const hit = rd === /^7\d$/.test(nr) ? FUNK[nr] : null;   // 7x gibt es nur beim Rettungsdienst, alles andere nur bei der Feuerwehr
+  const own = listType(name), typ = own || hit?.[0] || '';
+  const d = TYPES[own] || TYPES[hit?.[1] || hit?.[0]] || [0, 1, 2, 0];
+  return { typ, staerke: d.slice(0, 3), pa: d[3], org: rd ? 'rd' : 'fw' };
+}

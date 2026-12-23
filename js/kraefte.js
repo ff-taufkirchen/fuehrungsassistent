@@ -4,7 +4,7 @@ import { S, commit, hooks } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
-import { TYPES } from './fahrzeuge.js';
+import { TYPES, symForType } from './fahrzeuge.js';
 import { waterSec, isWater, waterBox, dropFromRoutes, WATER } from './foerder.js';
 
 export const STATUS = {
@@ -35,7 +35,7 @@ export function forceSym(f) {
   if (f.sym) return f.sym;
   const org = f.org || 'fw', typ = (f.typ || '').toUpperCase().replace(/[^A-Z]/g, '');
   const hit = SYMBOLS.filter(s => s.cat === 'fzg' && s.id.startsWith(org)).sort((a, b) => b.name.length - a.name.length).find(s => typ.startsWith(s.name));
-  return hit?.id || { fw: 'sonst-fzg', rd: 'rd-rtw', thw: 'thw-fzg', pol: 'pol-fzg' }[org] || 'sonst-fzg';
+  return hit?.id || (org === 'fw' && symForType(f.typ)) || { fw: 'sonst-fzg', rd: 'rd-rtw', thw: 'thw-fzg', pol: 'pol-fzg' }[org] || 'sonst-fzg';
 }
 const symText = f => (f.typ || '').replace(/\s.*$/, '') || undefined;
 export const forceLabel = f => [f.typ, f.name].filter(Boolean).join(' · ') || 'Einheit';
