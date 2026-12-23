@@ -1,6 +1,6 @@
 // Service Worker des Flugchecks: Programm offline vorhalten. Die Checks liegen im Speicher des Browsers (localStorage).
 // Bei jeder Änderung VERSION hochzählen, gleich wie BUILD in js/neues.js (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'fc-v1';
+const VERSION = 'fc-v2';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/liste.js', 'js/logik.js', 'js/pdf.js', 'js/neues.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   '../js/state.js', '../js/util.js', '../js/wetter.js', '../js/afspdf.js', '../css/app.css', '../doku/icons/logo.png', '../doku/vendor/pdf-lib.min.js', '../vendor/taktische-zeichen/RobotoSlab-Bold.woff'];
 

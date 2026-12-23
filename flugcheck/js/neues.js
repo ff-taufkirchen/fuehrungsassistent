@@ -1,6 +1,10 @@
 // Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
-export const BUILD = 1;
+export const BUILD = 2;
 export const NEUES = [
+  { v: '1.1.0', d: '23.12.2026', t: [
+    'Anlass und Ort des laufenden Einsatzes stehen beim neuen Flugcheck schon drin, wenn du ihn aus dem Führungsassistenten öffnest.',
+    'Das Wetter lädt von selbst für den Einsatzort, auch für eine von Hand eingetragene Adresse.',
+  ] },
   { v: '1.0.0', d: '23.12.2026', t: [
     'Neu: Flugcheck für die DJI Matrice 4T, vom Flugauftrag bis zur Kontrolle nach dem Flug.',
     'Das Wetter am Einsatzort wird geladen und mit den Grenzen der Drohne verglichen. Ohne Netz lassen sich eigene Messwerte eintragen.',

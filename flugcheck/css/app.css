@@ -54,6 +54,7 @@ html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
 .fc-karte > .fc-wahl { margin-bottom: 14px; }
 .fc-tip { background: #e6ecf6; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
 .fc-tip.warn { background: #fff3cc; color: var(--text); border-left: 8px solid var(--gelb); }
+.fc-von { display: flex; align-items: center; gap: 12px; margin-top: 0; } .fc-von span { flex: 1; }
 .fc-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .fc-gross { font-size: 19px; margin: 14px 0 0; } .fc-gross b { font-size: 26px; }
 .fc-pm { display: flex; align-items: center; gap: 10px; } .fc-pm b { flex: 1; text-align: center; font-size: 24px; font-variant-numeric: tabular-nums; } .fc-pm button { width: 72px; height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-size: 30px; font-weight: 700; }
 /* Flug */

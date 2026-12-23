@@ -13,6 +13,11 @@ export const punkt = id => alle.find(p => p.id === id);
 const wert = (f, p) => f.items[p.id]?.s;
 export const inDerLuft = f => f.fluege.find(x => x.start && !x.land) || null;
 
+// Einsätze vom Führungsassistenten auf diesem Gerät, die zum Flug passen: nicht abgeschlossen, in den letzten 24 Stunden benutzt
+export const laufende = (l, art, now = Date.now()) => l.filter(e => !e.closed && !!e.ueb === (art === 'uebung') && now - e.updated < 24 * 3600e3);
+// Eindeutig ist er bei nur einem Treffer oder wenn die Einheit gerade diesen Einsatz führt (room). Sonst wird nicht geraten
+export const eindeutig = (l, room, raum) => (l.length === 1 ? l[0] : (room && l.find(e => raum(e) === room)) || null);
+
 // Wetterwerte aus js/wetter.js (km/h) in m/s; für Wind zählt der höchste Wert der nächsten zwei Stunden
 export function wetterAus(wx, now = Date.now()) {
   const c = wx.cur || {}, bald = (wx.hours || []).filter(h => h.t <= now + 2 * 3600e3);

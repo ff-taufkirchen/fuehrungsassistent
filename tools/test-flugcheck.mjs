@@ -63,3 +63,11 @@ test('Flugbuch: nur beendete Flüge, keine Formeln für Excel', () => {
   const f = fertig(), t = Date.now(); f.titel = '=1+1;"x"'; L.starten(f, t); L.landen(f, 40, t + 60e3); L.starten(f, t + 120e3);
   const z = L.csv([f]).split('\r\n'); assert.equal(z.length, 2); assert.ok(z[1].includes(`"'=1+1;""x"""`));
 });
+test('Laufender Einsatz: nur eindeutige Treffer übernehmen', () => {
+  const now = Date.now(), e = (id, o = {}) => ({ id, updated: now, closed: null, ...o });
+  const l = [e('a'), e('b', { closed: 1 }), e('c', { updated: now - 25 * 3600e3 }), e('u', { ueb: true })];
+  assert.deepEqual(L.laufende(l, 'einsatz', now).map(x => x.id), ['a']); assert.deepEqual(L.laufende(l, 'uebung', now).map(x => x.id), ['u']);
+  const raum = x => x.r;
+  assert.equal(L.eindeutig([], null, raum), null); assert.equal(L.eindeutig([e('a')], null, raum).id, 'a');
+  assert.equal(L.eindeutig([e('a'), e('d')], undefined, raum), null); assert.equal(L.eindeutig([e('a'), e('d', { r: 'R' })], 'R', raum).id, 'd');
+});

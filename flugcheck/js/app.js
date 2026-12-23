@@ -1,10 +1,10 @@
 // Flugcheck für die DJI Matrice 4T: Checkliste mit Ampel, Flugzeiten, Flugbuch (eigene App unter flugcheck/).
 // Alles bleibt auf diesem Gerät (localStorage fc:checks). Inhalt der Checkliste: liste.js, Regeln: logik.js, Bericht: pdf.js.
 import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDownload, safeName, fmtDate, fmtTime } from '../../js/util.js';
-import { listEinsaetze, loadEinsatz } from '../../js/state.js';
+import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
-import { HOEHE_MAX, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
+import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
@@ -21,7 +21,6 @@ const LICHT = { ok: ['gruen', '✓', 'In Ordnung'], warn: ['gelb', '!', 'Auffäl
 const de = v => (v == null ? '–' : String(v).replace('.', ','));
 const uhr = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const artName = x => (x.art === 'uebung' ? 'Übung' : 'Einsatz');
-const einsatzVon = x => x.lk && loadEinsatz(x.lk);
 
 // ---------------------------------------------------------------- Bausteine
 const reihe = p => {
@@ -77,8 +76,8 @@ const feld = (k, t, x = '') => `<label>${t}<input class="input" data-f="${k}" va
 const SEITE = {
   auftrag() {
     const namen = [...new Set(list.flatMap(x => [x.pilot, x.lrb, x.leitung]).map(n => n?.trim()).filter(Boolean))];
-    const lk = listEinsaetze().filter(e => !e.closed && !!e.ueb === (f.art === 'uebung') && Date.now() - e.updated < 24 * 3600e3 && e.id !== f.lk).slice(0, 3);
-    page.innerHTML = `${lk.length ? `<div class="fc-lk">${lk.map(e => `<button class="btn" data-lk="${esc(e.id)}">Daten übernehmen: ${esc(e.title)}</button>`).join('')}</div>` : ''}
+    const lk = laufende(listEinsaetze(), f.art).filter(e => e.id !== f.lk).slice(0, 3);
+    page.innerHTML = `${f.lk ? `<div class="fc-tip fc-von"><span>Anlass und Ort stammen aus dem ${f.art === 'uebung' ? 'Übungseinsatz' : 'laufenden Einsatz'} im Führungsassistenten.</span><button class="btn" data-a="lkweg">Leeren</button></div>` : ''}${lk.length ? `<div class="fc-lk">${lk.map(e => `<button class="btn" data-lk="${esc(e.id)}">Daten übernehmen: ${esc(e.title)}</button>`).join('')}</div>` : ''}
       <div class="form fc-form">${feld('titel', 'Anlass', 'placeholder="z. B. Personensuche"')}${feld('ort', 'Ort', 'placeholder="Straße, Ort"')}
       ${feld('pilot', 'Fernpilot', 'list="namen"')}${feld('lrb', 'Luftraumbeobachter', 'list="namen"')}${feld('leitung', 'Führung oder Kamera (wenn besetzt)', 'list="namen"')}<datalist id="namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <h2>Einsatzgebiet</h2>${wahl('gebiet', Object.entries(GEBIETE).map(([k, [n]]) => [k, n]))}${f.gebiet ? `<p class="fc-tip">${esc(GEBIETE[f.gebiet][1])}</p>` : ''}
@@ -136,16 +135,31 @@ function fertig() {
 // ---------------------------------------------------------------- Aktionen
 function neu(art) {
   f = { id: uid(), created: Date.now(), art, titel: '', ort: '', pilot: '', lrb: '', leitung: '', gebiet: '', hoehe: 50, langsam: '', akku: '', von: 100, items: {}, wx: null, fluege: [], notiz: '' };
+  const l = laufende(listEinsaetze(), art), e = eindeutig(l, prefs.unitActive?.a?.room, x => loadEinsatz(x.id)?.sync?.room);
+  if (e) uebernehmen(e.id);
   list.unshift(f); ph = 'auftrag'; save(); render();
 }
-function ausEinsatz(id) {
-  const e = loadEinsatz(id); if (!e) return toast('Einsatz nicht gefunden');
-  f.lk = id; f.titel = e.title || f.titel; f.ort = e.ort || f.ort; save(); render(); toast('Anlass und Ort übernommen');
+function uebernehmen(id) {
+  const e = loadEinsatz(id); if (!e) return false;
+  f.lk = id; f.titel = e.title || ''; f.ort = e.ort || [e.alarm?.strasse, e.alarm?.ort].filter(Boolean).join(', '); f.lkOrt = f.ort; f.wx = null;
+  return true;
+}
+function ausEinsatz(id) { if (!uebernehmen(id)) return toast('Einsatz nicht gefunden'); save(); render(); toast('Anlass und Ort übernommen'); }
+// Koordinaten aus dem Einsatz gelten nur, solange der Ort nicht von Hand geändert wurde
+const einsatzZiel = x => (x.lk && x.ort === x.lkOrt && loadEinsatz(x.lk)?.ziel) || null;
+async function adresse(q) {
+  if (!q?.trim()) return null;
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&viewbox=11.6,48.7,12.7,48.0&q=${encodeURIComponent(q.trim())}`, { signal: ctl.signal }), x = (await r.json())[0];
+    return x ? [+x.lat, +x.lon] : null;
+  } catch { return null; } finally { clearTimeout(to); }
 }
 async function wetterLaden() {
   const c = f; if (wxBusy) return; wxBusy = true; render();
   try {
-    let ll = einsatzVon(c)?.ziel, wo = 'Am Einsatzort';
+    let ll = einsatzZiel(c), wo = 'Am Einsatzort';
+    if (!ll && (ll = await adresse(c.ort))) wo = `Adresse: ${c.ort.trim()}`;
     if (!ll) ll = await new Promise(ok => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { timeout: 8000, maximumAge: 600e3 }); }), wo = 'An deinem Standort';
     if (!ll) { ll = WACHE; wo = 'Taufkirchen (Vils), Standort nicht verfügbar'; }
     const w = wetterAus(await fetchWeather(...ll));
@@ -205,7 +219,7 @@ document.addEventListener('click', async e => {
   if (d.open) { f = list.find(x => x.id === d.open); ph = f && !f.ende ? (inDerLuft(f) || f.fluege.length ? 'flug' : PHASEN.find(p => stand(f, p.id) === 'offen')?.id || 'flug') : 'auftrag'; return render(); }
   if (d.fix) { home.offen[+d.fix].i.fix = Date.now(); save(); return render(); }
   if (d.lk) return ausEinsatz(d.lk);
-  if (d.ph) { ph = d.ph; return render(); }
+  if (d.ph) { ph = d.ph; if (ph === 'luft' && !f.wx && !wxBusy && f.ort.trim() && navigator.onLine !== false) return wetterLaden(); return render(); }
   if (d.w) { f[d.w] = f[d.w] === d.v && d.w === 'akku' ? '' : d.v; save(); return render(); }
   if (d.pm) { f[d.pm] = d.pm === 'hoehe' ? Math.min(HOEHE_MAX, Math.max(10, f.hoehe + 10 * d.d)) : Math.min(100, Math.max(5, f.von + 5 * d.d)); save(); return render(); }
   const it = b.closest('.fc-item')?.dataset.id;
@@ -215,12 +229,13 @@ document.addEventListener('click', async e => {
     news: () => { newsDlg(NEWS_KEY, NEUES); render(); },
     csv: () => shareOrDownload(new Blob([csv(list)], { type: 'text/csv' }), `Flugbuch_${new Date().toLocaleDateString('sv')}.csv`),
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
+    lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; f.wx = null; save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
     del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; list = list.filter(y => y !== x); f = null; save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor
-document.addEventListener('input', e => { const k = e.target.dataset?.f; if (!k || !f) return; f[k] = e.target.value; save(); if (k === 'titel') $('#title').textContent = f.titel || artName(f); drawSteps(); drawFoot(); });
+document.addEventListener('input', e => { const k = e.target.dataset?.f; if (!k || !f) return; f[k] = e.target.value; if (k === 'ort' && f.wx && !f.wx.hand) f.wx = null; save(); if (k === 'titel') $('#title').textContent = f.titel || artName(f); drawSteps(); drawFoot(); });
 
 setInterval(() => { const x = f && inDerLuft(f); if (x) document.querySelectorAll('[data-uhr]').forEach(el => { el.textContent = uhr(Date.now() - x.start); }); }, 1000);
 // Während des Flugs bleibt der Bildschirm an (wo das Gerät es zulässt)
