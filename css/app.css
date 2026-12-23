@@ -899,6 +899,10 @@ body[data-mode=present] .br-panel { display: none; }
   grid-template-columns: minmax(0, 1fr) 29%; grid-template-rows: auto auto auto minmax(110px, 1fr); }
 .home-grid > * { grid-column: 1; }
 .home-grid > .map-preview { grid-column: 2; grid-row: 1 / 5; }
+.home-veh { background: #fff; border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px 18px; display: flex; align-items: center; justify-content: center; min-width: 0; }
+.home-veh[hidden] { display: none; }
+.home-veh img { display: block; max-width: 100%; max-height: 126px; }
+@media (min-width: 961px) { .home-grid > .home-veh { grid-column: 2; grid-row: 1; height: 0; min-height: 100%; } .home-grid > .home-veh:not([hidden]) + .map-preview { grid-row: 2 / 5; } }
 .home-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .home-tiles.small { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .home-tiles button { position: relative; border: 0; border-radius: var(--radius); background: var(--dark2); color: #fff; min-width: 0; padding: 12px 6px;
@@ -917,9 +921,11 @@ body[data-mode=present] .br-panel { display: none; }
 #home .unit-bar, #home .fe2-bar { max-width: none; margin: 0; width: 100%; padding-left: calc(var(--sal) + 24px); padding-right: calc(var(--sar) + 24px); }
 #home .unit-go { min-height: 56px; font-size: 18px; }
 @media (min-width: 961px) and (min-height: 960px) { .home-tiles .ht-big { height: 200px; } .ht-big svg { width: 76px; height: 76px; } .ht-num svg { width: 34px; height: 34px; } .home-tiles b { font-size: 20px; } }
-/* hochkant: Karte zwischen Wetter und Liste */
+/* hochkant: Karte zwischen Wetter und Liste, Fahrzeugbild links daneben */
 @media (max-width: 960px) { .home-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 280px minmax(150px, 1fr); }
-  .home-grid > .map-preview { grid-column: 1; grid-row: 4; } }
+  .home-grid > .map-preview { grid-column: 1; grid-row: 4; }
+  /* Fahrzeugbild links in der Kartenzeile */
+  .home-grid > .home-veh { grid-row: 4; width: 38%; } .home-grid > .home-veh:not([hidden]) + .map-preview { margin-left: calc(38% + 14px); } .home-veh img { max-height: 240px; } }
 .home-info { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(280px, 2fr); gap: 14px; }
 .hi-tile { background: #fff; border-radius: var(--radius); box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px 18px; border: 0; text-align: left; color: var(--text); min-height: 96px; }
 .hi-clock { display: flex; flex-direction: column; justify-content: center; }

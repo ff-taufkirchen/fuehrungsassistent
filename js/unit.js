@@ -6,6 +6,7 @@
 // - Jedes Gerät kann gesperrt werden. Daten und Live-Kanäle sind serverseitig nur für freigegebene Geräte lesbar.
 // - Startet ein Tablet einen Einsatz und läuft noch keiner, werden alle anderen automatisch eingebucht.
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
+import { vehImage } from './fahrzeugbild.js';
 import { S, prefs, savePrefs, saveEinsatz, commit, onChange } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
 import { configured, api, api as api_, sbError, dropChannel, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
@@ -675,6 +676,7 @@ export function render() {
     // Nur Anzeige im Kopf (weiß auf Blau): Fahrzeug wird ausschließlich über die Einstellungen gewählt
     chip.innerHTML = `<div class="unit-show">${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Kein Fahrzeug'}</b><small>${vname ? sub : 'Fahrzeug in den Einstellungen festlegen' + (sub ? ' · ' + sub : '')}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></div>`;
   }
+  vehImage(ustate === 'ok');
   const join = $('#joinBtn b');
   if (join) { join.textContent = U()?.id && ustate === 'ok' ? 'Einheit' : 'Anmelden'; $('#admBtn').hidden = !canManage(); }
   if (bar) {
