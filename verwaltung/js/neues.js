@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 15;
+export const BUILD = 16;
 export const NEUES = [
+  { v: '1.9.0', d: '24.12.2026', t: [
+    'Neu bei „Fahrzeuge“: Jedes Fahrzeug kann einen Vorrang bekommen (Stufe 1 bis 3). Beim Platzieren auf der Lagekarte stehen diese Fahrzeuge vor allen anderen.',
+  ] },
   { v: '1.8.1', d: '23.12.2026', t: ['Vorbereitet, noch ausgeschaltet: Admins löschen Einträge im Flugbuch der Drohnen künftig hier.'] },
   { v: '1.8.0', d: '23.12.2026', t: [
     'Bei „Fahrzeuge“ lässt sich jetzt auch die Kachel „Flugcheck Drohne“ anhaken. Ohne Haken erscheint sie auf diesem Tablet nicht.',

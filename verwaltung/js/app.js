@@ -9,7 +9,7 @@ import { anleitungDlg } from '../../js/anleitung.js';
 import { api, configured, sbError, dropChannel } from '../../js/sync.js';
 import { KIND, roleName, sqlHint, signIn, firstPwDlg, newAccountDlg, resetDlg, passwdDlg } from '../../js/konten.js';
 import { enableManage, planLib, openViewer, plans } from '../../js/plaene.js';
-import { loadFleet, saveVehicle, removeVehicle } from '../../js/fahrzeuge.js';
+import { loadFleet, saveVehicle, removeVehicle, VORRANG } from '../../js/fahrzeuge.js';
 import { readImage, saveImage, removeImage, loadImage } from '../../js/fahrzeugbild.js';
 import { TILES, tileOn, tilesOf } from '../../js/kacheln.js';
 import { LOAD, loadOf, sameVeh, vehLabel } from '../../foerderstrecke/js/team.js';
@@ -276,7 +276,7 @@ async function fleetPage(box, here) {
     if (!ready) return;
     const q = fleetQ.trim().toLowerCase(), l = fleet.filter(f => !q || `${f.name} ${f.typ || ''}`.toLowerCase().includes(q));
     el.innerHTML = (bad ? `<div class="vw-note"><span>${bad} Einträge lassen sich mit dem Schlüssel dieses Geräts nicht lesen.</span></div>` : '')
-      + (l.map(f => `<button class="vw-row" data-id="${esc(f.id)}"><span class="t"><b>${esc(f.name)}</b>${f.typ ? ` <span class="role-chip">${esc(f.typ)}</span>` : ''}<small>${esc(loadText(f))}</small></span></button>`).join('') || `<p class="hint">${q ? 'Kein Fahrzeug gefunden.' : 'Noch kein Fahrzeug angelegt.'}</p>`);
+      + (l.map(f => `<button class="vw-row" data-id="${esc(f.id)}"><span class="t"><b>${esc(f.name)}</b>${f.typ ? ` <span class="role-chip">${esc(f.typ)}</span>` : ''}${VORRANG[f.vor] ? ` <span class="role-chip vw-vor">Vorrang ${VORRANG[f.vor]}</span>` : ''}<small>${esc(loadText(f))}</small></span></button>`).join('') || `<p class="hint">${q ? 'Kein Fahrzeug gefunden.' : 'Noch kein Fahrzeug angelegt.'}</p>`);
   };
   const load = async () => {
     try { const r = await loadFleet(); fleet = r.list; bad = r.bad; ready = true; } catch (err) { if (here()) el.innerHTML = `<div class="vw-note"><span>${esc(sbError(err))}</span></div>`; return; }
@@ -291,6 +291,9 @@ function vehicleDlg(f, done) {
   const v = f || {}, b = document.createElement('form'); b.className = 'form'; b.onsubmit = e => e.preventDefault();
   b.innerHTML = `<label>Funkrufname<input class="input" name="name" maxlength="60" value="${esc(v.name || '')}" placeholder="z. B. Florian Taufkirchen 40/1" autocomplete="off"></label>
     <label>Fahrzeugtyp<input class="input" name="typ" maxlength="30" value="${esc(v.typ || '')}" placeholder="z. B. HLF 20" autocomplete="off"></label>
+    <h4 class="list-head">Vorrang auf der Lagekarte</h4>
+    <div class="vw-stufen">${[['', 'Normal'], ...Object.entries(VORRANG)].map(([k, n]) => `<label class="check"><input type="radio" name="vor" value="${k}" ${(VORRANG[v.vor] ? String(v.vor) : '') === k ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+    <p class="hint">Beim Platzieren alarmierter Kräfte kommt zuerst Stufe 1, dann 2, dann 3, danach alle anderen. Innerhalb einer Stufe zählt die Reihenfolge der Ankunft oder Alarmierung.</p>
     <h4 class="list-head">Bild für die Startseite</h4>
     <div class="vw-img"><div data-img><span class="hint">Kein Bild</span></div><div><button type="button" class="btn small" data-pick>Bild wählen</button> <button type="button" class="btn small danger" data-noimg hidden>Entfernen</button>
       <p class="hint">Seitenansicht als SVG-Datei, auch PNG oder JPG. Leerer Rand wird abgeschnitten. Zu sehen auf allen Tablets, die diesem Fahrzeug zugeordnet sind.</p></div></div>
@@ -329,7 +332,7 @@ function vehicleDlg(f, done) {
     ...(f ? [{ label: 'Löschen', cls: 'danger', onClick: async () => await confirmDlg(`„${vehLabel(f)}“ aus der Fahrzeugliste löschen?`, 'Löschen', true) && run(async () => { await removeVehicle(f); removeImage(f.img).catch(() => {}); }) }] : []),
     { label: 'Abbrechen' },
     { label: 'Speichern', cls: 'primary', onClick: async () => {
-      const d = { ...v, name: E.name.value.trim().replace(/\s+/g, ' '), typ: E.typ.value.trim(), tiles: tilesOf(Object.fromEntries(TILES.map(t => [t.id, E['k_' + t.id].checked])), v.tiles) };
+      const d = { ...v, name: E.name.value.trim().replace(/\s+/g, ' '), typ: E.typ.value.trim(), vor: +E.vor.value || null, tiles: tilesOf(Object.fromEntries(TILES.map(t => [t.id, E['k_' + t.id].checked])), v.tiles) };
       if (!d.name) { toast('Bitte den Funkrufnamen eintragen', 3500); return false; }
       if (fleet.some(x => x.id !== v.id && sameVeh({ name: x.name }, { name: d.name }))) { toast(`„${d.name}“ gibt es schon in der Liste`, 4000); return false; }
       for (const k of Object.keys(LOAD)) { const n = parseInt(E[k].value, 10); d[k] = isFinite(n) ? Math.max(0, Math.min(999, n)) : null; }

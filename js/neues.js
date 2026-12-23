@@ -2,8 +2,17 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 141;
+export const BUILD = 142;
 export const NEUES = [
+  { v: '2.16.0', d: '23.12.2026', t: [
+    'Die Lagekarte hat statt der schmalen Seitenleiste fünf große Knöpfe unten: Kräfte, Zeichen, Bereich, Weg / Linie und Mehr. Sie lassen sich auch mit Handschuhen treffen.',
+    'Beim Zeichnen wählst du, was es ist, zum Beispiel Gefahrenbereich, Absperrung oder Schlauchleitung. Die Farbe kommt von selbst.',
+    'Zeichen landen nicht mehr mehrfach auf der Karte: Einmal gesetzt ist fertig. Danach stehen unten kurz Rückgängig, Verschieben und Noch einmal.',
+    'Karte gedrückt halten öffnet die Auswahl „Was ist hier?“ genau an dieser Stelle. In den Einstellungen lässt sich stattdessen ein Werkzeugrad einschalten.',
+    'Mit zwei Fingern kurz auf die Karte tippen macht den letzten Schritt rückgängig.',
+    'Am PC lässt sich die Lagekarte mit Tasten bedienen. Der Buchstabe steht klein auf dem Knopf, zum Beispiel B für Bereich.',
+    'Beim Platzieren alarmierter Kräfte können bestimmte Fahrzeuge vorne stehen. Welche das sind, legen Admins und Führungskräfte in der Verwaltung mit dem Vorrang fest.',
+  ] },
   { v: '2.15.0', d: '23.12.2026', t: [
     'Die Verwaltung ist jetzt ganz vom Führungsassistenten getrennt: Kachel und Menüpunkt gibt es hier nicht mehr. Admins und Führungskräfte öffnen sie über ihre eigene Adresse oder ein eigenes Symbol auf dem Home-Bildschirm.',
   ] },
