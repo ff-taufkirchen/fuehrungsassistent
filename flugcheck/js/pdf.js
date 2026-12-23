@@ -1,6 +1,7 @@
 // Flugcheck als PDF (pdf-lib aus doku/vendor): Kopfdaten, Flüge, alle Punkte mit Ampelfarbe, Unterschrift
 import { fmtDate, fmtTime, fmtDateTime } from '../../js/util.js';
 import { PHASEN, GEBIETE, NACH_START, WECHSEL } from './liste.js';
+import { fundText } from './umgebung.js';
 import { punkte, minuten, wetterPruefen } from './logik.js';
 
 let libP = null;
@@ -34,6 +35,7 @@ export async function bericht(f) {
   paar('Einsatzgebiet', GEBIETE[f.gebiet]?.[0]); paar('Geplante Flughöhe', `${f.hoehe} m über Grund${f.langsam ? ', Langsamflug bis 4 m/s' : ''}`);
   const w = f.wx, wp = wetterPruefen(w, w?.t);
   if (w) paar('Wetter', `Wind ${de(w.wind)} m/s, Böen ${de(w.boe)} m/s, ${de(w.temp)} °C, ${w.nass ? 'Niederschlag oder Nebel' : 'trocken'} (${w.hand ? 'selbst gemessen' : 'DWD'}, ${fmtTime(w.t)} Uhr)${[...wp.rot, ...wp.gelb].length ? '. ' + [...wp.rot, ...wp.gelb].join('. ') : ''}`);
+  if (f.umg?.funde) paar('Umgebung (OSM)', f.umg.funde.map(fundText).join('; ') || 'nichts verzeichnet');
 
   kopf('Flüge');
   if (!f.fluege.length) text('Kein Flug eingetragen.');

@@ -1,6 +1,10 @@
 // Version und „Was ist neu“ des Flugchecks. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in flugcheck/sw.js.
-export const BUILD = 2;
+export const BUILD = 3;
 export const NEUES = [
+  { v: '1.2.0', d: '23.12.2026', t: [
+    'Die App sucht rund um den Einsatzort nach Stromleitungen, Masten, Türmen, Flugplätzen und Hubschrauberlandeplätzen. Was nah ist, wird gelb.',
+    'Bei Dunkelheit und kurz vor Sonnenuntergang steht die Ampel auf Gelb.',
+  ] },
   { v: '1.1.0', d: '23.12.2026', t: [
     'Anlass und Ort des laufenden Einsatzes stehen beim neuen Flugcheck schon drin, wenn du ihn aus dem Führungsassistenten öffnest.',
     'Das Wetter lädt von selbst für den Einsatzort, auch für eine von Hand eingetragene Adresse.',

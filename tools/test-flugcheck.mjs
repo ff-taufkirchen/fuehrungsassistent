@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASEN, NACH_START, WECHSEL, QUELLEN, NOTFALL } from '../flugcheck/js/liste.js';
+import * as U from '../flugcheck/js/umgebung.js';
 import * as L from '../flugcheck/js/logik.js';
 
 const gut = () => ({ t: Date.now(), wind: 3, boe: 5, temp: 15, nass: false, warn: [] });
@@ -70,4 +71,19 @@ test('Laufender Einsatz: nur eindeutige Treffer übernehmen', () => {
   const raum = x => x.r;
   assert.equal(L.eindeutig([], null, raum), null); assert.equal(L.eindeutig([e('a')], null, raum).id, 'a');
   assert.equal(L.eindeutig([e('a'), e('d')], undefined, raum), null); assert.equal(L.eindeutig([e('a'), e('d', { r: 'R' })], 'R', raum).id, 'd');
+});
+test('Tageslicht: Sonnenauf- und -untergang in Taufkirchen (Vils)', () => {
+  const ll = [48.3445, 12.13], unter = tag => { for (let t = Date.parse(tag + 'T11:00Z'); ; t += 60e3) if (U.sonne(ll, t) < -.833) return t; };
+  const nahe = (t, soll) => assert.ok(Math.abs(t - Date.parse(soll)) < 6 * 60e3, new Date(t).toISOString());
+  nahe(unter('2026-12-23'), '2026-12-23T15:20Z'); nahe(unter('2026-06-21'), '2026-06-21T19:16Z');
+  const u = unter('2026-12-23'); assert.equal(U.licht(ll, u + 60e3).dunkel, true); assert.equal(U.licht(ll, u - 30 * 60e3).bis, u); assert.deepEqual(U.licht(ll, u - 90 * 60e3), { dunkel: false, bis: null });
+});
+test('Umgebung: Entfernung, Richtung und Ampel', () => {
+  const ll = [48, 12], g = (n, e) => ({ lat: 48 + n / 110574, lon: 12 + e / (111320 * Math.cos(48 * Math.PI / 180)) }), node = (tags, n, e) => ({ type: 'node', tags, ...g(n, e) }), way = (tags, ...p) => ({ type: 'way', tags, geometry: p.map(x => g(...x)) });
+  const l = U.auswerten([way({ power: 'line' }, [80, -400], [80, 400]), way({ power: 'line' }, [90, -400], [90, 400]), node({ man_made: 'mast' }, 0, 300), node({ man_made: 'mast' }, 0, 600),
+    node({ aeroway: 'helipad', name: 'Klinik' }, -2000, 0), node({ aeroway: 'helipad' }, 9000, 0)], ll);
+  assert.deepEqual(l.map(x => [x.art, x.d, x.dir]), [['Hochspannungsleitung', 80, 0], ['Mast', 300, 90], ['Hubschrauberlandeplatz', 2000, 180]]);
+  assert.deepEqual(l.map(U.nah), [true, false, false]); assert.equal(U.fundText(l[2]), 'Hubschrauberlandeplatz Klinik, 2,0 km S');
+  const f = fertig(); f.umg = { funde: l }; assert.equal(L.ampel(f), 'gelb'); f.umg = { fehler: 'netz' }; assert.equal(L.ampel(f), 'gruen');
+  assert.equal(U.auswerten([way({ aeroway: 'aerodrome' }, [-500, -500], [500, -500], [500, 500], [-500, 500], [-500, -500])], ll)[0].d, 0);
 });

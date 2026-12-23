@@ -1,5 +1,6 @@
 // Rechnen und Prüfen ohne Oberfläche (getestet in tools/test-flugcheck.mjs)
 import { PHASEN, NACH_START, WECHSEL } from './liste.js';
+import { hinweise } from './umgebung.js';
 
 export const HOEHE_MAX = 120;
 export const GRENZE = { wind: 12, windVorsicht: 10, tMin: -10, tMax: 40, sicht: 1000 };   // m/s, °C, m: DJI-Datenblatt; Vorsicht ab 10 m/s: EGRED
@@ -56,7 +57,7 @@ export function gruende(f, now = Date.now()) {
   const w = wetterPruefen(f.wx, now);
   if (!w.stufe) add('luft', OFFEN, 'Wetter laden oder eintragen');
   for (const t of w.rot) add('luft', ROT, t);
-  for (const t of w.gelb) add('luft', GELB, t);
+  for (const t of [...w.gelb, ...hinweise(f, now)]) add('luft', GELB, t);
   const pruefe = (ph, l) => { for (const p of l) {
     const s = wert(f, p), n = f.items[p.id]?.n, text = p.t + (n ? `: ${n}` : '');
     if (s === 'bad') add(ph, ROT, text); else if (s === 'warn') add(ph, GELB, text);
