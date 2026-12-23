@@ -268,6 +268,7 @@ var init_util = __esm({
 var state_exports = {};
 __export(state_exports, {
   S: () => S,
+  blankEinsatz: () => blankEinsatz,
   blankFloor: () => blankFloor,
   commit: () => commit,
   createEinsatz: () => createEinsatz,
@@ -341,9 +342,9 @@ function deleteEinsatz(id) {
   localStorage.removeItem("lk:sync:" + id);
   writeIndex(listEinsaetze().filter((x) => x.id !== id));
 }
-function createEinsatz({ title, ort = "", stichwort = "", level = "karte" }) {
+function blankEinsatz({ title, ort = "", stichwort = "", level = "karte" }) {
   const now = Date.now();
-  const e = {
+  return {
     v: 1,
     id: uid(),
     title: title || "Einsatz " + new Date(now).toLocaleString("de-DE"),
@@ -359,6 +360,9 @@ function createEinsatz({ title, ort = "", stichwort = "", level = "karte" }) {
     sections: [],
     el: {}
   };
+}
+function createEinsatz(opt) {
+  const e = blankEinsatz(opt);
   saveEinsatz(e);
   return e;
 }
@@ -5523,6 +5527,51 @@ function symbolSVG(id, opts = {}, attrs = "") {
 // js/kraefte.js
 init_util();
 
+// js/fahrzeuge.js
+init_state();
+init_util();
+var room2 = () => prefs.unit.id + ":fs";
+var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
+async function loadFleet() {
+  const sb4 = await api();
+  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
+  if (error) throw error;
+  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
+  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
+}
+var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
+var symForType = (typ) => {
+  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
+  return m ? "fw-" + m[1] : null;
+};
+var TYPES = {
+  "KdoW": [1, 0, 0, 0],
+  "ELW 1": [1, 0, 2, 0],
+  "ELW 2": [1, 1, 4, 0],
+  "HLF 10": [0, 1, 8, 4],
+  "HLF 20": [0, 1, 8, 4],
+  "LF 10": [0, 1, 8, 4],
+  "LF 20": [0, 1, 8, 4],
+  "LF 20 KatS": [0, 1, 8, 4],
+  "MLF": [0, 1, 5, 2],
+  "TSF": [0, 1, 5, 2],
+  "TSF-W": [0, 1, 5, 2],
+  "StLF 10": [0, 1, 5, 2],
+  "TLF 3000": [0, 1, 2, 2],
+  "TLF 4000": [0, 1, 2, 2],
+  "DLK 23-12": [0, 1, 2, 0],
+  "RW": [0, 1, 2, 0],
+  "GW-L": [0, 1, 2, 0],
+  "GW-G": [0, 1, 2, 0],
+  "GW-A": [0, 1, 2, 0],
+  "MTW": [0, 1, 8, 0],
+  "WLF": [0, 0, 1, 0],
+  "RTW": [0, 0, 2, 0],
+  "NEF": [0, 0, 2, 0],
+  "KTW": [0, 0, 2, 0],
+  "NAW": [0, 0, 3, 0]
+};
+
 // js/foerder.js
 init_state();
 init_util();
@@ -5895,33 +5944,6 @@ var STATUS2 = {
 var ORDER2 = ["einsatz", "vorort", "bereit", "anfahrt", "ab"];
 var ORGS = { fw: "Feuerwehr", rd: "Rettungsdienst", thw: "THW", pol: "Polizei", sonst: "Sonstige" };
 var SEC_COLORS = ["#c8102e", "#0057b8", "#009640", "#ff7f00", "#7b2cbf", "#00a3a3", "#c2185b", "#6d4c41"];
-var TYPES = {
-  "KdoW": [1, 0, 0, 0],
-  "ELW 1": [1, 0, 2, 0],
-  "ELW 2": [1, 1, 4, 0],
-  "HLF 10": [0, 1, 8, 4],
-  "HLF 20": [0, 1, 8, 4],
-  "LF 10": [0, 1, 8, 4],
-  "LF 20": [0, 1, 8, 4],
-  "LF 20 KatS": [0, 1, 8, 4],
-  "MLF": [0, 1, 5, 2],
-  "TSF": [0, 1, 5, 2],
-  "TSF-W": [0, 1, 5, 2],
-  "StLF 10": [0, 1, 5, 2],
-  "TLF 3000": [0, 1, 2, 2],
-  "TLF 4000": [0, 1, 2, 2],
-  "DLK 23-12": [0, 1, 2, 0],
-  "RW": [0, 1, 2, 0],
-  "GW-L": [0, 1, 2, 0],
-  "GW-G": [0, 1, 2, 0],
-  "GW-A": [0, 1, 2, 0],
-  "MTW": [0, 1, 8, 0],
-  "WLF": [0, 0, 1, 0],
-  "RTW": [0, 0, 2, 0],
-  "NEF": [0, 0, 2, 0],
-  "KTW": [0, 0, 2, 0],
-  "NAW": [0, 0, 3, 0]
-};
 var E = () => S.e;
 var forcesOf = (e) => S.view && S.view.forces || e.forces || [];
 var sectionsOf = (e) => S.view && S.view.sections || e.sections || [];
@@ -6795,24 +6817,6 @@ async function exportRadio(asBlob = false) {
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);
 }
 
-// js/fahrzeuge.js
-init_state();
-init_util();
-var room2 = () => prefs.unit.id + ":fs";
-var byName = (a, b) => String(a.name).localeCompare(String(b.name), "de", { numeric: true });
-async function loadFleet() {
-  const sb4 = await api();
-  const { data, error } = await allRows(() => sb4.from("lk_items").select("id,data,u,deleted").eq("room", room2()).like("id", "fv:%"));
-  if (error) throw error;
-  const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
-  return { list: rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort(byName), bad };
-}
-var SYM = [[/^HLF/, "hlf"], [/^(TLF|PTLF|ULF)/, "tlf"], [/^(LF|MLF|TSF|KLF|STLF)/, "lf"], [/^(DLK|DLA|DL |TM)/, "dlk"], [/^(ELW|KDOW)/, "elw"], [/^RW/, "rw"], [/^SW/, "sw"], [/^GW/, "gw"], [/^(MTW|MTF|MZF)/, "mtw"], [/^WLF/, "wlf"]];
-var symForType = (typ) => {
-  const t = String(typ || "").trim().toUpperCase(), m = SYM.find(([rx]) => rx.test(t));
-  return m ? "fw-" + m[1] : null;
-};
-
 // js/szenarien.js
 var EIGENE = {
   fuehrung: { rx: /^(KDOW|ELW|MZF)/, ersatz: ["MZF", "Florian Taufkirchen 11/1"], ab: 60 },
@@ -6874,6 +6878,10 @@ var SZENARIEN = [
 ];
 var EIGENER_WEG = { weg: "tk", v: 11 };
 
+// js/ueblauf.js
+init_util();
+init_state();
+
 // js/uebwege.js
 var WEGE = {
   brand: {
@@ -6896,16 +6904,37 @@ var WEGE = {
   }
 };
 
-// js/uebung.js
-var PRE2 = "ÜBUNG: ";
-var uebTitel = (t) => /^übung/i.test(t) ? t : PRE2 + t;
+// js/ueblauf.js
+var uebTitel = (t) => /^übung/i.test(t) ? t : "ÜBUNG: " + t;
+var abschnitte = (e) => {
+  var _a3, _b2;
+  return ((_b2 = (_a3 = e.uebst) == null ? void 0 : _a3.st) == null ? void 0 : _b2.length) ? e.uebst.st : [[e.ueb.t0, 0, 1]];
+};
+var aktuell = (e, now) => {
+  const l = abschnitte(e);
+  return l.filter((a) => a[0] <= now).pop() || l[0];
+};
+var tempo = (e, now = Date.now()) => aktuell(e, now)[2];
+var uhr = (e, now = Date.now()) => {
+  const [at2, x, f] = aktuell(e, now);
+  return x + Math.max(0, now - at2) * f;
+};
+function echt(e, x) {
+  const l = abschnitte(e);
+  for (let i2 = 0; i2 < l.length; i2++) {
+    const [at2, x0, f] = l[i2];
+    if (x <= x0) return at2;
+    if (f && (i2 === l.length - 1 || x <= l[i2 + 1][1])) return at2 + (x - x0) / f;
+  }
+  return Infinity;
+}
 var KY = 111195;
 var KX = KY * Math.cos(48.35 * Math.PI / 180);
 var abstand = (a, b) => Math.hypot((a[0] - b[0]) * KY, (a[1] - b[1]) * KX);
-var laengen = /* @__PURE__ */ new Map();
+var laengen = /* @__PURE__ */ new WeakMap();
 var wegVon = (e, f) => {
-  var _a3, _b2, _c;
-  return ((_c = WEGE[(_a3 = e.ueb) == null ? void 0 : _a3.sc]) == null ? void 0 : _c[(_b2 = f.ueb) == null ? void 0 : _b2.w]) || null;
+  var _a3, _b2, _c, _d;
+  return ((_a3 = f.ueb) == null ? void 0 : _a3.p) || ((_d = WEGE[(_b2 = e.ueb) == null ? void 0 : _b2.sc]) == null ? void 0 : _d[(_c = f.ueb) == null ? void 0 : _c.w]) || null;
 };
 function laenge(w) {
   if (!laengen.has(w)) laengen.set(w, w.slice(1).reduce((s, p, i2) => s + abstand(w[i2], p), 0));
@@ -6925,19 +6954,27 @@ function punkt(w, m) {
 function zeiten(e, f) {
   const w = wegVon(e, f);
   if (!w) return null;
-  const ab = e.ueb.t0 + f.ueb.ab * 1e3;
-  return { ab, an: ab + Math.max(0, laenge(w) - f.ueb.stop) / f.ueb.v * 1e3 };
+  const xab = f.ueb.ab * 1e3, xan = Math.round(xab + Math.max(0, laenge(w) - f.ueb.stop) / f.ueb.v * 1e3);
+  return { xab, xan, ab: echt(e, xab), an: echt(e, xan) };
 }
 function stand(e, f, now = Date.now()) {
   const z = zeiten(e, f);
   if (!z) return null;
-  const w = wegVon(e, f), m = Math.min(laenge(w) - f.ueb.stop, Math.max(0, (now - z.ab) / 1e3 * f.ueb.v));
-  return { ll: punkt(w, m), s: now >= z.an ? 4 : now >= z.ab ? 3 : 2, z };
+  const x = uhr(e, now), w = wegVon(e, f), m = Math.min(Math.max(0, laenge(w) - f.ueb.stop), Math.max(0, (x - z.xab) / 1e3 * f.ueb.v));
+  return { ll: punkt(w, m), s: x >= z.xan ? 4 : x >= z.xab ? 3 : 2, z, min: Math.max(0, Math.ceil((z.xan - x) / (tempo(e, now) || 1) / 6e4)) };
 }
+var parkplatz = (i2) => 15 + 14 * i2;
 var kopf = (v) => String(v || "").trim().toUpperCase();
+var sauber = (n) => String(n).replace(/\s*,\s*/g, " ");
 function vorschlag(sc, flotte = []) {
-  const frei = flotte.filter((v) => v.name && !/^(AB|FWA|ANH)/.test(kopf(v.typ))), out = [];
-  const eigen = (typ, name, ab, an) => out.push({ typ, name: name.replace(/\s*,\s*/g, " "), ab, an, ...EIGENER_WEG });
+  let frei = flotte.filter((v) => v.name && !/^(AB|FWA|ANH)/.test(kopf(v.typ)));
+  const out = [], eigen = (typ, name, ab, an) => out.push({ typ, name: sauber(name), ab, an, ...EIGENER_WEG });
+  if (sc.fahrzeuge) {
+    out.push(...sc.fahrzeuge.map((v) => ({ ...v, an: true })));
+    frei = frei.filter((v) => !out.some((x) => x.name === sauber(v.name)));
+    frei.forEach((v, i2) => eigen(v.typ || "", v.name, 210 + i2 * 20, false));
+    return out;
+  }
   const treffer = sc.eigene.map((k) => {
     const i2 = frei.findIndex((v) => EIGENE[k].rx.test(kopf(v.typ)));
     return i2 < 0 ? null : [frei.splice(i2, 1)[0], EIGENE[k].ab];
@@ -6947,6 +6984,10 @@ function vorschlag(sc, flotte = []) {
     frei.forEach((v, i2) => eigen(v.typ || "", v.name, 210 + i2 * 20, false));
   } else for (const k of sc.eigene) if (EIGENE[k].ersatz) eigen(...EIGENE[k].ersatz, EIGENE[k].ab, true);
   return [...out, ...sc.fremde.map((v) => ({ ...v, an: true }))];
+}
+function kraft(v) {
+  const d = TYPES[v.typ] || [0, 1, 2, 0], sym2 = v.org && v.org !== "fw" ? null : symForType(v.typ);
+  return { typ: v.typ, org: v.org || "fw", staerke: d.slice(0, 3), pa: d[3], ...sym2 ? { sym: sym2 } : {} };
 }
 var alarmVon = (sc, fz) => ({
   nr: "ÜBUNG",
@@ -6959,6 +7000,7 @@ var alarmVon = (sc, fz) => ({
   einsatzmittel: fz.map((v) => v.name).join(", ")
 });
 function einrichten(e, sc, fz) {
+  var _a3;
   e.ueb = { sc: sc.id, t0: e.created };
   e.title = uebTitel(sc.name);
   if (e.map) e.map.zoom = 15;
@@ -6966,19 +7008,32 @@ function einrichten(e, sc, fz) {
   for (const v of fz) {
     const f = e.forces.find((x) => x.name === v.name && !x.ueb);
     if (!f) continue;
-    const d = TYPES[v.typ], sym2 = v.org ? null : symForType(v.typ);
-    Object.assign(f, { typ: v.typ, org: v.org || "fw", ...d ? { staerke: d.slice(0, 3), pa: d[3] } : {}, ...sym2 ? { sym: sym2 } : {}, ueb: { w: v.weg, ab: v.ab, v: v.v, stop: 0, s: 2 } });
+    const k = kraft(v), p = (_a3 = sc.wege) == null ? void 0 : _a3[v.weg];
+    Object.assign(f, k, { ueb: { ...p ? { p } : { w: v.weg }, ab: v.ab, v: v.v, stop: 0, s: 2 } });
     if (f.person) {
       delete f.person;
-      if (!sym2) delete f.sym;
+      if (!k.sym) delete f.sym;
     }
-    da.push(f);
+    if (zeiten(e, f)) da.push(f);
+    else delete f.ueb;
   }
   da.sort((a, b) => zeiten(e, a).an - zeiten(e, b).an).forEach((f, i2) => {
-    f.ueb.stop = 15 + 14 * i2;
+    f.ueb.stop = parkplatz(i2);
   });
-  e.log.push({ id: uid(), t: e.created, text: `Übungslage: ${sc.meldung}` });
+  if (sc.meldung) e.log.push({ id: uid(), t: e.created, text: `Übungslage: ${sc.meldung}` });
 }
+var RAUM = () => prefs.unit.id + ":unit";
+async function ladeSzenarien() {
+  const { data, error } = await (await api()).from("lk_items").select("id,data,u,deleted").eq("room", RAUM()).like("id", "uz:%");
+  if (error) throw error;
+  const { rows } = await openRows(data.filter((r) => !r.deleted));
+  return rows.filter((r) => {
+    var _a3;
+    return (_a3 = r.data) == null ? void 0 : _a3.ll;
+  }).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => a.name.localeCompare(b.name, "de"));
+}
+
+// js/uebung.js
 function fortschreiben(e, now = Date.now()) {
   let n = 0;
   for (const f of e.forces || []) {
@@ -7003,12 +7058,27 @@ function fortschreiben(e, now = Date.now()) {
 }
 var hosted = () => true;
 var laeuft = () => true;
+var leitung = () => null;
+var balken = "";
 var NACHRUECKEN = 15e3;
+var VERSATZ = Math.random() * 5e3;
+var gesehen = /* @__PURE__ */ new Set();
 function takt() {
   var _a3, _b2;
   const e = S.e;
   if (!(e == null ? void 0 : e.ueb) || e.closed || !laeuft()) return;
-  if (fortschreiben(e, Date.now() - (hosted() ? 0 : NACHRUECKEN))) {
+  const l = leitung();
+  if (l) {
+    if (l.st) e.uebst = { st: l.st };
+    if (l.ich !== void 0) e.uebIch = l.ich;
+  }
+  const b = tempo(e) + "|" + e.uebIch;
+  if (b !== balken) {
+    balken = b;
+    uebBalken(hosted());
+  }
+  einlagen(e);
+  if (fortschreiben(e, Date.now() - (hosted() ? 0 : e.uebst ? VERSATZ : NACHRUECKEN))) {
     (_b2 = (_a3 = hooks).reconcile) == null ? void 0 : _b2.call(_a3, e);
     try {
       persist();
@@ -7017,9 +7087,16 @@ function takt() {
     emit();
   }
 }
-function initUebung(isWriter, running) {
+function einlagen(e) {
+  for (const l of e.log) if (String(l.id).startsWith("uein-") && !gesehen.has(l.id)) {
+    gesehen.add(l.id);
+    if (Date.now() - l.t < 5 * 6e4) sheet({ title: "Einlage der Übungsleitung", body: `<p class="ueb-ein">${esc(l.text.replace(/^Einlage: /, ""))}</p>`, buttons: [{ label: "Verstanden", cls: "primary" }] });
+  }
+}
+function initUebung(isWriter, running, control) {
   hosted = isWriter;
   laeuft = running;
+  leitung = control;
   hooks.stempel = stempel;
   setInterval(takt, 1e3);
 }
@@ -7030,8 +7107,8 @@ function drawUebung(L3, layer) {
     if (f.obj || f.status === "ab") continue;
     const st = stand(e, f);
     if (!st) continue;
-    const k = e.id + f.id, min = Math.ceil((st.z.an - Date.now()) / 6e4);
-    const html = `<span><i class="fms-n" style="--c:${FMS[st.s].c};--on:${FMS[st.s].on || "#fff"}">${st.s}</i> ${esc(String(f.name || f.typ).replace(/^(Florian|FL)\s+/i, ""))}${st.s === 3 ? ` <small>${min} min</small>` : ""}</span>`;
+    const k = e.id + f.id;
+    const html = `<span><i class="fms-n" style="--c:${FMS[st.s].c};--on:${FMS[st.s].on || "#fff"}">${st.s}</i> ${esc(String(f.name || f.typ).replace(/^(Florian|FL)\s+/i, ""))}${st.s === 3 ? ` <small>${st.min} min</small>` : ""}</span>`;
     da.add(k);
     let m = marken.get(k);
     if (!m) marken.set(k, m = { mk: L3.marker(st.ll, { pane: "hyd", interactive: false, keyboard: false }).addTo(layer) });
@@ -7047,10 +7124,11 @@ function drawUebung(L3, layer) {
   }
 }
 function uebStandort(e = S.e) {
-  const v = prefs.myVeh, k = funkKey(v == null ? void 0 : v.label);
-  const f = v && (e.forces || []).find((x) => x.ueb && (x.vehKey === v.key || x.guestKey === v.key || k && ((y) => (y == null ? void 0 : y.nr) === k.nr && y.place === k.place)(funkKey(x.name))));
+  const v = prefs.myVeh, k = funkKey(v == null ? void 0 : v.label), fz = (e.forces || []).filter((x) => x.ueb);
+  const f = e.uebIch !== void 0 ? fz.find((x) => x.name === e.uebIch) : v && fz.find((x) => x.vehKey === v.key || x.guestKey === v.key || k && ((y) => (y == null ? void 0 : y.nr) === k.nr && y.place === k.place)(funkKey(x.name)));
   const st = f && stand(e, f);
-  return st ? { ll: st.ll.map((x) => +x.toFixed(7)), da: st.s === 4 } : null;
+  if (!st) return null;
+  return { ll: st.ll.map((x) => +x.toFixed(7)), da: st.s === 4, veh: e.uebIch !== void 0 ? { key: "ueb-" + f.id, sym: forceSym(f), text: f.typ, label: f.name } : v };
 }
 function stempel(ctx3, W, H2) {
   var _a3;
@@ -7066,20 +7144,22 @@ function stempel(ctx3, W, H2) {
   ctx3.restore();
 }
 function uebBalken(host) {
-  var _a3, _b2;
+  var _a3, _b2, _c;
   document.body.classList.toggle("ueb", !!((_a3 = S.e) == null ? void 0 : _a3.ueb));
   const b = $("#uebBar");
   if (!b) return;
-  b.innerHTML = ((_b2 = S.e) == null ? void 0 : _b2.ueb) ? `<b>ÜBUNG</b><span>kein echter Einsatz</span>${host && !S.e.closed ? '<button class="btn small" data-ueb-end>Übung beenden</button>' : ""}` : "";
+  const f = ((_b2 = S.e) == null ? void 0 : _b2.ueb) && !S.e.closed ? tempo(S.e) : 1;
+  b.innerHTML = ((_c = S.e) == null ? void 0 : _c.ueb) ? `<b>ÜBUNG</b><span>kein echter Einsatz${S.e.uebIch ? ` · Dein Fahrzeug: ${esc(S.e.uebIch)}` : ""}${f === 1 ? "" : f ? ` · Zeit ${f}-fach` : " · <strong>PAUSE</strong>"}</span>${host && !S.e.closed ? '<button class="btn small" data-ueb-end>Übung beenden</button>' : ""}` : "";
 }
 var frist = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
 async function uebungDlg({ einheit, start }) {
   var _a3;
   const flotte = einheit ? ((_a3 = await frist(loadFleet().catch(() => null), 3e3)) == null ? void 0 : _a3.list) || [] : [];
-  let sc = SZENARIEN[0], fz = vorschlag(sc, flotte);
+  const alle = [...SZENARIEN, ...einheit ? await frist(ladeSzenarien().catch(() => []), 3e3) || [] : []];
+  let sc = alle[0], fz = vorschlag(sc, flotte);
   const body = document.createElement("div");
   const draw = () => {
-    body.innerHTML = `<div class="seg-row">${SZENARIEN.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
+    body.innerHTML = `<div class="seg-row">${alle.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
       <p><b>${esc(sc.stichwort)} – ${esc(sc.schlagwort)}</b><br>${esc(sc.strasse)}, ${esc(sc.ort)}</p><p>${esc(sc.meldung)}</p>
       <h4 class="sub">Alarmierte Fahrzeuge</h4><div class="list ueb-fz">${fz.map((v, i2) => `<label class="check"><input type="checkbox" name="fz" value="${i2}" ${v.an ? "checked" : ""}> ${esc(v.name)} <small>${esc(v.typ)}</small></label>`).join("")}</div>
       <div class="hint">Die Fahrzeuge fahren in echter Zeit auf der Lagekarte an und melden Status 3 und 4. „Fahrzeug abstellen“ und „Mein Standort“ nehmen den vorgegebenen Standort statt GPS. Kommt ein echter Alarm, bricht die Übung ab.</div>
@@ -7088,14 +7168,14 @@ async function uebungDlg({ einheit, start }) {
   draw();
   body.addEventListener("change", (ev) => {
     if (ev.target.name === "sc") {
-      sc = SZENARIEN.find((s) => s.id === ev.target.value);
+      sc = alle.find((s) => s.id === ev.target.value);
       fz = vorschlag(sc, flotte);
       draw();
     }
     if (ev.target.name === "fz") fz[+ev.target.value].an = ev.target.checked;
   });
-  const los = (alle) => () => {
-    start(sc, fz.filter((v) => v.an), alle);
+  const los = (fuerAlle) => () => {
+    start(sc, fz.filter((v) => v.an), fuerAlle);
   };
   sheet({ title: "Übung starten", body, wide: true, buttons: [
     { label: "Abbrechen" },
@@ -12774,12 +12854,12 @@ function vehName(v) {
   return v.text || ((_a3 = symbolById(v.sym)) == null ? void 0 : _a3.name) || "Fahrzeug";
 }
 function parkVehicle() {
-  if (!prefs.myVeh) return vehicleDlg(parkVehicle);
+  if (!prefs.myVeh && !(S.e.ueb && S.e.uebIch !== void 0)) return vehicleDlg(parkVehicle);
   if (S.e.ueb) {
     const p = uebStandort();
     if (!p) return toast("Dein Fahrzeug ist in dieser Übung nicht alarmiert", 4e3);
     if (!p.da) return toast("Dein Fahrzeug ist noch auf der Anfahrt", 4e3);
-    return placeVehicle(prefs.myVeh, { ll: p.ll, acc: 5 });
+    return placeVehicle(p.veh, { ll: p.ll, acc: 5 });
   }
   if (!navigator.geolocation) return toast("Dieses Gerät liefert keinen Standort");
   const v = prefs.myVeh;
@@ -16651,6 +16731,7 @@ var activeU = 0;
 var online = [];
 var members = [];
 var ustate = "off";
+var uebst = null;
 var app = { open: () => {
 }, home: () => {
 } };
@@ -16671,6 +16752,17 @@ var unitReady = () => {
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
 var activeRoom = () => (active == null ? void 0 : active.room) || null;
+var uebLeitung = () => {
+  var _a3, _b2, _c;
+  return (active == null ? void 0 : active.ueb) && active.room === ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) ? { st: (uebst == null ? void 0 : uebst.room) === active.room ? uebst.st : null, ich: (_c = active.teil) == null ? void 0 : _c[myUid()] } : null;
+};
+var ohneMich = () => {
+  var _a3;
+  return !!((active == null ? void 0 : active.ueb) && active.teil && ((_a3 = U2()) == null ? void 0 : _a3.role) !== "guest" && !(myUid() in active.teil));
+};
+function setUeb(d, u) {
+  if (d && u > ((uebst == null ? void 0 : uebst.u) || 0)) uebst = { ...d, u };
+}
 var isHost = () => !!active && !!myUid() && active.host === myUid();
 var pendingCount = () => isFixed() ? members.filter((m) => m.status === "pending").length : 0;
 var notHost = () => {
@@ -16720,6 +16812,7 @@ async function initUnit(hooks4) {
   window.addEventListener("online", refresh);
   setInterval(refresh, 12e4);
   setInterval(() => {
+    if (active == null ? void 0 : active.ueb) fetchActive();
     if (isFixed()) {
       loadMembers();
       if (document.visibilityState === "visible") checkFe2();
@@ -16922,14 +17015,17 @@ async function loadMembers() {
 }
 async function fetchActive() {
   if (!sb3 || ustate !== "ok") return;
-  const { data, error } = await sb3.from("lk_items").select("id,data,u,deleted").eq("room", ROOM2()).in("id", ["active"]);
+  const { data, error } = await sb3.from("lk_items").select("id,data,u,deleted").eq("room", ROOM2()).in("id", ["active", "ueb"]);
   if (error) return;
-  const r = data == null ? void 0 : data[0];
+  const x = data == null ? void 0 : data.find((r2) => r2.id === "ueb"), r = data == null ? void 0 : data.find((r2) => r2.id === "active");
+  if (x && !x.deleted) setUeb(await open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await open(r.data).catch(() => null), r.u);
   else setActive(null, 1);
 }
 function onMsg(p) {
   if ((p == null ? void 0 : p.type) === "active") open(p.data).then((d) => setActive(d, p.u), () => {
+  });
+  if ((p == null ? void 0 : p.type) === "ueb") open(p.data).then((d) => setUeb(d, p.u), () => {
   });
   if ((p == null ? void 0 : p.type) === "members") refresh();
   if ((p == null ? void 0 : p.type) === "as" && p.uid === myUid()) pullAs();
@@ -16975,6 +17071,7 @@ function setActive(a, u) {
 async function follow(force = false, forceFull = false) {
   var _a3, _b2, _c, _d;
   if (ustate !== "ok" || !(active == null ? void 0 : active.room) || ((_b2 = (_a3 = S.e) == null ? void 0 : _a3.sync) == null ? void 0 : _b2.room) === active.room || following === active.room) return;
+  if (ohneMich() && force !== "hand") return;
   if (!force && prefs.unitFollowed === active.room) return;
   if (active.afs && ((_c = prefs.guestAs) == null ? void 0 : _c.kind) === "veh" && !forceFull) {
     prefs.unitFollowed = active.room;
@@ -17111,6 +17208,7 @@ function linkMyVeh() {
   if (e.forces.some((f) => f.vehKey === v.key)) return;
   const f0 = matchForce(e, v.label);
   if (!f0) return;
+  if (e.uebIch !== void 0 && e.uebIch !== f0.name) return;
   commit((e2) => {
     const f = e2.forces.find((x) => x.id === f0.id);
     if (!f || f.vehKey) return;
@@ -17186,7 +17284,7 @@ async function beforeNew(alarm = false) {
         { label: "Abbrechen" },
         { label: "Übung beitreten", onClick: () => {
           res("join");
-          follow(true);
+          follow("hand");
         } },
         { label: "Übung beenden, Einsatz anlegen", cls: "primary", onClick: () => res("new") }
       ]
@@ -17535,7 +17633,7 @@ async function unitDlg() {
       unitDlg();
       return;
     }
-    if (a === "open") follow(true);
+    if (a === "open") follow("hand");
     if (a === "relogin") loginDlg(true);
     if (a === "pw") passwdDlg();
     if (a === "take") takeover();
@@ -17653,7 +17751,7 @@ function render4() {
     chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
   if (bar2) {
-    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – öffnen</button>` : "";
+    bar2.innerHTML = ((_d = U2()) == null ? void 0 : _d.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
     bar2.hidden = !bar2.innerHTML;
   }
   if (tag) {
@@ -17665,7 +17763,7 @@ function render4() {
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-unit]") || e.target.closest("#hostTag")) unitDlg();
-  if (e.target.closest("[data-go]")) follow(true);
+  if (e.target.closest("[data-go]")) follow("hand");
 });
 
 // js/feedback.js
@@ -17907,8 +18005,13 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 128;
+var BUILD = 129;
 var NEUES = [
+  { v: "2.6.0", d: "23.12.2026", t: [
+    "Übungen lassen sich jetzt leiten: In der Verwaltung teilt ein Admin Tablets und Fahrzeuge ein, hält die Zeit an oder lässt sie schneller laufen, spielt Einlagen ein und alarmiert Fahrzeuge nach.",
+    "Eigene Szenarien aus der Verwaltung stehen auch auf der Startseite unter „Übung“.",
+    "Der gelbe Balken zeigt dein zugewiesenes Fahrzeug und ob die Übung pausiert."
+  ] },
   { v: "2.5.1", d: "23.12.2026", t: [
     "In Lagekarte und Grundriss ist der Knopf ⋯ oben rechts wieder auf jedem iPad zu sehen. Hochkant stehen die Bereiche in einer eigenen Zeile."
   ] },
@@ -18952,7 +19055,8 @@ function help() {
     <h4>Übung (Planspiel)</h4>
     <ul><li>Startseite › <b>Übung</b>: Szenario und Fahrzeuge wählen, für alle Tablets oder nur auf diesem starten. Die Fahrzeuge fahren von selbst auf der Lagekarte an und melden Status 3 und 4.</li>
     <li>Oben steht dauerhaft <b>ÜBUNG</b>, auch auf Bildern und im Tagebuch-PDF. „Fahrzeug abstellen“ nimmt den vorgegebenen Standort statt GPS.</li>
-    <li>Kommt ein echter Alarm, endet die Übung und alle Tablets wechseln in den Einsatz. Übungen stehen auf der Startseite getrennt und lassen sich zusammen löschen.</li></ul>
+    <li>Kommt ein echter Alarm, endet die Übung und alle Tablets wechseln in den Einsatz. Übungen stehen auf der Startseite getrennt und lassen sich zusammen löschen.</li>
+    <li>Ein Admin kann in der Verwaltung unter <b>Übungen</b> eigene Szenarien anlegen, Tablets und Fahrzeuge einteilen und die Übung steuern.</li></ul>
     <h4>Umfang (Stufen)</h4>
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
     <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
@@ -19160,7 +19264,7 @@ initUnit({ open: (id) => openEinsatz(id), home: () => showHome(), vehicle: (afte
 initUebung(uebHost, () => {
   var _a3;
   return !((_a3 = S.e.sync) == null ? void 0 : _a3.room) || S.e.sync.room === activeRoom();
-});
+}, uebLeitung);
 checkJoinHash();
 window.addEventListener("hashchange", checkJoinHash);
 window.__lkReady = true;
