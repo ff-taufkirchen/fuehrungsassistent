@@ -15,10 +15,11 @@ import { fbStatus, feedbackPage } from './meldungen.js';
 import { techPage, createUnit, setupDlg } from './technik.js';
 import { assignDlg, loadAssigned } from './zuordnen.js';
 import { useOf, waiting, isOld, group, without } from './geraete.js';
+import { exercisePage } from './uebungen.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
 const page = $('#page'), U = () => prefs.unit, NEWS_KEY = 'vw:news';
-const TABS = { plaene: ['Feuerwehrpläne', plansPage], zugaenge: ['Zugänge', accessPage], fahrzeuge: ['Fahrzeuge', fleetPage],
+const TABS = { plaene: ['Feuerwehrpläne', plansPage], zugaenge: ['Zugänge', accessPage], fahrzeuge: ['Fahrzeuge', fleetPage], uebungen: ['Übungen', (box, here) => exercisePage(box, here, tell)],
   meldungen: ['Rückmeldungen', (box, here) => feedbackPage(box, here, fb, drawTabs)], technik: ['Technik', techPage] };
 let st = 'busy', msg = '', myUid = null;           // st: busy | login | ok | offline | err | lost | denied
 let drawPlans = null, gen = 0;                     // gen: Antworten für eine inzwischen verlassene Seite verwerfen

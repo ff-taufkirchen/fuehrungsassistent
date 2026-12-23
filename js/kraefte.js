@@ -4,6 +4,7 @@ import { S, commit, hooks } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
+import { TYPES } from './fahrzeuge.js';
 import { waterSec, isWater, waterBox, dropFromRoutes, WATER } from './foerder.js';
 
 export const STATUS = {
@@ -16,15 +17,7 @@ export const STATUS = {
 const ORDER = ['einsatz', 'vorort', 'bereit', 'anfahrt', 'ab'];
 const ORGS = { fw: 'Feuerwehr', rd: 'Rettungsdienst', thw: 'THW', pol: 'Polizei', sonst: 'Sonstige' };
 export const SEC_COLORS = ['#c8102e', '#0057b8', '#009640', '#ff7f00', '#7b2cbf', '#00a3a3', '#c2185b', '#6d4c41'];
-// Übliche Fahrzeuge mit Standardbesatzung [Führer, Unterführer, Mannschaft] und Atemschutzgeräteträgern
-export const TYPES = {
-  'KdoW': [1, 0, 0, 0], 'ELW 1': [1, 0, 2, 0], 'ELW 2': [1, 1, 4, 0],
-  'HLF 10': [0, 1, 8, 4], 'HLF 20': [0, 1, 8, 4], 'LF 10': [0, 1, 8, 4], 'LF 20': [0, 1, 8, 4], 'LF 20 KatS': [0, 1, 8, 4],
-  'MLF': [0, 1, 5, 2], 'TSF': [0, 1, 5, 2], 'TSF-W': [0, 1, 5, 2], 'StLF 10': [0, 1, 5, 2],
-  'TLF 3000': [0, 1, 2, 2], 'TLF 4000': [0, 1, 2, 2], 'DLK 23-12': [0, 1, 2, 0], 'RW': [0, 1, 2, 0],
-  'GW-L': [0, 1, 2, 0], 'GW-G': [0, 1, 2, 0], 'GW-A': [0, 1, 2, 0], 'MTW': [0, 1, 8, 0], 'WLF': [0, 0, 1, 0],
-  'RTW': [0, 0, 2, 0], 'NEF': [0, 0, 2, 0], 'KTW': [0, 0, 2, 0], 'NAW': [0, 0, 3, 0],
-};
+export { TYPES };
 
 const E = () => S.e;
 const forcesOf = e => (S.view && S.view.forces) || e.forces || [];

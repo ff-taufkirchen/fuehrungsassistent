@@ -39,4 +39,13 @@ export const SZENARIEN = [
       { typ: 'RTW', name: 'Rotkreuz Dorfen 71/1', org: 'rd', weg: 'rkdorfen', ab: 60, v: 19 },
     ] },
 ];
+// Startorte für eigene Szenarien und Nachalarmierung (Verwaltung), Lage wie START in tools/build-uebwege.py
+export const STARTORTE = {
+  tk: { name: 'Feuerwehrhaus Taufkirchen', ll: [48.3478, 12.1311] },
+  moosen: { name: 'Moosen', ll: [48.34293, 12.18139] },
+  dorfen: { name: 'Dorfen', ll: [48.2750, 12.1510] },
+  rkdorfen: { name: 'Rettungswache Dorfen', ll: [48.26782, 12.14354] },
+  velden: { name: 'Rettungswache Velden', ll: [48.36679, 12.26688] },
+  erding: { name: 'aus Richtung Erding', ll: [48.3250, 12.0050] },
+};
 export const EIGENER_WEG = { weg: 'tk', v: 11 };

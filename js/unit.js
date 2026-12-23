@@ -19,6 +19,7 @@ import * as AFS from './afs.js';
 import { initFe2, checkFe2, onHint as fe2Hint } from './fe2.js';
 
 let sb = null, chU = null, active = null, activeU = 0, online = [], members = [], ustate = 'off';
+let uebst = null;   // Übungsuhr der Übungsleitung: { room, st, u }, Zeile „ueb“ im Raum der Einheit
 let app = { open: () => {}, home: () => {} }, following = null, poll = null, uerr = '', retryT = null, retryN = 0;
 
 if (!prefs.devId) { prefs.devId = uid() + uid(); savePrefs(); }
@@ -27,6 +28,11 @@ const ROOM = () => U().id + ':unit';                 // Raum für den Einheitsst
 export const unitReady = () => !!(U()?.id && configured() && ustate === 'ok');
 const myUid = () => sb?._uid;
 export const activeRoom = () => active?.room || null;
+// Vorgaben der Übungsleitung für die offene Übung, ich = zugewiesenes Fahrzeug ('' = nur mitarbeiten)
+export const uebLeitung = () => (active?.ueb && active.room === S.e?.sync?.room ? { st: uebst?.room === active.room ? uebst.st : null, ich: active.teil?.[myUid()] } : null);
+// Die Übungsleitung hat Tablets ausgewählt und dieses ist nicht dabei. Gäste gibt es nur zum Mitmachen, sie zählen immer dazu
+const ohneMich = () => !!(active?.ueb && active.teil && U()?.role !== 'guest' && !(myUid() in active.teil));
+function setUeb(d, u) { if (d && u > (uebst?.u || 0)) uebst = { ...d, u }; }
 export const isHost = () => !!active && !!myUid() && active.host === myUid();
 // Gemeinsamer Einsatz der Einheit, dieses Tablet ist nicht Host: Abschließen/Beenden nur beim Host
 export const pendingCount = () => isFixed() ? members.filter(m => m.status === 'pending').length : 0;
@@ -55,7 +61,7 @@ export async function initUnit(hooks) {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('online', refresh);
   setInterval(refresh, 120000);   // Absicherung, falls ein Live-Hinweis verloren ging (1 kleine Abfrage / 2 min)
-  setInterval(() => { if (isFixed()) { loadMembers(); if (document.visibilityState === 'visible') checkFe2(); } }, 30000);   // neue Beitrittsanfragen von Gästen, FE2-Alarme (falls der Live-Hinweis fehlt)
+  setInterval(() => { if (active?.ueb) fetchActive(); if (isFixed()) { loadMembers(); if (document.visibilityState === 'visible') checkFe2(); } }, 30000);   // neue Beitrittsanfragen von Gästen, FE2-Alarme (falls der Live-Hinweis fehlt)
 }
 async function connectUnit() {
   disconnectUnit();
@@ -167,13 +173,15 @@ async function loadMembers() {
 }
 async function fetchActive() {
   if (!sb || ustate !== 'ok') return;
-  const { data, error } = await sb.from('lk_items').select('id,data,u,deleted').eq('room', ROOM()).in('id', ['active']);
+  const { data, error } = await sb.from('lk_items').select('id,data,u,deleted').eq('room', ROOM()).in('id', ['active', 'ueb']);
   if (error) return;
-  const r = data?.[0];
+  const x = data?.find(r => r.id === 'ueb'), r = data?.find(r => r.id === 'active');
+  if (x && !x.deleted) setUeb(await E2E.open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await E2E.open(r.data).catch(() => null), r.u); else setActive(null, 1);
 }
 function onMsg(p) {
   if (p?.type === 'active') E2E.open(p.data).then(d => setActive(d, p.u), () => {});
+  if (p?.type === 'ueb') E2E.open(p.data).then(d => setUeb(d, p.u), () => {});
   if (p?.type === 'members') refresh();
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
   if (p?.type === 'fe2') fe2Hint(p);
@@ -206,6 +214,7 @@ function setActive(a, u) {
 // Startseite zurückgeht, wird nicht ständig wieder hineingezogen (Knopf auf der Startseite).
 async function follow(force = false, forceFull = false) {
   if (ustate !== 'ok' || !active?.room || S.e?.sync?.room === active.room || following === active.room) return;
+  if (ohneMich() && force !== 'hand') return;
   if (!force && prefs.unitFollowed === active.room) return;
   // AFS-Lage: Fahrzeuge bekommen nur ihre Aufträge (Fahrzeug-Ansicht), nicht den ganzen Einsatz
   if (active.afs && prefs.guestAs?.kind === 'veh' && !forceFull) {
@@ -304,6 +313,7 @@ function linkMyVeh() {
   if (!v?.label || !e?.forces?.length || e.closed || U()?.role === 'guest') return;
   if (e.forces.some(f => f.vehKey === v.key)) return;
   const f0 = matchForce(e, v.label); if (!f0) return;
+  if (e.uebIch !== undefined && e.uebIch !== f0.name) return;   // in der Übung ein anderes Fahrzeug
   commit(e => { const f = e.forces.find(x => x.id === f0.id); if (!f || f.vehKey) return;
     f.vehKey = v.key; f.name = v.label; if (v.text) f.typ = v.text;
     e.log.push({ id: uid(), t: Date.now(), text: `${v.label}: Tablet eingebucht` }); });
@@ -353,7 +363,7 @@ export async function beforeNew(alarm = false) {
         <div class="hint">Ein neuer Einsatz beendet die Übung auf allen Tablets und bucht sie in den Einsatz ein.</div>`,
       buttons: [
         { label: 'Abbrechen' },
-        { label: 'Übung beitreten', onClick: () => { res('join'); follow(true); } },
+        { label: 'Übung beitreten', onClick: () => { res('join'); follow('hand'); } },
         { label: 'Übung beenden, Einsatz anlegen', cls: 'primary', onClick: () => res('new') },
       ],
     });
@@ -596,7 +606,7 @@ export async function unitDlg() {
       if (S.e?.sync?.room && active?.room === S.e.sync.room) commit(e => e.log.push({ id: uid(), t: Date.now(), text: `${list.filter(x => x.status === 'pending').length} Tablets freigegeben` }));
       notifyMembers(); await loadMembers(); unitDlg(); return;
     }
-    if (a === 'open') follow(true);
+    if (a === 'open') follow('hand');
     if (a === 'relogin') loginDlg(true);
     if (a === 'pw') passwdDlg();
     if (a === 'take') takeover();
@@ -666,7 +676,7 @@ export function render() {
     chip.innerHTML = `<div class="unit-show">${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Kein Fahrzeug'}</b><small>${vname ? sub : 'Fahrzeug in den Einstellungen festlegen' + (sub ? ' · ' + sub : '')}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></div>`;
   }
   if (bar) {
-    bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>${active.ueb ? 'Laufende Übung' : 'Laufender Einsatz'}: ${esc(active.title)} – öffnen</button>` : '';
+    bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>${active.ueb ? 'Laufende Übung' : 'Laufender Einsatz'}: ${esc(active.title)} – ${ohneMich() ? 'dieses Tablet ist nicht eingeteilt, trotzdem öffnen' : 'öffnen'}</button>` : '';
     bar.hidden = !bar.innerHTML;
   }
   if (tag) {
@@ -678,5 +688,5 @@ export function render() {
 }
 document.addEventListener('click', e => {
   if (e.target.closest('[data-unit]') || e.target.closest('#hostTag')) unitDlg();
-  if (e.target.closest('[data-go]')) follow(true);
+  if (e.target.closest('[data-go]')) follow('hand');
 });

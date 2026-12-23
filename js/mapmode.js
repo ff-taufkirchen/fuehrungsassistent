@@ -1185,12 +1185,12 @@ export function vehicleDlg(after, opt = {}) {
 }
 function vehName(v) { return v.text || symbolById(v.sym)?.name || 'Fahrzeug'; }
 function parkVehicle() {
-  if (!prefs.myVeh) return vehicleDlg(parkVehicle);
+  if (!prefs.myVeh && !(S.e.ueb && S.e.uebIch !== undefined)) return vehicleDlg(parkVehicle);
   if (S.e.ueb) {   // Übung: vorgegebener Standort statt GPS
     const p = uebStandort();
     if (!p) return toast('Dein Fahrzeug ist in dieser Übung nicht alarmiert', 4000);
     if (!p.da) return toast('Dein Fahrzeug ist noch auf der Anfahrt', 4000);
-    return placeVehicle(prefs.myVeh, { ll: p.ll, acc: 5 });
+    return placeVehicle(p.veh, { ll: p.ll, acc: 5 });
   }
   if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
   const v = prefs.myVeh;

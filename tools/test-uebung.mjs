@@ -3,6 +3,7 @@ import test, { beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { state, leeren, oeffnen, lesen, db, wait } from './testumgebung.mjs';
 const ueb = await import('../js/uebung.js');
+const lauf = await import('../js/ueblauf.js');
 const { SZENARIEN, EIGENE } = await import('../js/szenarien.js');
 const { WEGE } = await import('../js/uebwege.js');
 const T0 = 1.7e12;
@@ -57,4 +58,28 @@ test('Kennzeichnung: Titel, Liste und andere Tablets', async () => {
   await oeffnen(e.id); await wait(1500);
   const meta = [...db.values()].find(r => r.room === 'r1' && r.kind === 'meta');
   assert.deepEqual((await lesen('r1', meta.id)).ueb, e.ueb);
+});
+
+test('Übungsuhr: Pause und Tempo gelten für alle gleich, Vergangenes bleibt', () => {
+  const e = uebung(), f = e.forces[0], z = ueb.zeiten(e, f), M = 60e3;
+  e.uebst = { st: [[T0, 0, 1]] };
+  assert.deepEqual(ueb.zeiten(e, f), z, 'ohne Eingriff wie in echter Zeit');
+  e.uebst.st = lauf.umstellen(e, 0, T0 + 30e3);                 // Pause nach 30 s
+  assert.equal(lauf.uhr(e, T0 + 10 * M), 30e3); assert.equal(ueb.zeiten(e, f).ab, Infinity);
+  assert.equal(ueb.fortschreiben(e, T0 + 10 * M), 0, 'in der Pause meldet niemand');
+  e.uebst.st = lauf.umstellen(e, 5, T0 + 10 * M);               // danach 5-fach
+  assert.equal(lauf.uhr(e, T0 + 11 * M), 30e3 + 5 * M);
+  assert.equal(ueb.zeiten(e, f).ab, T0 + 10 * M + (z.xab - 30e3) / 5);
+  const kopie = structuredClone(e); ueb.fortschreiben(e, T0 + 60 * M);
+  e.uebst.st = lauf.umstellen(e, 1, T0 + 61 * M); kopie.uebst = structuredClone(e.uebst); ueb.fortschreiben(kopie, T0 + 70 * M);
+  assert.deepEqual(kopie, e, 'spätere Eingriffe ändern frühere Zeiten nicht');
+});
+test('Eigenes Szenario: eigene Wege und Nachalarmierung', () => {
+  const sc = { id: 'x1', name: 'Kellerbrand', stichwort: 'B 3', ll: [48.35, 12.13], wege: { tk: [[48.3478, 12.1311], [48.35, 12.13]] }, fahrzeuge: [{ name: 'Florian Muster 40/1', typ: 'HLF 20', weg: 'tk', ab: 60, v: 11 }] };
+  const fz = ueb.vorschlag(sc, [{ name: 'Florian Muster 40/1', typ: 'HLF 20' }, { name: 'Florian Muster 30/1', typ: 'DLK 23-12' }]);
+  assert.deepEqual(fz.map(v => [v.name, v.an]), [['Florian Muster 40/1', true], ['Florian Muster 30/1', false]]);
+  const e = uebung(sc, fz.filter(v => v.an));
+  const n = { ...lauf.neueKraft(fz[1]), ueb: { p: sc.wege.tk, ab: 600 + 120, v: 11, stop: 29, s: 2 } }; e.forces.push(n);
+  assert.equal(ueb.stand(e, n, T0 + 700e3).s, 2); assert.equal(ueb.stand(e, n, T0 + 725e3).s, 3); assert.equal(ueb.stand(e, n, T0 + 1200e3).s, 4);
+  assert.equal(n.sym, 'fw-dlk');
 });
