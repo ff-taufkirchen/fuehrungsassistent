@@ -1,5 +1,5 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 9;
+export const BUILD = 10;
 export const NEUES = [
   { v: '1.4.1', d: '23.12.2026', t: [
     'Feuerwehrpläne springen nach dem Zoomen nicht mehr zurück.',
