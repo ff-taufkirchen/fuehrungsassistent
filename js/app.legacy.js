@@ -14187,6 +14187,28 @@ function render3() {
 // js/fahrzeugbild.js
 init_state();
 init_util();
+
+// js/kacheln.js
+var TILES = [
+  { id: "plaene", btn: "plansBtn", name: "Feuerwehrpläne", def: true },
+  { id: "fs", btn: "fsBtn", name: "Förderstrecke", def: true },
+  { id: "ueb", btn: "uebBtn", name: "Übung", def: true }
+];
+var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
+function showTiles(tiles, veh) {
+  var _a4;
+  let n = 1;
+  for (const t of TILES) {
+    const b = document.getElementById(t.btn);
+    if (!b) continue;
+    b.hidden = veh && !tileOn(tiles, t);
+    if (!b.hidden) n++;
+  }
+  const box = (_a4 = document.getElementById("newBtn")) == null ? void 0 : _a4.parentNode;
+  if (box) box.dataset.n = n;
+}
+
+// js/fahrzeugbild.js
 var KEY2 = "lk:fzbild";
 var SAFE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 var room3 = () => prefs.unit.id + ":bild";
@@ -14223,7 +14245,8 @@ function show2() {
   var _a4, _b2;
   const el2 = $("#homeVeh");
   if (!el2) return;
-  const c = cached(), src = c && c.unit === ((_a4 = prefs.unit) == null ? void 0 : _a4.id) && c.veh === mine() && SAFE.test(c.src) ? c.src : "";
+  const c = cached(), own = c && c.unit === ((_a4 = prefs.unit) == null ? void 0 : _a4.id) && c.veh === mine() ? c : null, src = SAFE.test((own == null ? void 0 : own.src) || "") ? own.src : "";
+  showTiles(own == null ? void 0 : own.tiles, !!own);
   if (el2.hidden === !src && (((_b2 = el2.firstChild) == null ? void 0 : _b2.src) || "") === src) return;
   el2.hidden = !src;
   el2.textContent = "";
@@ -14245,11 +14268,17 @@ async function vehImage(ok) {
   seen = veh;
   try {
     const { list, bad } = await loadFleet(), f = list.find((x) => vkey(x.name) === veh), c = cached(), same2 = (c == null ? void 0 : c.unit) === unit3 && c.veh === veh;
-    if (!(f == null ? void 0 : f.img)) {
+    if (!f) {
       if (same2 && !bad) keep(null);
-    } else if (!same2 || c.id !== f.img) {
-      const src = await loadImage2(f.img);
-      if (src && ((_b2 = prefs.unit) == null ? void 0 : _b2.id) === unit3) keep({ unit: unit3, veh, id: f.img, src });
+    } else {
+      const n = { unit: unit3, veh, id: null, src: "", tiles: f.tiles || null };
+      if (f.img && same2 && c.id === f.img) Object.assign(n, { id: c.id, src: c.src });
+      keep(n);
+      show2();
+      if (f.img && !n.id) {
+        const src = await loadImage2(f.img);
+        if (src && ((_b2 = prefs.unit) == null ? void 0 : _b2.id) === unit3) keep({ ...n, id: f.img, src });
+      }
     }
   } catch (e) {
     at2 = Date.now() - EVERY + 6e4;
@@ -18349,8 +18378,11 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 135;
+var BUILD = 136;
 var NEUES = [
+  { v: "2.11.0", d: "23.12.2026", t: [
+    "In der Verwaltung lässt sich je Fahrzeug wählen, welche Kacheln auf der Startseite seines Tablets stehen. „Neuer Einsatz“ ist immer da."
+  ] },
   { v: "2.10.0", d: "23.12.2026", t: [
     "Die QuickStart-Anleitung mit Bildern ist jetzt in der App: auf der Startseite unten „Anleitung“ oder im Einsatz über die Einstellungen. Sie geht auch ohne Netz.",
     "Ein Bild in der Anleitung antippen vergrößert es."
