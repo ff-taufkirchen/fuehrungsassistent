@@ -146,3 +146,14 @@ test('Checkliste: Punkte einer Gruppe stehen hintereinander, jeder Punkt der Umg
   const luft = PHASEN.find(x => x.id === 'luft').punkte;
   assert.ok(luft.every(x => ['zonen', 'hind', 'abstand', 'platz'].includes(x.g)));
 });
+
+test('Kompass: Bildschirmdrehung, ungültige Werte, kürzester Weg über Nord', async () => {
+  const { richtung, glatt } = await import('../flugcheck/js/kompass.js');
+  assert.equal(richtung({ webkitCompassHeading: 300, webkitCompassAccuracy: 10 }, 90), 30);
+  assert.equal(richtung({ webkitCompassHeading: 30, webkitCompassAccuracy: 10 }, -90), 300);
+  assert.equal(richtung({ webkitCompassHeading: 30, webkitCompassAccuracy: -1 }), null);
+  assert.equal(richtung({ alpha: 90, absolute: true }), 270);
+  assert.equal(richtung({ alpha: 90, absolute: false }), null);
+  assert.equal(glatt(350, 10, .5), 360);
+  assert.equal(glatt(370, 350, .5), 360);
+});

@@ -2,7 +2,8 @@
 // Nur eine Hilfe: OpenStreetMap ist nicht vollständig, die Erkundung vor Ort bleibt Pflicht.
 
 // wie js/wetter.js, dort aber mit Zeitgeber und Oberfläche verbunden
-const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'], dirName = d => DIRS[Math.round(d / 22.5) % 16];
+const DIRS = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+export const dirName = d => DIRS[Math.round(d / 22.5) % 16];
 const RAD = Math.PI / 180;
 export const NAH = { hindernis: 100, platz: 1500 };      // ab hier gelb: fester Abstand nach STS-BOS; Flugplätze wie § 21h Abs. 3 Nr. 1 LuftVO
 const SUCHE = { hindernis: 500, platz: 5000 };           // so weit wird gesucht und angezeigt

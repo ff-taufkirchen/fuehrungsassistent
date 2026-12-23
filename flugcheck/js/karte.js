@@ -3,7 +3,8 @@
 /* global L */
 import { esc, sheet } from '../../js/util.js';
 import { BASES } from '../../js/karten.js';
-import { DIPUL, WICHTIGE, HINDERNISSE, zonenHier, zoneText, fundName } from './umgebung.js';
+import { kompass } from './kompass.js';
+import { DIPUL, WICHTIGE, HINDERNISSE, zonenHier, zoneText, fundName, dirName } from './umgebung.js';
 
 const ARTEN = {
   zonen: { titel: 'Flugzonen', ebenen: WICHTIGE, kreise: [5000], zoom: 11, tipp: 'Zone antippen, um Name und Höhe zu sehen.', leer: 'Hier ist keine der angezeigten Zonen verzeichnet.' },
@@ -44,13 +45,43 @@ export function vorschau(platz, art, ll, geo) {
   if (s && v.s !== s) { v.k.zeigen(geo); v.s = s; }
 }
 
+// Karte mit der Blickrichtung drehen. Leaflet kann das nicht selbst: Das Kartenfeld wird größer als der Rahmen und per CSS gedreht, Tipps werden zurückgerechnet.
+// Die Mitte ist der eigene Standort, solange er höchstens 2 km vom Einsatzort entfernt ist
+function mitdrehen(rahmen, feld, m, ll, melden) {
+  const knopf = Object.assign(document.createElement('button'), { className: 'fc-dreh', type: 'button' }), nord = Object.assign(document.createElement('i'), { className: 'fc-nord', textContent: 'N', hidden: true });
+  rahmen.append(m._controlContainer, knopf, nord);   // Knöpfe und Quellenangabe drehen nicht mit
+  let stopp = null, uhr = null, w = 0, ich = null; const punkt = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#14853a', fillOpacity: 1, interactive: false });
+  m.mouseEventToContainerPoint = e => {
+    const r = rahmen.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2, a = stopp ? w * Math.PI / 180 : 0;
+    return L.point(feld.clientWidth / 2 + x * Math.cos(a) - y * Math.sin(a), feld.clientHeight / 2 + x * Math.sin(a) + y * Math.cos(a));
+  };
+  const text = t => { knopf.textContent = t; knopf.classList.toggle('on', !!stopp); knopf.setAttribute('aria-pressed', !!stopp); };
+  function aus() {
+    stopp?.(); stopp = null; if (uhr != null) navigator.geolocation.clearWatch(uhr); uhr = null; ich = null; punkt.remove();
+    feld.classList.remove('dreht'); feld.style.transform = ''; nord.hidden = true; m.dragging.enable(); m.options.touchZoom = m.options.scrollWheelZoom = m.options.doubleClickZoom = true; text('Mitdrehen');
+  }
+  function an() {
+    stopp = kompass(g => { w = g; feld.style.transform = `rotate(${-g}deg)`; nord.style.transform = `rotate(${-g}deg)`; nord.hidden = false; text(`Blick nach ${dirName(((g % 360) + 360) % 360)}`); }, t => { aus(); melden(t); });
+    feld.classList.add('dreht'); m.dragging.disable(); m.options.touchZoom = m.options.scrollWheelZoom = m.options.doubleClickZoom = 'center'; m.setView(ll, m.getZoom(), { animate: false });
+    text('Kompass startet…'); melden('Gerät flach halten, oben ist deine Blickrichtung, der grüne Punkt bist du. Neben Fahrzeugen und Stahl zeigt der Kompass falsch.');
+    if (navigator.geolocation) uhr = navigator.geolocation.watchPosition(p => {
+      const q = [p.coords.latitude, p.coords.longitude]; if (!stopp || p.coords.accuracy > 100) return;
+      if (m.distance(q, ll) > 2000) { if (ich !== false) melden('Du bist weit vom Einsatzort entfernt. Die Mitte der Karte bleibt der Einsatzort.'); ich = false; return; }
+      ich = q; punkt.setLatLng(q).addTo(m); punkt.bringToFront(); m.setView(q, m.getZoom(), { animate: false });
+    }, () => { if (stopp) melden('Dein Standort ist nicht verfügbar. Die Mitte der Karte bleibt der Einsatzort.'); }, { enableHighAccuracy: true, maximumAge: 5000 });
+  }
+  knopf.onclick = () => (stopp ? aus() : an()); text('Mitdrehen');
+  return { aus, ich: () => ich || null };
+}
+
 export function gross(art, ll, geo) {
-  const A = ARTEN[art], s = sheet({ title: A.titel, wide: true, body: `<div class="fc-map gross"></div><p class="fc-antwort">${A.tipp}</p>` });
-  const g = bauen(s.body.querySelector('.fc-map'), art, ll, {}, art === 'zonen' ? 12 : 16), aus = s.body.querySelector('.fc-antwort');
-  s.onClose = () => g.m.remove();
+  const A = ARTEN[art], s = sheet({ title: A.titel, wide: true, body: `<div class="fc-map gross"><div class="fc-feld"></div></div><p class="fc-antwort">${A.tipp}</p>` });
+  const rahmen = s.body.querySelector('.fc-map'), feld = rahmen.firstChild, g = bauen(feld, art, ll, {}, art === 'zonen' ? 12 : 16), aus = s.body.querySelector('.fc-antwort');
+  const dreh = art === 'hind' ? mitdrehen(rahmen, feld, g.m, ll, t => { aus.textContent = t; }) : null;
+  s.onClose = () => { dreh?.aus(); g.m.remove(); };
   let nr = 0; const pin = L.circleMarker(ll, { radius: 7, color: '#1b3360', weight: 3, fillOpacity: 0, interactive: false });
   g.z.on('tileerror', () => { aus.textContent = 'Die amtlichen Zonen sind gerade nicht erreichbar.'; });
-  if (art === 'hind') g.zeigen(geo, (x, p) => { nr++; pin.setLatLng(x.p || p).addTo(g.m); aus.innerHTML = `<b>${esc(fundName(x))}</b>`; });
+  if (art === 'hind') g.zeigen(geo, (x, p) => { nr++; pin.setLatLng(x.p || p).addTo(g.m); const ich = dreh.ich(); aus.innerHTML = `<b>${esc(fundName(x))}</b>${ich ? `<br>${Math.round(g.m.distance(ich, x.p || p) / 10) * 10} m von dir` : ''}`; });
   g.m.on('click', async e => {
     const n = ++nr; pin.setLatLng(e.latlng).addTo(g.m); aus.textContent = 'Wird abgefragt…';
     const l = await zonenHier([e.latlng.lat, e.latlng.lng], A.ebenen); if (n !== nr) return;
