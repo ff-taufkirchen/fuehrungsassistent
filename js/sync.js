@@ -722,7 +722,7 @@ export function newRoom() {
 // ---------------------------------------------------------------- Einsatz <-> Einzelteile
 export function items(e) {
   const m = new Map();
-  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}), ...(e.closed ? { closed: e.closed } : {}) } });
+  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}), ...(e.closed ? { closed: e.closed } : {}), ...(e.auf ? { auf: e.auf } : {}) } });
   for (const j of e.jobs || []) m.set('j:' + j.id, { kind: 'job', data: j });
   for (const f of e.forces || []) m.set('k:' + f.id, { kind: 'force', data: f });
   for (const s of e.sections || []) m.set('s:' + s.id, { kind: 'section', data: s });
@@ -752,7 +752,10 @@ function applyRow(e, r) {
     if (d.ziel) e.ziel = d.ziel;
     if (d.afs) e.afs = true;
     if (d.ueb) e.ueb = d.ueb;
-    if (d.closed) e.closed ||= d.closed;   // abgeschlossen bleibt abgeschlossen
+    // Abgeschlossen bleibt abgeschlossen, bis ein Admin wieder öffnet; der jüngere Zeitpunkt gilt
+    if (d.auf > (e.auf || 0)) e.auf = d.auf;
+    const zu = Math.max(e.closed || 0, d.closed || 0);
+    if (zu > (e.auf || 0)) e.closed = zu; else delete e.closed;
   } else if (p === 'o') put(e.map.objects, id, r);
   else if (p === 'l') put(e.log, id, r);
   else if (p === 'f') put(e.floors, id, r);
@@ -876,6 +879,8 @@ function receive(rows, fromDb = false) {
   try { saveEinsatz(S.e, true); saveHashes(); }
   catch { setState('err', FULL); toast(FULL, 8000); }
   emit();
+  if (!!S.e.closed !== !!war) { S.undo = []; S.redo = []; lateHint.delete(eid); }
+  if (war && !S.e.closed) toast('Der Einsatz wurde wieder geöffnet und kann bearbeitet werden.', 6000);
   if (S.e.closed && !war) toast('Der Einsatz wurde abgeschlossen. Er kann nur noch angesehen werden.', 6000);
   if (lost.length) lostHint(lost);
   if (merged) schedule();   // zusammengeführten Stand an die anderen Geräte geben
@@ -900,6 +905,10 @@ export function schedule() {
   setState('busy');
 }
 
+// Vor dem Beenden: letzte Änderungen noch hinausgeben, höchstens ms warten
+export async function flushed(ms = 5000) {
+  for (const t = Date.now(); state === 'busy' && Date.now() - t < ms;) await new Promise(r => setTimeout(r, 100));
+}
 // Steht der Abschluss schon auf dem Server? Dann überträgt kein Tablet mehr etwas in diesen Einsatz
 const sealed = () => !!(S.e.closed && hashes.meta?.[2]?.closed);
 const lateHint = new Set();

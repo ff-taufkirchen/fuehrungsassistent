@@ -64,3 +64,46 @@ test('Abschluss über die Einheit, auch für nicht geöffnete Einsätze', async 
   assert.equal(state.loadEinsatz(b.id).closed, undefined);
   assert.equal(state.listEinsaetze().find(x => x.id === a.id).closed, 777);
 });
+
+test('Vor dem Beenden wird gewartet, bis der Abschluss auf dem Server steht', async () => {
+  await oeffnen(neuerEinsatz('Brand', 'r7').id);
+  await wait(700);
+  state.closeCurrent('Einsatz beendet und abgeschlossen (ELW)');
+  await sync.flushed();
+  assert.equal((await lesen('r7', 'meta')).closed, S.e.closed);
+  assert.equal(S.e.log.at(-1).text, 'Einsatz beendet und abgeschlossen (ELW)');
+});
+
+test('Admin öffnet wieder: gilt für alle, auch gegen eine alte Abschluss-Meldung, und lässt sich neu abschließen', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r8').id);
+  await wait(700);
+  state.closeCurrent(); const zu = S.e.closed;
+  await wait(900);
+  const geschlossen = await lesen('r8', 'meta');
+  state.reopenCurrent('Einsatz wieder geöffnet (Admin)');
+  assert.equal(S.e.closed, undefined);
+  assert.equal(state.undo() && !!S.e.closed, false);
+  await wait(900);
+  const offen = await lesen('r8', 'meta');
+  assert.equal(offen.closed, undefined); assert.ok(offen.auf > zu);
+  state.closeByRoom({ r8: zu });
+  assert.equal(S.e.closed, undefined);
+  // Ein Tablet, das nur den Abschluss kannte, wird mit dem neuen Stand wieder frei
+  await vonAnderem('r8', 'meta', 'meta', geschlossen); await oeffnen(e.id);
+  assert.equal(S.e.closed, undefined);
+  state.closeCurrent();
+  assert.ok(S.e.closed > S.e.auf);
+});
+test('Anderes Tablet: gesperrt, dann vom Admin geöffnet', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r9').id);
+  await wait(700);
+  await vonAnderem('r9', 'meta', 'meta', meta(e, { closed: 1000 })); await oeffnen(e.id);
+  assert.equal(S.e.closed, 1000);
+  await vonAnderem('r9', 'meta', 'meta', meta(e, { closed: undefined, auf: 2000 })); await oeffnen(e.id);
+  assert.equal(S.e.closed, undefined);
+  state.commit(x => { x.ort = 'Hauptstraße'; });
+  await wait(900);
+  assert.equal((await lesen('r9', 'meta')).ort, 'Hauptstraße');
+  state.closeByRoom({ r9: true });
+  assert.ok(S.e.closed > 2000);
+});

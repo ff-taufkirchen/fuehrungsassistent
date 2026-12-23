@@ -1,4 +1,4 @@
-import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, prefs, savePrefs } from './state.js';
+import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, reopenCurrent, prefs, savePrefs } from './state.js';
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob, objText } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
@@ -14,7 +14,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, canManage, openAdmin, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
@@ -416,7 +416,7 @@ async function onClosed(id) {
   if (!S.e || S.e.id !== id) return;
   if (!S.e.closed) {
     closeCurrent();
-    if (S.e.sync?.room === activeRoom()) noteClosed(S.e);   // gemeinsamer Einsatz: gilt für alle Tablets
+    if (S.e.sync?.room === activeRoom()) noteClosed(S.e.sync.room, S.e.closed);   // gemeinsamer Einsatz: gilt für alle Tablets
     capture(true).catch(() => {});   // letzter Stand in die Aufzeichnungen
   }
   closedDlg(true);
@@ -427,12 +427,22 @@ function applyLock() {
   const on = locked(), id = on ? S.e.id : null;
   document.body.classList.toggle('zu', on);
   if (id === lockId) return;
-  lockId = id; if (!on) return;
+  const war = lockId; lockId = id;
+  if (!on) { if (S.e?.afs && S.e.id === war) AFS.startAfs(S.e); return; }   // wieder geöffnet
   $('#zuBar').textContent = `Abgeschlossen am ${fmtDateTime(S.e.closed)} – nur noch ansehen`;
   AFS.stopAfs();
   window.dispatchEvent(new Event('lk:zu'));
 }
 onChange(applyLock);
+async function reopen() {
+  const id = S.e.id, alle = S.e.sync?.room && await runsForAll(S.e);
+  if (!await confirmDlg(`Einsatz wieder öffnen? ${alle ? 'Alle Tablets können dann wieder Änderungen eintragen.' : S.e.sync?.room ? 'Er wurde schon für alle Tablets beendet und lässt sich deshalb nur noch auf diesem Tablet bearbeiten.' : 'Danach lässt er sich wieder bearbeiten.'} Beim nächsten Abschließen wird neu unterschrieben.`, 'Wieder öffnen', true)) return;
+  if (S.e?.id !== id || !locked() || !canReopen()) return;
+  if (alle) noteClosed(S.e.sync.room, 0);
+  else if (S.e.sync) { syncDisconnect(); delete S.e.sync; }   // auf dem Server ist er gelöscht und soll dort nicht wieder entstehen
+  reopenCurrent(`Einsatz wieder geöffnet (${reopenName()})`);
+  toast('Der Einsatz ist wieder geöffnet', 4000);
+}
 function closedDlg(fresh = false) {
   const forAll = unitReady() && isHost();
   const sh = sheet({ title: fresh ? 'Einsatz abgeschlossen' : 'Abgeschlossener Einsatz', body: `
@@ -441,12 +451,14 @@ function closedDlg(fresh = false) {
       <button class="list-btn" data-a="zip">Einsatzordner als ZIP speichern (Tagebuch-PDF, Fotos, Protokolle)</button>
       <button class="list-btn" data-a="json">Einsatzdatei sichern (zum späteren Öffnen/Teilen)</button>
       ${forAll ? '<button class="list-btn danger" data-a="end">Einsatz für alle Tablets beenden</button>' : ''}
-    </div>`, buttons: [{ label: 'Fertig', cls: 'primary' }] });
+      ${canReopen() ? '<button class="list-btn" data-a="auf">Einsatz wieder öffnen…</button>' : ''}
+    </div>${canReopen() ? '' : '<div class="hint">Versehentlich abgeschlossen? Ein Admin kann den Einsatz auf seinem Tablet wieder öffnen.</div>'}`, buttons: [{ label: 'Fertig', cls: 'primary' }] });
   sh.body.addEventListener('click', ev => {
     const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'zip') withDoku(ed => ed.zip());
     if (a === 'json') exportJSON(S.e);
     if (a === 'end') { sh.close(); endForAll(); }
+    if (a === 'auf') { sh.close(); reopen(); }
   });
 }
 
@@ -936,7 +948,7 @@ showHome();
 window.Lagekarte = {
   rooms: () => (S.e ? listRooms(S.e, roomArea) : []),
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
-  einsatz: () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null, ueb: !!S.e.ueb },
+  einsatz: () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb },
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => (prefs.myVeh ? (prefs.myVeh.text || prefs.myVeh.label || '') : ''),
   setVehicle: name => { name = String(name || '').trim(); if (!name) return; prefs.myVeh = { key: prefs.myVeh?.key || Math.random().toString(36).slice(2, 10), sym: prefs.myVeh?.sym || 'fw-hlf', label: prefs.myVeh?.label || '', ...prefs.myVeh, text: name }; savePrefs(); },
@@ -967,7 +979,13 @@ function checkJoinHash() {
     if (d) { prefs.sb = d; savePrefs(); toast('Supabase-Zugangsdaten übernommen – jetzt anmelden', 5000); }
   }
 }
-initUnit({ open: id => openEinsatz(id), home: () => showHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+// Einsatz von der Einheit beendet: Die geöffnete Doku darf noch fertig abschließen (Kartenbilder), dann zur Startseite
+async function endHome() {
+  const id = S.e?.id, ed = $('#dokuView iframe')?.contentWindow?.EDEmbed;
+  if (ed?.fertig) await Promise.race([ed.fertig().catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
+  if (S.e?.id === id) showHome();
+}
+initUnit({ open: id => openEinsatz(id), home: () => endHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
 initUebung(uebHost, () => !S.e.sync?.room || S.e.sync.room === activeRoom(), uebLeitung);
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);

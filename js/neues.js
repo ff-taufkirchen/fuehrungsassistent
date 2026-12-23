@@ -5,8 +5,9 @@
 export const BUILD = 140;
 export const NEUES = [
   { v: '2.14.0', d: '23.12.2026', t: [
-    'Abgeschlossene Einsätze lassen sich nicht mehr ändern. Lagekarte, Grundriss, Kräfte, Funkskizze, Einsatztagebuch und Doku sind dann nur noch zum Ansehen da, und zwar auf allen Tablets. PDF und Export gehen weiterhin.',
+    'Abgeschlossene Einsätze lassen sich nicht mehr ändern. Lagekarte, Grundriss, Kräfte, Funkskizze, Einsatztagebuch und Doku sind dann nur noch zum Ansehen da, und zwar auf allen Tablets. Das gilt auch, wenn der Einsatz nur für alle Tablets beendet wurde. PDF und Export gehen weiterhin.',
     'War ein Tablet beim Abschluss ohne Netz, sperrt es den Einsatz, sobald es wieder verbunden ist.',
+    'Versehentlich abgeschlossen? Ein Admin kann den Einsatz unter „Abgeschlossen · Export“ wieder öffnen. Das steht dann im Einsatztagebuch.',
   ] },
   { v: '2.13.1', d: '23.12.2026', t: [
     'Alarmierte Fahrzeuge aus Alarmfax und FE2 stehen nicht mehr alle als LF 20 da. Steht das Fahrzeug mit Funkrufname und Typ in der Verwaltung, übernimmt die App diesen Typ. Sonst richtet sie sich nach der Zahl im Funkrufnamen, zum Beispiel 40 = HLF 20, 42 = HLF 10, 21 = TLF 3000.',

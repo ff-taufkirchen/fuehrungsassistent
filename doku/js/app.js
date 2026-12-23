@@ -40,7 +40,8 @@
   const fzName = () => clean(st.fahrzeug || 'Fahrzeug');
   // Dateinamen: Einsatznummer – Datum – Fahrzeug, z. B. B_1_1_1234567_2026-12-06_HLF_20_Foto_001.jpg
   const filePrefix = e => { const d = new Date(e.start), day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; return clean(e.nr ? `${e.nr}_${day}_${fzName()}` : `ohne_Nr_${day}_${p2(d.getHours())}${p2(d.getMinutes())}_${fzName()}`); };
-  const folderName = e => `${e.uebung ? 'Übungen/' : ''}${einsatzOrdner(e)}/${fzName()}`;
+  // forts: nach dem Hochladen wieder geöffnet; eigener Ordner, damit nichts vom ersten Teil überschrieben wird
+  const folderName = e => `${e.uebung ? 'Übungen/' : ''}${einsatzOrdner(e)}/${fzName()}${e.forts ? '_Fortsetzung_' + fT(e.forts).replace(':', '') : ''}`;
   // Einbindung in die Lagekarte (gleiche Adresse): Einsatzdaten und Räume aus dem Grundriss
   const LK = (() => { try { return window.parent !== window && window.parent.Lagekarte ? window.parent.Lagekarte : null; } catch (e) { return null; } })();
   const lkId = (location.hash.match(/lk=([\w-]+)/) || [])[1] || null;
@@ -107,9 +108,12 @@
       window.EDEmbed = {
         settings: () => settings(),
         // Tagebuch hat sich in der Lagekarte geändert
-        diary: async () => { if (await mitAbschliessen()) { await render(); return runQueue(); }
+        diary: async () => {
+          if (await wiederOeffnen()) return render();
+          if (await mitAbschliessen()) { await render(); return runQueue(); }
           if (view.name === 'home' && lkClosed()) return render();
           if (view.name === 'einsatz' && cur && isLive(cur.e) && JSON.stringify(allNotes(cur.e, cur.notes)) !== tlShown) renderTL(); },
+        fertig: async () => { if (await mitAbschliessen()) await render(); await lageJob; },
         close: async () => {
           if (lkId && (view.name !== 'einsatz')) { await openLinked(); await render(); }
           if (view.name === 'einsatz' && cur && cur.e && cur.e.status === 'offen') { await closeFlow(); return true; }
@@ -130,19 +134,30 @@
     if (!e && LK.einsatz && LK.einsatz()?.closed) { view = { name: 'home' }; return; }
     if (!e) {
       const info = (LK.einsatz && LK.einsatz()) || {}, fax = (LK.takeFax && LK.takeFax(lkId)) || {};
-      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}) };
+      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}), ...(info.auf ? { forts: info.auf } : {}) };
       for (const [k] of FIELDS) { const v = fax[k] || info[k]; if (v) e[k] = v; }
       if (!e.alarm) e.alarm = fDT(e.start);
       await Repo.saveEinsatz(e);
     }
     view = { name: 'einsatz', id: e.id };
     cur = { e, fotos: await Repo.fotos(e.id), notes: await Repo.notizen(e.id) };
-    await mitAbschliessen();
+    // Beim Mitabschließen unterbrochen (App geschlossen): Kartenbilder nachholen
+    await wiederOeffnen();
+    if (!await mitAbschliessen() && e.mit && !e.lage && e.status === 'abgeschlossen' && lkClosed()) holeLage(e);
   }
   const lkClosed = () => { const x = LK && lkId && LK.einsatz && LK.einsatz(); return (x && x.id === lkId && x.closed) || null; };
   // Der Einsatz wurde in der Lagekarte abgeschlossen (meist auf einem anderen Tablet): die Doku dieses Geräts ebenso
   // abschließen, mit allem, was bis dahin erfasst ist, nur ohne Unterschriften
-  let lageJob = null;
+  // Ein Admin hat den Einsatz wieder geöffnet: weiterschreiben, beim nächsten Abschluss wird neu unterschrieben und hochgeladen
+  async function wiederOeffnen() {
+    const x = LK && lkId && LK.einsatz && LK.einsatz(), e = cur && cur.e;
+    if (!x || x.id !== lkId || x.closed || !x.auf) return false;
+    if (view.name === 'home') { if (!homeZu) return false; await openLinked(); return true; }
+    if (!e || e.lk !== lkId || zu(e) !== true || e.locked || e.ende >= x.auf || busy[e.id]) return false;
+    e.status = 'offen'; for (const k of ['ende', 'sig', 'mit', 'ohneInhalt', 'lage', 'upload']) delete e[k];
+    await Repo.saveEinsatz(e); return true;
+  }
+  let lageJob = null, homeZu = false;
   async function mitAbschliessen() {
     const e = cur && cur.e, t = lkClosed();
     if (!t || !e || e.lk !== lkId || e.status !== 'offen') return false;
@@ -150,12 +165,15 @@
     document.querySelectorAll('.ov').forEach(o => o.remove());
     await flugAbgleich(e);
     if (e.status !== 'offen') return false;   // inzwischen von einem zweiten Aufruf erledigt
-    e.verlauf = shared(e); e.status = 'abgeschlossen'; e.ende = t;
+    e.verlauf = shared(e); e.status = 'abgeschlossen'; e.ende = t; e.mit = true;
     if (!fotos.length && !notes.length && !e.mess && !(e.prots || []).length) e.ohneInhalt = true;
     await Repo.saveEinsatz(e);
-    // Die Kartenbilder können dauern: Ansicht gleich sperren, nur der Upload wartet darauf
-    if (LK.report && !e.ohneInhalt) lageJob = LK.report().then(l => { e.lage = l; return Repo.saveEinsatz(e); }).catch(err => console.warn('Lage nicht übernommen', err));
+    holeLage(e);
     return true;
+  }
+  // Die Kartenbilder können dauern: Ansicht gleich sperren, nur der Upload wartet darauf
+  function holeLage(e) {
+    if (LK.report && !e.ohneInhalt) lageJob = LK.report().then(l => { e.lage = l; return Repo.saveEinsatz(e); }).catch(err => console.warn('Lage nicht übernommen', err));
   }
   // Hochgeladene Einsätze nach eingestellter Frist vom iPad löschen
   async function housekeeping() {
@@ -189,6 +207,7 @@
     const list = (await Repo.einsaetze()).sort((a, b) => (a.status === 'offen' ? 0 : 1) - (b.status === 'offen' ? 0 : 1) || b.start - a.start);
     const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, n + shared(e).length]; }));
     const waiting = list.filter(wartet).length, lkZu = lkClosed(), tb = lkZu ? LK.diary(lkId) || [] : [];
+    homeZu = !!lkZu;
     app.innerHTML = `${st.fahrzeug ? '' : '<div class="note"><b>Fahrzeugname fehlt.</b> Bitte unter Einstellungen festlegen – er steht im Ordnernamen.</div>'}
     ${Cloud.ready() ? '' : '<div class="note"><b>OneDrive ist noch nicht eingerichtet.</b> Einsätze bleiben verschlüsselt auf dem iPad, bis der Upload eingerichtet ist.</div>'}
     ${waiting ? `<div class="note"><b>${waiting} Einsatz${waiting > 1 ? 'e warten' : ' wartet'} auf den Upload.</b> ${(await Cloud.status()).in ? 'Wird hochgeladen, sobald Internet da ist.' : 'Bitte bei OneDrive anmelden.'}</div>` : ''}
@@ -543,7 +562,7 @@
         await flugAbgleich(e);
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
-        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Date.now();
+        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }
       }

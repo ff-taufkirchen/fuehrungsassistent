@@ -91,17 +91,24 @@ export function refuse() {
   return locked();
 }
 // Offenen Einsatz abschließen (letzte erlaubte Änderung)
-export function closeCurrent() {
+export function closeCurrent(text = 'Einsatz abgeschlossen') {
   if (!S.e || locked()) return;
-  commit(e => { e.closed = Date.now(); e.log.push({ id: uid(), t: e.closed, text: 'Einsatz abgeschlossen' }); });
+  commit(e => { e.closed = Math.max(Date.now(), (e.auf || 0) + 1); e.log.push({ id: uid(), t: e.closed, text }); });
 }
-// Auf einem anderen Tablet abgeschlossen, während dieses nicht verbunden war. rooms: Raum → Zeitpunkt
+// Wieder öffnen (nur Admin, siehe app.js). e.auf: Zeitpunkt; ein Abschluss gilt nur, wenn er jünger ist als das letzte Öffnen
+export function reopenCurrent(text) {
+  if (!locked()) return;
+  S.e.auf = Math.max(Date.now(), S.e.closed + 1); delete S.e.closed;
+  S.undo = []; S.redo = [];   // nicht hinter das Öffnen zurück
+  commit(e => e.log.push({ id: uid(), t: Date.now(), text }));
+}
+// Für die Einheit abgeschlossen oder beendet, auch wenn der Einsatz hier nicht offen ist. rooms: Raum → Zeitpunkt (true = gerade eben)
 export function closeByRoom(rooms) {
   for (const x of listEinsaetze()) {
     if (x.closed) continue;
-    const cur = S.e?.id === x.id, e = cur ? S.e : loadEinsatz(x.id), t = e && !e.closed && rooms[e.sync?.room];
-    if (!t) continue;
-    e.closed = t;
+    const cur = S.e?.id === x.id, e = cur ? S.e : loadEinsatz(x.id), t = e && !e.closed && rooms[e.sync?.room], auf = e?.auf || 0;
+    if (!t || (t !== true && t <= auf)) continue;
+    e.closed = t === true ? Math.max(Date.now(), auf + 1) : t;
     try { saveEinsatz(e, true); } catch { /* Speicher voll: gilt trotzdem, solange der Einsatz offen ist */ }
     if (cur) emit();
   }

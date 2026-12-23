@@ -7,9 +7,9 @@
 // - Startet ein Tablet einen Einsatz und läuft noch keiner, werden alle anderen automatisch eingebucht.
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
 import { vehImage } from './fahrzeugbild.js';
-import { S, prefs, savePrefs, saveEinsatz, commit, onChange, closeByRoom } from './state.js';
+import { S, prefs, savePrefs, saveEinsatz, commit, onChange, closeByRoom, closeCurrent } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
-import { configured, api, api as api_, sbError, dropChannel, newRoom, connect as syncConnect, join as syncJoin } from './sync.js';
+import { configured, api, api as api_, sbError, dropChannel, newRoom, flushed, connect as syncConnect, join as syncJoin } from './sync.js';
 import { symbolById } from './symbols.js';
 import { TYPES, matchForce } from './kraefte.js';
 import * as E2E from './e2e.js';
@@ -188,25 +188,29 @@ async function fetchActive() {
 // Abgeschlossene Einsätze der Einheit (Zeile „zu“: Raum → Zeitpunkt). Der Abschluss steht auch im Einsatz selbst, der
 // verschwindet mit „für alle beenden“ aber vom Server. Tablets, die da kein Netz hatten, erfahren es hier.
 let zuU = 0, zuBusy = false;
-export function noteClosed(e) {
-  if (!e.sync?.room || e.ueb) return;
-  prefs.zuOffen = { ...prefs.zuOffen, [e.sync.room]: e.closed }; savePrefs();
+// t = 0: wieder geöffnet
+export function noteClosed(room, t) {
+  prefs.zuOffen = { ...prefs.zuOffen, [room]: t }; savePrefs();
   sendClosed();
 }
+// Wieder öffnen darf nur ein Admin, ohne eingerichtete Einheit (keine Konten) jedes Tablet für seine eigenen Einsätze
+export const canReopen = () => (U()?.id ? isAdmin() : !S.e?.sync?.room);
+export const reopenName = () => U()?.accName || myName();
+export async function runsForAll(e) { await fetchActive(); return !!active && e.sync?.room === active.room; }
 // Ohne Netz bleibt es gemerkt und geht beim nächsten Kontakt hinaus
 async function sendClosed() {
-  const neu = prefs.zuOffen;
-  if (zuBusy || !neu || !Object.keys(neu).length || !sb || !isFixed()) return;
+  const neu = { ...prefs.zuOffen };
+  if (zuBusy || !Object.keys(neu).length || !sb || !isFixed()) return;
   zuBusy = true;
   try {
     const { data, error } = await sb.from('lk_items').select('data,u,deleted').eq('room', ROOM()).eq('id', 'zu');
     if (error) return;
     const old = data[0] && !data[0].deleted ? await E2E.open(data[0].data) : {};
-    const all = Object.fromEntries(Object.entries({ ...old, ...neu }).sort((a, b) => b[1] - a[1]).slice(0, 50));
+    const all = Object.fromEntries(Object.entries({ ...old, ...neu }).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 50));
     const u = Math.max(Date.now(), (data[0]?.u || 0) + 1);
     const r = await sb.from('lk_items').upsert([{ unit: U().id, room: ROOM(), id: 'zu', kind: 'unit', data: await E2E.seal(all), u, deleted: false }]);
     if (r.error) return;
-    for (const k of Object.keys(neu)) delete prefs.zuOffen[k];
+    for (const k of Object.keys(neu)) if (prefs.zuOffen[k] === neu[k]) delete prefs.zuOffen[k];
     savePrefs();
   } catch { /* nächster Versuch mit dem nächsten Abgleich */ } finally { zuBusy = false; }
 }
@@ -230,6 +234,7 @@ function setActive(a, u) {
   prefs.unitActive = { a, u }; savePrefs();
   render(); track(); window.dispatchEvent(new Event('lk:unit'));
   if (!a && AFS.vehicleActive()) { AFS.stopVehicle(`Die AFS-Lage „${prev?.title || ''}“ wurde beendet`); return; }
+  if (!a && prev?.room) closeByRoom({ [prev.room]: true });   // für alle beendet: ab jetzt nur noch lesbar
   if (!a && prev?.room && S.e?.sync?.room === prev.room) {
     toast(`„${prev.title}“ wurde vom Host beendet`, 5000);
     app.home();
@@ -448,14 +453,15 @@ async function still(room) {
 }
 export async function endForAll() {
   if (!active) return;
-  const room = active.room;
-  if (!await confirmDlg(`${active.ueb ? '' : 'Einsatz '}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, 'Beenden', true)) return;
+  const room = active.room, offen = !active.ueb && inActive();
+  if (!await confirmDlg(`${active.ueb ? '' : 'Einsatz '}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.${offen ? ' Danach kann niemand mehr etwas ändern. Der Einsatz ist noch nicht abgeschlossen, in der Doku fehlen dann Unterschriften und Einsatzdaten.' : ' Danach kann niemand mehr etwas ändern.'}`, 'Beenden', true)) return;
   if (!await still(room)) return;
   const t = active.title;
-  if (inActive()) commit(e => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
-  await new Promise(r => setTimeout(r, 800));   // Eintrag noch übertragen
+  if (inActive()) closeCurrent(`Einsatz beendet und abgeschlossen (${myName()})`);
+  await flushed();   // Eintrag und Abschluss noch übertragen
   await AFS.beforeEnd(room);   // AFS: Fotos sichern, Austauschraum löschen
   if (await writeActive(null)) {
+    noteClosed(room, Date.now());   // Tablets ohne Netz erfahren es beim nächsten Kontakt
     if (isFixed()) await sb.rpc('lk_end_guests', { p_unit: U().id });
     // Serverkopie des Einsatzes löschen: alle Tablets haben ihre eigene Kopie, auf dem Server bleibt nichts liegen
     await sb.from('lk_items').delete().eq('unit', U().id).in('room', [room, room + ':fs']);   // :fs = Förderstrecken
