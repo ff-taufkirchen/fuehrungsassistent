@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PHASEN, NACH_START, WECHSEL, QUELLEN, NOTFALL } from '../flugcheck/js/liste.js';
+import * as U from '../flugcheck/js/umgebung.js';
 import * as L from '../flugcheck/js/logik.js';
 
 const gut = () => ({ t: Date.now(), wind: 3, boe: 5, temp: 15, nass: false, warn: [] });
@@ -62,4 +63,37 @@ test('Offene Mängel: nur am Gerät, nur aus abgeschlossenen Checks, bis behoben
 test('Flugbuch: nur beendete Flüge, keine Formeln für Excel', () => {
   const f = fertig(), t = Date.now(); f.titel = '=1+1;"x"'; L.starten(f, t); L.landen(f, 40, t + 60e3); L.starten(f, t + 120e3);
   const z = L.csv([f]).split('\r\n'); assert.equal(z.length, 2); assert.ok(z[1].includes(`"'=1+1;""x"""`));
+});
+test('Laufender Einsatz: nur eindeutige Treffer übernehmen', () => {
+  const now = Date.now(), e = (id, o = {}) => ({ id, updated: now, closed: null, ...o });
+  const l = [e('a'), e('b', { closed: 1 }), e('c', { updated: now - 25 * 3600e3 }), e('u', { ueb: true })];
+  assert.deepEqual(L.laufende(l, 'einsatz', now).map(x => x.id), ['a']); assert.deepEqual(L.laufende(l, 'uebung', now).map(x => x.id), ['u']);
+  const raum = x => x.r;
+  assert.equal(L.eindeutig([], null, raum), null); assert.equal(L.eindeutig([e('a')], null, raum).id, 'a');
+  assert.equal(L.eindeutig([e('a'), e('d')], undefined, raum), null); assert.equal(L.eindeutig([e('a'), e('d', { r: 'R' })], 'R', raum).id, 'd');
+});
+test('Tageslicht: Sonnenauf- und -untergang in Taufkirchen (Vils)', () => {
+  const ll = [48.3445, 12.13], unter = tag => { for (let t = Date.parse(tag + 'T11:00Z'); ; t += 60e3) if (U.sonne(ll, t) < -.833) return t; };
+  const nahe = (t, soll) => assert.ok(Math.abs(t - Date.parse(soll)) < 6 * 60e3, new Date(t).toISOString());
+  nahe(unter('2026-12-23'), '2026-12-23T15:20Z'); nahe(unter('2026-06-21'), '2026-06-21T19:16Z');
+  const u = unter('2026-12-23'); assert.equal(U.licht(ll, u + 60e3).dunkel, true); assert.equal(U.licht(ll, u - 30 * 60e3).bis, u); assert.deepEqual(U.licht(ll, u - 90 * 60e3), { dunkel: false, bis: null });
+});
+test('Umgebung: Entfernung, Richtung und Ampel', () => {
+  const ll = [48, 12], g = (n, e) => ({ lat: 48 + n / 110574, lon: 12 + e / (111320 * Math.cos(48 * Math.PI / 180)) }), node = (tags, n, e) => ({ type: 'node', tags, ...g(n, e) }), way = (tags, ...p) => ({ type: 'way', tags, geometry: p.map(x => g(...x)) });
+  const l = U.auswerten([way({ power: 'line' }, [80, -400], [80, 400]), way({ power: 'line' }, [90, -400], [90, 400]), node({ man_made: 'mast' }, 0, 300), node({ man_made: 'mast' }, 0, 600),
+    node({ aeroway: 'helipad', name: 'Klinik' }, -2000, 0), node({ aeroway: 'helipad' }, 9000, 0)], ll);
+  assert.deepEqual(l.map(x => [x.art, x.d, x.dir]), [['Hochspannungsleitung', 80, 0], ['Mast', 300, 90], ['Hubschrauberlandeplatz', 2000, 180]]);
+  assert.deepEqual(l.map(U.nah), [true, false, false]); assert.equal(U.fundText(l[2]), 'Hubschrauberlandeplatz Klinik, 2,0 km S');
+  const f = fertig(); f.umg = { funde: l }; assert.equal(L.ampel(f), 'gelb'); f.umg = { fehler: 'netz' }; assert.equal(L.ampel(f), 'gruen');
+  assert.equal(U.auswerten([way({ aeroway: 'aerodrome' }, [-500, -500], [500, -500], [500, 500], [-500, 500], [-500, -500])], ll)[0].d, 0);
+});
+test('Flugzonen: Antwort der dipul lesen, Höhe entscheidet', () => {
+  const b = (k, name, ab) => `Results for FeatureType 'de.dfs.dipul:${k}':\n--------------------------------------------\ngeom = [GEOMETRY (Polygon) with 130 points]\nlower_limit_m_agl = ${ab}\nname = ${name}\ngenerated_name_DE = ${name}\n--------------------------------------------\n`;
+  const z = U.zonenLesen(b('kontrollzonen', 'Muenchen (EDDM) Zone 4', '100.0') + b('flughaefen', 'Verkehrsflughafen München', '0.0') + b('wohngrundstuecke', 'Stadt Erding', '0.0'));
+  assert.deepEqual(z.map(x => [x.k, x.ab]), [['kontrollzonen', 100], ['flughaefen', 0], ['wohngrundstuecke', 0]]);
+  assert.equal(U.zoneText(z[0]), 'Kontrollzone Muenchen (EDDM) Zone 4, ab 100 m über Grund');
+  assert.deepEqual(z.map(x => U.betroffen(x, 50)), [false, true, false]); assert.equal(U.betroffen(z[0], 100), true); assert.equal(U.betroffen({ k: 'flugplaetze', name: '', ab: null }, 10), true);
+  assert.deepEqual(U.zonenLesen('no features were found\n'), []); assert.equal(U.zonenLesen('<ServiceExceptionReport/>'), null);
+  const f = fertig(); f.hoehe = 50; f.umg = { zonen: [z[0]] }; assert.equal(L.ampel(f), 'gruen'); f.hoehe = 110; assert.equal(L.ampel(f), 'gelb');
+  assert.ok(!U.zonenUrl([48.12345, 12.98765]).includes('48.12345'));
 });

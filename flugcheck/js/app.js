@@ -1,17 +1,18 @@
 // Flugcheck für die DJI Matrice 4T: Checkliste mit Ampel, Flugzeiten, Flugbuch (eigene App unter flugcheck/).
 // Alles bleibt auf diesem Gerät (localStorage fc:checks). Inhalt der Checkliste: liste.js, Regeln: logik.js, Bericht: pdf.js.
 import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDownload, safeName, fmtDate, fmtTime } from '../../js/util.js';
-import { listEinsaetze, loadEinsatz } from '../../js/state.js';
+import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN } from './liste.js';
-import { HOEHE_MAX, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
+import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
+import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht } from './umgebung.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
 const KEY = 'fc:checks', NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // Wetter ohne Standort: Taufkirchen (Vils)
 const page = $('#page'), foot = $('#foot'), steps = $('#steps');
 let list = []; try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
-let f = null, ph = 'auftrag', wxBusy = false, wake = null;
+let f = null, ph = 'auftrag', wxBusy = false, umgBusy = false, wake = null;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { toast('Speichern fehlgeschlagen, der Speicher ist voll. Bitte alte Checks löschen.', 6000); } }
 // Ein zweites Fenster (z. B. aus dem Führungsassistenten geöffnet) hat gespeichert: dessen Stand übernehmen
 window.addEventListener('storage', e => { if (e.key !== KEY) return; try { list = JSON.parse(e.newValue) || []; } catch { return; } f = f && list.find(x => x.id === f.id) || null; render(); });
@@ -21,7 +22,6 @@ const LICHT = { ok: ['gruen', '✓', 'In Ordnung'], warn: ['gelb', '!', 'Auffäl
 const de = v => (v == null ? '–' : String(v).replace('.', ','));
 const uhr = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const artName = x => (x.art === 'uebung' ? 'Übung' : 'Einsatz');
-const einsatzVon = x => x.lk && loadEinsatz(x.lk);
 
 // ---------------------------------------------------------------- Bausteine
 const reihe = p => {
@@ -77,8 +77,8 @@ const feld = (k, t, x = '') => `<label>${t}<input class="input" data-f="${k}" va
 const SEITE = {
   auftrag() {
     const namen = [...new Set(list.flatMap(x => [x.pilot, x.lrb, x.leitung]).map(n => n?.trim()).filter(Boolean))];
-    const lk = listEinsaetze().filter(e => !e.closed && !!e.ueb === (f.art === 'uebung') && Date.now() - e.updated < 24 * 3600e3 && e.id !== f.lk).slice(0, 3);
-    page.innerHTML = `${lk.length ? `<div class="fc-lk">${lk.map(e => `<button class="btn" data-lk="${esc(e.id)}">Daten übernehmen: ${esc(e.title)}</button>`).join('')}</div>` : ''}
+    const lk = laufende(listEinsaetze(), f.art).filter(e => e.id !== f.lk).slice(0, 3);
+    page.innerHTML = `${f.lk ? `<div class="fc-tip fc-von"><span>Anlass und Ort stammen aus dem ${f.art === 'uebung' ? 'Übungseinsatz' : 'laufenden Einsatz'} im Führungsassistenten.</span><button class="btn" data-a="lkweg">Leeren</button></div>` : ''}${lk.length ? `<div class="fc-lk">${lk.map(e => `<button class="btn" data-lk="${esc(e.id)}">Daten übernehmen: ${esc(e.title)}</button>`).join('')}</div>` : ''}
       <div class="form fc-form">${feld('titel', 'Anlass', 'placeholder="z. B. Personensuche"')}${feld('ort', 'Ort', 'placeholder="Straße, Ort"')}
       ${feld('pilot', 'Fernpilot', 'list="namen"')}${feld('lrb', 'Luftraumbeobachter', 'list="namen"')}${feld('leitung', 'Führung oder Kamera (wenn besetzt)', 'list="namen"')}<datalist id="namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <h2>Einsatzgebiet</h2>${wahl('gebiet', Object.entries(GEBIETE).map(([k, [n]]) => [k, n]))}${f.gebiet ? `<p class="fc-tip">${esc(GEBIETE[f.gebiet][1])}</p>` : ''}
@@ -87,6 +87,8 @@ const SEITE = {
   luft() {
     const a = abstand(f.hoehe, f.langsam);
     page.innerHTML = `<h2>Wetter</h2>${wetterKarte()}
+      <h2>Flugzonen</h2>${zonenKarte()}
+      <h2>Hindernisse und Landeplätze</h2>${umgebungKarte()}
       <h2>Abstand zu Unbeteiligten</h2><div class="fc-karte"><div class="fc-zwei"><div><small>Flughöhe über Grund</small>${plusMinus('hoehe', f.hoehe + ' m')}</div>
       <div><small>Geschwindigkeit</small>${wahl('langsam', [['', 'Normal'], ['1', 'Bis 4 m/s']])}</div></div>
       <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>
@@ -125,6 +127,22 @@ function wetterKarte() {
     <p class="hint">${w.hand ? 'Selbst gemessen' : esc(w.wo || '')} · ${fmtTime(w.t)}${w.hand ? '' : ' · Deutscher Wetterdienst. In der Höhe weht es meist stärker als am Boden.'}</p>` : '<p>Noch keine Werte. Erlaubt sind Wind bis 12 m/s und −10 bis 40 °C, kein Regen, Schnee oder Nebel.</p>'}
     <div class="fc-knopf"><button class="btn primary" data-a="wx" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Wird geladen…' : w ? 'Neu laden' : 'Wetter laden'}</button><button class="btn" data-a="wxhand">Selbst eintragen</button></div></div>`;
 }
+const punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
+// Stand einer Suche in Worten: l = Ergebnis (Liste) oder leer
+const suchStand = (l, leer) => (umgBusy ? 'Wird gesucht…' : l ? (l.length ? '' : leer) : f.umg?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : f.umg ? 'Gerade nicht erreichbar. Bitte selbst prüfen.' : 'Noch nicht gesucht.');
+const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fmtTime(f.umg.t)} · ` : ''}${quelle}</p>${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${f.umg ? 'Neu suchen' : 'Suchen'}</button></div>`}`;
+function zonenKarte() {
+  const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
+  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
+    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
+    ${rest.length ? `<p class="hint">Außerdem in der Nähe: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
+}
+function umgebungKarte() {
+  const u = f.umg?.funde, l = licht(f.ll || WACHE);
+  const tag = l.dunkel ? punkt('gelb', 'Es ist dunkel: Die Drohne weicht beim Rückflug nicht aus, Beleuchtung einschalten') : l.bis ? punkt('gelb', `Sonnenuntergang um ${fmtTime(l.bis)} Uhr`) : punkt('gruen', 'Tageslicht für mindestens eine Stunde');
+  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> In der Karte können Leitungen, Masten und Landeplätze fehlen. Hindernisse immer selbst vor Ort erkunden.</p>
+    <ul>${tag}${(u || []).map(x => punkt(nah(x) ? 'gelb' : '', fundText(x))).join('')}</ul><p>${suchStand(u, 'In der Karte ist in der Nähe nichts verzeichnet.')}</p>${suchFuss('© OpenStreetMap-Mitwirkende', u)}</div>`;
+}
 function fertig() {
   const m = maengel(f);
   page.innerHTML = `<div class="fc-karte"><dl class="fc-dl">${[['Fernpilot', f.pilot], ['Luftraumbeobachter', f.lrb], ['Führung / Kamera', f.leitung], ['Einsatzgebiet', GEBIETE[f.gebiet]?.[0]], ['Flüge', f.fluege.length], ['Flugzeit', f.fluege.length ? minuten(f) + ' min' : '–'], ['Bemerkung', f.notiz]].filter(r => r[1] || r[1] === 0).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
@@ -135,23 +153,55 @@ function fertig() {
 
 // ---------------------------------------------------------------- Aktionen
 function neu(art) {
-  f = { id: uid(), created: Date.now(), art, titel: '', ort: '', pilot: '', lrb: '', leitung: '', gebiet: '', hoehe: 50, langsam: '', akku: '', von: 100, items: {}, wx: null, fluege: [], notiz: '' };
+  f = { id: uid(), created: Date.now(), art, titel: '', ort: '', pilot: '', lrb: '', leitung: '', gebiet: '', hoehe: 50, langsam: '', akku: '', von: 100, items: {}, wx: null, umg: null, ll: WACHE, fluege: [], notiz: '' };
+  const l = laufende(listEinsaetze(), art), e = eindeutig(l, prefs.unitActive?.a?.room, x => loadEinsatz(x.id)?.sync?.room);
+  if (e) uebernehmen(e.id);
   list.unshift(f); ph = 'auftrag'; save(); render();
 }
-function ausEinsatz(id) {
-  const e = loadEinsatz(id); if (!e) return toast('Einsatz nicht gefunden');
-  f.lk = id; f.titel = e.title || f.titel; f.ort = e.ort || f.ort; save(); render(); toast('Anlass und Ort übernommen');
+// Neuer Ort: Wetter und Umgebung gelten nicht mehr, selbst gemessene Werte schon
+function ortNeu() { if (!f.wx?.hand) f.wx = null; f.umg = null; f.ll = WACHE; }
+function uebernehmen(id) {
+  const e = loadEinsatz(id); if (!e) return false;
+  f.lk = id; f.titel = e.title || ''; f.ort = e.ort || [e.alarm?.strasse, e.alarm?.ort].filter(Boolean).join(', '); f.lkOrt = f.ort; ortNeu();
+  return true;
 }
-async function wetterLaden() {
-  const c = f; if (wxBusy) return; wxBusy = true; render();
+function ausEinsatz(id) { if (!uebernehmen(id)) return toast('Einsatz nicht gefunden'); save(); render(); toast('Anlass und Ort übernommen'); }
+// Koordinaten aus dem Einsatz gelten nur, solange der Ort nicht von Hand geändert wurde
+const einsatzZiel = x => (x.lk && x.ort === x.lkOrt && loadEinsatz(x.lk)?.ziel) || null;
+async function adresse(q) {
+  if (!q?.trim()) return null;
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
   try {
-    let ll = einsatzVon(c)?.ziel, wo = 'Am Einsatzort';
-    if (!ll) ll = await new Promise(ok => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { timeout: 8000, maximumAge: 600e3 }); }), wo = 'An deinem Standort';
-    if (!ll) { ll = WACHE; wo = 'Taufkirchen (Vils), Standort nicht verfügbar'; }
-    const w = wetterAus(await fetchWeather(...ll));
-    if (w.wind == null || w.temp == null) throw new Error('keine Werte');
-    c.wx = { ...w, wo }; save();
-  } catch { toast(c.wx ? 'Wetter nicht erreichbar, die alten Werte bleiben stehen' : 'Wetter nicht erreichbar. Bitte selbst messen und eintragen.', 5000); } finally { wxBusy = false; render(); }
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&viewbox=11.6,48.7,12.7,48.0&q=${encodeURIComponent(q.trim())}`, { signal: ctl.signal }), x = (await r.json())[0];
+    return x ? [+x.lat, +x.lon] : null;
+  } catch { return null; } finally { clearTimeout(to); }
+}
+// Ort für Wetter und Umgebung: Einsatz, Adresse, Standort, zuletzt die Wache (genau = false)
+async function ortBestimmen(c) {
+  let ll = einsatzZiel(c); if (ll) return { ll, wo: 'Am Einsatzort', genau: true };
+  ll = await adresse(c.ort); if (ll) return { ll, wo: `Adresse: ${c.ort.trim()}`, genau: true };
+  ll = await new Promise(ok => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { timeout: 8000, maximumAge: 600e3 }); });
+  return ll ? { ll, wo: 'An deinem Standort', genau: true } : { ll: WACHE, wo: 'Taufkirchen (Vils), Standort nicht verfügbar', genau: false };
+}
+async function laden() {
+  const c = f, ort = c.ort; if (wxBusy) return; wxBusy = umgBusy = true; render();
+  const o = await ortBestimmen(c), gilt = () => c.ort === ort;   // Ort inzwischen geändert: Ergebnis verwerfen
+  if (gilt()) { c.ll = o.ll; save(); }
+  const wetter = async () => {
+    try {
+      const w = wetterAus(await fetchWeather(...o.ll));
+      if (w.wind == null || w.temp == null) throw new Error('keine Werte');
+      if (gilt()) { c.wx = { ...w, wo: o.wo }; save(); }
+    } catch { toast(c.wx ? 'Wetter nicht erreichbar, die alten Werte bleiben stehen' : 'Wetter nicht erreichbar. Bitte selbst messen und eintragen.', 5000); } finally { wxBusy = false; if (f) render(); }
+  };
+  // Beide Suchen laufen getrennt: Was da ist, wird gleich angezeigt. Fällt eine aus, bleibt ihr letztes Ergebnis für diesen Ort stehen
+  const umgebung = async () => {
+    const alt = c.umg || {}, teil = async (k, p) => { const l = await p; if (l && gilt()) { c.umg = { ...(c.umg || alt), t: Date.now(), wo: o.wo, fehler: undefined, [k]: l }; save(); if (f) render(); } };
+    if (o.genau) await Promise.all([teil('zonen', zonenSuchen(o.ll)), teil('funde', suchen(o.ll))]);
+    if (gilt() && !c.umg) c.umg = { t: Date.now(), wo: o.wo, fehler: o.genau ? undefined : 'ort' };
+    save(); umgBusy = false; if (f) render();
+  };
+  await Promise.all([wetter(), umgebung()]);
 }
 function wetterHand() {
   const w = f.wx || {}, c = f; let nass = !!w.nass;
@@ -205,22 +255,23 @@ document.addEventListener('click', async e => {
   if (d.open) { f = list.find(x => x.id === d.open); ph = f && !f.ende ? (inDerLuft(f) || f.fluege.length ? 'flug' : PHASEN.find(p => stand(f, p.id) === 'offen')?.id || 'flug') : 'auftrag'; return render(); }
   if (d.fix) { home.offen[+d.fix].i.fix = Date.now(); save(); return render(); }
   if (d.lk) return ausEinsatz(d.lk);
-  if (d.ph) { ph = d.ph; return render(); }
+  if (d.ph) { ph = d.ph; if (ph === 'luft' && (!f.wx || !f.umg) && !wxBusy && !umgBusy && f.ort.trim() && navigator.onLine !== false) return laden(); return render(); }
   if (d.w) { f[d.w] = f[d.w] === d.v && d.w === 'akku' ? '' : d.v; save(); return render(); }
   if (d.pm) { f[d.pm] = d.pm === 'hoehe' ? Math.min(HOEHE_MAX, Math.max(10, f.hoehe + 10 * d.d)) : Math.min(100, Math.max(5, f.von + 5 * d.d)); save(); return render(); }
   const it = b.closest('.fc-item')?.dataset.id;
   if (it && d.s) return setze(it, d.s);
   if (it && 'note' in d) return notiz(it);
-  const A = { wx: wetterLaden, wxhand: wetterHand, los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
+  const A = { wx: laden, wxhand: wetterHand, los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
     news: () => { newsDlg(NEWS_KEY, NEUES); render(); },
     csv: () => shareOrDownload(new Blob([csv(list)], { type: 'text/csv' }), `Flugbuch_${new Date().toLocaleDateString('sv')}.csv`),
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
+    lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; ortNeu(); save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
     del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; list = list.filter(y => y !== x); f = null; save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor
-document.addEventListener('input', e => { const k = e.target.dataset?.f; if (!k || !f) return; f[k] = e.target.value; save(); if (k === 'titel') $('#title').textContent = f.titel || artName(f); drawSteps(); drawFoot(); });
+document.addEventListener('input', e => { const k = e.target.dataset?.f; if (!k || !f) return; f[k] = e.target.value; if (k === 'ort') ortNeu(); save(); if (k === 'titel') $('#title').textContent = f.titel || artName(f); drawSteps(); drawFoot(); });
 
 setInterval(() => { const x = f && inDerLuft(f); if (x) document.querySelectorAll('[data-uhr]').forEach(el => { el.textContent = uhr(Date.now() - x.start); }); }, 1000);
 // Während des Flugs bleibt der Bildschirm an (wo das Gerät es zulässt)
