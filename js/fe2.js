@@ -108,7 +108,8 @@ async function settle(w, ok) {
   else { failed.add(w.id); await release(w); }
   ctx.notify();
 }
-const inE = () => { const a = ctx.active(); return !!(a && S.e && !S.e.closed && S.e.sync?.room === a.room); };
+// Übungen zählen nicht: Echte Statusmeldungen gehören nicht hinein und warten auf dem Server auf den echten Einsatz
+const inE = () => { const a = ctx.active(); return !!(a && !a.ueb && S.e && !S.e.ueb && !S.e.closed && S.e.sync?.room === a.room); };
 const norm = v => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
 // Live-Hinweis vom Server: Statusmeldungen interessieren nur Tablets, die gerade im Einsatz sind
 export function onHint(p) { if (p?.s && !inE()) return; checkFe2(); }
@@ -161,9 +162,10 @@ export async function checkFe2() {
     }
     if (updates.length && inE()) commit(e => { for (const x of updates) applyUpdate(e, x); });
     waiting = list;
-    // Neuester Alarm wird automatisch angelegt, wenn nichts läuft und hier gerade kein Einsatz offen ist
+    // Neuester Alarm wird automatisch angelegt, wenn nichts läuft und hier gerade kein Einsatz offen ist. Eine Übung hält ihn nicht auf.
+    const frei = (!ctx.active() || ctx.active().ueb) && (!S.e || S.e.ueb);
     const last = list[list.length - 1];
-    if (last && !failed.has(last.id) && prefs.fe2Auto !== false && !ctx.active() && !S.e && Date.now() - last.at < AUTO_MAX) {
+    if (last && !failed.has(last.id) && prefs.fe2Auto !== false && frei && Date.now() - last.at < AUTO_MAX) {
       waiting = list.slice(0, -1);
       if (await claim(last.id)) {
         renderWaiting();
@@ -178,7 +180,7 @@ export async function checkFe2() {
       }
     }
     renderWaiting();
-    if (list.length && S.e) toast(`Neuer FE2-Alarm: ${summary(list[list.length - 1].r)} – auf der Startseite anlegen`, 8000);
+    if (list.length && S.e && !S.e.ueb) toast(`Neuer FE2-Alarm: ${summary(list[list.length - 1].r)} – auf der Startseite anlegen`, 8000);
   } finally {
     busy = false;
     if (again) { again = false; setTimeout(checkFe2, 300); }
@@ -248,9 +250,18 @@ function renderWaiting() {
     box = document.createElement('div'); box.id = 'fe2Bar'; box.className = 'fe2-bar'; bar.after(box);
     box.addEventListener('click', onWaitingClick);
   }
-  box.innerHTML = waiting.map(w => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm(w.at)}</span>
+  const html = waiting.map(w => `<div class="fe2-alarm" data-id="${esc(w.id)}"><span class="fe2-tag">FE2-Alarm ${hhmm(w.at)}</span>
     <b>${esc(summary(w.r))}</b><span class="fe2-act"><button class="btn small primary" data-f="new">Als Einsatz anlegen</button><button class="btn small" data-f="drop">Verwerfen</button></span></div>`).join('');
-  box.hidden = !waiting.length;
+  box.innerHTML = html; box.hidden = !waiting.length;
+  // Läuft hier eine Übung, liegt der echte Alarm groß darüber (sichtbar nur mit body.ueb)
+  let over = document.getElementById('fe2Over');
+  if (!over) {
+    if (!waiting.length) return;
+    over = document.createElement('div'); over.id = 'fe2Over'; over.className = 'fe2-over'; document.body.append(over);
+    over.addEventListener('click', onWaitingClick);
+  }
+  over.innerHTML = waiting.length ? `<div><h2>ECHTER ALARM</h2>${html}<p>„Als Einsatz anlegen“ beendet die Übung.</p></div>` : '';
+  over.hidden = !waiting.length;
 }
 async function onWaitingClick(ev) {
   const b = ev.target.closest('[data-f]'); if (!b) return;

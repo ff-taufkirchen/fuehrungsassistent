@@ -1,5 +1,6 @@
 /* global L */
 import { drawAfs } from './afs.js';
+import { drawUebung, uebStandort, stempel } from './uebung.js';
 import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
 import { S, commit, snapshot, persist, emit, prefs, savePrefs } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
@@ -41,7 +42,7 @@ const KIND_NAME = { arrow: 'Pfeil', line: 'Linie', barrier: 'Absperrung', area: 
 const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
-let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, foerderLayer, imgLayer = null;
+let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, uebLayer, foerderLayer, imgLayer = null;
 let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
 let stroke = null;
 
@@ -76,7 +77,7 @@ export function openMap() {
     map.invalidateSize(); map.fitBounds(b, { animate: false, padding: [60, 60], maxZoom: 18 });
   }
   // Einsatz von einem anderen Gerät (z. B. iPhone) ohne eigenen Kartenausschnitt: zum Einsatzort aus dem Abgleich
-  else if (S.e.ziel) { skipSave = false; map.invalidateSize(); map.setView(S.e.ziel, 18, { animate: false }); }
+  else if (S.e.ziel) { skipSave = false; map.invalidateSize(); map.setView(S.e.ziel, S.e.ueb ? 15 : 18, { animate: false }); }
   else { map.setView([51.16, 10.45], 6, { animate: false }); defaultView = true; }
   setBase(m.base || 'hybrid');
   if (imgLayer) { map.removeLayer(imgLayer); imgLayer = null; }
@@ -95,7 +96,7 @@ function ensurePlace() {
   if (!defaultView || !S.e || S.view || document.body.dataset.mode !== 'map' || S.e.map.center) return;
   const m = S.e.map;
   if (m.objects.length) { defaultView = false; skipSave = false; map.fitBounds(L.latLngBounds(m.objects.flatMap(o => (o.ll ? [o.ll] : o.pts))), { animate: false, padding: [60, 60], maxZoom: 18 }); }
-  else if (S.e.ziel) { defaultView = false; skipSave = false; map.setView(S.e.ziel, 18, { animate: false }); preloadHyd(S.e.ziel); }
+  else if (S.e.ziel) { defaultView = false; skipSave = false; map.setView(S.e.ziel, S.e.ueb ? 15 : 18, { animate: false }); preloadHyd(S.e.ziel); }
   else if (S.e.ort && !locTried.has(S.e.id)) { defaultView = false; locateEinsatz(S.e.ort); }
 }
 export function resizeMap() { if (inited) map.invalidateSize(); }
@@ -117,6 +118,8 @@ function init() {
   foerderLayer = L.layerGroup().addTo(map);
   initFoerder(() => { if (inited && !S.view) drawFoerder(L, foerderLayer); });
   afsLayer = L.layerGroup().addTo(map);
+  uebLayer = L.layerGroup().addTo(map);
+  setInterval(() => { if (S.e?.ueb && ['map', 'present'].includes(document.body.dataset.mode)) drawUebung(L, uebLayer); }, 1000);
   window.addEventListener('lk:afs', () => { if (inited) drawAfs(L, afsLayer); });
   map.on('moveend', hydSoon);
   window.addEventListener('lk:plans', () => { if (S.e) render(); });
@@ -602,6 +605,7 @@ export function render() {
   for (const o of objs) drawObj(eff(o));
   if (S.view) foerderLayer.clearLayers(); else drawFoerder(L, foerderLayer);
   drawAfs(L, afsLayer);
+  drawUebung(L, uebLayer);
   planLayer.clearLayers();
   for (const p of plans()) if (p.ll && !isGas(p)) {
     L.marker(p.ll, { icon: L.divIcon({ className: 'fwp-icon', iconSize: [34, 24], iconAnchor: [17, 12], html: `<div class="fwp" title="${esc(p.name)}">FwP</div>` }), keyboard: false, zIndexOffset: -100 })
@@ -1182,6 +1186,12 @@ export function vehicleDlg(after, opt = {}) {
 function vehName(v) { return v.text || symbolById(v.sym)?.name || 'Fahrzeug'; }
 function parkVehicle() {
   if (!prefs.myVeh) return vehicleDlg(parkVehicle);
+  if (S.e.ueb) {   // Übung: vorgegebener Standort statt GPS
+    const p = uebStandort();
+    if (!p) return toast('Dein Fahrzeug ist in dieser Übung nicht alarmiert', 4000);
+    if (!p.da) return toast('Dein Fahrzeug ist noch auf der Anfahrt', 4000);
+    return placeVehicle(prefs.myVeh, { ll: p.ll, acc: 5 });
+  }
   if (!navigator.geolocation) return toast('Dieses Gerät liefert keinen Standort');
   const v = prefs.myVeh;
   let best = null, watch = null;
@@ -1225,15 +1235,17 @@ function placeVehicle(v, fix) {
 }
 
 function locate() {
+  if (S.e.ueb) { const p = uebStandort(); return p ? showLoc(p.ll, 5) : toast('Dein Fahrzeug ist in dieser Übung nicht alarmiert', 4000); }
   if (!navigator.geolocation) return toast('Standort nicht verfügbar');
   toast('Standort wird ermittelt…');
-  navigator.geolocation.getCurrentPosition(p => {
-    const ll = [p.coords.latitude, p.coords.longitude];
-    locLayer.clearLayers();
-    L.circle(ll, { radius: p.coords.accuracy, color: '#0a84ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locLayer);
-    L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#0a84ff', fillOpacity: 1, interactive: false }).addTo(locLayer);
-    map.setView(ll, Math.max(map.getZoom(), 18));
-  }, () => toast('Standort konnte nicht ermittelt werden'), { enableHighAccuracy: true, timeout: 15000 });
+  navigator.geolocation.getCurrentPosition(p => showLoc([p.coords.latitude, p.coords.longitude], p.coords.accuracy),
+    () => toast('Standort konnte nicht ermittelt werden'), { enableHighAccuracy: true, timeout: 15000 });
+}
+function showLoc(ll, acc) {
+  locLayer.clearLayers();
+  L.circle(ll, { radius: acc, color: '#0a84ff', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(locLayer);
+  L.circleMarker(ll, { radius: 7, color: '#fff', weight: 3, fillColor: '#0a84ff', fillOpacity: 1, interactive: false }).addTo(locLayer);
+  map.setView(ll, Math.max(map.getZoom(), 18));
 }
 
 // ---------------------------------------------------------------- Einsatztagebuch (Seitenleiste, gleiche Liste wie in der Doku)
@@ -1358,6 +1370,8 @@ export async function exportMap(asBlob = false) {
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(W - aw, HEAD + H - 18, aw, 18);
   ctx.fillStyle = '#333'; ctx.fillText(attr, W - aw + 6, HEAD + H - 5);
   if (!tiles && !im && BASES[S.e.map.base].layers.length) { ctx.fillStyle = '#a00'; ctx.fillText('Kartenhintergrund offline nicht verfügbar', 10, HEAD + H - 5); }
+
+  ctx.save(); ctx.translate(0, HEAD); stempel(ctx, W, H); ctx.restore();
 
   // Seitenleiste Einsatztagebuch (nicht im Bericht der Doku, dort steht es als Tabelle)
   if (SIDE) drawSide(ctx, W, HEAD, SIDE, H, stand);

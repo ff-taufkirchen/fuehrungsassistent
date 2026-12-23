@@ -722,7 +722,7 @@ export function newRoom() {
 // ---------------------------------------------------------------- Einsatz <-> Einzelteile
 function items(e) {
   const m = new Map();
-  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs } });
+  m.set('meta', { kind: 'meta', data: { title: e.title, ort: e.ort || '', stichwort: e.stichwort || '', created: e.created, base: e.map.base, floors: e.floors.map(f => f.id), north: e.north || 0, objPlan: e.objPlan || null, level: e.level || 'gross', ziel: e.ziel || null, afs: !!e.afs, ...(e.ueb ? { ueb: e.ueb } : {}) } });
   for (const j of e.jobs || []) m.set('j:' + j.id, { kind: 'job', data: j });
   for (const f of e.forces || []) m.set('k:' + f.id, { kind: 'force', data: f });
   for (const s of e.sections || []) m.set('s:' + s.id, { kind: 'section', data: s });
@@ -751,6 +751,7 @@ function applyRow(e, r) {
     if (d.level) e.level = d.level;
     if (d.ziel) e.ziel = d.ziel;
     if (d.afs) e.afs = true;
+    if (d.ueb) e.ueb = d.ueb;
   } else if (p === 'o') put(e.map.objects, id, r);
   else if (p === 'l') put(e.log, id, r);
   else if (p === 'f') put(e.floors, id, r);

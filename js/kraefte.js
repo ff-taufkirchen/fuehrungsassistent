@@ -743,7 +743,7 @@ export async function exportRadio(asBlob = false) {
   const { svg, W, H } = radioSVG(true);
   const img = await loadImage(svgDataUrl(svg));
   const SC = 2, cv = document.createElement('canvas'); cv.width = W * SC; cv.height = H * SC;
-  const ctx = cv.getContext('2d'); ctx.scale(SC, SC); ctx.drawImage(img, 0, 0, W, H);
+  const ctx = cv.getContext('2d'); ctx.scale(SC, SC); ctx.drawImage(img, 0, 0, W, H); hooks.stempel?.(ctx, W, H);
   const blob = await new Promise(r => cv.toBlob(r, asBlob ? 'image/jpeg' : 'image/png', 0.85));
   if (asBlob) return blob;
   await shareOrDownload(blob, `${safeName(E().title)}_Funkskizze.png`);

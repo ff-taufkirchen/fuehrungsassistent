@@ -26,6 +26,7 @@ const U = () => prefs.unit;                          // { id, name, key, role }
 const ROOM = () => U().id + ':unit';                 // Raum für den Einheitsstatus
 export const unitReady = () => !!(U()?.id && configured() && ustate === 'ok');
 const myUid = () => sb?._uid;
+export const activeRoom = () => active?.room || null;
 export const isHost = () => !!active && !!myUid() && active.host === myUid();
 // Gemeinsamer Einsatz der Einheit, dieses Tablet ist nicht Host: Abschließen/Beenden nur beim Host
 export const pendingCount = () => isFixed() ? members.filter(m => m.status === 'pending').length : 0;
@@ -177,18 +178,25 @@ function onMsg(p) {
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
   if (p?.type === 'fe2') fe2Hint(p);
 }
+// Offene Dialoge und Pläne schließen, damit beim Wechsel aus der Übung nichts den echten Einsatz verdeckt
+export function closeDialogs() {
+  for (const b of document.querySelectorAll('.sheet-wrap .close, #planViewer [data-a=close]')) b.click();
+}
 function setActive(a, u) {
   if (u < activeU) return;
   const prev = active;
+  // Eine Übung darf einen echten Einsatz nie ablösen (zwei Tablets starten im selben Moment): Der Host des Einsatzes trägt ihn wieder ein
+  if (a?.ueb && prev && !prev.ueb && prev.host === myUid() && S.e?.sync?.room === prev.room && !S.e.closed) { activeU = u; writeActive(prev); return; }
   active = a; activeU = u;
   prefs.unitActive = { a, u }; savePrefs();
   render(); track(); window.dispatchEvent(new Event('lk:unit'));
   if (!a && AFS.vehicleActive()) { AFS.stopVehicle(`Die AFS-Lage „${prev?.title || ''}“ wurde beendet`); return; }
   if (!a && prev?.room && S.e?.sync?.room === prev.room) {
-    toast(`Einsatz „${prev.title}“ wurde vom Host beendet`, 5000);
+    toast(`„${prev.title}“ wurde vom Host beendet`, 5000);
     app.home();
     return;
   }
+  if (a && !a.ueb && S.e?.ueb) { closeDialogs(); toast(`Echter Einsatz: ${a.title} – die Übung ist beendet`, 10000); }
   if (a && prev && prev.room === a.room && prev.host !== a.host) {
     toast(a.host === myUid() ? 'Du bist jetzt Host dieses Einsatzes' : `Host ist jetzt ${a.hostName}`, 4000);
   }
@@ -207,7 +215,7 @@ async function follow(force = false, forceFull = false) {
   }
   following = active.room;
   prefs.unitFollowed = active.room; savePrefs();
-  toast(`Eingebucht in Einsatz „${active.title}“`, 4000);
+  if (!S.e?.ueb) toast(`Eingebucht in ${active.ueb ? 'die' : 'Einsatz'} „${active.title}“`, 4000);
   try { await syncJoin(active.room, U().id, id => { app.open(id); addAsForce(); }); } finally { following = null; }
 }
 // Anmeldung eines Tablets: als Fahrzeug, als Person/Führungskraft oder nur mitarbeiten (ohne Eintrag in den Kräften)
@@ -320,7 +328,7 @@ function addAsForce() {
     e.log.push({ id: uid(), t: Date.now(), text: txt }); });
 }
 async function writeActive(a) {
-  const u = Date.now();
+  const u = Math.max(Date.now(), activeU + 1);   // auch wenn die Uhr des vorigen Hosts vorging
   let enc;
   try { enc = await E2E.seal(a); } catch (err) { toast(err.message, 6000); return false; }
   const { error } = await sb.from('lk_items').upsert([{ unit: U().id, room: ROOM(), id: 'active', kind: 'unit', data: enc, u, deleted: !a }]);
@@ -333,34 +341,76 @@ const notifyMembers = () => chU?.send({ type: 'broadcast', event: 'unit', payloa
 
 // ---------------------------------------------------------------- Einsatz starten / beenden
 // Vor „Neuer Einsatz“: 'join' (erledigt), 'local' (nur dieses Gerät), 'new' (für die Einheit), null (abbrechen)
-export async function beforeNew() {
+// alarm: echter Alarm, löst eine laufende Übung ohne Rückfrage ab
+export async function beforeNew(alarm = false) {
   if (!unitReady()) return 'local';
   await fetchActive();
-  if (!active) return 'new';
+  if (!active || (alarm && active.ueb)) return 'new';
+  if (active.ueb) return new Promise(res => {
+    const sh = sheet({
+      title: 'Es läuft eine Übung',
+      body: `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm(active.started)} · Host: ${esc(active.hostName)}</span></div>
+        <div class="hint">Ein neuer Einsatz beendet die Übung auf allen Tablets und bucht sie in den Einsatz ein.</div>`,
+      buttons: [
+        { label: 'Abbrechen' },
+        { label: 'Übung beitreten', onClick: () => { res('join'); follow(true); } },
+        { label: 'Übung beenden, Einsatz anlegen', cls: 'primary', onClick: () => res('new') },
+      ],
+    });
+    sh.onClose = () => res(null);
+  });
   return new Promise(res => sheet({
     title: 'Es läuft bereits ein Einsatz',
     body: `<div class="unit-active"><b>${esc(active.title)}</b>${active.ort ? `<span>${esc(active.ort)}</span>` : ''}<span>seit ${hhmm(active.started)} · Host: ${esc(active.hostName)}</span></div>
       <div class="hint">Solange dieser Einsatz offen ist, arbeiten alle Tablets der Einheit darin. Ein neuer Einsatz kann erst nach dem Beenden für alle gestartet werden.</div>`,
     buttons: [
-      { label: 'Nur lokal (Übung)', onClick: () => res('local') },
+      { label: 'Nur auf diesem Tablet', onClick: () => res('local') },
       { label: 'Abbrechen', onClick: () => res(null) },
       { label: 'Beitreten', cls: 'primary', onClick: () => { res('join'); follow(true); } },
     ],
   }));
 }
+// Vor dem Start einer Übung: laufenden Einsatz der Einheit abfragen (null = keiner)
+export async function runningUnit() { if (unitReady()) await fetchActive(); return active; }
+// Eine laufende Übung wird abgelöst: Gäste der Übung zuerst trennen, damit sie den neuen Einsatz nicht sehen. Höchstens 4 s, der Alarm wartet nicht länger
+async function dropExercise() {
+  if (!active?.ueb) return null;
+  const room = active.room;
+  if (isFixed()) await Promise.race([sb.rpc('lk_end_guests', { p_unit: U().id }).then(() => {}, () => {}), new Promise(r => setTimeout(r, 4000))]);
+  return room;
+}
 export async function startForUnit(e) {
+  const old = await dropExercise();
   e.sync = { room: U().id + ':' + newRoom(), unit: U().id }; saveEinsatz(e);
   prefs.unitFollowed = e.sync.room; savePrefs();
   localStorage.removeItem('lk:sync:' + e.id);
   await syncConnect(e);
-  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || '', started: Date.now(), host: myUid(), hostName: myName(), ...(e.afs ? { afs: true } : {}) });
-  if (ok) toast('Einsatz für die Einheit gestartet – alle Tablets werden eingebucht', 4000);
+  if (e.ueb) {
+    await fetchActive();
+    if (active && !active.ueb) {   // inzwischen kam ein echter Einsatz: Er geht vor
+      await sb.from('lk_items').delete().eq('unit', U().id).eq('room', e.sync.room);
+      return false;
+    }
+  }
+  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || '', started: Date.now(), host: myUid(), hostName: myName(), ...(e.afs ? { afs: true } : {}), ...(e.ueb ? { ueb: true } : {}) });
+  if (ok) toast(`${e.ueb ? 'Übung' : 'Einsatz'} für die Einheit gestartet – alle Tablets werden eingebucht`, 4000);
+  if (ok && old) { notifyMembers(); sb.from('lk_items').delete().eq('unit', U().id).in('room', [old, old + ':fs']).then(() => {}, () => {}); }
   setTimeout(fetchActive, 2500);   // zwei Tablets gleichzeitig? Die zuletzt geschriebene Zeile gilt für alle.
+  return ok;
+}
+// Gilt der Einsatz der Einheit noch, auf den sich ein Knopf bezog? Sonst träfe er z. B. den echten Einsatz statt der Übung
+async function still(room) {
+  await fetchActive();
+  if (active?.room === room) return true;
+  toast('Inzwischen läuft ein anderer Einsatz – nichts geändert', 5000);
+  return false;
 }
 export async function endForAll() {
   if (!active) return;
-  if (!await confirmDlg(`Einsatz „${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, 'Beenden', true)) return;
-  const t = active.title, room = active.room;
+  const room = active.room;
+  if (!await confirmDlg(`${active.ueb ? '' : 'Einsatz '}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.`, 'Beenden', true)) return;
+  if (!await still(room)) return;
+  const t = active.title;
   if (S.e?.sync?.room === active.room) commit(e => e.log.push({ id: uid(), t: Date.now(), text: `Einsatz beendet (${myName()})` }));
   await new Promise(r => setTimeout(r, 800));   // Eintrag noch übertragen
   await AFS.beforeEnd(room);   // AFS: Fotos sichern, Austauschraum löschen
@@ -369,17 +419,18 @@ export async function endForAll() {
     // Serverkopie des Einsatzes löschen: alle Tablets haben ihre eigene Kopie, auf dem Server bleibt nichts liegen
     await sb.from('lk_items').delete().eq('unit', U().id).in('room', [room, room + ':fs']);   // :fs = Förderstrecken
     notifyMembers();
-    toast(`Einsatz „${t}“ beendet`); app.home();
+    toast(`„${t}“ beendet`); app.home();
   }
 }
 async function handover(d) {
-  if (!active) return;
+  if (!active || !await still(active.room)) return;
   if (S.e?.sync?.room === active.room) commit(e => e.log.push({ id: uid(), t: Date.now(), text: `Host an ${d.name} übergeben` }));
   await writeActive({ ...active, host: d.uid, hostName: d.name });
 }
 async function takeover() {
   if (!active) return;
-  if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, 'Übernehmen')) return;
+  const room = active.room;
+  if (!await confirmDlg(`Host-Rolle von ${active.hostName} übernehmen? (z. B. wenn das Host-Tablet ausgefallen ist)`, 'Übernehmen') || !await still(room)) return;
   if (S.e?.sync?.room === active.room) commit(e => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
   await writeActive({ ...active, host: myUid(), hostName: myName() });
 }
@@ -615,7 +666,7 @@ export function render() {
     chip.innerHTML = `<div class="unit-show">${U()?.id ? `<span class="sdot" data-state="${ustate}"></span>` : ''}<span class="uc-t"><b>${vname ? esc(vname) : 'Kein Fahrzeug'}</b><small>${vname ? sub : 'Fahrzeug in den Einstellungen festlegen' + (sub ? ' · ' + sub : '')}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? 'n' : ''} offen</b>` : ''}</small></span></div>`;
   }
   if (bar) {
-    bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>Laufender Einsatz: ${esc(active.title)} – öffnen</button>` : '';
+    bar.innerHTML = U()?.id && active && ustate === 'ok' ? `<button class="btn primary unit-go" data-go>${active.ueb ? 'Laufende Übung' : 'Laufender Einsatz'}: ${esc(active.title)} – öffnen</button>` : '';
     bar.hidden = !bar.innerHTML;
   }
   if (tag) {

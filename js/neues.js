@@ -4,8 +4,13 @@
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
 export const BUILD = 128;
 export const NEUES = [
-  { v: '2.4.1', d: '23.12.2026', t: [
+  { v: '2.5.1', d: '23.12.2026', t: [
     'In Lagekarte und Grundriss ist der Knopf ⋯ oben rechts wieder auf jedem iPad zu sehen. Hochkant stehen die Bereiche in einer eigenen Zeile.',
+  ] },
+  { v: '2.5.0', d: '23.12.2026', t: [
+    'Neu: Übungsmodus für Planspiele. Auf der Startseite „Übung“ antippen und Zimmerbrand, Verkehrsunfall oder kleine Gefahrgutlage wählen. Die alarmierten Fahrzeuge fahren von selbst auf der Lagekarte an.',
+    'Übungen sind überall deutlich als ÜBUNG gekennzeichnet, stehen getrennt von den Einsätzen und lassen sich zusammen löschen.',
+    'Kommt während einer Übung ein echter Alarm, geht er vor und die Übung endet.',
   ] },
   { v: '2.4.0', d: '22.12.2026', t: [
     'Einsatzverlauf und Doku sind zusammengelegt: Es gibt nur noch ein Einsatztagebuch. Statusmeldungen, Zeichen der Lagekarte und eigene Einträge stehen in einer Liste und zusammen im PDF.',

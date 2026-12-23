@@ -125,7 +125,7 @@
     if (!e && LK.einsatz && LK.einsatz()?.closed) { view = { name: 'home' }; return; }
     if (!e) {
       const info = (LK.einsatz && LK.einsatz()) || {}, fax = (LK.takeFax && LK.takeFax(lkId)) || {};
-      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId };
+      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}) };
       for (const [k] of FIELDS) { const v = fax[k] || info[k]; if (v) e[k] = v; }
       if (!e.alarm) e.alarm = fDT(e.start);
       await Repo.saveEinsatz(e);
