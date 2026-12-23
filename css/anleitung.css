@@ -1,0 +1,20 @@
+/* QuickStart-Anleitung im Fenster (js/anleitung.js), gemeinsam für alle drei Apps */
+.anl .sheet { width: min(900px, 100%); }
+.anl .sheet-body { font-size: 16px; line-height: 1.5; -webkit-overflow-scrolling: touch; }
+.anl nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.anl nav button { border: 1px solid #cfd6e2; background: #eaf0f8; color: #1b3360; border-radius: 10px; min-height: 44px; padding: 6px 14px; font: inherit; font-size: 15px; font-weight: 600; text-align: left; }
+.anl h2 { font-size: 20px; color: #1b3360; margin: 26px 0 6px; }
+.anl .sheet-head h2 { margin: 0; }
+.anl h3 { font-size: 17px; color: #1b3360; margin: 18px 0 4px; }
+.anl p { margin: 8px 0; }
+.anl ol, .anl ul { margin: 8px 0; padding-left: 26px; }
+.anl li { margin: 5px 0; }
+.anl figure { margin: 14px 0 18px; overflow-x: auto; cursor: zoom-in; }
+.anl figure img { display: block; width: 100%; height: auto; border: 1px solid #cfd6e2; border-radius: 8px; box-sizing: border-box; }
+.anl figure.gross { cursor: zoom-out; }
+.anl figure.gross img { width: 1200px; max-width: none; }
+.anl figcaption { font-size: 14px; color: #5a6478; margin-top: 5px; }
+.anl table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+.anl td, .anl th { border: 1px solid #cfd6e2; padding: 6px 9px; text-align: left; vertical-align: top; }
+.anl th { background: #eaf0f8; }
+.anl a { color: #1b3360; }

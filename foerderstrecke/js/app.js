@@ -1,6 +1,7 @@
 // Förderstrecken-App: lange Schlauchstrecken planen (Stufe 1). Eigenständige PWA neben dem Führungsassistenten (FA).
 /* global L */
 import { $, $$, esc, toast, sheet, confirmDlg, promptDlg, fmtDateTime, clamp, newsDlg, newsUnread } from '../../js/util.js';
+import { anleitungDlg } from '../../js/anleitung.js';
 import { APP_VERSION, NEUES } from './neues.js';
 import * as HYD from '../../js/hydranten.js';
 import * as C from './calc.js';
@@ -15,7 +16,7 @@ import * as free from './freeview.js';
 import { checkRide } from './check.js';
 
 const NEWS_KEY = 'fs:neues';
-const newsBtn = () => `<button class="btn news" data-news>Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="new">neu</span>' : ''}</button>`;
+const newsBtn = () => `<button class="btn news" data-anl>Anleitung</button><button class="btn news" data-news>Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="new">neu</span>' : ''}</button>`;
 const START = { c: [48.3445, 12.13], z: 15 };   // Taufkirchen (Vils)
 const WATER = new Set(['uh', 'ueh', 'wh', 'rohr', 'h', 'saug', 'tank', 'teich']);
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services', XYZ = '/MapServer/tile/{z}/{y}/{x}';
@@ -80,6 +81,7 @@ function renderHome() {
 }
 $('#homeBody').addEventListener('click', e => {
   if (e.target.closest('[data-map]')) return openMap();
+  if (e.target.closest('[data-anl]')) return anleitungDlg('fs', 'QuickStart Förderstrecke');
   if (e.target.closest('[data-news]')) { newsDlg(NEWS_KEY, NEUES); return renderHome(); }
   if (crew.homeClick(e)) return;
   const n = e.target.closest('[data-new]')?.dataset.new, id = e.target.closest('[data-id]')?.dataset.id;

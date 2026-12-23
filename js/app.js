@@ -21,6 +21,7 @@ import { connect as syncConnect, disconnect as syncDisconnect, parseSetup } from
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
 import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
+import { anleitungDlg } from './anleitung.js';
 import { APP_VERSION, NEUES } from './neues.js';
 const NEWS_KEY = 'lk:neues';
 const showNews = () => { newsDlg(NEWS_KEY, NEUES); $('#newsLink .badge')?.remove(); };
@@ -719,7 +720,8 @@ function settingsDlg(inE) {
     </div>
     <h4 class="list-head">Hilfe und App</h4>
     <div class="list">
-      <button class="list-btn" data-a="help">Kurzanleitung</button>
+      <button class="list-btn" data-a="anl">Anleitung mit Bildern (QuickStart)</button>
+      <button class="list-btn" data-a="help">Kurzanleitung (nur Text)</button>
       <button class="list-btn" data-a="news">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</button>
       <button class="list-btn" data-a="fb">🐞 Fehler melden / 💡 Verbesserung vorschlagen…</button>
       <button class="list-btn" data-a="dsgvo">Datenschutz</button>
@@ -736,6 +738,7 @@ function settingsDlg(inE) {
     if (a === 'admin') openAdmin();
     if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
     if (a === 'json') exportJSON(S.e);
+    if (a === 'anl') showAnleitung();
     if (a === 'help') help();
     if (a === 'news') showNews();
     if (a === 'dsgvo') privacy();
@@ -759,6 +762,8 @@ function editMeta() {
     } }],
   });
 }
+
+const showAnleitung = () => anleitungDlg('fa', 'QuickStart Führungsassistent');
 
 function privacy() {
   sheet({ title: 'Datenschutz', wide: true, body: `<div class="help">
@@ -896,7 +901,8 @@ async function hardUpdate() {
   } catch {}
   location.reload();
 }
-$('.home-foot').insertAdjacentHTML('beforeend', ` · Version ${APP_VERSION} · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$('.home-foot').insertAdjacentHTML('beforeend', ` · Version ${APP_VERSION} · <a href="#" id="anlLink">Anleitung</a> · <a href="#" id="newsLink">Was ist neu${newsUnread(NEWS_KEY, NEUES) ? ' <span class="badge">neu</span>' : ''}</a> · <a href="#" id="hardUpdate">App aktualisieren</a>`);
+$('#anlLink').addEventListener('click', e => { e.preventDefault(); showAnleitung(); });
 $('#newsLink').addEventListener('click', e => { e.preventDefault(); showNews(); });
 $('#hardUpdate').addEventListener('click', e => { e.preventDefault(); hardUpdate(); });
 $('.home-foot').insertAdjacentHTML('beforeend', ' · <a href="#" id="fbLink">Fehler melden / Idee</a>');
