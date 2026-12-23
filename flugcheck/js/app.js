@@ -136,9 +136,9 @@ const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fm
 const ortBekannt = () => !!(f.ll && f.umg && f.umg.fehler !== 'ort');
 function zonenKarte() {
   const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
-  return `<div class="fc-karte fc-umg">${ortBekannt() ? '<button class="fc-mapknopf" data-a="karte" aria-label="Karte der Flugzonen vergrößern"><span>Vergrößern</span></button>' : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
-    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
-    ${rest.length ? `<p class="hint">Außerdem in der Nähe: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
+  return `<div class="fc-karte fc-umg">${ortBekannt() ? '<button class="fc-mapknopf" data-a="karte" aria-label="Karte der Flugzonen vergrößern"><span>Vergrößern</span></button>' : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Gesucht wird im Umkreis von 5 km. Gelb wird, was direkt am Ort liegt, beim Luftraum alles bis 1,5 km. Das ersetzt keine Freigabe, vor dem Start in der dipul-Karte prüfen.</p>
+    <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Im Umkreis von 5 km keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
+    ${rest.length ? `<p class="hint">Außerdem direkt am Ort: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
 }
 function umgebungKarte() {
   const u = f.umg?.funde, l = licht(f.ll || WACHE);

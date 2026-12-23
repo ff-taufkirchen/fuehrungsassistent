@@ -95,5 +95,7 @@ test('Flugzonen: Antwort der dipul lesen, Höhe entscheidet', () => {
   assert.deepEqual(z.map(x => U.betroffen(x, 50)), [false, true, false]); assert.equal(U.betroffen(z[0], 100), true); assert.equal(U.betroffen({ k: 'flugplaetze', name: '', ab: null }, 10), true);
   assert.deepEqual(U.zonenLesen('no features were found\n'), []); assert.equal(U.zonenLesen('<ServiceExceptionReport/>'), null);
   const f = fertig(); f.hoehe = 50; f.umg = { zonen: [z[0]] }; assert.equal(L.ampel(f), 'gruen'); f.hoehe = 110; assert.equal(L.ampel(f), 'gelb');
-  assert.ok(!U.zonenUrl([48.12345, 12.98765]).includes('48.12345'));
+  const [n, w, r] = [z[0], { k: 'flugplaetze', name: 'X', ab: 0 }, { k: 'krankenhaeuser', name: 'Y', ab: 0 }], g = U.ringe([[n], [n, w, r], [n, w, r, z[1]]]);
+  assert.deepEqual(g.map(x => [x.k, x.r]), [['kontrollzonen', 0], ['flugplaetze', 1500], ['krankenhaeuser', 1500], ['flughaefen', 5000]]);
+  assert.deepEqual(g.map(x => U.betroffen(x, 50)), [false, true, false, false]); assert.ok(U.zoneText(g[1]).endsWith(', im Umkreis von 1,5 km')); assert.equal(U.ringe([[n], null, []]), null);
 });
