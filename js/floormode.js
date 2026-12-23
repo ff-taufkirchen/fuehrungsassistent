@@ -484,15 +484,20 @@ function bindGestures() {
       }
       if (!isTap) return;
       if (tool === 'door' || tool === 'window') return addOpening(w, tool);
-      if (tool === 'stairs') return commit(() => F().items.push({ id: uid(), type: 'stairs', x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+      // Treppe, Text und Zeichen: einmal gesetzt = fertig (Wände, Türen, Fenster, Räume setzt man meist mehrfach)
+      if (['stairs', 'text', 'symbol'].includes(tool)) { const t = tool, sym = placingSym; setTool('hand'); return placeOnce(t, sym, w); }
       if (tool === 'search') { const rm = roomAt(F(), w[0], w[1]) || (hitTest(w)?.it?.type === 'room' ? hitTest(w).it : null); if (rm) return setSearch(rm, ((rm.search?.n || 0) + 1) % 3);
         if (!BG(F())) return toast('Hier ist kein nummerierter Raum – zuerst mit „Raum“ anlegen');
         // auf dem Feuerwehrplan: Raum erkennen, automatisch nummerieren und als 1× durchsucht markieren
         return planRoomAt(w, true).then(poly => { if (!poly) return; const it = { id: uid(), type: 'room', x: f3(w[0]), y: f3(w[1]), nr: nextRoomNr(S.e, F()), name: '', size: roomSize(poly), poly }; commit(() => F().items.push(it)); setSearch(F().items.find(x => x.id === it.id), 1); }); }
-      if (tool === 'text') return promptDlg('Text', '', 'z. B. Whg. Müller, Gasabsperrung').then(t => { if (t) commit(() => F().items.push({ id: uid(), type: 'text', x: w[0], y: w[1], text: t, size: 0.45 })); });
-      if (tool === 'symbol' && placingSym) return commit(() => F().items.push({ id: uid(), type: 'symbol', sym: placingSym, x: w[0], y: w[1], size: 1.2, label: '' }));
     },
   });
+}
+
+function placeOnce(tool, sym, w) {
+  if (tool === 'stairs') return commit(() => F().items.push({ id: uid(), type: 'stairs', x: snapG(w[0]), y: snapG(w[1]), w: 1.2, l: 3, rot: 0 }));
+  if (tool === 'text') return promptDlg('Text', '', 'z. B. Whg. Müller, Gasabsperrung').then(t => { if (t) commit(() => F().items.push({ id: uid(), type: 'text', x: w[0], y: w[1], text: t, size: 0.45 })); });
+  if (tool === 'symbol' && sym) return commit(() => F().items.push({ id: uid(), type: 'symbol', sym: sym, x: w[0], y: w[1], size: 1.2, label: '' }));
 }
 
 function eraseAt(w) {

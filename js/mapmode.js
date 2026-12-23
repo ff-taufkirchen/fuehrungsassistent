@@ -238,7 +238,7 @@ function nextForce() {
     const id = placeQueue.shift(), f = S.e.forces.find(x => x.id === id);
     if (f && !(f.obj && find(f.obj)) && f.status !== 'ab') return startForce(id);
   }
-  setTool('select');
+  endTool();
 }
 function markColor() { $$('#mapTools .sw').forEach(b => b.classList.toggle('on', b.dataset.color === prefs.color)); }
 
@@ -270,6 +270,11 @@ function setTool(t) {
   });
   render();
 }
+
+// Nach dem Setzen zurück zu „Bewegen“. Ein versehentlicher Doppeltipp soll das neue Zeichen nicht gleich öffnen.
+let placedAt = 0;
+function endTool() { setTool('select'); placedAt = Date.now(); }
+const justPlaced = () => Date.now() - placedAt < 500;
 
 // ---------------------------------------------------------------- Palette
 const FAVS = ['el', BR_SYM, 'schadenstelle', 'brand-entst', 'brand', 'brand-voll'];
@@ -429,9 +434,13 @@ function bindOverlay() {
         placeForceAt(fid, toLL(pts[0]), placingSym, sd);
         nextForce(); return;
       }
-      if (tool === 'symbol' && placingSym) return addObj({ kind: 'symbol', sym: placingSym, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: '', text: '' });
+      // Einmal gesetzt = fertig: zurück zu „Bewegen“, sonst landet beim nächsten Tippen (z. B. Karte schieben) das Zeichen noch einmal
+      if (tool === 'symbol' && placingSym) {
+        const sym = placingSym; endTool();
+        return addObj({ kind: 'symbol', sym, ll: llArr(toLL(pts[0])), size: prefs.symSize, label: '', text: '' });
+      }
       if (tool === 'text') {
-        const ll = llArr(toLL(pts[0]));
+        const ll = llArr(toLL(pts[0])); endTool();
         return promptDlg('Text auf der Karte', '', 'z. B. Abschnitt Nord').then(t => { if (t) addObj({ kind: 'text', ll, label: t, color: prefs.color, size: 'm' }); });
       }
       if (isTap || pts.length < 3) return;
@@ -440,7 +449,9 @@ function bindOverlay() {
       let simp = rdp(pts, eps);
       if (tool === 'area' && simp.length < 3) return;
       if (simp.length < 2) return;
-      addObj({ kind: tool, pts: simp.map(q => llArr(toLL(q))), color: prefs.color, label: '' });
+      const kind = tool;
+      if (kind !== 'free') endTool();   // Freihand besteht oft aus mehreren Strichen und bleibt an
+      addObj({ kind, pts: simp.map(q => llArr(toLL(q))), color: prefs.color, label: '' });
     },
   });
 }
@@ -831,7 +842,7 @@ function drawObj(o) {
   const sel = tool === 'select' && !presenting();
   if (o.kind === 'symbol' || o.kind === 'text') {
     const mk = L.marker(o.ll, { icon: o.kind === 'symbol' ? symIcon(o) : textIcon(o), draggable: sel && !locked(), keyboard: false, autoPan: false });
-    mk.on('click', () => { if (sel) editObj(o.id); });
+    mk.on('click', () => { if (sel && !justPlaced()) editObj(o.id); });
     const fid = o.kind === 'symbol' && o.sym !== BR_SYM && S.e.forces?.find(f => f.obj === o.id)?.id;
     if (o.sym === BR_SYM) brMarkers.set(o.id, mk);
     if (fid) vehMarkers.set(o.id, { mk, fid });
@@ -875,7 +886,7 @@ function drawObj(o) {
     L.marker(o.pts[o.pts.length - 1], { icon: headIcon(o, arrowAngle(o.pts)), interactive: false, keyboard: false }).addTo(objLayer);
   }
   const hit = (o.kind === 'area' ? L.polygon : L.polyline)(o.pts, { opacity: 0, fillOpacity: o.kind === 'area' ? 0.001 : 0, weight: 26, interactive: sel });
-  hit.on('click', () => { if (sel) editObj(o.id); });
+  hit.on('click', () => { if (sel && !justPlaced()) editObj(o.id); });
   hit.addTo(objLayer);
   if (o.label && prefs.showLabels) {
     const at = o.kind === 'area' ? areaLabelAt(o) : o.pts[Math.floor(o.pts.length / 2)];
