@@ -1,6 +1,6 @@
 // Rechnen und Prüfen ohne Oberfläche (getestet in tools/test-flugcheck.mjs)
-import { PHASEN, NACH_START, WECHSEL, DROHNEN } from './liste.js';
-import { hinweise } from './umgebung.js';
+import { PHASEN, NACH_START, WECHSEL, DROHNEN, GEBIETE } from './liste.js';
+import { hinweise, fundText, zoneText, wichtig } from './umgebung.js';
 
 export const HOEHE_MAX = 120;
 const SICHT_MIN = 1000;   // m. Grenzen je Drohne stehen in DROHNEN (DJI); Vorsicht ab 10 m/s: EGRED
@@ -127,4 +127,27 @@ export function csv(list) {
   const rows = [['Datum', 'Art', 'Anlass', 'Ort', 'Fernpilot', 'Luftraumbeobachter', 'Drohne', 'Flug', 'Akku', 'Start', 'Landung', 'Minuten', 'Akku Start %', 'Akku Landung %', 'Mängel', 'Bemerkung']];
   for (const f of [...list].sort((a, b) => a.created - b.created)) f.fluege.forEach((x, i) => { if (x.land) rows.push([new Date(x.start).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }), f.art === 'uebung' ? 'Übung' : 'Einsatz', f.titel, f.ort, f.pilot, f.lrb, drohne(f).name, i + 1, x.akku, zeit(x.start), zeit(x.land), Math.max(1, Math.round((x.land - x.start) / 60e3)), x.von, x.bis, i ? '' : maengel(f).map(m => m.text + (m.i.n ? ` (${m.i.n})` : '')).join(', '), i ? '' : f.notiz]); });
   return '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n');
+}
+
+// ---- Kopfdaten für PDF und Flugprotokoll: [[Bezeichnung, Wert]], leere Werte fehlen
+const wann = t => `${new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${zeit(t)} Uhr`;
+export function kopfdaten(f) {
+  const w = f.wx, p = w && wetterPruefen(w, w.t, typVon(f)), h = p ? [...p.rot, ...p.gelb] : [];
+  return [['Drohne', drohne(f).name], ['Art', f.art === 'uebung' ? 'Übungsflug' : 'Einsatzflug'], ['Anlass', f.titel], ['Ort', f.ort], ['Beginn', wann(f.created)], ['Abgeschlossen', f.ende && wann(f.ende)],
+    ['Fernpilot', f.pilot], ['Luftraumbeobachter', f.lrb], ['Führung / Kamera', f.leitung], ['Einsatzgebiet', GEBIETE[f.gebiet]?.[0]], ['Geplante Flughöhe', `${f.hoehe} m über Grund${f.langsam ? ', Langsamflug bis 4 m/s' : ''}`],
+    ['Wetter', w && `Wind ${de(w.wind)} m/s, Böen ${de(w.boe)} m/s, ${de(w.temp)} °C, ${w.nass ? 'Niederschlag oder Nebel' : 'trocken'} (${w.hand ? 'selbst gemessen' : 'DWD'}, ${zeit(w.t)} Uhr)${h.length ? '. ' + h.join('. ') : ''}`],
+    ['Flugzonen (dipul)', f.umg?.zonen && (f.umg.zonen.filter(wichtig).map(zoneText).join('; ') || 'keine wichtigen gefunden')],
+    ['Umgebung (OSM)', f.umg?.funde && (f.umg.funde.map(fundText).join('; ') || 'nichts verzeichnet')]].filter(([, v]) => v);
+}
+export const flugText = (f, x) => `${zeit(x.start)} bis ${x.land ? zeit(x.land) : '-'} Uhr${x.akku ? `, ${drohne(f).akku} ${x.akku}` : ''}, Ladestand ${x.von} % auf ${x.bis ?? '-'} %`;
+// Flugprotokoll für die Einsatzdoku des Führungsassistenten (doku/js/app.js liest es aus dem gespeicherten Check).
+// Fertige Texte, damit die Doku nichts über Checkliste und Drohnen wissen muss: { ts, drohne, teile: [{ t: Überschrift, z: [[Bezeichnung, Wert]] }] }
+// Nur für Einsatzflüge, die zu einem Einsatz im Führungsassistenten gehören, und erst ab der ersten Landung
+export function protokoll(f) {
+  const fl = f.fluege.filter(x => x.land); if (!f.lk || f.art !== 'einsatz' || !fl.length) return null;
+  const m = maengel(f), z = (s, n) => m.filter(x => x.i.s === s).map(x => [n, x.text + (x.wo ? ` (${x.wo})` : '') + (x.i.n ? `: ${x.i.n}` : '')]);
+  const offen = PHASEN.flatMap(p => punkte(f, p.id)).filter(p => !f.items[p.id]).length;
+  return { ts: fl[0].start, drohne: drohne(f).kurz, teile: [{ t: 'Flugdaten', z: kopfdaten(f) },
+    { t: 'Fluglog', z: [...f.fluege.map((x, n) => [`Flug ${n + 1}`, x.land ? flugText(f, x) : `seit ${zeit(x.start)} Uhr in der Luft`]), ['Flugzeit gesamt', `${minuten(f)} min`], ...(f.notiz?.trim() ? [['Bemerkung', f.notiz.trim()]] : [])] },
+    { t: 'Checkliste', z: [...z('bad', 'Rot'), ...z('warn', 'Gelb'), ...(m.length ? [] : [['Auffälligkeiten', 'keine']]), ...(offen ? [['Nicht geprüft', `${offen} ${offen === 1 ? 'Punkt' : 'Punkte'}`]] : [])] }] };
 }

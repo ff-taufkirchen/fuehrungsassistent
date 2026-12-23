@@ -111,3 +111,11 @@ test('Drohne wechseln: Geräteprüfung verfällt, nach dem ersten Flug gesperrt'
   assert.equal(f.items.akku, undefined); assert.equal(f.items.rth, undefined); assert.ok(f.items.funk && f.items.geo); assert.equal(L.ampel(f), 'offen');
   const g = fertig(); L.starten(g); assert.equal(L.typWechseln(g, 'm300'), false); assert.equal(L.typVon(g), 'm4t');
 });
+test('Flugprotokoll für die Doku: nur Einsatzflüge mit Einsatz und Landung', () => {
+  const f = { ...fertig(), lk: 'e1', hoehe: 60 }; assert.equal(L.protokoll(f), null);
+  L.starten(f, Date.now()); assert.equal(L.protokoll(f), null); L.landen(f, 40, Date.now() + 10 * 60e3);
+  f.items.prop = { s: 'warn', n: 'Kratzer' }; const p = L.protokoll(f);
+  assert.deepEqual(p.teile.map(t => t.t), ['Flugdaten', 'Fluglog', 'Checkliste']); assert.equal(p.ts, f.fluege[0].start);
+  assert.ok(p.teile[1].z.some(z => z[1] === '10 min')); assert.deepEqual(p.teile[2].z[0], ['Gelb', 'Propeller in Ordnung: Kratzer']); assert.ok(p.teile.every(t => t.z.every(z => typeof z[1] === 'string')));
+  assert.equal(L.protokoll({ ...f, art: 'uebung' }), null); assert.equal(L.protokoll({ ...f, lk: undefined }), null);
+});

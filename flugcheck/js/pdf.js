@@ -1,8 +1,7 @@
 // Flugcheck als PDF (pdf-lib aus doku/vendor): Kopfdaten, Flüge, alle Punkte mit Ampelfarbe, Unterschrift
-import { fmtDate, fmtTime, fmtDateTime } from '../../js/util.js';
-import { PHASEN, GEBIETE } from './liste.js';
-import { fundText, zoneText, wichtig } from './umgebung.js';
-import { punkte, drohne, typVon, wechsel, nachStart, minuten, wetterPruefen } from './logik.js';
+import { fmtDate } from '../../js/util.js';
+import { PHASEN } from './liste.js';
+import { punkte, drohne, wechsel, nachStart, minuten, kopfdaten, flugText } from './logik.js';
 
 let libP = null;
 const lib = () => (window.PDFLib ? Promise.resolve(window.PDFLib) : libP ||= new Promise((res, rej) => {
@@ -11,7 +10,6 @@ const lib = () => (window.PDFLib ? Promise.resolve(window.PDFLib) : libP ||= new
 }));
 // Die Standardschrift kennt nur WinAnsi
 const safe = s => String(s ?? '').replace(/−/g, '-').replace(/\s+/g, ' ').replace(/[^\x20-\x7e\xa0-\xff€„“”‚‘’–—…•]/gu, '');
-const de = v => (v == null ? '-' : String(v).replace('.', ','));
 
 export async function bericht(f) {
   const { PDFDocument, StandardFonts, rgb } = await lib(), doc = await PDFDocument.create();
@@ -30,17 +28,11 @@ export async function bericht(f) {
 
   seite();
   text(`Flugcheck ${drohne(f).name}`, { size: 18, font: B, color: navy }); y -= 4;
-  paar('Art', f.art === 'uebung' ? 'Übungsflug' : 'Einsatzflug'); paar('Anlass', f.titel); paar('Ort', f.ort); paar('Beginn', fmtDateTime(f.created)); if (f.ende) paar('Abgeschlossen', fmtDateTime(f.ende));
-  paar('Fernpilot', f.pilot); paar('Luftraumbeobachter', f.lrb); paar('Führung / Kamera', f.leitung);
-  paar('Einsatzgebiet', GEBIETE[f.gebiet]?.[0]); paar('Geplante Flughöhe', `${f.hoehe} m über Grund${f.langsam ? ', Langsamflug bis 4 m/s' : ''}`);
-  const w = f.wx, wp = wetterPruefen(w, w?.t, typVon(f));
-  if (w) paar('Wetter', `Wind ${de(w.wind)} m/s, Böen ${de(w.boe)} m/s, ${de(w.temp)} °C, ${w.nass ? 'Niederschlag oder Nebel' : 'trocken'} (${w.hand ? 'selbst gemessen' : 'DWD'}, ${fmtTime(w.t)} Uhr)${[...wp.rot, ...wp.gelb].length ? '. ' + [...wp.rot, ...wp.gelb].join('. ') : ''}`);
-  if (f.umg?.zonen) paar('Flugzonen (dipul)', f.umg.zonen.filter(wichtig).map(zoneText).join('; ') || 'keine wichtigen gefunden');
-  if (f.umg?.funde) paar('Umgebung (OSM)', f.umg.funde.map(fundText).join('; ') || 'nichts verzeichnet');
+  for (const [k, v] of kopfdaten(f)) paar(k, v);
 
   kopf('Flüge');
   if (!f.fluege.length) text('Kein Flug eingetragen.');
-  f.fluege.forEach((x, n) => text(`Flug ${n + 1}: ${fmtTime(x.start)} bis ${x.land ? fmtTime(x.land) : '-'} Uhr${x.akku ? `, ${drohne(f).akku} ${x.akku}` : ''}, Ladestand ${x.von} % auf ${x.bis ?? '-'} %`));
+  f.fluege.forEach((x, n) => text(`Flug ${n + 1}: ${flugText(f, x)}`));
   if (f.fluege.length) text(`Flugzeit gesamt: ${minuten(f)} min`, { font: B });
   for (const ph of PHASEN) if (ph.id !== 'flug') { kopf(ph.name); for (const q of punkte(f, ph.id)) punktZeile(q, f.items[q.id]); }
   f.fluege.forEach((x, n) => { kopf(`Prüfung zu Flug ${n + 1}`); for (const q of [...(n ? wechsel(f) : []), ...nachStart(f)]) punktZeile(q, x.check?.[q.id]); });

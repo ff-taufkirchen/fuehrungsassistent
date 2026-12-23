@@ -167,9 +167,11 @@
       ['bem', 'Bemerkung', 'area'],
     ] },
   };
+  // Flugprotokoll aus dem Flugcheck: fertige Texte in pr.teile, hier nur anzeigen (siehe protokoll() in flugcheck/js/logik.js)
+  M.PROT.flug = { name: 'Flugprotokoll', sub: 'Drohnenflug, aus dem Flugcheck übernommen', fields: [] };
   M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null }) => {
     const MESS = mode === 'mess', PR = mode === 'prot' && prot ? prot : null, PT = PR ? M.PROT[PR.type] : null, ETB = !MESS && !PR;
-    const DOCN = MESS ? 'Messprotokoll' : PT ? 'Protokoll ' + PT.name : 'Einsatztagebuch';
+    const DOCN = MESS ? 'Messprotokoll' : PT ? (PR.type === 'flug' ? PT.name : 'Protokoll ' + PT.name) : 'Einsatztagebuch';
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle(safe(`${e.uebung ? 'Übung – ' : ''}${DOCN} ${e.nr || fD(e.start)}`)); doc.setAuthor(safe(settings.wehr || '')); doc.setCreator('Einsatzdoku'); doc.setProducer('Einsatzdoku');
@@ -197,7 +199,7 @@
       page.drawRectangle({ x: 0, y: PH - 78, width: PW, height: 78, color: NAVY });
       page.drawRectangle({ x: 0, y: PH - 82, width: PW, height: 4, color: RED });
       if (logo) { const s = 46 / logo.height; page.drawImage(logo, { x: ML, y: PH - 62, width: logo.width * s, height: 46 }); }
-      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : 'Elektro-/Hybridfahrzeug') : 'mit Fotodokumentation';
+      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : PR.type === 'flug' ? 'Drohnenflug' : 'Elektro-/Hybridfahrzeug') : 'mit Fotodokumentation';
       page.drawText(t1, { x: PW - MR - B.widthOfTextAtSize(t1, 18), y: PH - 40, size: 18, font: B, color: rgb(1, 1, 1) });
       page.drawText(t2, { x: PW - MR - R.widthOfTextAtSize(t2, 11), y: PH - 57, size: 11, font: R, color: rgb(.85, .89, .94) });
     };
@@ -298,6 +300,7 @@
         lines.forEach((l, i) => page.drawText(l, { x: ML + 170, y: y - 11 - i * 14, size: 10.5, font: R, color: INK }));
         y -= Math.max(h, wrap(k, R, 10, 160).length * 12 + 6); page.drawLine({ start: { x: ML, y: y + 3 }, end: { x: PW - MR, y: y + 3 }, thickness: .4, color: LINE });
       };
+      for (const t of PR.teile || []) { heading(t.t); for (const [k, v] of t.z) row(k, v); }
       for (const [k, l, kind, opt] of PT.fields) {
         if (kind === 'head') { heading(l); continue; }
         if (kind === 'check') { row(l, V[k] ? 'ja' : 'nein'); continue; }

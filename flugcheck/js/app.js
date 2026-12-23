@@ -4,7 +4,7 @@ import { $, esc, uid, toast, sheet, confirmDlg, newsDlg, newsUnread, shareOrDown
 import { listEinsaetze, loadEinsatz, prefs } from '../../js/state.js';
 import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, DROHNEN } from './liste.js';
-import { HOEHE_MAX, typVon, drohne, fassung, wechsel, nachStart, typWechseln, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
+import { HOEHE_MAX, protokoll, typVon, drohne, fassung, wechsel, nachStart, typWechseln, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht, dunkelText } from './umgebung.js';
 import { vorschau, gross } from './karte.js';
 import { bericht } from './pdf.js';
@@ -14,7 +14,9 @@ const KEY = 'fc:checks', NEWS_KEY = 'fc:news', WACHE = [48.3445, 12.13];   // We
 const page = $('#page'), foot = $('#foot'), steps = $('#steps');
 let list = []; try { list = JSON.parse(localStorage.getItem(KEY)) || []; } catch { list = []; }
 let f = null, ph = 'auftrag', neuTyp = 'm4t', wxBusy = false, umgBusy = false, wake = null;
-function save() { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { toast('Speichern fehlgeschlagen, der Speicher ist voll. Bitte alte Checks löschen.', 6000); } }
+function save() {
+  if (f) { const p = protokoll(f); if (p) f.prot = p; else delete f.prot; }   // für die Einsatzdoku
+  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { toast('Speichern fehlgeschlagen, der Speicher ist voll. Bitte alte Checks löschen.', 6000); } }
 // Ein zweites Fenster (z. B. aus dem Führungsassistenten geöffnet) hat gespeichert: dessen Stand übernehmen
 window.addEventListener('storage', e => { if (e.key !== KEY) return; try { list = JSON.parse(e.newValue) || []; } catch { return; } f = f && list.find(x => x.id === f.id) || null; render(); });
 
@@ -289,7 +291,7 @@ document.addEventListener('click', async e => {
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },
     lkweg: () => { delete f.lk; delete f.lkOrt; f.titel = f.ort = ''; ortNeu(); save(); render(); },
     auf: () => { delete f.ende; ph = 'nach'; save(); render(); },
-    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; list = list.filter(y => y !== x); f = null; save(); render(); } }[d.a];
+    del: async () => { const x = f; if (!await confirmDlg('Diesen Check samt Flugzeiten endgültig löschen?', 'Löschen', true)) return; f = null; list = list.filter(y => y !== x); save(); render(); } }[d.a];
   A?.();
 });
 // Beim Tippen nur speichern und die Farben nachziehen, sonst verliert das Feld den Cursor
