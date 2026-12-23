@@ -267,6 +267,7 @@ var init_util = __esm({
 // js/state.js
 var state_exports = {};
 __export(state_exports, {
+  NOTES: () => NOTES,
   S: () => S,
   blankEinsatz: () => blankEinsatz,
   blankFloor: () => blankFloor,
@@ -333,6 +334,7 @@ function saveEinsatz(e, quiet = false) {
     throw err;
   }
   unsaved.delete(e.id);
+  if (e.closed) localStorage.removeItem(NOTES + e.id);
   const list = listEinsaetze().filter((x) => x.id !== e.id);
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || "gross", ...e.ueb ? { ueb: true } : {} });
   writeIndex(list);
@@ -340,6 +342,7 @@ function saveEinsatz(e, quiet = false) {
 function deleteEinsatz(id) {
   localStorage.removeItem(PRE + id);
   localStorage.removeItem("lk:sync:" + id);
+  localStorage.removeItem(NOTES + id);
   writeIndex(listEinsaetze().filter((x) => x.id !== id));
 }
 function blankEinsatz({ title, ort = "", stichwort = "", level = "karte" }) {
@@ -427,13 +430,14 @@ function redo() {
 function savePrefs() {
   localStorage.setItem(PREFS, JSON.stringify(prefs));
 }
-var IDX, PRE, PREFS, unsaved, warnT, S, hooks, prefs;
+var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, hooks, prefs;
 var init_state = __esm({
   "js/state.js"() {
     init_util();
     IDX = "lk:index";
     PRE = "lk:e:";
     PREFS = "lk:prefs";
+    NOTES = "lk:pn:";
     unsaved = /* @__PURE__ */ new Set();
     warnT = null;
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
@@ -7633,6 +7637,105 @@ function fillNr(p) {
   return p;
 }
 
+// js/icons.js
+var i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+var ICON = {
+  hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
+  symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
+  arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
+  line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
+  barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
+  area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
+  free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
+  compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
+  text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
+  undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
+  redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
+  share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
+  more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+  layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+  park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
+  nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
+  locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
+  search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+  list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  back: i('<path d="m15 18-6-6 6-6"/>'),
+  sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
+  wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
+  door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
+  window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
+  stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
+  eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
+  magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
+  fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
+  ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
+  rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
+  play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
+  pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
+  plus: i('<path d="M12 5v14M5 12h14"/>'),
+  trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
+  copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
+};
+
+// js/plannotizen.js
+init_state();
+var roomNow = () => {
+  var _a3, _b2;
+  return ((_b2 = (_a3 = prefs.unitActive) == null ? void 0 : _a3.a) == null ? void 0 : _b2.room) || null;
+};
+var read = (id) => {
+  try {
+    return JSON.parse(localStorage.getItem(NOTES + id)) || null;
+  } catch (e) {
+    return null;
+  }
+};
+var notesEinsatz = () => S.e && !S.e.closed && !S.view ? S.e.id : null;
+var loadNotes = (eid2, plan) => {
+  var _a3, _b2;
+  return eid2 && ((_b2 = (_a3 = read(eid2)) == null ? void 0 : _a3.plans) == null ? void 0 : _b2[plan]) || {};
+};
+function saveNotes(eid2, plan, pages) {
+  var _a3;
+  if (!eid2 || notesEinsatz() !== eid2) return true;
+  const d = read(eid2) || { plans: {} }, room3 = (_a3 = S.e.sync) == null ? void 0 : _a3.room;
+  d.room = room3 && room3 === roomNow() ? room3 : null;
+  const full = Object.entries(pages).filter(([, s]) => s.length);
+  if (full.length) d.plans[plan] = Object.fromEntries(full);
+  else delete d.plans[plan];
+  try {
+    if (Object.keys(d.plans).length) localStorage.setItem(NOTES + eid2, JSON.stringify(d));
+    else localStorage.removeItem(NOTES + eid2);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function sweepNotes() {
+  var _a3;
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith(NOTES)) continue;
+    const room3 = (_a3 = read(k.slice(NOTES.length))) == null ? void 0 : _a3.room;
+    if (room3 && room3 !== roomNow()) localStorage.removeItem(k);
+  }
+}
+function strokePath(p) {
+  if (p.length < 2) return `M${p[0]}l.00001 0`;
+  let d = `M${p[0]}`;
+  for (let i2 = 1; i2 < p.length - 1; i2++) d += `Q${p[i2]} ${(p[i2][0] + p[i2 + 1][0]) / 2},${(p[i2][1] + p[i2 + 1][1]) / 2}`;
+  return d + `L${p[p.length - 1]}`;
+}
+function hitsStroke(s, q, r) {
+  const R2 = r + s.w / 2;
+  return s.p.some((b, i2) => {
+    const a = s.p[i2 - 1] || b, dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l)) : 0;
+    return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy) <= R2;
+  });
+}
+
 // js/plaene.js
 var DB = "lagekarte-plaene";
 var ST = "plans";
@@ -7929,6 +8032,7 @@ async function share() {
 onChange(shareSoon);
 window.addEventListener("lk:plans", shareSoon);
 window.addEventListener("lk:unit", shareSoon);
+window.addEventListener("lk:unit", sweepNotes);
 function einsatzPos(e = S.e) {
   if (e == null ? void 0 : e.ziel) return e.ziel;
   const m = e == null ? void 0 : e.map;
@@ -8296,6 +8400,7 @@ function editPlan(id, after) {
   ] });
   if (p.pages > 1) tabPreviews(p, body);
 }
+var PENS = [["#d0021b", "Rot"], ["#0a5bd3", "Blau"], ["#12833a", "Grün"], ["#111111", "Schwarz"]];
 async function openViewer(id, pageNo = 1, opt = {}) {
   var _a3, _b2;
   const p = plans().find((x) => x.id === id);
@@ -8309,11 +8414,12 @@ async function openViewer(id, pageNo = 1, opt = {}) {
   v.innerHTML = `<header><button class="icon-btn" data-a="close" aria-label="Schließen">✕</button>
       <div class="pv-title"><b>${esc(p.name)}</b><span>${esc([p.nr, p.adresse].filter(Boolean).join(" · "))}</span></div>
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
+      ${manage ? "" : `<button class="btn small pv-draw" data-a="draw">${ICON.free}Notizen</button>`}
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ""}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? "Neu einmessen" : "Einmessen"}</button>` : ""}` : S.e ? `${S.view ? "" : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ""}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? "Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan." : "Noch nicht eingemessen. Das geht in der Verwaltung."}</span></div>` : ""}
     ${((_b2 = p.titles) == null ? void 0 : _b2.length) > 1 && p.titles.some(Boolean) ? `<div class="pv-tabs">${p.titles.map((t, k) => t ? `<button data-pg="${k + 1}">${esc(t)}</button>` : "").join("")}</div>` : ""}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join("")}</div>` : ""}
-    <div class="pv-stage"><canvas></canvas><div class="pv-busy">Plan wird geladen…</div></div>`;
+    <div class="pv-stage"><canvas></canvas><svg class="pv-notes"><g></g></svg><div class="pv-busy">Plan wird geladen…</div></div>`;
   document.body.append(v);
   const stage = v.querySelector(".pv-stage"), cv = v.querySelector("canvas"), busy8 = v.querySelector(".pv-busy");
   const linkBtn = () => {
@@ -8325,27 +8431,47 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     b.textContent = own ? "Vom Einsatz lösen" : "Zum Einsatz nehmen";
   };
   linkBtn();
-  let page = pageNo, T = { s: 1, x: 0, y: 0 }, base2 = null, fitS = 1;
+  let page = pageNo, T = { s: 1, x: 0, y: 0 }, base2 = null, fitS = 1, atFit = true, box = null, run = 0;
+  const pageW = () => cv.width / 2 || 1;
+  const ink = v.querySelector(".pv-notes g");
   const apply = () => {
     cv.style.transform = `translate(${T.x}px, ${T.y}px) scale(${T.s})`;
+    ink.setAttribute("transform", `translate(${T.x} ${T.y}) scale(${T.s * pageW()})`);
   };
   const focusAt = (x, y, k) => {
     const r = stage.getBoundingClientRect(), s = Math.min(fitS * 12, fitS * k);
+    atFit = false;
     T = { s, x: r.width / 2 - x * s, y: r.height / 2 - y * s };
     apply();
   };
   const fit2 = () => {
-    const r = stage.getBoundingClientRect(), w = cv.width / 2, h = cv.height / 2;
+    const r = stage.getBoundingClientRect(), w = pageW(), h = cv.height / 2;
+    box = r;
+    atFit = true;
     fitS = Math.min(r.width / w, r.height / h);
     T = { s: fitS, x: (r.width - w * fitS) / 2, y: (r.height - h * fitS) / 2 };
+    apply();
+  };
+  const onResize = () => {
+    if (!v.isConnected) return window.removeEventListener("resize", onResize);
+    if (atFit || !box) return fit2();
+    const r = stage.getBoundingClientRect();
+    T.x += (r.width - box.width) / 2;
+    T.y += (r.height - box.height) / 2;
+    box = r;
+    fitS = Math.min(r.width / pageW(), r.height / (cv.height / 2));
     apply();
   };
   const show2 = async () => {
     v.querySelector(".pv-pages span").textContent = `Seite ${page} / ${p.pages}`;
     v.querySelectorAll(".pv-tabs [data-pg]").forEach((b) => b.classList.toggle("on", +b.dataset.pg === page));
     busy8.hidden = false;
+    ink.innerHTML = "";
+    stroke2 = null;
+    const my = ++run;
     try {
       const c = await renderPage(p, page, isGas(p) ? GAS_PX : 3e3);
+      if (my !== run) return;
       cv.width = c.width;
       cv.height = c.height;
       cv.style.width = c.width / 2 + "px";
@@ -8374,15 +8500,126 @@ async function openViewer(id, pageNo = 1, opt = {}) {
           focusAt(X / 2, Y / 2, 5);
         } else if (opt.focus) toast("Der Einsatzort liegt außerhalb dieses Plans", 3500);
       }
+      drawNotes();
     } catch (err) {
+      if (my !== run) return;
       toast("Seite konnte nicht angezeigt werden", 3500);
     }
     busy8.hidden = true;
   };
+  const eid2 = notesEinsatz(), notes = loadNotes(eid2, p.id), undo2 = [];
+  let drawing = false, tool3 = PENS[0][0], stroke2 = null, wiped = false, tools = null;
+  const line = (s) => `<path d="${strokePath(s.p)}" stroke="${s.c}" stroke-width="${s.w}"/>`;
+  const drawNotes = () => {
+    ink.innerHTML = (notes[page] || []).map(line).join("");
+    toolState();
+  };
+  const toolState = () => {
+    var _a4;
+    if (!tools) return;
+    tools.querySelectorAll("[data-pen]").forEach((b) => b.classList.toggle("on", b.dataset.pen === tool3));
+    tools.querySelector("[data-n=undo]").disabled = !undo2.length;
+    tools.querySelector("[data-n=clear]").disabled = !((_a4 = notes[page]) == null ? void 0 : _a4.length);
+  };
+  const setNotes = (pg, list) => {
+    notes[pg] = list;
+    if (!saveNotes(eid2, p.id, notes)) toast("Notiz konnte nicht gespeichert werden (Speicher voll). Sie verschwindet beim Schließen des Plans.", 5e3);
+  };
+  const change2 = (list) => {
+    undo2.push([page, notes[page] || []]);
+    setNotes(page, list);
+    drawNotes();
+  };
+  const at2 = (q) => {
+    const k = T.s * pageW();
+    return [+((q[0] - T.x) / k).toFixed(5), +((q[1] - T.y) / k).toFixed(5)];
+  };
+  const wipe = (q) => {
+    const list = notes[page] || [], rest = list.filter((s) => !hitsStroke(s, at2(q), 14 / (T.s * pageW())));
+    if (rest.length === list.length) return;
+    if (!wiped) {
+      undo2.push([page, list]);
+      wiped = true;
+    }
+    setNotes(page, rest);
+    drawNotes();
+  };
+  const toggleDraw = () => {
+    drawing = !drawing;
+    stroke2 = null;
+    v.querySelector("[data-a=draw]").classList.toggle("on", drawing);
+    tools == null ? void 0 : tools.remove();
+    tools = null;
+    if (!drawing) return;
+    tools = document.createElement("div");
+    tools.className = "pv-tools";
+    tools.innerHTML = `<div>${PENS.map(([c, n]) => `<button data-pen="${c}" aria-label="${n}"><i style="background:${c}"></i></button>`).join("")}
+      <button data-pen="wipe" aria-label="Radierer">${ICON.eraser}</button><button data-n="undo" aria-label="Rückgängig">${ICON.undo}</button>
+      <button data-n="clear" aria-label="Alle Notizen dieser Seite löschen">${ICON.trash}</button><button class="btn small primary" data-a="draw">Fertig</button></div>
+      <small>Nur auf diesem Gerät. ${eid2 ? "Verschwindet mit dem Einsatzende." : "Verschwindet beim Schließen des Plans."}</small>`;
+    tools.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.pen) tool3 = b.dataset.pen;
+      if (b.dataset.n === "clear") return change2([]);
+      if (b.dataset.n === "undo" && undo2.length) {
+        const [pg, list] = undo2.pop();
+        setNotes(pg, list);
+        if (pg !== page) {
+          page = pg;
+          show2();
+        } else drawNotes();
+      }
+      toolState();
+    });
+    v.append(tools);
+    toolState();
+  };
+  const onUnit = () => {
+    if (!v.isConnected) return window.removeEventListener("lk:unit", onUnit);
+    setTimeout(() => {
+      if (!eid2 || notesEinsatz() === eid2) return;
+      for (const k in notes) delete notes[k];
+      undo2.length = 0;
+      drawNotes();
+    });
+  };
+  window.addEventListener("lk:unit", onUnit);
   attachGestures(stage, {
-    navFirst: () => true,
+    navFirst: () => !drawing || !busy8.hidden,
+    penOnly: () => prefs.penOnly,
+    onStrokeStart: (q) => {
+      wiped = false;
+      if (tool3 === "wipe") return wipe(q);
+      stroke2 = { c: tool3, w: +(4 / (T.s * pageW())).toFixed(6), p: [at2(q)] };
+      ink.insertAdjacentHTML("beforeend", line(stroke2));
+    },
+    onStrokeMove: (q) => {
+      if (tool3 === "wipe") return wipe(q);
+      if (!stroke2) return;
+      const n = at2(q), l = stroke2.p[stroke2.p.length - 1];
+      if (Math.hypot(n[0] - l[0], n[1] - l[1]) * T.s * pageW() < 2) return;
+      stroke2.p.push(n);
+      ink.lastElementChild.setAttribute("d", strokePath(stroke2.p));
+    },
+    onStrokeEnd: () => {
+      if (stroke2) {
+        const s = stroke2;
+        stroke2 = null;
+        change2([...notes[page] || [], s]);
+      }
+    },
+    onStrokeCancel: () => {
+      stroke2 = null;
+      if (wiped) {
+        wiped = false;
+        setNotes(...undo2.pop());
+      }
+      drawNotes();
+    },
     onNavStart: () => {
       base2 = { ...T };
+      atFit = false;
     },
     onNav: ({ c0, c, scale }) => {
       const s = Math.max(fitS * 0.5, Math.min(fitS * 12, base2.s * scale)), k = s / base2.s;
@@ -8390,16 +8627,25 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       apply();
     },
     onWheel: (p0, e) => {
+      atFit = false;
       const k = Math.exp(-e.deltaY / 300), s = Math.max(fitS * 0.5, Math.min(fitS * 12, T.s * k)), kk = s / T.s;
       T = { s, x: p0[0] - (p0[0] - T.x) * kk, y: p0[1] - (p0[1] - T.y) * kk };
       apply();
     }
   });
-  let lastTap = 0, pickCb = null, down = null;
+  let lastTap = null, pickCb = null, down = null;
+  const fingers = /* @__PURE__ */ new Set();
   stage.addEventListener("pointerdown", (e) => {
-    down = [e.clientX, e.clientY];
+    fingers.add(e.pointerId);
+    down = fingers.size === 1 ? [e.clientX, e.clientY] : null;
+    if (!down) lastTap = null;
+  });
+  stage.addEventListener("pointercancel", (e) => {
+    fingers.delete(e.pointerId);
+    down = lastTap = null;
   });
   stage.addEventListener("pointerup", (e) => {
+    fingers.delete(e.pointerId);
     if (pickCb && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) {
       const r = stage.getBoundingClientRect(), u = (e.clientX - r.left - T.x) / T.s / (cv.width / 2), vv = (e.clientY - r.top - T.y) / T.s / (cv.height / 2);
       if (u >= 0 && u <= 1 && vv >= 0 && vv <= 1) {
@@ -8409,9 +8655,11 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       }
       return;
     }
-    const n = Date.now();
-    if (n - lastTap < 320) fit2();
-    lastTap = n;
+    const tap = !drawing && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 10 ? { t: Date.now(), x: e.clientX, y: e.clientY } : null;
+    if (tap && lastTap && tap.t - lastTap.t < 320 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40) {
+      fit2();
+      lastTap = null;
+    } else lastTap = tap;
   });
   const pickPlan = () => new Promise((res) => {
     pickCb = res;
@@ -8468,6 +8716,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       return;
     }
     if (a === "close") v.remove();
+    if (a === "draw") toggleDraw();
     if (a === "link") {
       const on = S.e.objPlan !== p.id;
       commit((ev) => {
@@ -8516,7 +8765,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       }
     }
   });
-  window.addEventListener("resize", fit2, { once: true });
+  window.addEventListener("resize", onResize);
   show2();
 }
 var isGas = (p) => (p == null ? void 0 : p.typ) === "gas";
@@ -8754,48 +9003,6 @@ function bindObjCard(box) {
     box.addEventListener("pointercancel", up, { once: true });
   });
 }
-
-// js/icons.js
-var i = (d, extra = "") => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
-var ICON = {
-  hand: i('<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>'),
-  symbol: i('<rect x="3" y="6" width="18" height="11" rx="1"/><circle cx="7.5" cy="19.5" r="1.5"/><circle cx="16.5" cy="19.5" r="1.5"/>'),
-  arrow: i('<path d="M4 20 C8 12 12 10 19 6"/><path d="M13 5 L20 5.5 L17 12"/>'),
-  line: i('<path d="M3 18 C7 10 11 16 15 9 S20 6 21 5"/>'),
-  barrier: i('<path d="M3 12h3M9 12h3M15 12h3M21 12h0"/><path d="M5 8v8M19 8v8"/>', 'stroke-width="2.4"'),
-  area: i('<path d="M5 7 L13 4 L20 9 L18 18 L8 20 L4 13 Z" fill="currentColor" fill-opacity=".2"/>'),
-  free: i('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
-  room: i('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 12h7M14 4v6"/><text x="15.5" y="18.5" font-size="7" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">1</text>'),
-  compass: i('<circle cx="12" cy="12" r="9"/><path d="M12 4l3 8h-6z" fill="currentColor"/><path d="M12 20l-3-8h6z"/>'),
-  text: i('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>'),
-  undo: i('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
-  redo: i('<path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
-  share: i('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
-  more: i('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-  layers: i('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
-  park: i('<rect x="2" y="11" width="13" height="7" rx="1"/><circle cx="5.5" cy="19.5" r="1.3"/><circle cx="11.5" cy="19.5" r="1.3"/><path d="M19 13s-3.5-3.6-3.5-6.3a3.5 3.5 0 0 1 7 0C22.5 9.4 19 13 19 13z"/><circle cx="19" cy="6.7" r="1.1"/>'),
-  nav: i('<path d="M3 11l18-8-8 18-2-8z"/>'),
-  locate: i('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
-  search: i('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
-  list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
-  back: i('<path d="m15 18-6-6 6-6"/>'),
-  sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
-  wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
-  door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
-  window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
-  stairs: i('<rect x="4" y="3" width="16" height="18"/><path d="M4 7h16M4 11h16M4 15h16M12 19V5"/><path d="m9 8 3-3 3 3"/>'),
-  eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
-  magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
-  fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
-  ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
-  ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
-  rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
-  play: i('<path d="M7 4v16l13-8Z" fill="currentColor"/>'),
-  pause: i('<path d="M7 4h4v16H7zM14 4h4v16h-4z" fill="currentColor"/>'),
-  plus: i('<path d="M12 5v14M5 12h14"/>'),
-  trash: i('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
-  copy: i('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
-};
 
 // js/hydranten.js
 var KEY = "lk:hyd2";
@@ -14626,7 +14833,7 @@ qrcode.stringToBytes = function(s) {
 qrcode.createStringToBytes = function(unicodeData, numChars) {
   const unicodeMap = function() {
     const bin = base64DecodeInputStream(unicodeData);
-    const read = function() {
+    const read2 = function() {
       const b = bin.read();
       if (b == -1) throw "eof";
       return b;
@@ -14636,9 +14843,9 @@ qrcode.createStringToBytes = function(unicodeData, numChars) {
     while (true) {
       const b0 = bin.read();
       if (b0 == -1) break;
-      const b1 = read();
-      const b2 = read();
-      const b3 = read();
+      const b1 = read2();
+      const b2 = read2();
+      const b3 = read2();
       const k = String.fromCharCode(b0 << 8 | b1);
       const v = b2 << 8 | b3;
       unicodeMap2[k] = v;
@@ -18005,8 +18212,12 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 129;
+var BUILD = 131;
 var NEUES = [
+  { v: "2.7.0", d: "23.12.2026", t: [
+    "Feuerwehrplan: Der Plan bleibt nach dem Zoomen so stehen, wie du ihn eingestellt hast. Doppeltippen zeigt wieder die ganze Seite.",
+    "Neu im Feuerwehrplan: Mit „Notizen“ kannst du in den Plan zeichnen. Die Notizen bleiben nur auf diesem Gerät und verschwinden mit dem Einsatzende, ohne Einsatz beim Schließen des Plans."
+  ] },
   { v: "2.6.0", d: "23.12.2026", t: [
     "Übungen lassen sich jetzt leiten: In der Verwaltung teilt ein Admin Tablets und Fahrzeuge ein, hält die Zeit an oder lässt sie schneller laufen, spielt Einlagen ein und alarmiert Fahrzeuge nach.",
     "Eigene Szenarien aus der Verwaltung stehen auch auf der Startseite unter „Übung“.",
