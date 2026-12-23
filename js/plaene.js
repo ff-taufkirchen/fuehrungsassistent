@@ -545,7 +545,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
       <div class="pv-pages"><button class="btn small" data-a="prev">◀</button><span></span><button class="btn small" data-a="next">▶</button></div>
       ${manage ? '' : `<button class="btn small pv-draw" data-a="draw">${ICON.free}Notizen</button>`}
       ${isGas(p) ? `${p.geo && focusPos() ? '<button class="btn small" data-a="focus">Einsatzort</button>' : ''}${canEdit() ? `<button class="btn small" data-a="geo">${p.geo ? 'Neu einmessen' : 'Einmessen'}</button>` : ''}`
-        : S.e ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
+        : S.e && !S.e.closed ? `${S.view ? '' : '<button class="btn small" data-a="link"></button>'}<button class="btn small" data-a="floor">Auf Grundriss legen</button>` : ''}</header>
     ${isGas(p) && !p.geo ? `<div class="pv-facts"><span>${canEdit() ? 'Noch nicht eingemessen – mit „Einmessen“ drei Punkte im Plan und auf der Karte festlegen, dann zeigt die App den Einsatzort im Plan.' : 'Noch nicht eingemessen. Das geht in der Verwaltung.'}</span></div>` : ''}
     ${p.titles?.length > 1 && p.titles.some(Boolean) ? `<div class="pv-tabs">${p.titles.map((t, k) => (t ? `<button data-pg="${k + 1}">${esc(t)}</button>` : '')).join('')}</div>` : ''}
     ${facts.length ? `<div class="pv-facts">${facts.map(([k, val]) => `<span><b>${k}:</b> ${esc(val)}</span>`).join('')}</div>` : ''}
@@ -883,7 +883,7 @@ function objCardInner(e) {
     <div class="oc-head" data-drag><span class="fwp">FwP</span><b>${esc(p.name)}</b>
       <button class="oc-btn" data-a="small" aria-label="${small ? 'Aufklappen' : 'Zuklappen'}">${small ? '▾' : '▴'}</button><button class="oc-btn" data-a="hide" aria-label="Ausblenden">✕</button></div>
     ${small ? '' : `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="oc-foot"><button class="btn small" data-a="open">Plan öffnen</button>${others.length ? `<select class="input oc-sel" data-a="pick"><option value="">Anderes Objekt…</option>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>` : ''}</div>`}
+    <div class="oc-foot"><button class="btn small" data-a="open">Plan öffnen</button>${others.length && !e.closed ? `<select class="input oc-sel" data-a="pick"><option value="">Anderes Objekt…</option>${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>` : ''}</div>`}
   </div>`;
 }
 export function bindObjCard(box) {

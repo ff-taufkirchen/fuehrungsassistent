@@ -82,7 +82,7 @@ export async function capture(manual = false) {
 const lastCheck = {};
 const slot = t => Math.floor(t / (prefs.recMin * 60000));
 async function tick() {
-  const e = S.e; if (!e || !prefs.recMin || S.view) return;
+  const e = S.e; if (!e || e.closed || !prefs.recMin || S.view) return;
   try {
     const list = await listSnaps(e.id);
     const prev = Math.max(lastCheck[e.id] || 0, list.length ? list[list.length - 1].t : 0);
@@ -112,7 +112,7 @@ export async function recordDlg() {
     body.innerHTML = `<div class="rec-head">
         <label>Automatisch aufzeichnen
           <select class="input" name="rec">${INTERVALS.map(m => `<option value="${m}" ${m === prefs.recMin ? 'selected' : ''}>${m ? `alle ${m} Minuten` : 'aus'}</option>`).join('')}</select></label>
-        <button class="btn primary" data-a="now">Jetzt aufzeichnen</button></div>
+        ${S.e?.closed ? '' : '<button class="btn primary" data-a="now">Jetzt aufzeichnen</button>'}</div>
       <div class="hint">Gesichert werden Lagekarte, Grundriss (alle Geschosse, Räume, Durchsuchungsstand), Kräfteübersicht und Einsatzabschnitte auf diesem Gerät. Unveränderte Stände werden nicht doppelt gespeichert. Die Aufzeichnung läuft, solange der Einsatz in der App geöffnet ist. Antippen zeigt den Stand in der Präsentation; von dort lässt er sich als Bild exportieren.</div>
       <div class="list rec-list">${list.map(s => {
         const day = new Date(s.t).toDateString();

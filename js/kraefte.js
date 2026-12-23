@@ -1,6 +1,6 @@
 // Kräfteübersicht und Funkskizze / Einsatzabschnitte
 // Daten im Einsatz: e.forces (Einheiten), e.sections (Einsatzabschnitte), e.el (Einsatzleitung)
-import { S, commit, hooks } from './state.js';
+import { S, commit, hooks, locked, refuse } from './state.js';
 import { FMS, fmsOf, vehOf, vehicles as afsVehicles, dispFms, TOOLS, quitSw, swOn } from './afs.js';
 import { SYMBOLS, symbolById, symbolSVG } from './symbols.js';
 import { $, uid, esc, sheet, toast, confirmDlg, shareOrDownload, safeName, fmtTime, fmtDateTime, toLocalInput, loadImage, svgDataUrl } from './util.js';
@@ -125,6 +125,7 @@ function renderAfsForces(v, e) {
 }
 
 function statusDlg(id) {
+  if (refuse()) return;
   const f = E().forces.find(x => x.id === id); if (!f) return;
   const sh = sheet({ title: forceLabel(f), body: `<div class="list">${ORDER.map(k => `<button class="list-btn st-pick ${k === f.status ? 'on' : ''}" data-k="${k}"><span class="st-dot" style="--c:${STATUS[k].color}"></span>${STATUS[k].name}</button>`).join('')}</div>` });
   sh.body.addEventListener('click', ev => {
@@ -142,6 +143,7 @@ function setStatus(id, k) {
 }
 
 function editForce(id, preset = {}) {
+  if (!id && refuse()) return;
   const e = E(), f = id ? e.forces.find(x => x.id === id) : { status: 'vorort', org: 'fw', staerke: [0, 1, 8], pa: 0, ...preset };
   if (!f) return;
   const s = (f.staerke || [0, 0, 0]);
@@ -198,7 +200,7 @@ function editForce(id, preset = {}) {
     });
   } }];
   if (id) buttons.unshift({ label: 'Löschen', cls: 'danger', onClick: () => commit(ev => { const o = ev.forces.find(y => y.id === id)?.obj; ev.forces = ev.forces.filter(y => y.id !== id); if (o) ev.map.objects = ev.map.objects.filter(x => x.id !== o); }) });
-  sheet({ title: id ? 'Einheit bearbeiten' : 'Einheit erfassen', body, buttons, wide: true });
+  sheet({ title: id ? 'Einheit bearbeiten' : 'Einheit erfassen', body, buttons, wide: true, edit: true });
 }
 
 // ---------------------------------------------------------------- Abgleich Lagekarte <-> Kräfte <-> Funkskizze
@@ -519,7 +521,7 @@ function poolItems() {
 // Ziehen mit Finger, Stift oder Maus (eigene Umsetzung, weil HTML-Drag&Drop auf dem iPad unzuverlässig ist)
 function bindDrag(root) {
   root.addEventListener('pointerdown', ev => {
-    const src = ev.target.closest('[data-drag]'); if (!src || ev.button > 0) return;
+    const src = ev.target.closest('[data-drag]'); if (!src || ev.button > 0 || locked()) return;
     drag = { k: src.dataset.drag, x: ev.clientX, y: ev.clientY, src, ghost: null, moved: false, over: null, id: ev.pointerId };
   });
   root.addEventListener('pointermove', ev => {
@@ -667,7 +669,7 @@ function editEL() {
     <label>Funk zur Leitstelle<input class="input" name="funk" value="${esc(el.funk || '')}" placeholder="z. B. TMO-Gruppe der ILS"></label>
     <label>Zusammenarbeitsfunkgruppe (aus dem Alarmfax)<input class="input" name="za" value="${esc(el.za || '')}" placeholder="z. B. TMO BR_ED"></label>
     <label>Standort Einsatzleitung<input class="input" name="ort" value="${esc(el.ort || '')}" placeholder="z. B. ELW am Marktplatz"></label></form>`;
-  sheet({ title: 'Einsatzleitung', body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: api => {
+  sheet({ title: 'Einsatzleitung', edit: true, body, buttons: [{ label: 'Abbrechen' }, { label: 'Speichern', cls: 'primary', onClick: api => {
     const d = new FormData(api.body.querySelector('form'));
     commit(e => { const prev = e.el || {}, leiter = d.get('leiter').trim();
       e.el = { leiter, fk: d.get('fk').trim(), funk: d.get('funk').trim(), za: d.get('za').trim(), ort: d.get('ort').trim() };
@@ -677,6 +679,7 @@ function editEL() {
 }
 
 export function editSection(id, after, name = '') {
+  if (!id && refuse()) return;
   const e = E(), eas = (e.sections || []).filter(x => !x.br);   // Bereitstellungsräume zählen nicht mit: erster Abschnitt = EA 1
   let nr = eas.length + 1; while (eas.some(x => x.name === `EA ${nr}`)) nr++;
   const s = id ? (e.sections || []).find(x => x.id === id) : { color: SEC_COLORS[eas.length % SEC_COLORS.length], name: name || `EA ${nr}` };
@@ -727,7 +730,7 @@ export function editSection(id, after, name = '') {
       for (const o of ev.map.objects) if (o.sec === id) delete o.sec;
     });
   } });
-  sheet({ title: s.br ? 'Bereitstellungsraum' : id ? 'Einsatzabschnitt' : 'Neuer Einsatzabschnitt', body, buttons });
+  sheet({ title: s.br ? 'Bereitstellungsraum' : id ? 'Einsatzabschnitt' : 'Neuer Einsatzabschnitt', body, buttons, edit: true });
 }
 
 export const radioReportBlob = () => exportRadio(true);

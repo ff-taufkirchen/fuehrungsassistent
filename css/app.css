@@ -1037,6 +1037,15 @@ body[data-mode=present] .br-panel { display: none; }
   body #editor #modeSeg button { flex: 1 0 auto; padding: 7px 8px; font-size: 14px; }
 }
 
+/* Abgeschlossener Einsatz: nur noch ansehen, Werkzeuge zum Ändern sind weg */
+.zu-bar { display: none; }
+body.zu .zu-bar { display: block; padding: 5px calc(var(--sar) + 12px) 5px calc(var(--sal) + 12px); background: #e9edf3; color: #1b3360; border-bottom: 1px solid #b9c4d6; font-size: 15px; font-weight: 600; text-align: center; }
+body.zu[data-mode=present] .zu-bar { display: none; }
+body.zu #undoBtn, body.zu #redoBtn, body.zu #levelBtn, body.zu #mapTools, body.zu #placeBox, body.zu .log-add,
+body.zu #floorTools [data-tool], body.zu #floorTools .tool-sep, body.zu #floorTools [data-act=convert], body.zu #floorTabs [data-act=addfloor],
+body.zu #mapCtl [data-act=park], body.zu #forceView [data-a=add], body.zu #radioView [data-a=addsec], body.zu #radioView [data-a=addunit],
+body.zu [data-afs=new], body.zu [data-assign], body.zu [data-kick], body.zu .aendern { display: none !important; }
+
 /* Übungsmodus */
 .ueb-bar { display: none; }
 body.ueb .ueb-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px calc(var(--sar) + 12px) 4px calc(var(--sal) + 12px); color: #111; font-size: 15px;

@@ -1,5 +1,5 @@
 // Grundriss-Modus: Skizze -> gerade Wände, Türen, Fenster, Treppen, Zeichen, mehrere Geschosse.
-import { S, hooks, commit, snapshot, persist, emit, prefs, savePrefs, blankFloor } from './state.js';
+import { S, hooks, commit, snapshot, persist, emit, prefs, savePrefs, blankFloor, locked, refuse } from './state.js';
 import { symbolSVG, symbolInner, symbolById } from './symbols.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
@@ -47,7 +47,7 @@ export function openFloor() {
   if (!inited) init();
   if (!S.e.floors.length) S.e.floors.push(blankFloor('EG'));
   if (!FL().some(f => f.id === floorId)) floorId = (FL().find(f => f.name === 'EG') || FL()[0]).id;
-  setTool(F().walls.length ? 'hand' : 'wall');
+  setTool(F().walls.length || locked() ? 'hand' : 'wall');
   requestAnimationFrame(() => { fit(); render(); });
 }
 
@@ -90,6 +90,7 @@ function init() {
 }
 
 function setTool(t) {
+  if (t !== 'hand' && refuse()) t = 'hand';
   tool = t;
   if (t !== 'symbol') placingSym = null;
   $$('#floorTools .tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -399,7 +400,8 @@ function bindGestures() {
       if (tool === 'hand') {
         const ep = endpointAt(w);
         const hit = hitTest(w);
-        if (hit && hit.type !== 'wall' && hit.type !== 'sketch') drag = { kind: 'move', hit, start: w, sel: hit, snap: false };
+        if (locked()) drag = { kind: 'tap', hit, sel: hit };
+        else if (hit && hit.type !== 'wall' && hit.type !== 'sketch') drag = { kind: 'move', hit, start: w, sel: hit, snap: false };
         else if (ep) drag = { kind: 'vertex', p: ep, start: w, snap: false };
         else drag = { kind: 'tap', hit, sel: hit };
         render();
@@ -695,6 +697,7 @@ export function strokeToWalls(pts, existing, scale = V.s, opt = {}) {
 }
 
 function convertSketch() {
+  if (refuse()) return;
   const fl = F();
   if (!fl.sketch.length) return toast('Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen');
   commit(() => {
@@ -804,6 +807,7 @@ export function cleanupWalls(fl) {
 // ---------------------------------------------------------------- Umriss aus Karte
 export function outlineTarget() { return S.e.floors.find(f => f.name === 'EG') || F(); }
 export function importOutline(walls, replace, north = null) {
+  if (refuse()) return;
   const fl = outlineTarget();
   floorId = fl.id;
   commit(e => {
@@ -823,7 +827,7 @@ function editHit(hit) {
       <label class="check"><input type="checkbox" name="scaleAll"> Ganzen Grundriss maßstäblich anpassen <small>(z. B. nach Übernahme aus dem Luftbild)</small></label>
       <div class="hint">Ohne Haken wird nur diese Wand vom Startpunkt aus verlängert/verkürzt.</div></form>`;
     return sheet({
-      title: 'Wand', body, buttons: [
+      title: 'Wand', edit: true, body, buttons: [
         { label: 'Löschen', cls: 'danger', onClick: () => commit(() => { const f = F(); f.walls = f.walls.filter(w => w.id !== hit.id); f.openings = f.openings.filter(o => o.wall !== hit.id); }) },
         { label: 'Tür einfügen', onClick: () => addOpening(at(wall, wallInfo(wall), L / 2), 'door') },
         { label: 'Fertig', cls: 'primary', onClick: api => {
@@ -863,7 +867,7 @@ function editHit(hit) {
       if (a) commit(() => { const x = F().openings.find(y => y.id === o.id); x.flip = st.flip; x.side = st.side; });
     });
     return sheet({
-      title: OPEN_NAME[o.type], body, buttons: [
+      title: OPEN_NAME[o.type], edit: true, body, buttons: [
         { label: 'Löschen', cls: 'danger', onClick: () => commit(() => { const f = F(); f.openings = f.openings.filter(x => x.id !== o.id); }) },
         { label: 'Fertig', cls: 'primary', onClick: () => {
           const f = new FormData(body);
@@ -893,7 +897,7 @@ function editHit(hit) {
     wireRadios(body);
     body.querySelector('[data-act=rot]')?.addEventListener('click', () => commit(() => { const x = F().items.find(y => y.id === it.id); x.rot = ((x.rot || 0) + 90) % 360; }));
     return sheet({
-      title: it.type === 'text' ? 'Text' : it.type === 'stairs' ? 'Treppe' : 'Zeichen', body, buttons: [
+      title: it.type === 'text' ? 'Text' : it.type === 'stairs' ? 'Treppe' : 'Zeichen', edit: true, body, buttons: [
         { label: 'Löschen', cls: 'danger', onClick: () => commit(() => { const f = F(); f.items = f.items.filter(x => x.id !== it.id); }) },
         { label: 'Fertig', cls: 'primary', onClick: () => {
           const f = new FormData(body);
@@ -932,6 +936,7 @@ function suggestName(name, dir) {
 }
 
 function addFloorDlg() {
+  if (refuse()) return;
   const cur = F();
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
   body.innerHTML = `
@@ -972,6 +977,7 @@ function addFloorDlg() {
 }
 
 function floorMenu() {
+  if (refuse()) return;
   const cur = F();
   const i = S.e.floors.indexOf(cur);
   const body = `<div class="list">
@@ -1083,14 +1089,14 @@ function compassDlg() {
   const upd = v => { v = ((Math.round(v) % 360) + 360) % 360; inp.value = v; body.querySelector('[data-v]').textContent = v + '°'; body.querySelector('.compass-prev svg').innerHTML = compassSVG(0, 0, 30, v); };
   inp.addEventListener('input', () => upd(+inp.value));
   body.addEventListener('click', e => { const b = e.target.closest('[data-d],[data-set]'); if (!b) return; upd(b.dataset.set != null ? +b.dataset.set : +inp.value + +b.dataset.d); });
-  sheet({ title: 'Nordpfeil', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => commit(e => { e.north = +inp.value; }) }] });
+  sheet({ title: 'Nordpfeil', edit: true, body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => commit(e => { e.north = +inp.value; }) }] });
 }
 
 // ---------------------------------------------------------------- Räume
 const ROOM_NAMES = ['Flur', 'Treppenraum', 'Wohnen', 'Küche', 'Schlafen', 'Kind', 'Bad', 'WC', 'Abstellraum', 'Büro', 'Keller', 'Heizung', 'Technik', 'Garage', 'Lager'];
 // ---------------------------------------------------------------- Feuerwehrplan als Grundriss-Hintergrund
 window.addEventListener('lk:floorbg', ev => {
-  const d = ev.detail; if (!S.e) return;
+  const d = ev.detail; if (!S.e || refuse()) return;
   const fls = S.e.floors, guess = d.floorName && fls.find(f => f.name.toUpperCase() === d.floorName.toUpperCase());
   const body = document.createElement('form'); body.className = 'form';
   body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map(f => `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === F()?.id) ? 'selected' : ''}>${esc(f.name)}${BG(f) ? ' (hat schon einen Plan)' : ''}</option>`).join('')}<option value="new">Neues Geschoss…</option></select></label>
@@ -1170,6 +1176,7 @@ async function planRoomAt(w, loud = false) {
 }
 
 function roomDlg(it, w, poly) {
+  if (!it && refuse()) return;
   const fl = F();
   const nr = it ? it.nr : nextRoomNr(S.e, fl);
   const body = document.createElement('form'); body.className = 'form'; body.onsubmit = e => e.preventDefault();
@@ -1190,7 +1197,7 @@ function roomDlg(it, w, poly) {
       else F().items.push({ id: uid(), type: 'room', x: f3(w[0]), y: f3(w[1]), nr: n, name, size: poly ? roomSize(poly) : 0.45, ...(poly ? { poly } : {}) });
     });
   };
-  sheet({ title: it ? `Raum ${it.nr}` : 'Neuer Raum', body, onOpen: api => setTimeout(() => api.body.querySelector('[name=name]').focus(), 60), buttons: [
+  sheet({ title: it ? `Raum ${it.nr}` : 'Neuer Raum', body, edit: true, onOpen: api => setTimeout(() => api.body.querySelector('[name=name]').focus(), 60), buttons: [
     ...(it ? [{ label: 'Löschen', cls: 'danger', onClick: () => commit(() => { const f = F(); f.items = f.items.filter(x => x.id !== it.id); }) }] : [{ label: 'Abbrechen' }]),
     { label: it ? 'Fertig' : 'Anlegen', cls: 'primary', onClick: save },
   ] });
@@ -1225,6 +1232,7 @@ function roomListDlg() {
 }
 
 function setSearch(rm, n) {
+  if (refuse()) return;
   const fl = F(), label = roomLabel(rm) || 'Raum';
   commit(e => {
     const x = F().items.find(y => y.id === rm.id); if (!x) return;

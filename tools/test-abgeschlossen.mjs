@@ -1,0 +1,109 @@
+// Abgeschlossene Einsätze sind nur noch lesbar, auf allen Tablets und auch nach einem Funkloch.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { db, toasts, state, sync, wait, neuerEinsatz, vonAnderem, lesen, oeffnen, leeren } from './testumgebung.mjs';
+import { addEntry, editEntry, removeEntry } from '../js/tagebuch.js';
+const { S } = state;
+const meta = (e, extra = {}) => ({ ...sync.items(e).get('meta').data, ...extra });
+test.beforeEach(leeren);
+
+test('Nach dem Abschluss ändert nichts mehr den Einsatz', async () => {
+  await oeffnen(neuerEinsatz('Brand', 'r1').id);
+  const x = addEntry('Lage unter Kontrolle');
+  state.commit(e => { e.ort = 'Hauptstraße'; });
+  state.closeCurrent();
+  assert.ok(S.e.closed);
+  assert.equal(S.e.log.at(-1).text, 'Einsatz abgeschlossen');
+  const vorher = JSON.stringify(S.e);
+  state.commit(e => { e.ort = 'falsch'; });
+  assert.equal(addEntry('zu spät'), null);
+  assert.equal(editEntry(x.id, { t: 1, text: 'anders', bem: '' }), false);
+  assert.equal(removeEntry(x.id), false);
+  assert.equal(state.undo(), false); assert.equal(state.redo(), false);
+  state.closeCurrent();
+  assert.equal(JSON.stringify(S.e), vorher);
+  assert.equal(JSON.stringify(state.loadEinsatz(S.e.id).log), JSON.stringify(S.e.log));
+  assert.ok(toasts.some(t => /abgeschlossen/.test(t)));
+});
+
+test('Der Abschluss und die letzten Änderungen gehen an die anderen Tablets', async () => {
+  await oeffnen(neuerEinsatz('Brand', 'r2').id);
+  const x = addEntry('letzter Eintrag');
+  state.closeCurrent();
+  await wait(700);
+  assert.equal((await lesen('r2', 'meta')).closed, S.e.closed);
+  assert.equal((await lesen('r2', 'l:' + x.id)).text, 'letzter Eintrag');
+});
+
+test('Anderes Tablet schließt ab: hier gesperrt', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r3').id);
+  await wait(700);
+  await vonAnderem('r3', 'meta', 'meta', meta(e, { closed: 12345 }));
+  await oeffnen(e.id);
+  assert.equal(S.e.closed, 12345);
+  state.commit(x => { x.ort = 'falsch'; });
+  assert.notEqual(S.e.ort, 'falsch');
+});
+
+test('Ohne Netz weitergearbeitet, inzwischen abgeschlossen: nichts davon kommt auf den Server', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r4').id);
+  await wait(700);
+  await vonAnderem('r4', 'meta', 'meta', meta(e, { closed: 12345 }));   // Live-Hinweis verpasst
+  const x = addEntry('nach dem Abschluss');
+  await wait(900);
+  assert.equal(S.e.closed, 12345);
+  assert.equal(db.has('r4|l:' + x.id), false);
+  assert.ok(S.e.log.some(l => l.id === x.id), 'bleibt auf diesem Tablet stehen');
+  assert.ok(toasts.some(t => /nur auf diesem Tablet/.test(t)));
+});
+
+test('Abschluss über die Einheit, auch für nicht geöffnete Einsätze', async () => {
+  const a = neuerEinsatz('Brand', 'r5'), b = neuerEinsatz('Unwetter', 'r6');
+  state.closeByRoom({ r5: 777 });
+  assert.equal(state.loadEinsatz(a.id).closed, 777);
+  assert.equal(state.loadEinsatz(b.id).closed, undefined);
+  assert.equal(state.listEinsaetze().find(x => x.id === a.id).closed, 777);
+});
+
+test('Vor dem Beenden wird gewartet, bis der Abschluss auf dem Server steht', async () => {
+  await oeffnen(neuerEinsatz('Brand', 'r7').id);
+  await wait(700);
+  state.closeCurrent('Einsatz beendet und abgeschlossen (ELW)');
+  await sync.flushed();
+  assert.equal((await lesen('r7', 'meta')).closed, S.e.closed);
+  assert.equal(S.e.log.at(-1).text, 'Einsatz beendet und abgeschlossen (ELW)');
+});
+
+test('Admin öffnet wieder: gilt für alle, auch gegen eine alte Abschluss-Meldung, und lässt sich neu abschließen', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r8').id);
+  await wait(700);
+  state.closeCurrent(); const zu = S.e.closed;
+  await wait(900);
+  const geschlossen = await lesen('r8', 'meta');
+  state.reopenCurrent('Einsatz wieder geöffnet (Admin)');
+  assert.equal(S.e.closed, undefined);
+  assert.equal(state.undo() && !!S.e.closed, false);
+  await wait(900);
+  const offen = await lesen('r8', 'meta');
+  assert.equal(offen.closed, undefined); assert.ok(offen.auf > zu);
+  state.closeByRoom({ r8: zu });
+  assert.equal(S.e.closed, undefined);
+  // Ein Tablet, das nur den Abschluss kannte, wird mit dem neuen Stand wieder frei
+  await vonAnderem('r8', 'meta', 'meta', geschlossen); await oeffnen(e.id);
+  assert.equal(S.e.closed, undefined);
+  state.closeCurrent();
+  assert.ok(S.e.closed > S.e.auf);
+});
+test('Anderes Tablet: gesperrt, dann vom Admin geöffnet', async () => {
+  const e = await oeffnen(neuerEinsatz('Brand', 'r9').id);
+  await wait(700);
+  await vonAnderem('r9', 'meta', 'meta', meta(e, { closed: 1000 })); await oeffnen(e.id);
+  assert.equal(S.e.closed, 1000);
+  await vonAnderem('r9', 'meta', 'meta', meta(e, { closed: undefined, auf: 2000 })); await oeffnen(e.id);
+  assert.equal(S.e.closed, undefined);
+  state.commit(x => { x.ort = 'Hauptstraße'; });
+  await wait(900);
+  assert.equal((await lesen('r9', 'meta')).ort, 'Hauptstraße');
+  state.closeByRoom({ r9: true });
+  assert.ok(S.e.closed > 2000);
+});

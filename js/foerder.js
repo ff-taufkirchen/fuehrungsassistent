@@ -1,7 +1,7 @@
 // Förderstrecken auf der Lagekarte und Abschnitt „Wasserförderung“. Geplant werden sie in der eigenen App unter foerderstrecke/.
 // Austausch Ende-zu-Ende-verschlüsselt im Raum <room>:fs der Tabelle lk_items (fs:<Strecke>, fp:<Strecke>:<Pumpe> = Stand des Aufbaus), Live-Hinweis lk:<room>:fs.
 // Eine Kopie liegt in e.fs, damit die Strecke auch offline und nach Einsatzende auf der Karte bleibt.
-import { S, prefs, saveEinsatz, onChange } from './state.js';
+import { S, prefs, saveEinsatz, onChange, locked } from './state.js';
 import { sheet, esc, fmtTime, toast, confirmDlg } from './util.js';
 import { api, dropChannel } from './sync.js';
 import * as E2E from './e2e.js';
@@ -28,7 +28,7 @@ function track() {
   load();
 }
 async function load() {
-  const f = F; if (!f?.room || f.busy || navigator.onLine === false || !E2E.hasKey()) return;
+  const f = F; if (!f?.room || f.busy || locked() || navigator.onLine === false || !E2E.hasKey()) return;
   f.busy = true;
   try {
     const sb = await api(); if (F !== f) return;
@@ -44,7 +44,7 @@ async function load() {
       if (r.error || F !== f) return;
       for (const x of (await E2E.openRows(r.data)).rows) if (x.data) { f.list.set(x.id, { u: x.u, data: x.data }); ch = true; }
     }
-    if (F !== f || !ch || S.e?.id !== f.eid) return;
+    if (F !== f || !ch || S.e?.id !== f.eid || locked()) return;
     S.e.fs = Object.fromEntries(f.list); saveEinsatz(S.e); redraw(); renderRadio();
   } catch { /* offline: nächster Versuch in 30 s */ } finally { f.busy = false; }
 }
@@ -83,7 +83,7 @@ export function waterBox() {
   return b;
 }
 const crew = r => crewOf(r, S.e.forces || [], S.e.sections || [], routes());
-const canWrite = () => !!F?.room && prefs.unit?.role !== 'guest';
+const canWrite = () => !!F?.room && !locked() && prefs.unit?.role !== 'guest';
 // Strecke ändern: neuesten Stand holen, ändern, zurückschreiben
 let chain = Promise.resolve();      // nacheinander, sonst überschreiben sich zwei Änderungen derselben Strecke
 const patchRoute = (id, fn) => (chain = chain.then(() => writeRoute(id, fn)));
@@ -142,7 +142,7 @@ function infoDlg(r) {
       return `<tr><td>${s.k === 'e' ? 'Einsatzstelle' : +s.k + 1}<br><small>${num(s.m)} m</small></td><td>${s.pin == null ? 'Entnahme' : bar(s.pin)}${s.pout ? ' / ' + bar(s.pout) : ''}</td><td>${((t = l.filter(v => v.ks.includes(s.k)).map(v => esc(v.name || v.typ)).join('<br>')) => (ed ? `<button class="btn small" data-p="${s.k}">${t || 'festlegen'}</button>` : t || '–'))()}</td><td>${[m.p && (mv ? 'Standort geändert' : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join('<br>') || '–'}</td></tr>`; }).join('')}</table>
     <p><b>Fahrzeuge der Strecke:</b> ${l.map(v => esc(vehLabel(v))).join(', ') || 'noch keine'}</p>
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>`
-    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>', buttons: S.view ? [] : [...(canWrite() ? [{ label: 'Löschen', cls: 'danger', onClick: async () => {
+    : '<p>Für diese Strecke liegt noch keine Berechnung vor.</p>', buttons: S.view || locked() ? [] : [...(canWrite() ? [{ label: 'Löschen', cls: 'danger', onClick: async () => {
     if (!await confirmDlg(`„${r.name || 'Förderstrecke'}“ löschen? Sie verschwindet bei allen Geräten im Einsatz. Die Fahrzeuge bleiben im Abschnitt.`, 'Löschen', true)) return false;
     if (!await removeRoute(r)) { toast('Nicht gelöscht: keine Verbindung zum Server', 4000); return false; }
   } }] : []), { label: 'Fahrzeuge zuordnen', cls: 'primary', onClick: () => { openWater(); } }] });
