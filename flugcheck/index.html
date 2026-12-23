@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.brightsky.dev https://api.open-meteo.com https://nominatim.openstreetmap.org https://uas-betrieb.de https://overpass-api.de https://overpass.private.coffee; worker-src 'self'; font-src 'self' data:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://uas-betrieb.de https://sgx.geodatenzentrum.de; connect-src 'self' https://api.brightsky.dev https://api.open-meteo.com https://nominatim.openstreetmap.org https://uas-betrieb.de https://overpass-api.de https://overpass.private.coffee; worker-src 'self'; font-src 'self' data:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Flugcheck – Führungsassistent</title>
@@ -14,6 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="../vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="../css/app.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -28,6 +29,7 @@
 <div id="foot" class="fc-foot" hidden></div>
 <div id="sheets"></div>
 <div id="toast"></div>
+<script src="../vendor/leaflet/leaflet.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

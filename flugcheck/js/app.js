@@ -6,6 +6,7 @@ import { fetchWeather, dirName } from '../../js/wetter.js';
 import { PHASEN, NACH_START, WECHSEL, GEBIETE, NOTFALL, QUELLEN, AKKUS } from './liste.js';
 import { HOEHE_MAX, laufende, eindeutig, punkte, gruende, ampel, darfStarten, stand, wetterAus, wetterPruefen, abstand, inDerLuft, starten, landen, minuten, maengel, offeneMaengel, csv } from './logik.js';
 import { suchen, zonenSuchen, fundText, zoneText, zoneName, wichtig, betroffen, nah, licht } from './umgebung.js';
+import { vorschau, gross } from './karte.js';
 import { bericht } from './pdf.js';
 import { APP_VERSION, NEUES } from './neues.js';
 
@@ -93,6 +94,7 @@ const SEITE = {
       <div><small>Geschwindigkeit</small>${wahl('langsam', [['', 'Normal'], ['1', 'Bis 4 m/s']])}</div></div>
       <p class="fc-gross">Mindestens <b>${a} m</b> waagerecht</p><p class="hint">${f.langsam ? 'Im Langsamflug gilt 1:1: Abstand gleich Flughöhe, nie unter 13 m.' : 'Fester Wert für alle Höhen bis 120 m.'} Gilt nicht für eingewiesene Einsatzkräfte.</p></div>
       <h2>Prüfen</h2>${liste(punkte(f, 'luft'))}`;
+    vorschau(page.querySelector('.fc-mapknopf'), f.ll);
   },
   geraet() {
     const o = offeneMaengel(list);
@@ -131,9 +133,10 @@ const punkt = (c, t) => `<li class="${c}"><i></i>${esc(t)}</li>`;
 // Stand einer Suche in Worten: l = Ergebnis (Liste) oder leer
 const suchStand = (l, leer) => (umgBusy ? 'Wird gesucht…' : l ? (l.length ? '' : leer) : f.umg?.fehler ? 'Der Ort ist nicht bekannt. Bitte im Schritt „Auftrag“ eintragen.' : f.umg ? 'Gerade nicht erreichbar. Bitte selbst prüfen.' : 'Noch nicht gesucht.');
 const suchFuss = (quelle, l) => `<p class="hint">${l ? `${esc(f.umg.wo)} · ${fmtTime(f.umg.t)} · ` : ''}${quelle}</p>${umgBusy ? '' : `<div class="fc-knopf"><button class="btn" data-a="wx" ${wxBusy ? 'disabled' : ''}>${f.umg ? 'Neu suchen' : 'Suchen'}</button></div>`}`;
+const ortBekannt = () => !!(f.ll && f.umg && f.umg.fehler !== 'ort');
 function zonenKarte() {
   const z = f.umg?.zonen, w = (z || []).filter(wichtig), rest = [...new Set((z || []).filter(x => !wichtig(x)).map(zoneName))];
-  return `<div class="fc-karte fc-umg"><p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
+  return `<div class="fc-karte fc-umg">${ortBekannt() ? '<button class="fc-mapknopf" data-a="karte" aria-label="Karte der Flugzonen vergrößern"><span>Vergrößern</span></button>' : ''}<p class="fc-tip warn"><b>Nur ein Hinweis:</b> Die Abfrage gilt für den Umkreis von etwa 100 m um den Ort und ersetzt keine Freigabe. Vor dem Start in der dipul-Karte prüfen.</p>
     <ul>${w.map(x => punkt(betroffen(x, f.hoehe) ? 'gelb' : '', zoneText(x))).join('')}</ul><p>${suchStand(z && w, 'Keine Kontrollzone, kein Flugplatz und keine Flugbeschränkung gefunden.')}</p>
     ${rest.length ? `<p class="hint">Außerdem in der Nähe: ${esc(rest.join(', '))}</p>` : ''}${suchFuss('Quelle Geodaten: DFS, BKG 2026 (dipul)', z)}</div>`;
 }
@@ -261,7 +264,7 @@ document.addEventListener('click', async e => {
   const it = b.closest('.fc-item')?.dataset.id;
   if (it && d.s) return setze(it, d.s);
   if (it && 'note' in d) return notiz(it);
-  const A = { wx: laden, wxhand: wetterHand, los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
+  const A = { wx: laden, wxhand: wetterHand, karte: () => gross(f.ll), los, land: gelandet, ende: abschliessen, quellen, gruende: () => { ph = 'flug'; render(); },
     news: () => { newsDlg(NEWS_KEY, NEUES); render(); },
     csv: () => shareOrDownload(new Blob([csv(list)], { type: 'text/csv' }), `Flugbuch_${new Date().toLocaleDateString('sv')}.csv`),
     pdf: async () => { b.disabled = true; try { const x = f; await shareOrDownload(await bericht(x), `Flugcheck_${new Date(x.created).toLocaleDateString('sv')}_${safeName(x.titel || artName(x))}.pdf`); } catch (err) { console.warn(err); toast('Das PDF konnte nicht erstellt werden', 4000); } b.disabled = false; },

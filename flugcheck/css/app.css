@@ -55,6 +55,10 @@ html.short .fc-head { padding-top: calc(var(--sat) + 26px); }
 .fc-tip { background: #e6ecf6; border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
 .fc-tip.warn { background: #fff3cc; color: var(--text); border-left: 8px solid var(--gelb); }
 .fc-von { display: flex; align-items: center; gap: 12px; margin-top: 0; } .fc-von span { flex: 1; }
+.fc-mapknopf { display: block; position: relative; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #e8ebef; margin-bottom: 12px; }
+.fc-mapknopf span { position: absolute; z-index: 1000; right: 10px; top: 10px; background: #fff; color: var(--dark); font-weight: 700; border-radius: 10px; padding: 10px 14px; box-shadow: 0 1px 4px #0005; }
+.fc-map { height: 260px; isolation: isolate; background: #e8ebef; } .fc-mapknopf .fc-map { pointer-events: none; }
+.fc-map .leaflet-bottom { bottom: 0; margin: 0; } .fc-map.gross { height: min(62vh, 640px); border-radius: 10px; } .fc-map .leaflet-bar a { width: 52px; height: 52px; line-height: 52px; font-size: 26px; } .fc-antwort { min-height: 3em; margin: 12px 0 0; }
 .fc-umg ul { margin-top: 0; } .fc-umg p { margin: 6px 0 0; }
 .fc-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .fc-gross { font-size: 19px; margin: 14px 0 0; } .fc-gross b { font-size: 26px; }
 .fc-pm { display: flex; align-items: center; gap: 10px; } .fc-pm b { flex: 1; text-align: center; font-size: 24px; font-variant-numeric: tabular-nums; } .fc-pm button { width: 72px; height: 64px; border: 1px solid #b9c1cd; background: #fff; border-radius: 12px; font-size: 30px; font-weight: 700; }

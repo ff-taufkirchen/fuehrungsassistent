@@ -60,7 +60,7 @@ const meter = d => (d >= 1000 ? `${(d / 1000).toFixed(1).replace('.', ',')} km` 
 export const fundText = x => `${x.art}${x.name ? ` ${x.name}` : ''}${x.d < 10 ? ' direkt am Einsatzort' : `, ${meter(x.d)} ${dirName(x.dir)}`}`;
 
 // ---- Amtliche geografische Gebiete der dipul (DFS/BKG, CC BY-ND 4.0, nicht kommerziell), Abfrage je Punkt über WMS GetFeatureInfo
-const DIPUL = 'https://uas-betrieb.de/geoservices/dipul/wms';
+export const DIPUL = 'https://uas-betrieb.de/geoservices/dipul/wms';
 // Kartenebene: [Bezeichnung, 1 = für den BOS-Flug wichtig, wird gelb]. Der Rest gilt nach § 21k LuftVO nicht für BOS im Einsatz und wird nur genannt
 const ZONEN = {
   kontrollzonen: ['Kontrollzone', 1], flugbeschraenkungsgebiete: ['Flugbeschränkungsgebiet', 1], temporaere_betriebseinschraenkungen: ['Vorübergehende Flugbeschränkung', 1], flughaefen: ['Flughafen', 1], flugplaetze: ['Flugplatz', 1],
@@ -70,10 +70,12 @@ const ZONEN = {
   sicherheitsbehoerden: ['Sicherheitsbehörde'], diplomatische_vertretungen: ['Diplomatische Vertretung'], internationale_organisationen: ['Internationale Organisation'], wohngrundstuecke: ['Wohngrundstücke'], freibaeder: ['Freibad'],
   naturschutzgebiete: ['Naturschutzgebiet'], nationalparks: ['Nationalpark'], 'ffh-gebiete': ['FFH-Gebiet'], vogelschutzgebiete: ['Vogelschutzgebiet'],
 };
+export const WICHTIGE = Object.keys(ZONEN).filter(k => ZONEN[k][1]);
 // Ort auf rund 100 m gerundet. 101 × 101 Bildpunkte zu 2 m, buffer 75 = Gebiete im Umkreis von 150 m
-export function zonenUrl([lat, lon]) {
-  const a = +lat.toFixed(3), b = +lon.toFixed(3), d = 101 / 110574, e = d / Math.cos(a * RAD), l = Object.keys(ZONEN).map(k => 'dipul:' + k).join(',');
-  return `${DIPUL}?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=${l}&query_layers=${l}&styles=&format=image/png&crs=EPSG:4326&bbox=${[a - d, b - e, a + d, b + e].map(v => v.toFixed(6))}&width=101&height=101&i=50&j=50&buffer=75&info_format=text/plain&feature_count=100`;
+// genau = angetippte Stelle in der Karte: ungerundet, nur die gezeigten Zonen, 10 m Umkreis
+export function zonenUrl([lat, lon], genau) {
+  const n = genau ? 5 : 3, a = +lat.toFixed(n), b = +lon.toFixed(n), d = 101 / 110574, e = d / Math.cos(a * RAD), l = (genau ? WICHTIGE : Object.keys(ZONEN)).map(k => 'dipul:' + k).join(',');
+  return `${DIPUL}?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=${l}&query_layers=${l}&styles=&format=image/png&crs=EPSG:4326&bbox=${[a - d, b - e, a + d, b + e].map(v => v.toFixed(6))}&width=101&height=101&i=50&j=50&buffer=${genau ? 5 : 75}&info_format=text/plain&feature_count=100`;
 }
 // Klartext-Antwort → [{ k: Ebene, name, ab: Untergrenze in m über Grund oder null }], null = keine gültige Antwort
 export function zonenLesen(txt) {
@@ -96,9 +98,9 @@ export const zoneName = z => ZONEN[z.k]?.[0] || z.k;
 // Betroffen, sobald die geplante Flughöhe die Untergrenze erreicht; unbekannte Untergrenze zählt als betroffen
 export const betroffen = (z, hoehe) => wichtig(z) && (z.ab == null || hoehe >= z.ab);
 export const zoneText = z => { const a = zoneName(z); return `${z.name.toLowerCase().includes(a.toLowerCase()) ? '' : a + (z.name ? ' ' : '')}${z.name}${z.ab ? `, ab ${Math.round(z.ab)} m über Grund` : ''}`; };
-export async function zonenSuchen(ll) {
+export async function zonenSuchen(ll, genau) {
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
-  try { const r = await fetch(zonenUrl(ll), { signal: ctl.signal }); return r.ok ? zonenLesen(await r.text()) : null; } catch { return null; } finally { clearTimeout(to); }
+  try { const r = await fetch(zonenUrl(ll, genau), { signal: ctl.signal }); return r.ok ? zonenLesen(await r.text()) : null; } catch { return null; } finally { clearTimeout(to); }
 }
 
 // Gelbe Hinweise für die Ampel. f.ll = Einsatzort oder, solange unbekannt, die Wache
