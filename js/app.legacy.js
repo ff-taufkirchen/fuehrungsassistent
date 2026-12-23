@@ -17907,8 +17907,11 @@ var import_fax = __toESM(require_fax());
 init_util();
 
 // js/neues.js
-var BUILD = 127;
+var BUILD = 128;
 var NEUES = [
+  { v: "2.5.1", d: "23.12.2026", t: [
+    "In Lagekarte und Grundriss ist der Knopf ⋯ oben rechts wieder auf jedem iPad zu sehen. Hochkant stehen die Bereiche in einer eigenen Zeile."
+  ] },
   { v: "2.5.0", d: "23.12.2026", t: [
     "Neu: Übungsmodus für Planspiele. Auf der Startseite „Übung“ antippen und Zimmerbrand, Verkehrsunfall oder kleine Gefahrgutlage wählen. Die alarmierten Fahrzeuge fahren von selbst auf der Lagekarte an.",
     "Übungen sind überall deutlich als ÜBUNG gekennzeichnet, stehen getrennt von den Einsätzen und lassen sich zusammen löschen.",
