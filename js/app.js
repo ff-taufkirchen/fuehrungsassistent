@@ -20,7 +20,7 @@ import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuL
 import { initFeedback, feedbackDlg } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, parseSetup } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
-import { parseAlarmFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
+import { parseAlarmFax, mergeFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
 import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
 import { anleitungDlg } from './anleitung.js';
 import { APP_VERSION, NEUES } from './neues.js';
@@ -304,14 +304,7 @@ function bestFax(text) {
   for (const k of ['stichwort', 'schlagwort', 'strasse', 'ort', 'objekt', 'mitteiler', 'einsatzmittel', 'nr']) if (!fieldOk(r[k])) r[k] = '';
   return r;
 }
-function bestFaxRaw(text) {
-  const a = parseAlarmFax(text), b = window.parseFax ? window.parseFax(text) : {};
-  const n = r => Object.values(r).filter(Boolean).length;
-  // Feldweise: Leitstellen-Leser zuerst, Lücken aus dem Doku-Leser füllen (der kommt mit getrennten Spalten besser zurecht)
-  const m = { ...a };
-  for (const [k, v] of Object.entries(b)) if (v && !m[k]) m[k] = v;
-  return n(a) >= 3 || n(a) >= n(b) ? m : { ...a, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v)) };
-}
+const bestFaxRaw = text => mergeFax(parseAlarmFax(text), window.parseFax ? window.parseFax(text) : {});
 // Vollständige Faxdaten (inkl. Mitteiler) nur im Arbeitsspeicher, bis die Doku sie verschlüsselt übernimmt
 let pendingFax = null;
 function applyFax(e, r, src = 'Alarmfax') {
