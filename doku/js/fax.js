@@ -19,6 +19,10 @@
     ['ruf', /^ruf\s*-?\s*nu?m+er|^telefon/i],
     ['strasse', /^stra(ß|ss|b)e/i],
     ['abschnitt', /^abschnitt/i],
+    ['kreuzung', /^kreuzung/i],
+    ['objekt', /^objekt/i],
+    ['koord', /^koordinaten/i],
+    ['hausnr', /^h(au)?s[.,]?[\s-]*nr/i],
     ['ortname', /^ort\b/i],
     ['plan', /^einsatz\s*plan/i],
     ['station', /^station/i],
@@ -69,7 +73,7 @@
 
     // FAX-Kopf: Einsatznummer
     { const { got, values } = fields(sec.fax);
-      out.nr = take(got, 'nr')[0] || values.find(v => /^[A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}/.test(v)) || ''; }
+      out.nr = take(got, 'nr')[0] || ((sec.fax || []).join('\n').match(/(?:^|\s)([A-Z]{1,3}\s?\d[\d.]*\s+\d{4,}(?:\s+\d{1,5})?)\s*$/m) || [])[1] || ''; }
     // Mitteiler
     { const { got, values } = fields(sec.mitteiler);
       let name = take(got, 'name')[0] || '', ruf = take(got, 'ruf')[0] || '';
@@ -78,8 +82,8 @@
     // Einsatzort
     { const { got, values } = fields(sec.ort);
       let str = take(got, 'strasse')[0] || '', ort = take(got, 'ortname')[0] || '';
-      const extra = [...take(got, 'abschnitt'), ...take(got, 'plan').map(v => 'Plan ' + v), ...take(got, 'station').map(v => 'Station ' + v)];
-      for (const v of values) { if (!ort && /^\d{5}\b/.test(v)) ort = v; else if (!str) str = v; else extra.push(v); }
+      const extra = [...take(got, 'objekt'), ...take(got, 'abschnitt').filter(v => !str.startsWith(v)), ...take(got, 'kreuzung').map(v => 'Kreuzung ' + v), ...take(got, 'plan').map(v => 'Plan ' + v), ...take(got, 'station').map(v => 'Station ' + v)];
+      for (const v of values) { if (/\d{6,}[.,]?\d*\s*[/ ]\s*\d{6,}/.test(v)) continue; else if (!ort && /^\d{5}\b/.test(v)) ort = v; else if (!str) str = v; else extra.push(v); }
       out.strasse = str; out.ort = ort; out.objekt = extra.join(', '); }
     // Einsatzgrund
     { const { got, values } = fields(sec.grund);

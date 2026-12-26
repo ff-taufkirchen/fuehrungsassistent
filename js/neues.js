@@ -2,8 +2,13 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 142;
+export const BUILD = 143;
 export const NEUES = [
+  { v: '2.16.1', d: '26.12.2026', t: [
+    'Alarmfax fotografieren: Liegt ein Schatten auf dem Blatt, liest die App jetzt auch den dunkleren Teil. Bisher konnten dadurch Straße, Schlagwort und Koordinaten fehlen.',
+    'Die Einsatznummer oben rechts auf dem Fax wird übernommen.',
+    'Straße und Koordinaten landen nicht mehr im Feld Objekt. Bei Landstraßen ohne Straßennamen übernimmt die App den Abschnitt, zum Beispiel „ED12 A-Dorf - B-Dorf“.',
+  ] },
   { v: '2.16.0', d: '23.12.2026', t: [
     'Die Lagekarte hat statt der schmalen Seitenleiste fünf große Knöpfe unten: Kräfte, Zeichen, Bereich, Weg / Linie und Mehr. Sie lassen sich auch mit Handschuhen treffen.',
     'Beim Zeichnen wählst du, was es ist, zum Beispiel Gefahrenbereich, Absperrung oder Schlauchleitung. Die Farbe kommt von selbst.',

@@ -13,7 +13,7 @@ function sim(a, b) {   // Ähnlichkeit 0..1 (Levenshtein), tolerant gegenüber L
 const SECTIONS = { MITTEILER: 'mitteiler', EINSATZORT: 'ort', EINSATZGRUND: 'grund', EINSATZMITTEL: 'mittel', BEMERKUNG: 'bemerkung', TEXTBAUSTEINE: 'text', ENDEFAX: 'ende' };
 const LABELS = [
   ['absender', 'ABSENDER'], ['fax', 'FAX'], ['termin', 'TERMIN'], ['nr', 'EINSATZNUMMER'], ['name', 'NAME'], ['ruf', 'RUFNUMMER'],
-  ['strasse', 'STRASSE'], ['abschnitt', 'ABSCHNITT'], ['ort', 'ORT'], ['objekt', 'OBJEKT'], ['station', 'STATION'],
+  ['strasse', 'STRASSE'], ['abschnitt', 'ABSCHNITT'], ['kreuzung', 'KREUZUNG'], ['ort', 'ORT'], ['objekt', 'OBJEKT'], ['station', 'STATION'],
   ['schlagwort', 'SCHLAGW'], ['stichwort', 'STICHWORT'], ['prio', 'PRIO'],
   ['koord', 'KOORDINATEN'], ['hausnr', 'HAUSNR'], ['einsatz', 'EINSATZ'], ['alarmiert', 'ALARMIERT'],
 ];
@@ -50,6 +50,11 @@ function splitLabel(line) {
 const onlyLabel = v => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim()) && LABELS.some(([, l]) => sim(norm(v), l) >= 0.75 || (norm(v).length >= 4 && l.startsWith(norm(v))));
 // Zeilen, die nicht zum Fax gehören (Browser-/Statusleiste auf Handy-Screenshots, Fax-Rauschen)
 const junk = l => { const t = l.replace(/\s/g, ''); return !t || /(www\.|https?:|\.(de|com|bayern|net)\b)/i.test(l) || (t.match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length / t.length < 0.7; };
+// Koordinatenpaar des Fax („4510000.5 / 5356000.25“) – darf nie als Straße oder Objekt gelten
+const KOORD = /\d[\d.,]{5,}\s*[/;, ]\s*\d[\d.,]{6,}/;
+const HSNR = /\bHs[.,]?\s*Nr[.,]?\s*[:;|ı!]?/i;
+// Einsatznummer ohne Bezeichnung (ILS Erding, oben rechts): „B 1.1 260102 123“ = Kennung, Datum JJMMTT, laufende Nummer
+const NR = /(?:^|[^A-Za-zÄÖÜäöüß0-9.,])([A-Z]{1,3}|8)\s*(\d{1,2})\s?[.,]\s?(\d{1,2})\s*(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s+(\d{1,5})(?![\d.,/])/;
 const clean = s => String(s || '').replace(/\s+/g, ' ').replace(/^[\s:;|ı.,-]+|[\s:;|ı,-]+$/g, '').trim();
 
 // Einsatzmittel-Zeile ohne Uhrzeit: Funkrufname (Florian/Rotkreuz/Kater … mit Nummer) oder Führungsdienst (ELRD, KBM …)
@@ -58,13 +63,14 @@ const isMittel = t => !/[:]$/.test(t) && !/^(TMO|DMO)\b|=/i.test(t) && (UNIT_RX.
 const mittelName = t => clean(t.replace(DT, '').replace(/\s*[:;]\s*$/, '')).replace(/\s*\/\s*/g, '/').replace(/,/g, ' ');
 export function parseAlarmFax(text) {
   const out = { nr: '', schlagwort: '', stichwort: '', strasse: '', ort: '', objekt: '', mitteiler: '', einsatzmittel: '', bemerkung: '', prio: '' };
-  let sec = 'kopf', mittel = [], bem = [], koord = [], kNext = false, fbOrt = '', fbStr = '';
+  let sec = 'kopf', mittel = [], bem = [], koord = [], kNext = false, abschnitt = '', kreuzung = '', fbOrt = '', fbStr = '';
   let pending = [], hnr = '', funk = [];
   const phone = t => /^[+\d][\d\s/()-]{5,}$/.test(t);
+  const other = t => !KOORD.test(t) && !HSNR.test(t) && !/\b\d{5}\s+[A-ZÄÖÜ]/.test(t);
   const fits = (k, t) => ({
     fax: phone(t), ruf: phone(t), nr: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t), einsatz: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
     termin: /\d{1,2}\.\d{1,2}\.\d{2,4}/.test(t), ort: /\b\d{5}\b/.test(t), prio: /^\D{0,2}[1-3]\b/.test(t) && t.length < 8,
-    hausnr: /^\d{1,4}\s?[a-z]?(\s?[-/]\s?\d{1,4})?$/i.test(t), strasse: !/\b\d{5}\b/.test(t) && !phone(t), name: !phone(t),
+    hausnr: /^\d{1,4}\s?[a-z]?(\s?[-/]\s?\d{1,4})?$/i.test(t), strasse: !/\b\d{5}\b/.test(t) && !phone(t) && !KOORD.test(t), objekt: other(t), abschnitt: other(t), kreuzung: other(t), name: !phone(t),
     koord: /\d{5}/.test(t), schlagwort: !phone(t),
   })[k] ?? true;
   function assign(k, v) {
@@ -74,14 +80,17 @@ export function parseAlarmFax(text) {
     else if (k === 'name' && (sec === 'mittel' || (sec !== 'mitteiler' && /\d{1,3}\s*\/\s*\d{1,2}/.test(v)))) mittel.push(clean(v).replace(/\s*\/\s*/g, '/'));
     else if (k === 'strasse') {
       v = v.replace(/\s+(Haus[-\s]?N|Hs\.?\s*N)\S*\s*$/i, '');   // leere Haus-Nr.
+      v = v.replace(/(^|\s+)Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*$/i, '');
       // „Am Bürgerpark      Hs. Nr. 1“ (ILS Erding) bzw. „… Haus-Nr.: 1“
-      const h = v.match(/^(.*?)\s+Hs\.?\s*Nr\.?\s*[:;|ı!]?\s*(.*)$/i) || v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
+      const h = v.match(/^(.*?)\s+Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i) || v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
       out.strasse ||= h ? clean(h[1] + ' ' + h[2]) : v;
     } else if (k === 'ort') {
       const m = v.match(/(\d{5})\s+(.+)/); let o = m ? m[1] + ' ' + m[2] : v;
       const p = o.split(/\s+[-–]\s+/); if (p.length === 2 && sim(norm(p[0].replace(/^\d+/, '')), norm(p[1])) > 0.7) o = p[0];
       out.ort ||= clean(o);
-    } else if (k === 'objekt') out.objekt ||= v;
+    } else if (k === 'abschnitt') abschnitt ||= v;
+    else if (k === 'kreuzung') kreuzung ||= v;
+    else if (k === 'objekt') out.objekt ||= v;
     else if (k === 'schlagwort') out.schlagwort ||= v.includes('#') ? v.slice(v.indexOf('#')) : v;
     else if (k === 'stichwort') out.stichwort ||= v;
     else if (k === 'prio') out.prio ||= (v.match(/^\D{0,2}?([123])\b/) || ['', ''])[1];
@@ -113,11 +122,21 @@ export function parseAlarmFax(text) {
       const name = clean(line.slice(0, dt.index).replace(/[:;|ı]\s*$/, ''));
       if (name && !/^(name|alarm|gef|ger)/i.test(name)) { mittel.push(name.replace(/\s*\/\s*/g, '/')); continue; }
     }
+    // Hausnummer steht allein in der Zeile (Straße wurde als eigener Block gelesen)
+    const hs = sec !== 'mittel' && sec !== 'bemerkung' && line.trim().match(/^\W*Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i);
+    if (hs) { if (/^\d{1,4}\s?[a-z]?\b/i.test(hs[1])) hnr ||= clean(hs[1]); continue; }
+    // Bezeichnung ohne Doppelpunkt und ohne Wert („Straße“, „Kreuzung“): der Wert kann als eigener Block folgen
+    if (sec === 'ort' && onlyLabel(line)) {
+      let bk = null, bs = 0; const w = norm(line);
+      for (const [k, l] of LABELS) { const sc = Math.max(sim(w, l), w.length >= 4 && l.startsWith(w) ? 0.9 : 0); if (sc > bs) { bs = sc; bk = k; } }
+      if (bk !== 'station') pending.push(bk);
+      continue;
+    }
     const kv = splitLabel(line.trim());
     // Ort ohne lesbare Bezeichnung: Postleitzahl + Ortsname (nicht im Kopf/Mitteiler, keine Telefonnummer)
     const plz = !kv && sec !== 'kopf' && sec !== 'mitteiler' && line.match(/\b([0-9]{5})\s+([A-ZÄÖÜ][a-zäöüß]{2,}[^,;]*)/);
     if (plz && !fbOrt) fbOrt = clean(plz[1] + ' ' + plz[2].split(/\s+[-–]\s+/)[0]);
-    if (!kv && sec === 'ort' && !fbStr && /(stra(ß|ss|b)e|str\.|weg|platz|gasse|ring|allee|\bSt\s?\d)/i.test(line) && !plz) fbStr = clean(line.replace(/^\S{0,9}\s*[:;.,]?\s+/, '').replace(/\s+Haus\S*\s*[:;|ı!.,]?\s*/i, ' '));
+    if (!kv && sec === 'ort' && !fbStr && /(stra(ß|ss|b)e|str\.|weg|platz|gasse|ring|allee|\bSt\s?\d)/i.test(line) && !plz) fbStr = clean(line.replace(/^\S{0,9}\s*[:;.,]?\s+/, '').replace(/\s+Haus\S*\s*[:;|ı!.,]?\s*/i, ' ').replace(HSNR, ' '));
     if (sec === 'bemerkung' && !kv) { if (!junk(line)) bem.push(line.trim()); continue; }
     if (!kv) {
       const t = clean(line);
@@ -132,7 +151,7 @@ export function parseAlarmFax(text) {
       continue;
     }
     const [k, v0] = kv; const v = clean(v0);
-    if (!v || onlyLabel(v)) { if (!['alarmiert', 'abschnitt', 'station'].includes(k)) pending.push(k); continue; }
+    if (!v || onlyLabel(v)) { if (!['alarmiert', 'station'].includes(k)) pending.push(k); continue; }
     assign(k, v);
   }
   // Stichwort aus dem Schlagwort (#B1710#… → B 3 lässt sich nicht ableiten; Kurzform „B 3“ steht oft vorne)
@@ -141,6 +160,15 @@ export function parseAlarmFax(text) {
   out.bemerkung = [...bem, ...funk.map(f => 'Funk: ' + f)].join(' ');
   if (funk.length) out.funk = funk.join(' ');
   out.ort ||= fbOrt; out.strasse ||= fbStr;
+  // Straße leer: Bei der ILS Erding steht sie auch unter „Abschnitt“ (Landstraße: „ED12 A-Dorf - B-Dorf“), sonst Kreuzung
+  out.strasse ||= abschnitt || kreuzung;
+  const same = (a, b) => norm(b).startsWith(norm(a));
+  if (!out.objekt) out.objekt = [same(abschnitt, out.strasse) ? '' : abschnitt, !kreuzung || same(kreuzung, out.strasse) ? '' : 'Kreuzung ' + kreuzung].filter(Boolean).join(', ');
+  if (KOORD.test(out.objekt)) out.objekt = '';
+  const n = !out.nr && String(text || '').match(NR);
+  if (n) out.nr = `${n[1] === '8' ? 'B' : n[1]} ${n[2]}.${n[3]} ${n[4]} ${n[5]}`;
+  // Koordinaten, deren Bezeichnung nicht lesbar war
+  if (!koord.some(k => parseKoord(k)) && !parseKoord(koord.join(' '))) { const k = String(text || '').split(/\n/).find(l => KOORD.test(l) && parseKoord(l)); if (k) koord = [k.slice(k.search(KOORD))]; }
   if (hnr && out.strasse && !/\d/.test(out.strasse)) out.strasse += ' ' + hnr;
   if (koord.length) { out.koordText = clean(koord.join(' ')); out.koord = parseKoord(out.koordText); }
   return out;
@@ -239,6 +267,12 @@ function findPaper(full) {
       for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok[q] && lab[q] < 0) { lab[q] = id; st.push(q); } }
     if (cnt > bestN) { bestN = cnt; best = id; } id++;
   }
+  // Schatten auf dem Blatt (Hand, Tablet, Lampe von einer Seite): von der hellen Fläche aus in dunklere, ebenfalls
+  // farbarme Bereiche weiterwachsen, solange die Helligkeit nur allmählich abnimmt. An der Blattkante springt sie.
+  const st = []; for (let i = 0; i < n; i++) if (lab[i] === best) st.push(i);
+  while (st.length) { const p = st.pop(), px = p % gw, py = (p / gw) | 0;
+    for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1])
+      if (q >= 0 && lab[q] !== best && Sa[q] < 0.2 && L[q] > top * 0.3 && Math.abs(L[q] - L[p]) < L[p] * 0.09) { lab[q] = best; bestN++; st.push(q); } }
   if (bestN < n * 0.08 || bestN > n * 0.9) return null;   // kein klares Blatt oder Blatt füllt ohnehin das Bild
   const L0 = new Int32Array(gh).fill(gw), R0 = new Int32Array(gh).fill(-1);
   let x0 = gw, x1 = -1, y0 = gh, y1 = -1;
@@ -251,7 +285,7 @@ function findPaper(full) {
     for (let j = Math.max(0, py - 1); j <= Math.min(gh - 1, py + 1); j++) if (R0[j] >= 0 && px >= L0[j] - 1 && px <= R0[j] + 2) return true; return false; };
   return R;
 }
-async function prepare(file, soft = false, rot = 0) {
+async function prepare(file, soft = false, rot = 0, crop = true) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(async () => {
     const url = URL.createObjectURL(file);
     try { return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }); } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
@@ -264,7 +298,7 @@ async function prepare(file, soft = false, rot = 0) {
   const dw = side ? full.height : full.width, dh = side ? full.width : full.height;
   fx.drawImage(bmp, -dw / 2, -dh / 2, dw, dh); fx.setTransform(1, 0, 0, 1, 0, 0);
   // Nur das Papier lesen: Tisch (Holzmaserung), Hülle, Hintergrund werden sonst als Buchstabensalat gelesen
-  const pap = findPaper(full), R = pap || { x: 0, y: 0, w: full.width, h: full.height };
+  const pap = crop ? findPaper(full) : null, R = pap || { x: 0, y: 0, w: full.width, h: full.height };
   const k = Math.min(3, (soft ? 1500 : 2200) / R.w);
   const cv = document.createElement('canvas'); cv.width = Math.round(R.w * k); cv.height = Math.round(R.h * k);
   const cx = cv.getContext('2d', { willReadFrequently: true });
@@ -300,7 +334,13 @@ export async function readFaxImage(file, progress) {
   try {
     const [w, cv] = await Promise.all([getWorker(progress), prepare(file)]);
     let best = (await w.recognize(cv)).data.text, bq = faxQuality(best);
-    if (faxReadable(bq)) return best;
+    if (faxReadable(bq)) {
+      if (faxComplete(best)) return best;
+      // Lesbar, aber Einsatzort oder Einsatzgrund fehlen: ganzes Foto ohne Blatterkennung lesen, das vollständigere Ergebnis zählt
+      progress?.({ status: 'recognizing text', progress: 0.5, retry: true });
+      const t = (await w.recognize(await prepare(file, false, 0, false))).data.text, q = faxQuality(t);
+      return faxReadable(q) && (faxComplete(t) || q.labels > bq.labels) ? t : best;
+    }
     // Weitere Versuche: gedreht (Kamera liefert Ausrichtung nicht/Fax quer fotografiert), dann weichere Aufbereitung
     const tries = [[false, 90], [false, 270], [true, 0], [false, 180]];
     for (let i = 0; i < tries.length; i++) {
@@ -324,7 +364,7 @@ let busy = false;
 // ---------------------------------------------------------------- Plausibilität
 // Lesefehler-Müll erkennen („N AA BELLE AWUM X \ ag EN EU nn“): viele Kurzfragmente, kaum Feldbezeichnungen
 const TOK = s => String(s || '').split(/\s+/).filter(Boolean);
-const OK2 = /^(Nr\.?|am|an|im|in|zu|de|St\.?|VU|RD|NA|BMA|BMZ|THL|ABC|RTW|KTW|NEF|HLF|LF|TLF|DLK|ELW|MTW|RW|GW|KdoW|PKW|LKW|OG|EG|UG|DG|KG|ÜH|UH|WH)$/;
+const OK2 = /^(Nr\.?|am|an|im|in|zu|de|St\.?|VU|RD|NA|BMA|BMZ|THL|ABC|RTW|KTW|NEF|HLF|LF|TLF|DLK|ELW|MTW|RW|GW|KdoW|PKW|LKW|OG|EG|UG|DG|KG|ÜH|UH|WH|zw\.?|km)$/;
 const shortJunk = (t, i, a) => /^[\\|_~^`´]+$/.test(t) || (/^\p{L}{1,2}\.?$/u.test(t) && !OK2.test(t) && !(/^\p{Lu}$/u.test(t) && /^\d/.test(a[i + 1] || '')));
 export function junkShare(v) {
   const toks = TOK(v).filter(t => !/^[-–—\/,.:;()#]+$/.test(t)); if (!toks.length) return 0;
@@ -335,6 +375,21 @@ export function faxQuality(text) {
   let labels = 0;
   for (const l of lines) if (sectionOf(l) || splitLabel(l)) labels++;
   return { labels, junk: junkShare(lines.join(' ')) };
+}
+// Straße/Ort und Schlagwort/Stichwort kommen auf jedem Fax vor – fehlt die Bezeichnung, fehlt ein Teil des Blatts
+export function faxComplete(text) {
+  const k = new Set(String(text || '').split(/\n/).map(l => splitLabel(l.trim())?.[0]).filter(Boolean));
+  return k.has('strasse') && k.has('ort') && (k.has('schlagwort') || k.has('stichwort'));
+}
+// Leitstellen-Leser zuerst, Lücken aus dem Doku-Leser füllen (kommt mit getrennten Spalten besser zurecht).
+// Dessen „objekt“ nicht übernehmen: dort landet alles, was er nicht zuordnen kann.
+export function mergeFax(a, b) {
+  b = { ...b, objekt: '' };
+  if (KOORD.test(b.strasse || '') || onlyLabel(b.strasse || '')) b.strasse = '';
+  const n = r => Object.values(r).filter(Boolean).length;
+  const m = { ...a };
+  for (const [k, v] of Object.entries(b)) if (v && !m[k]) m[k] = v;
+  return n(a) >= 3 || n(a) >= n(b) ? m : { ...a, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v)) };
 }
 export const faxReadable = q => q.labels >= 3 && q.junk < 0.35;
 // Einzelne Felder: unplausible Werte verwerfen statt Müll einzutragen
