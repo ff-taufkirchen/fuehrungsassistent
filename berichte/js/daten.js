@@ -2,6 +2,7 @@
 import { prefs } from '../../js/state.js';
 import { api } from '../../js/sync.js';
 import * as E2E from '../../js/e2e.js';
+import * as ARCHIV from '../../js/archiv.js';
 import { BUCKET, einsetzen, zeilen, zeile, ladeFoto, ladeLage } from '../../js/dokusync.js';
 
 const ED = window.ED, unit = () => prefs.unit.id, PAGE = 500;
@@ -33,16 +34,27 @@ export function zusammensetzen(doc, rows) {
   fotos.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)).forEach((f, i) => { f.nr = i + 1; });
   return { doc, e, fotos, notizen: ED.eintraege(e, [], null), log: ED.logzeilen(e, null), berichte: berichte.sort((a, b) => b.ts - a.ts) };
 }
-export const einsatz = async doc => zusammensetzen(doc, await lesbar(await zeilen(await api(), doc, 'id,data,deleted')));
+export const rohzeilen = async doc => (await lesbar(await zeilen(await api(), doc, 'id,data,deleted'))).filter(r => !r.deleted);
+// doc: Einsatz auf dem Server oder ein auf diesem Gerät geöffnetes Archiv (js/archiv.js), das genauso aussieht, nur mit x.archiv
+export async function einsatz(doc) {
+  if (!ARCHIV.istArchiv(doc)) return zusammensetzen(doc, await rohzeilen(doc));
+  const v = await ARCHIV.holen(doc), x = v && zusammensetzen(doc, v.rows);
+  if (x) x.archiv = { at: v.at, von: v.von, karte: v.karte, snaps: v.snaps };
+  return x;
+}
+// Archivpasswort der Einheit: einmal festgelegt, für alle Führungskräfte gleich, mit dem Einheitsschlüssel verschlüsselt abgelegt
+const PW = '_archiv';
+export async function archivPw() { const { rows } = await E2E.openRows((await zeilen(await api(), PW, 'id,data,deleted')).filter(r => r.id === 'pw')); return rows[0]?.data || null; }
+export async function archivPwSetzen(pw) { const d = { pw, at: Date.now(), von: prefs.unit.accName || prefs.unit.acc || '' }; ok(await (await api()).from('lk_doku').upsert([await zeile(PW, 'pw', d)])); return d; }
 
 // Bilder nur einmal je Sitzung laden
 const bilder = new Map();
 export function foto(f, art) {
-  const k = f.id + art;
-  if (!bilder.has(k)) { const p = api().then(sb => ladeFoto(sb, f.doc, f.id, art)); p.catch(() => bilder.delete(k)); bilder.set(k, p); if (bilder.size > 400) bilder.delete(bilder.keys().next().value); }
+  const k = f.doc + '/' + f.id + art;
+  if (!bilder.has(k)) { const p = ARCHIV.istArchiv(f.doc) ? ARCHIV.teil(f.doc, art === 't' ? f.id + '.t' : f.id).then(b => new Blob([b], { type: 'image/jpeg' })) : api().then(sb => ladeFoto(sb, f.doc, f.id, art)); p.catch(() => bilder.delete(k)); bilder.set(k, p); if (bilder.size > 400) bilder.delete(bilder.keys().next().value); }
   return bilder.get(k);
 }
-export const lage = async x => (x.e.lageF ? ladeLage(await api(), x.doc) : null);
+export const lage = async x => (!x.e.lageF ? null : x.archiv ? JSON.parse(new TextDecoder().decode(await ARCHIV.teil(x.doc, 'lage'))) : ladeLage(await api(), x.doc));
 
 export async function berichtSpeichern(doc, b) { const { id, ...d } = b; ok(await (await api()).from('lk_doku').upsert([await zeile(doc, 'r:' + id, d)])); }
 export async function berichtLoeschen(doc, id) { ok(await (await api()).from('lk_doku').upsert([await zeile(doc, 'r:' + id, null)])); }

@@ -6,6 +6,7 @@
 // - Jedes Gerät kann gesperrt werden. Daten und Live-Kanäle sind serverseitig nur für freigegebene Geräte lesbar.
 // - Startet ein Tablet einen Einsatz und läuft noch keiner, werden alle anderen automatisch eingebucht.
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
+import { istLage } from './archiv.js';
 import { vehImage } from './fahrzeugbild.js';
 import { S, prefs, savePrefs, saveEinsatz, commit, onChange, closeByRoom, closeCurrent } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
@@ -194,7 +195,7 @@ export function noteClosed(room, t) {
   sendClosed();
 }
 // Wieder öffnen darf nur ein Admin, ohne eingerichtete Einheit (keine Konten) jedes Tablet für seine eigenen Einsätze
-export const canReopen = () => (U()?.id ? isAdmin() : !S.e?.sync?.room);
+export const canReopen = () => !istLage(S.e) && (U()?.id ? isAdmin() : !S.e?.sync?.room);
 export const reopenName = () => U()?.accName || myName();
 export async function runsForAll(e) { await fetchActive(); return !!active && e.sync?.room === active.room; }
 // Ohne Netz bleibt es gemerkt und geht beim nächsten Kontakt hinaus

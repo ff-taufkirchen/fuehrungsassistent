@@ -2,6 +2,7 @@ import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsat
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import * as DOKU from './dokusync.js';
+import * as ARCHIV from './archiv.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
@@ -19,7 +20,7 @@ import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs,
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
-import { connect as syncConnect, disconnect as syncDisconnect, parseSetup } from './sync.js';
+import { connect as syncConnect, disconnect as syncDisconnect, parseSetup, sbError } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, mergeFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
 import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
@@ -41,7 +42,7 @@ function showHome() {
   const all = listEinsaetze(), list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
   const card = e => `
     <li class="card" data-id="${e.id}">
-      <div class="card-main"><b>${esc(e.title)}${e.closed ? ' <span class="closed-chip">abgeschlossen</span>' : ''}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || '')}</span></div>
+      <div class="card-main"><b>${esc(e.title)}${e.closed ? ` <span class="closed-chip">${ARCHIV.istLage(e) ? 'Archiv, nur lesbar' : 'abgeschlossen'}</span>` : ''}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || '')}</span></div>
       <div class="card-meta">${fmtDateTime(e.updated)}</div>
       <button class="icon-btn" data-act="more" aria-label="Optionen">${ICON.more}</button>
     </li>`;
@@ -95,13 +96,13 @@ $('#einsatzList').addEventListener('click', async e => {
     const ein = loadEinsatz(id);
     const sh = sheet({ title: ein.title, body: `<div class="list">
       <button class="list-btn" data-a="open">Öffnen</button>
-      <button class="list-btn" data-a="export">Als Datei sichern / teilen (.lagekarte)</button>
+      <button class="list-btn" data-a="export">${sichernText(ein)}</button>
       <button class="list-btn danger" data-a="del">Löschen</button></div>` });
     sh.body.addEventListener('click', async ev => {
       const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
       sh.close();
       if (a === 'open') openEinsatz(id);
-      if (a === 'export') exportJSON(ein);
+      if (a === 'export') sichern(ein);
       if (a === 'del' && await confirmDlg(`„${ein.title}“ endgültig löschen?`, 'Löschen', true)) { if (ein.ueb) deleteUebungen([id]); else { deleteEinsatz(id); deleteSnaps(id); showHome(); } }
     });
     return;
@@ -217,10 +218,10 @@ $('#fsBtn').addEventListener('click', () => {
   try { window.sessionStorage.setItem('lk:vonFA', '1'); } catch {}   // dort erscheint dann der Rückweg
   location.href = 'foerderstrecke/';
 });
-function openBerichte(doc) {
+function openBerichte(doc, archiv) {
   if (window.__lkLegacy) return toast('Die Berichtsverwaltung läuft auf diesem Gerät nicht. Bitte am iPad oder PC öffnen.', 5000);
   if (S.e) persist();
-  location.href = 'berichte/' + (doc ? '#e=' + encodeURIComponent(doc) : '');
+  location.href = 'berichte/' + (doc ? '#e=' + encodeURIComponent(doc) + (archiv ? '&archiv=1' : '') : '');
 }
 $('#brBtn').addEventListener('click', () => openBerichte());
 $('#fcBtn').addEventListener('click', () => {
@@ -237,6 +238,7 @@ $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
   try {
+    if (await ARCHIV.istDatei(file)) return await archivOeffnen(file);
     const raw = JSON.parse(await file.text()), snaps = raw?.snaps;
     if (raw) delete raw.snaps;
     const obj = importEinsatz(raw);
@@ -246,6 +248,27 @@ $('#importFile').addEventListener('change', async e => {
   catch (err) { toast('Import fehlgeschlagen: ' + err.message, 4000); }
 });
 
+// Offener Einsatz: Lage-Datei zum Weiterarbeiten. Abgeschlossener: Archivdatei mit Fotos und Protokollen (Berichtsverwaltung).
+// Ohne Anmeldung als Führungskraft oder auf alten Browsern gibt es nur die Lage-Datei
+const mitArchiv = e => !!e.closed && DOKU.darf() && !window.__lkLegacy;
+const sichernText = e => (ARCHIV.istLage(e) ? 'Archiv in „Berichte“ öffnen' : mitArchiv(e) ? 'Archivdatei erstellen (mit Fotos und Protokollen)…' : 'Lage als Datei sichern / teilen (.lagekarte)');
+async function sichern(e) {
+  if (ARCHIV.istLage(e)) return openBerichte(ARCHIV.VOR + ARCHIV.docVon(e));
+  if (!mitArchiv(e)) return exportJSON(e);
+  if (navigator.onLine === false) return toast('Für die Archivdatei braucht es Internet, die Fotos liegen auf dem Server', 5000);
+  let doc;
+  try { doc = await DOKU.docZuLage(e); } catch (err) { return toast('Server nicht erreichbar: ' + sbError(err), 6000); }
+  if (doc) return openBerichte(doc, true);
+  if (await confirmDlg('Zu diesem Einsatz liegt auf dem Server keine Doku. Nur die Lage dieses Tablets als Datei sichern (ohne Fotos, nicht verschlüsselt)?', 'Lage sichern')) exportJSON(e);
+}
+// Archivdatei: auf dieses Gerät übernehmen und in der Berichtsverwaltung zeigen
+async function archivOeffnen(file) {
+  if (window.__lkLegacy) return toast('Archivdateien lassen sich auf diesem Gerät nicht öffnen. Bitte am iPad oder PC öffnen.', 5000);
+  if (!DOKU.darf()) return toast('Archivdateien öffnen nur Admins und Führungskräfte. Bitte zuerst anmelden.', 5000);
+  toast('Archivdatei wird geöffnet…', 60000);
+  const id = await ARCHIV.importieren(file, falsch => promptDlg(falsch ? 'Archivpasswort falsch, bitte noch einmal' : 'Archivpasswort eingeben', '', 'Passwort beim Erstellen der Datei'));
+  if (id) openBerichte(id); else toast('Abgebrochen');
+}
 async function exportJSON(e) {
   const snaps = await exportSnaps(e.id);
   const blob = new Blob([JSON.stringify(snaps.length ? { ...e, snaps } : e)], { type: 'application/json' });
@@ -256,13 +279,13 @@ async function exportJSON(e) {
 function openEinsatz(id, fresh = false) {
   const e = loadEinsatz(id); if (!e) return toast('Einsatz nicht gefunden');
   setCurrent(e);
-  einsatzOpened(e.id);   // Fünftonfolge beim ersten Öffnen eines neuen Einsatzes
+  if (!ARCHIV.istLage(e)) einsatzOpened(e.id);   // Fünftonfolge beim ersten Öffnen eines neuen Einsatzes
   document.body.dataset.screen = 'editor';
   $('#eTitle').textContent = e.title;
   uebBalken(uebHost());
   applyLevel();
   // Nur Doku: gleich in die Dokumentation, sonst Übersicht
-  setMode(e.afs ? 'afs' : lvOf(e) === 'doku' ? 'doku' : 'menu');
+  setMode(e.afs ? 'afs' : lvOf(e) === 'doku' && !ARCHIV.istLage(e) ? 'doku' : 'menu');
   syncConnect(S.e);
   document.body.classList.toggle('afs', !!e.afs);
   if (e.afs) AFS.startAfs(e);
@@ -274,6 +297,7 @@ function openEinsatz(id, fresh = false) {
 // Beenden kann eine gemeinsame Übung nur ihr Host, eine eigene jedes Tablet
 const uebHost = () => !S.e?.sync?.room || isHost();
 function setMode(m) {
+  if (m === 'doku' && S.e && ARCHIV.istLage(S.e)) return openBerichte(ARCHIV.VOR + ARCHIV.docVon(S.e));   // Doku eines Archivs steht dort
   // Bereich gehört zu einer höheren Stufe (z. B. Aufzeichnung ansehen → Präsentation): Stufe automatisch erweitern
   if (S.e && !allowed(m) && !locked()) { setLevel(MODE_LV[m] === 2 ? 'karte' : 'gross', false); toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`); }
   if (m !== 'present') S.view = null;
@@ -381,7 +405,9 @@ async function buildReport() {
     total: `${stText(t.s)} · ${t.n} Einheiten vor Ort${t.pa ? ` · ${t.pa} PA-Träger` : ''}`,
   };
   const wx = e.weather, wetter = wx?.cur ? [['Stand', fmtDateTime(wx.obs || wx.t)], ['Wetter', weatherLine(wx)], ['Quelle', [wx.src, wx.station].filter(Boolean).join(', ')], ...(wx.alerts || []).map(a => ['Warnung', a.head || a.ev])].filter(x => x[1]) : [];
-  return { at: Date.now(), title: e.title, pages, staerke, wetter };
+  // karte: vollständige Lagekarte für die Archivdatei, damit sie sich auch von einem Gerät erstellen lässt, das nicht dabei war
+  const karte = ARCHIV.ohneAbgleich(e), klein = JSON.stringify(karte).length < 8e6;   // eine Datei darf auf dem Server höchstens 20 MB haben
+  return { at: Date.now(), title: e.title, pages, staerke, wetter, ...(klein ? { karte: JSON.parse(JSON.stringify(karte)) } : {}) };
 }
 
 // ---------------------------------------------------------------- Dokumentation (Einsatzdoku, eingebettet)
@@ -399,6 +425,7 @@ let dokuWait = [];
 async function withDoku(fn) {
   if (!S.e) return;
   setMode('doku');
+  if (ARCHIV.istLage(S.e)) return;
   const get = () => $('#dokuView iframe')?.contentWindow?.EDEmbed;
   if (!get()) await new Promise(r => { dokuWait.push(r); setTimeout(r, 12000); });
   const ed = get();
@@ -443,19 +470,23 @@ async function reopen() {
   toast('Der Einsatz ist wieder geöffnet', 4000);
 }
 function closedDlg(fresh = false) {
+  if (ARCHIV.istLage(S.e)) {
+    sheet({ title: 'Archiv', body: `<p>Abgeschlossen am ${fmtDateTime(S.e.closed)}. Diese Lagekarte stammt aus einer Archivdatei, ist nur lesbar und liegt nur auf diesem Gerät. Fotos, Protokolle und Berichte stehen in „Berichte“.</p>`, buttons: [{ label: 'Schließen' }, { label: 'In „Berichte“ öffnen', cls: 'primary', onClick: () => sichern(S.e) }] });
+    return;
+  }
   const forAll = unitReady() && isHost();
   const sh = sheet({ title: fresh ? 'Einsatz abgeschlossen' : 'Abgeschlossener Einsatz', body: `
     <div class="hint">${fresh ? 'Das Einsatztagebuch mit Lagekarte, Grundriss, Funkskizze, Stärkemeldung und Wetter ist erstellt. Ist OneDrive eingerichtet, lädt die Doku den Einsatzordner automatisch hoch.' : `Abgeschlossen am ${fmtDateTime(S.e.closed)}.`} Zusätzlich kannst du die Daten hier aufs Gerät speichern:</div>
     <div class="list">
       <button class="list-btn" data-a="zip">Einsatzordner als ZIP speichern (Tagebuch-PDF, Fotos, Protokolle)</button>
-      <button class="list-btn" data-a="json">Einsatzdatei sichern (zum späteren Öffnen/Teilen)</button>
+      <button class="list-btn" data-a="json">${sichernText(S.e)}</button>
       ${forAll ? '<button class="list-btn danger" data-a="end">Einsatz für alle Tablets beenden</button>' : ''}
       ${canReopen() ? '<button class="list-btn" data-a="auf">Einsatz wieder öffnen…</button>' : ''}
     </div>${canReopen() ? '' : '<div class="hint">Versehentlich abgeschlossen? Ein Admin kann den Einsatz auf seinem Tablet wieder öffnen.</div>'}`, buttons: [{ label: 'Fertig', cls: 'primary' }] });
   sh.body.addEventListener('click', ev => {
     const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'zip') withDoku(ed => ed.zip());
-    if (a === 'json') exportJSON(S.e);
+    if (a === 'json') sichern(S.e);
     if (a === 'end') { sh.close(); endForAll(); }
     if (a === 'auf') { sh.close(); reopen(); }
   });
@@ -713,7 +744,7 @@ $('#exportBtn').addEventListener('click', () => {
   if (md === 'forces') return exportForcesCSV();
   if (md === 'radio') return exportRadio();
   if (md === 'weather') return $('#weatherView [data-a=log]')?.click();
-  if (md === 'menu') return exportJSON(S.e);
+  if (md === 'menu') return sichern(S.e);
   const sh = sheet({ title: S.view ? 'Aufzeichnung ' + fmtDateTime(S.view.t) + ' exportieren' : 'Exportieren', body: `<div class="list">
     <button class="list-btn" data-a="map">Lagekarte als Bild</button><button class="list-btn" data-a="floor">Grundriss als Bild</button></div>` });
   sh.body.addEventListener('click', e => {
@@ -734,7 +765,7 @@ function settingsDlg(inE) {
       ${E1 ? `${locked() ? '' : `<button class="list-btn" data-a="level">Umfang des Einsatzes (Stufe: ${LEVELS[lvOf(S.e)].name})…</button>`}
       <button class="list-btn" data-a="doku">Dokumentation: Fahrzeug, OneDrive, Messgerät…</button>
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
-      <button class="list-btn" data-a="json">Einsatz als Datei sichern / teilen</button>` : ''}
+      <button class="list-btn" data-a="json">${sichernText(S.e)}</button>` : ''}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
@@ -765,7 +796,7 @@ function settingsDlg(inE) {
     if (a === 'rec') recordDlg();
     if (a === 'unit') unitDlg();
     if (a === 'veh') vehicleDlg(ok => { if (ok) { vehAsSaved(); unitRender(); } });
-    if (a === 'json') exportJSON(S.e);
+    if (a === 'json') sichern(S.e);
     if (a === 'anl') showAnleitung();
     if (a === 'help') help();
     if (a === 'news') showNews();
@@ -800,7 +831,7 @@ function privacy() {
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
     <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie der Lagekarte gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
     <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Anlegen, ändern und löschen dürfen nur Admins und Führungskräfte mit Personenkonto, und zwar in der Verwaltung. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
-    <li><b>Doku:</b> Einsatztagebuch, Fotos, Protokolle, Einsatzdaten (auch der Mitteiler) und Logfile liegen Ende-zu-Ende-verschlüsselt bei Supabase in Frankfurt, damit alle Admins und Führungskräfte der Einheit damit arbeiten können. Sie bleiben dort nach dem Einsatz, bis jemand den Einsatz in der Berichtsverwaltung löscht. Gäste sehen nur die Texte im Einsatztagebuch des laufenden Einsatzes, keine Fotos und Protokolle.</li>
+    <li><b>Doku:</b> Einsatztagebuch, Fotos, Protokolle, Einsatzdaten (auch der Mitteiler) und Logfile liegen Ende-zu-Ende-verschlüsselt bei Supabase in Frankfurt, damit alle Admins und Führungskräfte der Einheit damit arbeiten können. Sie bleiben dort nach dem Einsatz, bis jemand den Einsatz in der Berichtsverwaltung löscht. Archivdateien sind verschlüsselt und lassen sich mit einem Gerät der Einheit oder dem Archivpasswort öffnen. Beim Abmelden werden geöffnete Archive vom Gerät gelöscht. Gäste sehen nur die Texte im Einsatztagebuch des laufenden Einsatzes, keine Fotos und Protokolle.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -813,7 +844,7 @@ function privacy() {
     <li>Namen, Telefonnummern, Meldungen, Kräfte und Pläne werden an keinen dieser Dienste übertragen. Die App lässt technisch keine Verbindungen zu anderen Adressen zu.</li></ul>
     <h4>Bitte beachten</h4>
     <ul><li>In Meldungen keine Patienten- oder Gesundheitsdaten eintragen.</li>
-    <li>Exportdateien (Einsatz, Pläne) sind nicht verschlüsselt: nur über dienstliche Wege weitergeben und nach Gebrauch löschen.</li>
+    <li>Lage-Dateien, ZIP, PDF und exportierte Pläne sind nicht verschlüsselt: nur über dienstliche Wege weitergeben und nach Gebrauch löschen.</li>
     <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (Startseite → Einsatz → Löschen).</li></ul>
   </div>` });
 }
@@ -857,7 +888,7 @@ function help() {
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
     <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
     <li>Einen Stand antippen: er erscheint in der Präsentation (Karte und Innenansicht). Mit ◀ ▶ blättern, mit dem Export-Knopf als Bild sichern, „Zur aktuellen Lage“ beendet die Ansicht.</li>
-    <li>Die Aufzeichnungen sind in „Als Datei sichern“ enthalten.</li></ul>
+    <li>Die Aufzeichnungen sind in der Lage-Datei und in der Archivdatei enthalten.</li></ul>
     <h4>Einheit (mehrere Tablets)</h4>
     <ul><li>Eigene Geräte melden sich auf der Startseite mit <b>Anmelden</b> (Benutzerkonto: Name + Passwort) an. Konten legt ein <b>Admin</b> in der <b>Verwaltung</b> an (getrennte Anwendung mit eigener Adresse, auch am PC): Personenkonten (melden sich an und ab) oder Gerätekonten (bleiben angemeldet, Einstellungen werden im Konto gesichert).</li>
     <li>Rollen: <b>Admin</b> verwaltet Konten, Geräte, FE2 und Einladungslinks, alles in der Verwaltung. <b>Führungskraft</b> legt Einsätze an, leitet und beendet sie und gibt Gäste frei. Passwort vergessen: ein Admin vergibt ein neues.</li>
@@ -879,7 +910,9 @@ function help() {
     <li><b>Bewegen</b>: Wand-Ecken ziehen, Wand antippen für Länge oder Löschen.</li>
     <li><b>+ Geschoss</b>: neues Stockwerk darüber oder darunter, wahlweise mit übernommenem Grundriss. Aktives Geschoss nochmal antippen für Umbenennen, Duplizieren, Löschen.</li></ul>
     <h4>Teilen</h4><ul><li>Export-Knopf oben: PNG-Bild über das iPad-Teilen-Menü (AirDrop, Mail, Drucken, In Dateien sichern).</li>
-    <li>Alles wird nur auf diesem Gerät gespeichert. Sicherung über „Als Datei sichern“.</li></ul></div>` });
+    <li><b>Lage-Datei</b>: für einen offenen Einsatz, zum Sichern oder Weiterarbeiten auf einem anderen Gerät (ohne Fotos).</li>
+    <li><b>Archivdatei</b>: für einen abgeschlossenen Einsatz, verschlüsselt, mit Lagekarte, Fotos, Protokollen, Logfile und Berichten. Danach lässt er sich vom Server löschen. Öffnen über ⋯ › Einsatz aus Datei öffnen.</li>
+    <li><b>ZIP</b>: PDF und Fotos für die Auswertung am PC, außerhalb der App.</li></ul></div>` });
 }
 
 // iPad: Größenänderung / Drehen
@@ -981,6 +1014,12 @@ window.Lagekarte = {
 };
 // Beitritts-Link (#join=…)
 function checkJoinHash() {
+  // Lagekarte aus einem Archiv, aufgerufen aus der Berichtsverwaltung
+  if (location.hash.startsWith('#archiv=')) {
+    const id = decodeURIComponent(location.hash.slice(8)); history.replaceState(null, '', location.pathname);
+    if (ARCHIV.istLage({ id })) openEinsatz(id);
+    return;
+  }
   if (location.hash.startsWith('#unit=')) { const h = location.hash; history.replaceState(null, '', location.pathname); joinUnit(h); return; }
   if (location.hash.startsWith('#sb=')) {
     const d = parseSetup(location.hash); history.replaceState(null, '', location.pathname);

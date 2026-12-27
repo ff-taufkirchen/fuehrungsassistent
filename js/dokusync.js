@@ -10,6 +10,7 @@ import { api, configured, dokuHint } from './sync.js';
 import { H, fieldMarks, merge } from './merge.js';
 import { diary } from './tagebuch.js';
 import * as E2E from './e2e.js';
+import { istLage } from './archiv.js';
 
 export const BUCKET = 'lk-doku', MAX = 1024 ** 3, VOLL = 950 * 1024 ** 2;   // Gratis-Tarif: 1 GB für Fotos und Feuerwehrpläne zusammen
 const U = () => prefs.unit, PAGE = 500;
@@ -118,6 +119,12 @@ function docVon(e) {
   if (r) return r.split(':').pop();
   if (x && Date.now() - x.created < 20000) return null;   // wird vielleicht gerade für die Einheit gestartet
   return e.lk ? 'e-' + e.lk : 'd-' + e.id;
+}
+// Kennung der gemeinsamen Doku zu einem Einsatz der Lagekarte, null = dort gibt es keine (mehr)
+export async function docZuLage(x) {
+  const d = (await ED().Repo.einsaetze()).find(e => e.lk === x.id && !e.locked), doc = d?.doc || x.sync?.room?.split(':').pop() || 'e-' + x.id;
+  const h = ok(await (await api()).from('lk_doku').select('id,deleted').eq('unit', U().id).eq('doc', doc).eq('id', 'head'));
+  return h.length && !h[0].deleted ? doc : null;
 }
 const logZeit = new Map();   // Logfile höchstens alle 5 Minuten, beim Abschluss sofort
 
@@ -252,7 +259,7 @@ async function anlegen() {
   } catch (err) { gesehen = null; console.warn('Gemeinsame Doku', err); }
 }
 async function laufender() {
-  if (!S.e || !darf()) return;
+  if (!S.e || !darf() || istLage(S.e)) return;   // Lagekarte aus einem Archiv: darf auf dem Server nichts neu anlegen
   const id = S.e.id, e = (await ED().Repo.einsaetze()).find(x => x.lk === id && !x.locked);
   if (e && !(e.fertig && e.status !== 'offen')) anstossen(e.id); else if (!e) anlegen();
 }
