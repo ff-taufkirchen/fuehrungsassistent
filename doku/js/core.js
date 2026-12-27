@@ -16,11 +16,16 @@
      Steht ein Eintrag mehrfach da, gilt die jüngste Änderung (ed). */
   C.eintraege = (e, notizen, live) => {
     const weg = new Set(e.weg || []), m = new Map();
-    const nimm = (id, n) => { const a = m.get(id); if (!weg.has('l:' + id) && (!a || (n.ed || 0) > a.ed)) m.set(id, { id, ts: n.ts, text: n.text, bemerkung: n.bemerkung || '', erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || '' }); };
+    const nimm = (id, n) => { const a = m.get(id); if (!weg.has('l:' + id) && (!a || (n.ed || 0) > a.ed)) m.set(id, { id, ts: n.ts, text: n.text, bemerkung: n.bemerkung || '', erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || '', ...(n.el !== undefined ? { el: n.el } : {}) }); };
     for (const [id, n] of Object.entries(e.fern || {})) nimm(id, n);
     for (const n of notizen) nimm(n.id, n);
     for (const n of live || e.verlauf || []) if (n.own) nimm(n.id, n);
     return [...m.values()].sort((a, b) => a.ts - b.ts);
+  };
+  // Einsatzleiter aus dem Tagebuch, bei Wechsel mit Zeiten: „Huber (11:02 – 12:10 Uhr), Meier (ab 12:10 Uhr)“
+  C.leitung = notes => {
+    const l = notes.filter(n => n.el !== undefined).sort((a, b) => a.ts - b.ts), da = l.map((n, i) => ({ el: n.el, ab: n.ts, bis: l[i + 1] && l[i + 1].ts })).filter(x => x.el);
+    return l.length === 1 ? l[0].el : da.map(x => `${x.el} (${x.bis ? `${C.fT(x.ab)} – ${C.fT(x.bis)}` : `ab ${C.fT(x.ab)}`} Uhr)`).join(', ');
   };
   // Logfile: Zeilen werden nur gesammelt, nie entfernt
   C.logzeilen = (e, live) => {

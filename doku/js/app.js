@@ -585,6 +585,8 @@
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ok">${closing ? 'Abschließen und hochladen' : 'Speichern'}</button></div>`);
     const pads = {};
     if (closing) requestAnimationFrame(() => { for (const k of ['el', 'etb']) { pads[k] = signPad(m.querySelector('#sc_' + k)); m.querySelector(`[data-clr=${k}]`).onclick = () => pads[k].clear(); } });
+    // Der Einsatzleiter steht schon im Tagebuch
+    if (closing) m.querySelector('#sn_el').value = (allNotes(e, cur && cur.e.id === e.id ? cur.notes : []).filter(n => n.el !== undefined).pop() || {}).el || '';
     const form = m.querySelector('#ef');
     form.addEventListener('submit', ev => ev.preventDefault());
     // Fax-Foto nur zur Anzeige (Live Text), wird nicht gespeichert
@@ -613,7 +615,7 @@
       if (closing) {
         await flugAbgleich(e);
         const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
-        if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
+        if (!(sig.el && sig.el.png) || !(sig.etb && sig.etb.png)) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
         C.uebernimm(e, live(e)); e.sig = sig; e.weg = (e.weg || []).filter(k => k !== 'sig'); e.zuVon = C.von || 'Doku'; delete e.mit; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }

@@ -218,7 +218,7 @@
     // Einsatzdaten
     if (teil.daten !== false) {
     heading('Einsatzdaten');
-    const rows = [['Einsatznummer', e.nr], ['Alarmzeit', e.alarm], ['Schlagwort', e.schlagwort], ['Stichwort', e.stichwort], ['Einsatzort', [e.strasse, e.ort].filter(Boolean).join(', ')], ['Abschnitt / Objekt', e.objekt], ['Mitteiler', e.mitteiler], ['Einsatzmittel', e.einsatzmittel], ['Bemerkung', e.bemerkung], ['Art', e.uebung ? 'Übung' : ''], ['Fahrzeug', settings.fahrzeug], ['Dokumentation', `${fDT(e.start)} – ${e.ende ? fT(e.ende) : 'läuft'} Uhr`]].filter(r => r[1]);
+    const rows = [['Einsatznummer', e.nr], ['Alarmzeit', e.alarm], ['Schlagwort', e.schlagwort], ['Stichwort', e.stichwort], ['Einsatzort', [e.strasse, e.ort].filter(Boolean).join(', ')], ['Abschnitt / Objekt', e.objekt], ['Einsatzleiter', e.leitung || C.leitung(notes)], ['Mitteiler', e.mitteiler], ['Einsatzmittel', e.einsatzmittel], ['Bemerkung', e.bemerkung], ['Art', e.uebung ? 'Übung' : ''], ['Fahrzeug', settings.fahrzeug], ['Dokumentation', `${fDT(e.start)} – ${e.ende ? fT(e.ende) : 'läuft'} Uhr`]].filter(r => r[1]);
     for (const [k, v] of rows) {
       const lines = wrap(v, R, 10.5, CW - 130); const h = lines.length * 14 + 6; need(h);
       page.drawText(k, { x: ML, y: y - 11, size: 10, font: R, color: MUT });

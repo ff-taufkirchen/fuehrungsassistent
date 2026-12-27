@@ -43,7 +43,7 @@ export async function erstellen(teile, b, holen, prog = () => {}) {
   prog('Bericht wird zusammengestellt', .9);
   let lage = null;
   if (b.lage) for (const x of teile) { const l = await holen.lage(x); if (l) lage = lage ? { ...lage, pages: [...lage.pages || [], ...l.pages || []] } : l; }
-  const e = { ...haupt, lage, ...(b.mitteiler ? {} : { mitteiler: '' }), start: Math.min(...teile.map(x => x.e.start)), ende: teile.every(x => x.e.ende) ? Math.max(...teile.map(x => x.e.ende)) : undefined };
+  const e = { ...haupt, lage, leitung: ED.leitung(a.notizen), ...(b.mitteiler ? {} : { mitteiler: '' }), start: Math.min(...teile.map(x => x.e.start)), ende: teile.every(x => x.e.ende) ? Math.max(...teile.map(x => x.e.ende)) : undefined };
   const teil = { name: b.name || 'Einsatzbericht', daten: b.daten, lage: b.lage, sig: b.sig, log: w.log };
   const pdfs = [await M.report({ e, fotos: w.fotos, notes: w.notizen, settings: { wehr: WEHR }, logoPng: png, images, teil })];
   for (const p of w.prots) pdfs.push(await protokoll(p, png, b.mitteiler));

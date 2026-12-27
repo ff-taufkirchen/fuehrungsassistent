@@ -585,16 +585,16 @@ const leadName = f => { const t = (f.typ || '').trim(), n = (f.name || '').trim(
 function setSectionLead(e, f, from, to) {
   const box = id => (id === 'el' ? (e.el ||= {}) : (e.sections || []).find(s => s.id === id));
   const old = from && box(from);
-  if (old && old.leiterF === f.id) { logLead(e, old, from === 'el', old.leiter, ''); old.leiter = ''; delete old.leiterF; }
+  if (old && old.leiterF === f.id) { if (from !== 'el') logLead(e, old, old.leiter, ''); old.leiter = ''; delete old.leiterF; }
   const nb = to && box(to); if (!nb) return;
   const was = nb.leiter || '';
   nb.leiter = leadName(f); nb.leiterF = f.id;
-  logLead(e, nb, to === 'el', was, nb.leiter);
+  if (to !== 'el') logLead(e, nb, was, nb.leiter);
 }
-// Einsatztagebuch: Einsatzleiter / Abschnittsleiter / BR-Leiter bestimmt, gewechselt oder ausgetragen
-function logLead(e, box, isEl, was, now) {
+// Logfile: Abschnittsleiter / BR-Leiter bestimmt, gewechselt oder ausgetragen. Der Einsatzleiter steht im Tagebuch (elZeile in logfile.js)
+function logLead(e, box, was, now) {
   was = (was || '').trim(); now = (now || '').trim(); if (was === now) return;
-  const role = isEl ? 'Einsatzleiter' : box.br ? `Leiter ${box.name || 'Bereitstellungsraum'}` : `Abschnittsleiter ${box.name || 'Abschnitt'}`;
+  const role = box.br ? `Leiter ${box.name || 'Bereitstellungsraum'}` : `Abschnittsleiter ${box.name || 'Abschnitt'}`;
   const text = !was ? `${role} bestimmt: ${now}` : !now ? `${role} ausgetragen (bisher ${was})` : `${role} gewechselt: ${was} → ${now}`;
   e.log.push({ id: uid(), t: Date.now(), text });
 }
@@ -678,8 +678,7 @@ function editEL() {
     const d = new FormData(api.body.querySelector('form'));
     commit(e => { const prev = e.el || {}, leiter = d.get('leiter').trim();
       e.el = { leiter, fk: d.get('fk').trim(), funk: d.get('funk').trim(), za: d.get('za').trim(), ort: d.get('ort').trim() };
-      if (prev.leiterF && prev.leiter === leiter) e.el.leiterF = prev.leiterF;
-      logLead(e, e.el, true, prev.leiter, leiter); });
+      if (prev.leiterF && prev.leiter === leiter) e.el.leiterF = prev.leiterF; });
   } }] });
 }
 
@@ -715,7 +714,7 @@ export function editSection(id, after, name = '') {
       Object.assign(x, { name: d.get('name').trim() || 'Abschnitt', leiter: d.get('leiter').trim(), funk: d.get('funk').trim(), auftrag: d.get('auftrag').trim(), color: d.get('color') || x.color || s.color });
       if (x.leiter !== was) delete x.leiterF;   // von Hand geändert
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
-      logLead(ev, x, false, was, x.leiter);
+      logLead(ev, x, was, x.leiter);
       const on = new Set(d.getAll('unit'));
       for (const u of units) {
         const f = (ev.forces || []).find(y => y.id === u.id), was = !!id && u.sec === id; if (!f || on.has(u.id) === was) continue;   // nur, was hier geändert wurde

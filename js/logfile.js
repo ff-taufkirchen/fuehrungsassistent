@@ -4,11 +4,21 @@
 import { uid } from './util.js';
 
 const RUHE = 60e3;   // wird dasselbe Zeichen kurz darauf nochmals verschoben, wandert die letzte Zeile mit
+const elVon = e => (e.el?.leiter || '').trim();
 export const logStand = e => ({
-  eid: e.id, log: new Set(e.log.map(l => l.id)),
+  eid: e.id, el: elVon(e), log: new Set(e.log.map(l => l.id)),
   obj: new Map(e.map.objects.map(o => [o.id, structuredClone(o)])),
   geschosse: new Map(e.floors.map(f => [f.id, [f.name, JSON.stringify(f)]])),
 });
+// Der Einsatzleiter gehört ins Tagebuch (m: 1, el: Name). Der erste gilt rückwirkend ab Einsatzbeginn, jeder weitere ab dem Eintragen.
+// Verglichen wird auch mit der letzten Zeile: Nach „Rückgängig“ ist sie schon weg (keepLog in state.js), dann kommt keine neue dazu
+function elZeile(e, alt) {
+  const was = alt.el, el = elVon(e), zeilen = e.log.filter(l => l.el !== undefined), stand = zeilen.length ? zeilen[zeilen.length - 1].el : null;
+  if (was === el || el === (stand ?? '')) return;
+  const erster = stand === null && !was, now = Date.now();
+  e.log.push({ id: uid(), t: erster ? Math.min(e.created || now, now) : now, ...(erster ? { erf: now } : {}), m: 1, el,
+    text: erster ? `Einsatzleiter: ${el}` : !el ? `Einsatzleiter ausgetragen, bisher ${was}` : was ? `Einsatzleiter gewechselt: ${was} → ${el}` : `Einsatzleiter: ${el}` });
+}
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Unterschied zwischen dem alten Stand und e als Zeilen an e.log anhängen
@@ -34,6 +44,7 @@ export function logUnterschied(e, alt, { objText, wer } = {}) {
     else if (v[1] !== JSON.stringify(f)) zeile(`Grundriss: ${f.name} geändert`, { id: f.id }, 'g');
   }
   for (const [id, v] of alt.geschosse) if (!e.floors.some(f => f.id === id)) zeile(`Grundriss: ${v[0]} gelöscht`);
+  elZeile(e, alt);
   // Neue Zeilen (auch Tagebucheinträge) bekommen den Namen des Tablets
   if (w) for (const l of e.log) if (!alt.log.has(l.id) && !l.w) l.w = w;
 }

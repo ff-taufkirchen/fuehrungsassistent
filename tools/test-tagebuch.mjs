@@ -44,6 +44,17 @@ test('Logfile: mehrfaches Verschieben kurz hintereinander ist eine Zeile, Lösch
   commit(e => { e.map.objects.length = 0; });
   assert.match(S.e.log.at(-1).text, /gelöscht$/);
 });
+test('Einsatzleiter: der erste gilt ab Einsatzbeginn, der nächste ab dem Wechsel, Rückgängig nimmt ihn zurück', () => {
+  start(); S.e.created -= 600e3; state.logNeu();
+  const el = () => D.diary(S.e.id).filter(n => n.el !== undefined), setze = n => commit(e => { e.el = { ...e.el, leiter: n }; });
+  setze('Falsch'); undo(); assert.equal(el().length, 0, 'zurückgenommen');
+  setze('Huber');
+  assert.equal(el()[0].text, 'Einsatzleiter: Huber'); assert.equal(el()[0].ts, S.e.created); assert.ok(el()[0].erfasst > S.e.created); assert.equal(el()[0].own, true);
+  commit(e => { e.ort = 'B'; }); assert.equal(el().length, 1);
+  setze('Meier'); assert.equal(el()[1].text, 'Einsatzleiter gewechselt: Huber → Meier'); assert.ok(el()[1].ts > S.e.created + 500e3);
+  undo(); assert.deepEqual(el().map(n => n.el), ['Huber']); redo(); assert.deepEqual(el().map(n => n.el), ['Huber', 'Meier']);
+  setze(''); assert.match(el()[2].text, /ausgetragen/);
+});
 test('Speicher voll: Eintrag wird abgelehnt, nichts Halbes bleibt stehen', () => {
   start(); const n = S.e.log.length;
   ctl.limit = used(); assert.equal(D.addEntry('passt nicht mehr'), null); ctl.limit = Infinity;

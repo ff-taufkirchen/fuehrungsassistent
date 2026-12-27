@@ -1,6 +1,6 @@
 // Einsatztagebuch und Logfile: eine Liste (e.log), die mit allen Tablets des Einsatzes abgeglichen wird.
 // Ins Tagebuch gehört nur, was von Hand geschrieben wurde oder aus der Doku kommt (m: 1). Alles andere ist Logfile (logfile.js).
-// Eintrag: { id, t, text, bem: Bemerkung, erf: ursprüngliche Zeit bei Nachträgen, ed: zuletzt geändert, w: Tablet, m: 1 }
+// Eintrag: { id, t, text, bem: Bemerkung, erf: ursprüngliche Zeit bei Nachträgen, ed: zuletzt geändert, w: Tablet, m: 1, el: Name des Einsatzleiters ab t }
 import { S, loadEinsatz, persist, emit, refuse } from './state.js';
 import { uid, fmtTime } from './util.js';
 
@@ -8,7 +8,7 @@ import { uid, fmtTime } from './util.js';
 export function diary(id) {
   const e = S.e?.id === id ? S.e : loadEinsatz(id);
   if (!e) return null;
-  return e.log.map(l => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || '', erfasst: l.erf || null, own: !!l.m, ed: l.ed || 0, von: l.w || '', ...(l.p ? { pos: l.p } : {}) }))
+  return e.log.map(l => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || '', erfasst: l.erf || null, own: !!l.m, ed: l.ed || 0, von: l.w || '', ...(l.p ? { pos: l.p } : {}), ...(l.el !== undefined ? { el: l.el } : {}) }))
     .sort((a, b) => a.ts - b.ts);
 }
 

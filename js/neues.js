@@ -7,7 +7,7 @@ export const NEUES = [
   { v: '2.17.0', d: '27.12.2026', t: [
     'Gemeinsame Doku: Fotos, Protokolle, Messungen und Einsatzdaten erscheinen jetzt auf den Tablets aller Führungskräfte. Was das HLF fotografiert, sieht der Einsatzleiter im MZF. Gäste sehen keine Fotos.',
     'Neue Kachel „Berichte“: gespeicherte Einsätze ansehen und einen Einsatzbericht als PDF erstellen. Tagebuchzeilen und Fotos für den Bericht einzeln anhaken.',
-    'Im Einsatztagebuch stehen nur noch Einträge aus der Doku. Änderungen auf der Karte, Statuswechsel und Wechsel der Abschnittsleitung stehen mit Uhrzeit und Tablet im neuen Logfile.',
+    'Im Einsatztagebuch stehen nur noch Einträge aus der Doku. Der Einsatzleiter wird aus der Funkskizze übernommen, der erste ab Einsatzbeginn. Änderungen auf der Karte, Statuswechsel und Wechsel der Abschnittsleitung stehen mit Uhrzeit und Tablet im neuen Logfile.',
   ] },
   { v: '2.16.1', d: '26.12.2026', t: [
     'Alarmfax fotografieren: Liegt ein Schatten auf dem Blatt, liest die App jetzt auch den dunkleren Teil. Bisher konnten dadurch Straße, Schlagwort und Koordinaten fehlen.',

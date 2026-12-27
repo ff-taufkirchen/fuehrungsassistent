@@ -175,7 +175,7 @@ async function einsatzSeite(box, hier, { doc }) {
   if (!da || JSON.stringify(da) !== JSON.stringify(x)) zeichneEinsatz(box, x);
 }
 function zeichneEinsatz(box, x) {
-  const e = x.e, a = B.angebot([x]), daten = FELDER.filter(([k]) => e[k]);
+  const e = x.e, a = B.angebot([x]), leitung = window.ED.leitung(x.notizen), daten = [...(leitung ? [['leitung', 'Einsatzleiter']] : []), ...FELDER.filter(([k]) => e[k])];
   box.innerHTML = `<div class="be-kopf"><div><h2>${esc(titel(e))} ${chips(e)}</h2><p>${fmtDateTime(e.start)}${D.laeuft(e) ? '' : ` bis ${fmtDate(e.start) === fmtDate(e.ende) ? '' : fmtDate(e.ende) + ' '}${fmtTime(e.ende)}`} Uhr${ortVon(e) ? ' · ' + esc(ortVon(e)) : ''}</p></div>
       <button class="btn primary" data-k="neu">Bericht erstellen</button></div>
     ${D.laeuft(e) ? '<p class="hint warn-box">Der Einsatz läuft noch, es können weitere Einträge und Fotos dazukommen.</p>' : ''}
@@ -183,7 +183,7 @@ function zeichneEinsatz(box, x) {
     <section class="be-card"><h3>Einsatztagebuch (${x.notizen.length})</h3>${x.notizen.length ? `<ol class="be-tl">${mitTag(x.notizen, n => `<li>${zeileHtml(n)}</li>`)}</ol>` : '<p class="hint">Keine Einträge.</p>'}</section>
     <section class="be-card"><h3>Fotos (${x.fotos.length})</h3>${x.fotos.length ? `<div class="be-fotos">${x.fotos.map(f => `<button data-foto="${esc(f.id)}"><img data-f="${esc(f.id)}" alt="Foto ${f.nr}"><span><b>${f.nr}</b> ${fmtTime(f.ts)}${f.von ? ' · ' + esc(f.von) : ''}</span><small>${esc(f.kommentar || '')}</small></button>`).join('')}</div>` : '<p class="hint">Keine Fotos.</p>'}</section>
     ${a.prots.length ? `<section class="be-card"><h3>Protokolle</h3>${a.prots.map(p => `<div class="be-ber"><button data-prot="${esc(p.id)}"><b>${esc(B.protName(p))}</b><small>${fmtDateTime(p.ts)} Uhr</small></button></div>`).join('')}</section>` : ''}
-    <section class="be-card"><h3>Einsatzdaten</h3>${daten.length ? `<dl class="be-dl">${daten.map(([k, l]) => `<dt>${l}</dt><dd>${esc(e[k])}</dd>`).join('')}</dl>` : '<p class="hint">Noch leer.</p>'}</section>
+    <section class="be-card"><h3>Einsatzdaten</h3>${daten.length ? `<dl class="be-dl">${daten.map(([k, l]) => `<dt>${l}</dt><dd>${esc(k === 'leitung' ? leitung : e[k])}</dd>`).join('')}</dl>` : '<p class="hint">Noch leer.</p>'}</section>
     <details class="be-card"><summary><h3>Logfile (${x.log.length})</h3></summary><p class="hint">Automatisch festgehalten: Änderungen auf Karte und Grundriss, Kräfte und Status, jeweils mit Uhrzeit und Tablet.</p>
       ${x.log.length ? `<button class="btn small" data-k="csv">Als Tabelle speichern (CSV)</button><ol class="be-tl klein">${mitTag(x.log, n => `<li>${zeileHtml(n)}</li>`)}</ol>` : ''}</details>
     <div class="be-ende"><button class="btn" data-k="zip">Alles als ZIP speichern</button>${loeschbar && !D.laeuft(e) ? '<button class="btn danger" data-k="weg">Einsatz löschen</button>' : ''}</div>`;

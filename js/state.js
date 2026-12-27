@@ -135,7 +135,10 @@ export function persist() { if (!locked()) store(); }
 export function commit(fn) { if (refuse()) return; snapshot(); fn(S.e); hooks.reconcile?.(S.e); store(); emit(); }
 // Tagebuch und Logfile gehören nicht zu Rückgängig/Wiederholen: Das Logfile hält auch das Zurücknehmen fest
 function keepLog(now, back, text) {
-  back.log = [...now.log, { id: uid(), t: Date.now(), text }];
+  // Zurückgenommener Einsatzleiter: seine Tagebuchzeile verschwindet mit, damit nicht der falsche ab Einsatzbeginn dasteht
+  const vorher = new Set(back.log.map(l => l.id)), z = now.log.filter(l => l.el !== undefined).pop();
+  const weg = z && !vorher.has(z.id) && z.el === (now.el?.leiter || '').trim() && z.el !== (back.el?.leiter || '').trim();
+  back.log = [...(weg ? now.log.filter(l => l !== z) : now.log), { id: uid(), t: Date.now(), text }];
   return back;
 }
 export function undo() {
