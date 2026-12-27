@@ -1,4 +1,5 @@
 import { uid, toast, sheetLock } from './util.js';
+import { logStand, logUnterschied } from './logfile.js';
 
 const IDX = 'lk:index', PRE = 'lk:e:', PREFS = 'lk:prefs';
 export const NOTES = 'lk:pn:';   // Notizen im Feuerwehrplan je Einsatz (plannotizen.js), verschwinden mit dem Einsatzende
@@ -77,7 +78,11 @@ export function importEinsatz(obj) {
 // ---------- aktueller Einsatz + Undo ----------
 export const S = { e: null, view: null, undo: [], redo: [], listeners: new Set() };   // view: angezeigte Aufzeichnung (nur Ansicht)
 
-export function setCurrent(e) { S.e = e; S.undo = []; S.redo = []; emit(); }
+// Stand, mit dem das Logfile (logfile.js) die nächste Änderung vergleicht. Nach Änderungen von anderen Tablets neu setzen,
+// damit jede Änderung nur auf dem Tablet ins Logfile kommt, auf dem sie gemacht wurde.
+let logAlt = null;
+export const logNeu = () => { logAlt = S.e ? logStand(S.e) : null; };
+export function setCurrent(e) { S.e = e; S.undo = []; S.redo = []; logNeu(); emit(); }
 export function onChange(fn) { S.listeners.add(fn); }
 export function emit() { for (const fn of S.listeners) fn(); }
 
@@ -120,23 +125,26 @@ export function snapshot() {
   if (S.undo.length > 80) S.undo.shift();
   S.redo = [];
 }
-export const hooks = { afterPersist: null, reconcile: null, stempel: null };
-function store() { saveEinsatz(S.e); hooks.afterPersist?.(); }
+// objText: Bezeichnung eines Kartenzeichens, wer: Name dieses Tablets (beide fürs Logfile)
+export const hooks = { afterPersist: null, reconcile: null, stempel: null, objText: null, wer: null };
+function store() {
+  if (logAlt && S.e.id === logAlt.eid) logUnterschied(S.e, logAlt, hooks);
+  saveEinsatz(S.e); logNeu(); hooks.afterPersist?.();
+}
 export function persist() { if (!locked()) store(); }
 export function commit(fn) { if (refuse()) return; snapshot(); fn(S.e); hooks.reconcile?.(S.e); store(); emit(); }
-// Von Hand geschriebene Tagebucheinträge gehören nicht zu Rückgängig/Wiederholen: immer den aktuellen Stand behalten
-function keepOwn(now, back) {
-  const own = now.log.filter(l => l.m), ids = new Set(own.map(l => l.id));
-  back.log = [...back.log.filter(l => !l.m && !ids.has(l.id)), ...own].sort((a, b) => a.t - b.t);
+// Tagebuch und Logfile gehören nicht zu Rückgängig/Wiederholen: Das Logfile hält auch das Zurücknehmen fest
+function keepLog(now, back, text) {
+  back.log = [...now.log, { id: uid(), t: Date.now(), text }];
   return back;
 }
 export function undo() {
   if (locked() || !S.undo.length) return false;
-  S.redo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.undo.pop())); persist(); emit(); return true;
+  S.redo.push(JSON.stringify(S.e)); S.e = keepLog(S.e, JSON.parse(S.undo.pop()), 'Rückgängig: letzten Schritt zurückgenommen'); persist(); emit(); return true;
 }
 export function redo() {
   if (locked() || !S.redo.length) return false;
-  S.undo.push(JSON.stringify(S.e)); S.e = keepOwn(S.e, JSON.parse(S.redo.pop())); persist(); emit(); return true;
+  S.undo.push(JSON.stringify(S.e)); S.e = keepLog(S.e, JSON.parse(S.redo.pop()), 'Wiederholt: zurückgenommener Schritt gilt wieder'); persist(); emit(); return true;
 }
 
 // ---------- Einstellungen ----------

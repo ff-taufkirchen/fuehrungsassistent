@@ -27,6 +27,31 @@ do $$ declare n int; begin
   begin insert into public.lk_plans (unit, id, meta, size, u) select j->>'id', 'p2', '{}', 1, 1 from t; raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
   update public.lk_plans set u = 2; get diagnostics n = row_count; assert n = 0, 'Tablet ändert Pläne';
 end $$;
+-- Gemeinsame Doku: Tablet schreibt und liest, löscht aber keine ganzen Einsätze; Gelöschtes kommt nicht zurück; Gäste sehen nichts
+do $$ declare n int; begin
+  insert into public.lk_doku (unit, doc, id, data, u) select j->>'id', 'd1', x, '{}', 1 from t, unnest(array['head', 'l:1']) x;
+  update public.lk_doku set u = 2; get diagnostics n = row_count; assert n = 2, 'Tablet ändert die Doku nicht';
+  begin update public.lk_doku set deleted = true where id = 'head'; raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
+  delete from public.lk_doku; get diagnostics n = row_count; assert n = 0, 'Tablet löscht die Doku';
+  perform public.lk_doku_space((select j->>'id' from t));
+end $$;
+reset role;
+insert into public.lk_members (unit, uid, name, role, status) select j->>'id', '00000000-0000-0000-0000-000000000008', 'Gast', 'guest', 'ok' from t;
+set role authenticated;
+select set_config('test.uid', '00000000-0000-0000-0000-000000000008', false);
+do $$ begin
+  assert (select count(*) from public.lk_doku) = 0, 'Gast sieht die Doku';
+  begin insert into public.lk_doku (unit, doc, id, data, u) select j->>'id', 'd2', 'head', '{}', 1 from t; raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
+  begin perform public.lk_doku_space((select j->>'id' from t)); raise exception 'ERLAUBT'; exception when others then assert sqlerrm <> 'ERLAUBT', 'Gast fragt Speicher ab'; end;
+end $$;
+select set_config('test.uid', '00000000-0000-0000-0000-000000000003', false);
+do $$ declare n int; begin
+  update public.lk_doku set deleted = true where id = 'head'; get diagnostics n = row_count; assert n = 1, 'Personenkonto löscht nicht';
+  delete from public.lk_doku where id <> 'head'; get diagnostics n = row_count; assert n = 1, 'Teile bleiben liegen';
+  begin
+    insert into public.lk_doku (unit, doc, id, data, u) select j->>'id', 'd1', 'head', '{}', 9 from t on conflict (unit, doc, id) do update set deleted = false, u = 9;
+    raise exception 'ERLAUBT'; exception when insufficient_privilege then null; end;
+end $$;
 -- Admin entfernt eigene alte Anmeldungen, aber keine Geräte eines anderen Admins
 reset role;
 do $$ declare u text := (select j->>'id' from t); begin

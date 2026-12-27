@@ -8,6 +8,56 @@
   C.fD = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   C.fT = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   C.fDT = t => C.fD(t) + ' ' + C.fT(t);
+  C.FIELDS = [['nr', 'Einsatznummer'], ['alarm', 'Alarmzeit'], ['schlagwort', 'Schlagwort'], ['stichwort', 'Stichwort'], ['strasse', 'Straße'], ['ort', 'Ort'], ['objekt', 'Abschnitt / Objekt'], ['mitteiler', 'Mitteiler'], ['einsatzmittel', 'Einsatzmittel', 'w'], ['bemerkung', 'Bemerkung', 'w']];
+
+  /* ---------- Gemeinsame Doku: Einträge aus allen Quellen zusammenführen ----------
+     notizen: nur auf diesem Gerät geschriebene; live: gemeinsame Liste der Lagekarte (js/tagebuch.js);
+     e.verlauf: letzte Kopie davon; e.fern: aus der gemeinsamen Doku; e.weg: Gelöschtes (Kennung mit Vorsilbe, z. B. „l:…“).
+     Steht ein Eintrag mehrfach da, gilt die jüngste Änderung (ed). */
+  C.eintraege = (e, notizen, live) => {
+    const weg = new Set(e.weg || []), m = new Map();
+    const nimm = (id, n) => { const a = m.get(id); if (!weg.has('l:' + id) && (!a || (n.ed || 0) > a.ed)) m.set(id, { id, ts: n.ts, text: n.text, bemerkung: n.bemerkung || '', erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || '' }); };
+    for (const [id, n] of Object.entries(e.fern || {})) nimm(id, n);
+    for (const n of notizen) nimm(n.id, n);
+    for (const n of live || e.verlauf || []) if (n.own) nimm(n.id, n);
+    return [...m.values()].sort((a, b) => a.ts - b.ts);
+  };
+  // Logfile: Zeilen werden nur gesammelt, nie entfernt
+  C.logzeilen = (e, live) => {
+    const m = new Map();
+    for (const n of [...(e.logF || []), ...(live || e.verlauf || [])]) if (!n.own) m.set(n.id, { id: n.id, ts: n.ts, text: n.text, ...(n.von ? { von: n.von } : {}), ...(n.pos ? { pos: n.pos } : {}) });
+    return [...m.values()].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+  };
+  // Kopie der gemeinsamen Liste in den Einsatz legen; was dort nicht mehr steht, wurde gelöscht. true = geändert
+  C.uebernimm = (e, live) => {
+    if (!live || JSON.stringify(live) === JSON.stringify(e.verlauf || [])) return false;
+    const da = new Set(live.map(n => n.id));
+    for (const n of e.verlauf || []) if (n.own && !da.has(n.id)) C.entferne(e, 'l:' + n.id);
+    e.verlauf = live; return true;
+  };
+  const feld = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  // Als Tabelle für Excel (Semikolon, BOM für Umlaute). liste: [{ ts, text, von, pos }]
+  C.logCsv = liste => {
+    const z = liste.map(l => { const d = new Date(l.ts); return [d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }), d.toLocaleTimeString('de-DE'), l.von || '', l.text, l.pos ? l.pos.join(', ') : ''].map(feld).join(';'); });
+    return '\ufeff' + ['Datum;Uhrzeit;Tablet;Ereignis;Koordinaten', ...z].join('\r\n') + '\r\n';
+  };
+  C.entferne = (e, teil) => { if (!(e.weg || (e.weg = [])).includes(teil)) e.weg.push(teil); };
+  // Neuer Doku-Einsatz zu einem Einsatz der Lagekarte. info: Lagekarte.einsatz(), fax: Angaben aus dem Alarmfax
+  C.neuerEinsatz = (lkId, info, fax) => {
+    const e = { id: 'lk-' + lkId, start: info.created || Date.now(), status: 'offen', lk: lkId, titel: info.titel || '', ...(info.ueb ? { uebung: true } : {}), ...(info.auf ? { forts: info.auf, auf: info.auf } : {}) };
+    C.angaben(e, info, fax);
+    if (!e.alarm) { e.alarm = C.fDT(e.start); e.auto.alarm = e.alarm; }
+    return e;
+  };
+  // Einsatzdaten eintragen. e.auto: nur aus Titel und Ort abgeleitet, darf die echten Angaben eines anderen Tablets nicht verdrängen
+  C.angaben = (e, info, fax) => {
+    e.auto = e.auto || {};
+    for (const [k] of C.FIELDS) {
+      const sicher = fax[k] || (info.sicher || {})[k], v = sicher || info[k];
+      if (!v || (e[k] && !(sicher && e.auto[k] === e[k]))) continue;
+      e[k] = v; if (sicher) delete e.auto[k]; else e.auto[k] = v;
+    }
+  };
 
   /* ---------- IndexedDB ---------- */
   let dbp;
@@ -106,6 +156,16 @@
      Einsatz: {id, start, status, uebung, kd, s}   (Beginn/Status unverschlüsselt für die Übersicht)
      Foto:    {id, einsatzId, nr, m, t, b}   Notiz: {id, einsatzId, s} */
   const PLAIN = ['start', 'status', 'uebung'];
+  // C.onNeu(einsatzId): etwas wurde hier geändert und kann in die gemeinsame Doku (gesetzt von doku/js/app.js)
+  const neu = eid => { if (C.onNeu) C.onNeu(eid); };
+  // Fotos anderer Tablets werden erst bei Bedarf geladen: C.holen(fotoId, 't' | 'b') kommt aus js/dokusync.js
+  async function bild(id, art) {
+    const r = await DB.get('fotos', id);
+    if (!r) throw new Error('Foto fehlt');
+    if (r[art]) return openBlob(await keyFor(r.einsatzId), r[art]);
+    if (!C.holen) throw new Error('Foto ist noch nicht auf diesem Gerät');
+    return C.holen(id, art);
+  }
   C.Repo = {
     async einsaetze() {
       return Promise.all((await DB.all('einsaetze')).map(async r => {
@@ -120,16 +180,31 @@
       if (!r) r = { id, ...(await newEinsatzKeys(id)) };
       for (const k of PLAIN) { r[k] = rest[k]; delete rest[k]; }
       delete rest.locked;
-      r.s = await sealObj(await keyOf(r), rest); await DB.put('einsaetze', r);
+      r.s = await sealObj(await keyOf(r), rest); await DB.put('einsaetze', r); neu(id);
     },
-    async fotos(eid) { const k = await keyFor(eid); return (await Promise.all((await DB.byE('fotos', eid)).map(async r => ({ id: r.id, einsatzId: eid, nr: r.nr, ...(await openObj(k, r.m)) })))).sort((a, b) => a.nr - b.nr); },
-    async addFoto(eid, nr, ts, full, thumb, tag = '', kommentar = '') { const k = await keyFor(eid), id = C.uid(); await DB.put('fotos', { id, einsatzId: eid, nr, m: await sealObj(k, { ts, kommentar, tag }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) }); return id; },
-    async saveFotoMeta(f) { const r = await DB.get('fotos', f.id); r.m = await sealObj(await keyFor(r.einsatzId), { ts: f.ts, kommentar: f.kommentar, tag: f.tag || '' }); await DB.put('fotos', r); },
-    async thumb(id) { const r = await DB.get('fotos', id); return openBlob(await keyFor(r.einsatzId), r.t); },
-    async full(id) { const r = await DB.get('fotos', id); return openBlob(await keyFor(r.einsatzId), r.b); },
+    async fotos(eid) { const k = await keyFor(eid); return (await Promise.all((await DB.byE('fotos', eid)).map(async r => ({ id: r.id, einsatzId: eid, up: !!r.up, da: !!r.b, ...(await openObj(k, r.m)) })))).sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)).map((f, i) => ({ ...f, nr: i + 1 })); },
+    async addFoto(eid, nr, ts, full, thumb, tag = '', kommentar = '', von = '') { const k = await keyFor(eid), id = C.uid(); await DB.put('fotos', { id, einsatzId: eid, nr, m: await sealObj(k, { ts, kommentar, tag, von }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) }); neu(eid); return id; },
+    async saveFotoMeta(f) {
+      const m = async r => sealObj(await keyFor(r.einsatzId), { ts: f.ts, kommentar: f.kommentar || '', tag: f.tag || '', von: f.von || '' });
+      const r0 = await DB.get('fotos', f.id); if (!r0) return;
+      const s = await m(r0), r = await DB.get('fotos', f.id); if (!r) return;   // zwischendurch gelöscht: nicht wieder anlegen
+      r.m = s; await DB.put('fotos', r); neu(r.einsatzId);
+    },
+    // Foto von einem anderen Tablet: zuerst nur die Angaben, Bild und Vorschau kommen mit setFoto() nach
+    async fernFoto(eid, id, m) { await DB.put('fotos', { id, einsatzId: eid, up: 1, m: await sealObj(await keyFor(eid), { ts: m.ts, kommentar: m.kommentar || '', tag: m.tag || '', von: m.von || '' }) }); },
+    // x: { t: Vorschau, b: Bild, up: 1 = liegt in der gemeinsamen Doku }
+    async setFoto(id, x) {
+      const r0 = await DB.get('fotos', id); if (!r0) return;
+      const k = await keyFor(r0.einsatzId), s = {};
+      for (const f of ['t', 'b']) if (x[f]) s[f] = await sealBlob(k, x[f]);
+      if (x.up) s.up = 1;
+      const r = await DB.get('fotos', id); if (r) await DB.put('fotos', { ...r, ...s });
+    },
+    async thumb(id) { return bild(id, 't'); },
+    async full(id) { return bild(id, 'b'); },
     async notizen(eid) { const k = await keyFor(eid); return (await Promise.all((await DB.byE('notizen', eid)).map(async r => ({ id: r.id, ...(await openObj(k, r.s)) })))).sort((a, b) => a.ts - b.ts); },
-    async addNotiz(eid, text, bemerkung = '') { const n = { id: C.uid(), ts: Date.now(), text, bemerkung }; await DB.put('notizen', { id: n.id, einsatzId: eid, s: await sealObj(await keyFor(eid), { ts: n.ts, text, bemerkung }) }); return n; },
-    async saveNotiz(eid, n) { await DB.put('notizen', { id: n.id, einsatzId: eid, s: await sealObj(await keyFor(eid), { ts: n.ts, text: n.text, bemerkung: n.bemerkung || '', erfasst: n.erfasst || null }) }); },
+    async addNotiz(eid, text, bemerkung = '') { const n = { id: C.uid(), ts: Date.now(), text, bemerkung, von: C.von || '' }; await DB.put('notizen', { id: n.id, einsatzId: eid, s: await sealObj(await keyFor(eid), { ts: n.ts, text, bemerkung, von: n.von }) }); neu(eid); return n; },
+    async saveNotiz(eid, n) { await DB.put('notizen', { id: n.id, einsatzId: eid, s: await sealObj(await keyFor(eid), { ts: n.ts, text: n.text, bemerkung: n.bemerkung || '', erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || '' }) }); neu(eid); },
     async counts(eid) { return [await DB.count('fotos', eid), await DB.count('notizen', eid)]; },
     async deleteEinsatz(eid) {
       for (const k of await DB.keysByE('fotos', eid)) await DB.del('fotos', k);

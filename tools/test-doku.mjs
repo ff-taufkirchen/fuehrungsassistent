@@ -1,0 +1,111 @@
+// Gemeinsame Doku (js/dokusync.js) zwischen zwei nachgebildeten Tablets und Berichtsverwaltung (berichte/js/): node --test tools/test-doku.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { state, sync, doku, dateien, rpc } from './testumgebung.mjs';
+state.prefs.unit.role = 'fixed';
+await import('../doku/js/core.js');
+const ED = window.ED;
+ED.Media = { PROT: { lb: { name: 'Lagebesprechung' } } };
+globalThis.createImageBitmap = async () => ({ width: 4000, height: 3000 });
+document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toBlob(cb) { cb(new Blob(['klein'], { type: 'image/jpeg' })); } });
+rpc.lk_doku_space = () => platz; let platz = 0;
+rpc.lk_plan_rights = () => ({ edit: true });
+
+// Ein Tablet: Einsätze, Notizen und Fotos im Speicher statt in IndexedDB
+const kopie = x => structuredClone(x);
+function tablet(name) {
+  const ein = new Map(), not = new Map(), fo = new Map();
+  const Repo = {
+    einsaetze: async () => [...ein.values()].map(kopie), einsatz: async id => (ein.has(id) ? kopie(ein.get(id)) : null), saveEinsatz: async e => { ein.set(e.id, kopie(e)); },
+    notizen: async () => [...not.values()].map(kopie), deleteEinsatz: async id => { ein.delete(id); not.clear(); fo.clear(); },
+    fotos: async () => [...fo.values()].map(f => ({ id: f.id, ...f.m, up: !!f.up, da: !!f.b })).sort((a, b) => a.ts - b.ts),
+    saveFotoMeta: async ({ id, ts, kommentar, tag, von }) => { fo.get(id).m = { ts, kommentar, tag, von }; }, fernFoto: async (e, id, m) => { fo.set(id, { id, einsatzId: e, up: 1, m }); },
+    setFoto: async (id, x) => { Object.assign(fo.get(id), x); }, full: async id => fo.get(id).b, thumb: async id => fo.get(id).t,
+  };
+  const DB = { get: async (s, id) => fo.get(id), del: async (s, id) => { fo.delete(id); } };
+  return { name, ein, not, fo, an() { ED.Repo = Repo; ED.DB = DB; }, async sync() { this.an(); await D.jetzt('e'); return ein.get('e'); },
+    notiz(id, text, ts = 100) { not.set(id, { id, ts, text, bemerkung: '', von: name }); }, foto(id, ts, kommentar = '') { fo.set(id, { id, einsatzId: 'e', m: { ts, kommentar, tag: '', von: name }, b: new Blob(['gross']), t: new Blob(['vorschau']) }); },
+    eintraege() { return ED.eintraege(ein.get('e'), [...not.values()], null).map(n => n.text); } };
+}
+const D = await import('../js/dokusync.js');
+await D.initDoku({ info: () => ({}), rahmen: () => null, offen: () => true });
+const B = await import('../berichte/js/bericht.js'), V = await import('../berichte/js/daten.js');
+function zwei() {
+  doku.clear(); dateien.clear(); platz = 0;
+  const hlf = tablet('HLF'), mzf = tablet('MZF');
+  for (const t of [hlf, mzf]) t.ein.set('e', { id: 'e', doc: 'X', start: 50, status: 'offen', auto: {} });
+  return { hlf, mzf };
+}
+const spaeter = () => new Promise(r => setTimeout(r, 3));
+
+test('Notiz und Foto vom HLF kommen auf dem MZF an, der Server sieht nichts im Klartext', async () => {
+  const { hlf, mzf } = zwei();
+  hlf.notiz('n1', 'Person gerettet'); hlf.foto('f1', 200, 'Dachstuhl');
+  await hlf.sync(); await mzf.sync();
+  assert.deepEqual(mzf.eintraege(), ['Person gerettet']);
+  assert.equal(mzf.fo.get('f1').m.kommentar, 'Dachstuhl'); assert.equal(mzf.fo.get('f1').m.von, 'HLF');
+  assert.equal(await (await D.ladeFoto(await sync.api(), 'X', 'f1', 'b')).text(), 'klein');
+  assert.ok(![...doku.values()].some(r => JSON.stringify(r).includes('gerettet')));
+  assert.equal(dateien.size, 2, 'Foto und Vorschau');
+});
+test('Ohne Änderung wird nichts erneut geschrieben', async () => {
+  const { hlf, mzf } = zwei(); hlf.notiz('n1', 'A'); await hlf.sync(); await mzf.sync(); await hlf.sync();
+  const u = JSON.stringify([...doku.values()].map(r => r.u)); await spaeter();
+  await mzf.sync(); await hlf.sync(); await mzf.sync();
+  assert.equal(JSON.stringify([...doku.values()].map(r => r.u)), u);
+});
+test('Beide schreiben gleichzeitig: nichts geht verloren', async () => {
+  const { hlf, mzf } = zwei();
+  hlf.notiz('a', 'vom HLF', 1); mzf.notiz('b', 'vom MZF', 2); hlf.foto('f1', 10); mzf.foto('f2', 20);
+  hlf.ein.get('e').mess = { geraet: 'X-am', list: [{ id: 'm1', ts: 1, ort: 'Keller', v: { co: 5 } }] };
+  mzf.ein.get('e').mess = { geraet: '', list: [{ id: 'm2', ts: 2, ort: 'EG', v: { co: 7 } }] };
+  await hlf.sync(); await mzf.sync(); await hlf.sync();
+  for (const t of [hlf, mzf]) { assert.deepEqual(t.eintraege(), ['vom HLF', 'vom MZF']); assert.equal(t.fo.size, 2); assert.deepEqual(t.ein.get('e').mess.list.map(m => m.id), ['m1', 'm2']); }
+});
+test('Löschen und Ändern gelten auf beiden Tablets', async () => {
+  const { hlf, mzf } = zwei(); hlf.notiz('a', 'falsch'); hlf.notiz('b', 'bleibt', 101); hlf.foto('f1', 10); await hlf.sync(); await mzf.sync(); await spaeter();
+  const e = mzf.ein.get('e'); ED.entferne(e, 'l:a'); ED.entferne(e, 'f:f1'); mzf.fo.delete('f1'); e.fern.b = { ...e.fern.b, text: 'geändert', ed: Date.now() };
+  await mzf.sync(); await hlf.sync();
+  assert.deepEqual(hlf.eintraege(), ['geändert']); assert.equal(hlf.fo.size, 0); assert.equal(dateien.size, 0);
+});
+test('Abschluss auf einem Tablet gilt auf dem anderen, spätere Fotos vom HLF kommen trotzdem noch an', async () => {
+  const { hlf, mzf } = zwei(); await hlf.sync(); await mzf.sync(); await spaeter();
+  Object.assign(mzf.ein.get('e'), { status: 'abgeschlossen', ende: 900, zuVon: 'MZF', nr: '4711' }); hlf.foto('spaet', 300);
+  await mzf.sync(); assert.equal(mzf.ein.get('e').fertig, true);
+  const h = await hlf.sync(); assert.equal(h.status, 'abgeschlossen'); assert.equal(h.nr, '4711'); assert.equal(h.fertig, true); assert.ok(h.mit);
+  await mzf.sync(); assert.ok(mzf.fo.has('spaet'));
+});
+test('Aus Titel und Ort abgeleitete Angaben verdrängen die aus dem Alarmfax nicht', async () => {
+  const { hlf, mzf } = zwei();
+  Object.assign(hlf.ein.get('e'), { stichwort: 'B3 Person' }); Object.assign(mzf.ein.get('e'), { stichwort: 'Einsatz', auto: { stichwort: 'Einsatz' } });
+  await hlf.sync(); await mzf.sync(); await hlf.sync();
+  assert.equal(mzf.ein.get('e').stichwort, 'B3 Person'); assert.equal(hlf.ein.get('e').stichwort, 'B3 Person');
+});
+test('Speicher voll: Foto bleibt auf dem Tablet und gilt nicht als übertragen', async () => {
+  const { hlf } = zwei(); platz = D.MAX; hlf.foto('f1', 10); Object.assign(hlf.ein.get('e'), { status: 'abgeschlossen', ende: 900 });
+  const e = await hlf.sync(); assert.equal(D.status('e').st, 'err'); assert.equal(D.status('e').offen, 1); assert.ok(!e.fertig); assert.ok(hlf.fo.get('f1').b);
+});
+test('Berichtsverwaltung: Auswahl bleibt gespeichert, Neues wird erkannt', async () => {
+  const { hlf, mzf } = zwei(); hlf.notiz('a', 'eins', 1); hlf.notiz('b', 'zwei', 2); hlf.foto('f1', 10); await hlf.sync();
+  assert.equal((await V.einsaetze()).length, 1);
+  let x = await V.einsatz('X'), a = B.angebot([x]);
+  const b = { ...B.vorgabe(a), id: 'r', l: ['b'], f: [], bekannt: B.kennungen(a), ts: 1 }; await V.berichtSpeichern('X', b);
+  mzf.notiz('c', 'drei', 3); await mzf.sync();
+  x = await V.einsatz('X'); a = B.angebot([x]); assert.equal(x.berichte[0].name, 'Einsatzbericht');
+  assert.deepEqual(B.auswahl(a, x.berichte[0]).notizen.map(n => n.text), ['zwei']); assert.deepEqual(B.auswahl(a, x.berichte[0]).fotos, []);
+  assert.deepEqual(B.neueTeile(a, x.berichte[0]), ['c']); assert.equal(B.vorgabe(a).mitteiler, false);
+  assert.equal(doku.get('X|r:r').deleted, false, 'Tablets rühren gespeicherte Berichte nicht an');
+});
+test('In der Berichtsverwaltung gelöscht: Tablet räumt auf, außer es hat noch Eigenes', async () => {
+  const { hlf, mzf } = zwei(); hlf.foto('f1', 10); await hlf.sync(); await mzf.sync();
+  for (const t of [hlf, mzf]) Object.assign(t.ein.get('e'), { status: 'abgeschlossen', ende: 900, zuVon: 'MZF' });
+  await hlf.sync(); await mzf.sync(); await spaeter(); await V.loeschen('X');
+  assert.deepEqual([...doku.keys()], ['X|head']); assert.equal(dateien.size, 0); assert.equal((await V.einsaetze()).length, 0);
+  mzf.notiz('neu', 'noch nicht übertragen');
+  await hlf.sync(); await mzf.sync();
+  assert.equal(hlf.ein.size, 0); assert.equal(mzf.ein.size, 1); assert.ok(mzf.ein.get('e').zentralWeg); assert.deepEqual([...doku.keys()], ['X|head']);
+});
+test('Logfile als Tabelle: Semikolon und Formeln sind entschärft', () => {
+  const c = ED.logCsv([{ ts: 0, von: 'HLF', text: '=1+1; "x"', pos: [48.1, 12.2] }]);
+  assert.match(c, /"'=1\+1; ""x"""/); assert.ok(c.startsWith('\ufeffDatum;'));
+});

@@ -75,7 +75,7 @@ test('Live empfangener Strich löscht den eigenen, noch nicht gesendeten nicht',
   commit(x => { x.floors[0].walls.push(w('hier')); });
   const r = await zeile('R', 'f:' + id, 'floor', { ...e.floors[0], walls: [w('dort')] });
   db.set('R|' + r.id, r);
-  await channels.at(-1).recv({ payload: { rows: [r] } }); await wait(700);
+  await channels.at(-1).recv.rows({ payload: { rows: [r] } }); await wait(700);
   assert.deepEqual(S.e.floors[0].walls.map(x => x.id).sort(), ['dort', 'hier']);
   assert.equal((await lesen('R', 'f:' + id)).walls.length, 2);
 });

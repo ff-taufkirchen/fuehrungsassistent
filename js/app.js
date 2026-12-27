@@ -1,6 +1,7 @@
-import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, reopenCurrent, prefs, savePrefs } from './state.js';
-import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob, objText } from './mapmode.js';
+import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, reopenCurrent, hooks, prefs, savePrefs } from './state.js';
+import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
+import * as DOKU from './dokusync.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
@@ -14,7 +15,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, myName, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
@@ -216,6 +217,12 @@ $('#fsBtn').addEventListener('click', () => {
   try { window.sessionStorage.setItem('lk:vonFA', '1'); } catch {}   // dort erscheint dann der Rückweg
   location.href = 'foerderstrecke/';
 });
+function openBerichte(doc) {
+  if (window.__lkLegacy) return toast('Die Berichtsverwaltung läuft auf diesem Gerät nicht. Bitte am iPad oder PC öffnen.', 5000);
+  if (S.e) persist();
+  location.href = 'berichte/' + (doc ? '#e=' + encodeURIComponent(doc) : '');
+}
+$('#brBtn').addEventListener('click', () => openBerichte());
 $('#fcBtn').addEventListener('click', () => {
   if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
   location.href = 'flugcheck/';
@@ -521,7 +528,7 @@ function renderMenu() {
   const rooms = e.floors.flatMap(f => f.items.filter(i => i.type === 'room'));
   const done = rooms.filter(r => (r.search?.n || 0) > 0).length;
   const veh = e.map.objects.filter(o => o.kind === 'symbol').length;
-  const pool = poolCount(), last = e.log.reduce((a, l) => (!a || l.t >= a.t ? l : a), null);
+  const pool = poolCount(), last = e.log.reduce((a, l) => (l.m && (!a || l.t >= a.t) ? l : a), null);
   const start = e.created, dur = Math.max(0, Math.round((Date.now() - start) / 60000));
   const tiles = [
     ...(e.afs ? [['afs', 'Einsatzstellen', (() => { const c = AFS.jobCounts(e); return `${c.open} nicht bearbeitet · ${c.run} laufend · ${AFS.vehicles().length} Fahrzeuge`; })(), '#1b3360'],
@@ -563,7 +570,7 @@ $('#menuView').addEventListener('click', e => {
 const hhmm = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 function renderPresent() {
   if (document.body.dataset.mode !== 'present' || !S.e) return;
-  const e = S.e, rows = timelineEntries(), v = S.view;
+  const e = S.e, rows = timelineEntries('meldungen'), v = S.view;
   document.body.classList.toggle('viewing', !!v);
   const start = rows.length ? Math.min(e.created || Infinity, rows[0].t) : e.created;
   const dur = Math.max(0, Math.round((Date.now() - start) / 60000));
@@ -789,10 +796,11 @@ const showAnleitung = () => anleitungDlg('fa', 'QuickStart Führungsassistent');
 function privacy() {
   sheet({ title: 'Datenschutz', wide: true, body: `<div class="help">
     <h4>Wo die Daten liegen</h4>
-    <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
+    <ul><li>Einsätze, Kräfte, Meldungen und Aufzeichnungen werden auf diesem Gerät gespeichert, bei angemeldeten Geräten zusätzlich wie unten beschrieben. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
-    <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
+    <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie der Lagekarte gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
     <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Anlegen, ändern und löschen dürfen nur Admins und Führungskräfte mit Personenkonto, und zwar in der Verwaltung. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
+    <li><b>Doku:</b> Einsatztagebuch, Fotos, Protokolle, Einsatzdaten (auch der Mitteiler) und Logfile liegen Ende-zu-Ende-verschlüsselt bei Supabase in Frankfurt, damit alle Admins und Führungskräfte der Einheit damit arbeiten können. Sie bleiben dort nach dem Einsatz, bis jemand den Einsatz in der Berichtsverwaltung löscht. Gäste sehen nur die Texte im Einsatztagebuch des laufenden Einsatzes, keine Fotos und Protokolle.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -824,7 +832,7 @@ function help() {
     <li>Ein Admin kann in der Verwaltung unter <b>Übungen</b> eigene Szenarien anlegen, Tablets und Fahrzeuge einteilen und die Übung steuern.</li></ul>
     <h4>Umfang (Stufen)</h4>
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
-    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
+    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Logfile und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
     <ul><li>Unten: <b>Kräfte</b> (alarmierte Fahrzeuge), <b>Zeichen</b>, <b>Bereich</b>, <b>Weg / Linie</b> und <b>Mehr</b> (Text, Adresse suchen, Navigation, Fahrzeug abstellen). Zeichen oder Fahrzeug wählen, dann einmal auf die Karte tippen, oder direkt auf die Karte ziehen.</li>
     <li>Danach stehen kurz <b>Rückgängig</b>, <b>Verschieben</b> und <b>Noch einmal</b> bereit. Weiterarbeiten geht jederzeit.</li>
@@ -833,18 +841,18 @@ function help() {
     <li>Zeichen ziehen verschiebt es, antippen öffnet Beschriftung, Uhrzeit, Farbe und Löschen.</li>
     <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig.</li>
     <li><b>Tastatur</b>: K Kräfte, Z Zeichen, B Bereich, W Weg / Linie, M Mehr, F Adresse suchen, T Einsatztagebuch, 1–9 Feld der offenen Auswahl, Esc Abbrechen, Strg+Z Rückgängig, Strg+Y Wiederholen.</li>
-    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
+    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Änderungen auf der Karte und Statuswechsel stehen nicht im Tagebuch, sondern mit Uhrzeit und Tablet im <b>Logfile</b> daneben.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
     <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
-    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatztagebuch. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
+    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Logfile. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
     <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
-    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatztagebuch vermerkt.</li></ul>
+    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Logfile vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
     <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
@@ -938,18 +946,24 @@ navigator.storage?.persist?.().catch(() => {});
 setTimeout(() => preloadFax(), 15000);
 
 showHome();
+const dokuInfo = () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb, titel: S.e.title, sicher: S.e.alarm || {} };
 // Schnittstelle für spätere Module (z. B. Atemschutzüberwachung, Messprotokoll): Räume als Variablen
 window.Lagekarte = {
   rooms: () => (S.e ? listRooms(S.e, roomArea) : []),
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
-  einsatz: () => S.e && { id: S.e.id, created: S.e.created, ...(S.e.alarm || {}), stichwort: S.e.alarm?.stichwort || S.e.stichwort || S.e.title, strasse: S.e.alarm?.strasse || S.e.ort || '', closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb },
+  // sicher: Angaben aus Alarmfax oder FE2, alles andere ist aus Titel und Ort abgeleitet
+  einsatz: () => dokuInfo(),
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => (prefs.myVeh ? (prefs.myVeh.text || prefs.myVeh.label || '') : ''),
   setVehicle: name => { name = String(name || '').trim(); if (!name) return; prefs.myVeh = { key: prefs.myVeh?.key || Math.random().toString(36).slice(2, 10), sym: prefs.myVeh?.sym || 'fw-hlf', label: prefs.myVeh?.label || '', ...prefs.myVeh, text: name }; savePrefs(); },
   // Lagebericht für das Einsatztagebuch: Lagekarte, Grundriss, Funkskizze als Bilder, Stärkemeldung und Wetter
   report: async () => buildReport(),
   // Gemeinsames Einsatztagebuch. Schreiben geht nur im geöffneten Einsatz, sonst kommt null/false zurück
-  diary: id => diary(id, objText),
+  diary: id => diary(id),
+  // Gemeinsame Doku (dokusync.js): Änderung melden, sofort abgleichen, Stand, Fotos und Kartenbilder anderer Tablets
+  dokuNeu: id => DOKU.anstossen(id), dokuJetzt: id => DOKU.jetzt(id), dokuStand: id => DOKU.status(id), dokuGeteilt: () => DOKU.darf(),
+  dokuFoto: (id, art) => DOKU.holen(id, art), dokuLage: id => DOKU.lageVon(id), geraet: () => myName(),
+  berichte: doc => openBerichte(doc),
   diaryAdd: (id, text, bem) => (S.e?.id === id ? addEntry(text, bem) : null),
   diaryEdit: (id, entry, v, nachtrag) => S.e?.id === id && editEntry(entry, v, nachtrag),
   diaryDel: (id, entry) => S.e?.id === id && removeEntry(entry),
@@ -980,6 +994,8 @@ async function endHome() {
   if (S.e?.id === id) showHome();
 }
 initUnit({ open: id => openEinsatz(id), home: () => endHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+hooks.wer = myName;   // Name dieses Tablets im Logfile
+DOKU.initDoku({ info: dokuInfo, rahmen: () => $('#dokuView iframe')?.contentWindow, offen: () => !!$('#dokuView iframe') }).catch(err => console.warn('Gemeinsame Doku', err));
 initUebung(uebHost, () => !S.e.sync?.room || S.e.sync.room === activeRoom(), uebLeitung);
 checkJoinHash();
 window.addEventListener('hashchange', checkJoinHash);

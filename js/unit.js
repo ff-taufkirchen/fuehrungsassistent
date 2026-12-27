@@ -43,7 +43,7 @@ const inActive = () => !!active?.room && S.e?.sync?.room === active.room && !S.e
 // Mitglied der Einheit (kein Gast): mit Konto angemeldet oder altes Stammgerät
 export const isFixed = () => ustate === 'ok' && ['admin', 'lead', 'fixed'].includes(U()?.role);
 const isAdmin = () => ustate === 'ok' && ['admin', 'fixed'].includes(U()?.role);
-function myName() {
+export function myName() {
   const v = prefs.myVeh;
   if (prefs.devName) return prefs.devName;
   if (v) return v.label || v.text || symbolById(v.sym)?.name || 'Fahrzeug';
