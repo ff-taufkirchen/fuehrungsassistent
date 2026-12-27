@@ -245,7 +245,8 @@ async function berichtSeite(box, hier, { doc, b: bid }) {
     box.innerHTML = `<div class="be-kopf"><div><h2>Bericht zusammenstellen</h2><p>${esc(titel(x.e))} · ${fmtDate(x.e.start)}</p></div></div>
       ${neu.length ? `<p class="hint warn-box">Seit dem Speichern ${neu.length === 1 ? 'ist 1 Eintrag' : `sind ${neu.length} Einträge`} dazugekommen, unten mit „neu“ gekennzeichnet und noch nicht angehakt.</p>` : ''}
       <section class="be-card form"><label>Überschrift<input class="input" name="name" value="${esc(b.name)}" maxlength="60"></label>
-        <div class="be-opt">${[['daten', 'Einsatzdaten'], ['mitteiler', 'Mitteiler nennen (Personendaten)'], ...(a.lage ? [['lage', 'Karte, Grundriss, Stärke und Wetter']] : []), ['sig', 'Unterschriften']].map(([k, n]) => `<label class="check"><input type="checkbox" data-o="${k}" ${b[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div></section>
+        <div class="be-opt">${[['daten', 'Einsatzdaten'], ['mitteiler', 'Mitteiler nennen (Personendaten)'], ...(a.lage ? [['lage', 'Karte, Grundriss, Stärke und Wetter']] : []), ['sig', 'Unterschriften']].map(([k, n]) => `<label class="check"><input type="checkbox" data-o="${k}" ${b[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+        <label>Mit dem Tagebuchführer unterschreibt<select class="input" name="rolle">${window.ED.ROLLEN.map(r => `<option ${r === b.rolle ? 'selected' : ''}>${r}</option>`).join('')}</select></label>${x.e.sig?.el?.png ? `<p class="hint">In der Doku hat der ${window.ED.sigRolle(x.e.sig)} unterschrieben. Bei anderer Auswahl bleibt das Feld zum Unterschreiben leer.</p>` : ''}</section>
       <section class="be-card">${kopf('Einsatztagebuch', 'l', a.notizen.length)}${a.notizen.length ? `<ol class="be-tl wahl">${mitTag(a.notizen, n => `<li><label>${hak('l', n.id)}${zeileHtml(n)}${frisch(n.id)}</label></li>`)}</ol>` : '<p class="hint">Keine Einträge.</p>'}</section>
       <section class="be-card">${kopf('Fotos', 'f', a.fotos.length)}${a.fotos.length ? `<div class="be-fotos wahl">${a.fotos.map(f => `<label>${hak('f', f.id)}<img data-f="${esc(f.id)}" alt="Foto ${f.nr}"><span><b>${f.nr}</b> ${fmtTime(f.ts)}${f.von ? ' · ' + esc(f.von) : ''}${frisch(f.id)}</span><small>${esc(f.kommentar || '')}</small></label>`).join('')}</div>` : '<p class="hint">Keine Fotos.</p>'}</section>
       ${a.prots.length ? `<section class="be-card">${kopf('Protokolle', 'p', a.prots.length)}<p class="hint">Kommen als Anlage hinter den Bericht.</p>${a.prots.map(p => `<label class="check">${hak('p', p.id)} ${esc(B.protName(p))}, ${fmtTime(p.ts)} Uhr${frisch(p.id)}</label>`).join('')}</section>` : ''}
@@ -271,6 +272,7 @@ async function berichtSeite(box, hier, { doc, b: bid }) {
     const t = ev.target;
     if (t.dataset.w) { if (t.checked) wahl[t.dataset.w].add(t.value); else wahl[t.dataset.w].delete(t.value); zaehle(); }
     if (t.dataset.o) b[t.dataset.o] = t.checked;
+    if (t.name === 'rolle') b.rolle = t.value;
     if (t.name === 'name') b.name = t.value.trim() || 'Einsatzbericht';
   });
   box.addEventListener('click', async ev => {

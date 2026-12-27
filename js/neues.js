@@ -6,6 +6,7 @@ export const BUILD = 144;
 export const NEUES = [
   { v: '2.17.0', d: '27.12.2026', t: [
     'Gemeinsame Doku: Fotos, Protokolle, Messungen und Einsatzdaten erscheinen jetzt auf den Tablets aller Führungskräfte. Was das HLF fotografiert, sieht der Einsatzleiter im MZF. Gäste sehen keine Fotos.',
+    'Beim Abschließen unterschreibt der Einheitsführer. Wer möchte, wählt stattdessen den Einsatzleiter.',
     'Neue Kachel „Berichte“: gespeicherte Einsätze ansehen und einen Einsatzbericht als PDF erstellen. Tagebuchzeilen und Fotos für den Bericht einzeln anhaken.',
     'Im Einsatztagebuch stehen nur noch Einträge aus der Doku. Der Einsatzleiter wird aus der Funkskizze übernommen, der erste ab Einsatzbeginn. Änderungen auf der Karte, Statuswechsel und Wechsel der Abschnittsleitung stehen mit Uhrzeit und Tablet im neuen Logfile.',
   ] },

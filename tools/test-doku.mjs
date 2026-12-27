@@ -111,6 +111,10 @@ test('Einsatzleiter für die Einsatzdaten: einer nur mit Namen, bei Wechsel mit 
   assert.equal(ED.leitung([{ ts: t(9), el: 'Meier' }, { ts: t(8), el: 'Huber' }]), 'Huber (08:00 – 09:00 Uhr), Meier (ab 09:00 Uhr)');
   assert.equal(ED.eintraege({ verlauf: [{ id: 'a', ts: 1, text: 'x', own: true, el: 'Huber' }] }, [], null)[0].el, 'Huber');
 });
+test('Unterschrift: Einheitsführer ist Vorgabe, früher geleistete bleiben die des Einsatzleiters', () => {
+  assert.equal(ED.sigRolle(undefined), 'Einheitsführer'); assert.equal(ED.sigRolle({ rolle: 'Einsatzleiter' }), 'Einsatzleiter');
+  assert.equal(ED.sigRolle({ el: { name: 'Huber' } }), 'Einsatzleiter');
+});
 test('Logfile als Tabelle: Semikolon und Formeln sind entschärft', () => {
   const c = ED.logCsv([{ ts: 0, von: 'HLF', text: '=1+1; "x"', pos: [48.1, 12.2] }]);
   assert.match(c, /"'=1\+1; ""x"""/); assert.ok(c.startsWith('\ufeffDatum;'));

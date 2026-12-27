@@ -173,7 +173,7 @@
   // H2S und Ex bitte mit den Einstellungen des eigenen Geräts füllen.
   M.GASE = [{ k: 'o2', n: 'O2', u: 'Vol-%' }, { k: 'co', n: 'CO', u: 'ppm' }, { k: 'h2s', n: 'H2S', u: 'ppm' }, { k: 'ex', n: 'Ex', u: '%UEG' }];
   M.DEF_LIM = { o2min: 19, o2max: 23, coA1: 20, coA2: 200, h2sA1: null, h2sA2: null, exA1: null, exA2: null };
-  // teil (nur Berichtsverwaltung): { name: Überschrift, daten, lage, sig: false = weglassen, log: Zeilen aus dem Logfile }
+  // teil (nur Berichtsverwaltung): { name: Überschrift, daten, lage, sig: false = weglassen, log: Zeilen aus dem Logfile, rolle: wer unterschreibt }
   M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null, teil = {} }) => {
     const MESS = mode === 'mess', PR = mode === 'prot' && prot ? prot : null, PT = PR ? M.PROT[PR.type] : null, ETB = !MESS && !PR;
     const DOCN = MESS ? 'Messprotokoll' : PT ? (PR.type === 'flug' ? PT.name : 'Protokoll ' + PT.name) : teil.name || 'Einsatztagebuch';
@@ -379,12 +379,14 @@
       }
     }
     if (ETB) {
-    // Unterschriften (Einsatzleiter, Tagebuchführer)
+    // Unterschriften (Einheitsführer oder Einsatzleiter, Tagebuchführer)
     if (teil.sig !== false) {
     y -= 16; need(118);
-    page.drawText('Am Ende des Einsatzes unterschreiben der Einsatzleiter und der Tagebuchführer das Dokument auf Richtigkeit.', { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;
-    const SW = (CW - 30) / 2, sigs = e.sig || {};
-    for (const [k, l, i] of [['el', 'Einsatzleiter', 0], ['etb', 'Tagebuchführer', 1]]) {
+    // Für eine andere Rolle geleistete Unterschriften gelten nicht, dann bleibt das Feld leer
+    const hat = C.sigRolle(e.sig), rolle = teil.rolle || hat, sigs = { ...e.sig, ...(rolle !== hat ? { el: null } : {}) };
+    page.drawText(`Am Ende des Einsatzes unterschreiben der ${rolle} und der Tagebuchführer das Dokument auf Richtigkeit.`, { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;
+    const SW = (CW - 30) / 2;
+    for (const [k, l, i] of [['el', rolle, 0], ['etb', 'Tagebuchführer', 1]]) {
       const x0 = ML + i * (SW + 30), sg = sigs[k] || {};
       if (sg.png) { try { const img = await doc.embedPng(sg.png); const sc = Math.min(SW / img.width, 58 / img.height); page.drawImage(img, { x: x0, y: y - 64, width: img.width * sc, height: img.height * sc }); } catch (err) {} }
       page.drawLine({ start: { x: x0, y: y - 66 }, end: { x: x0 + SW, y: y - 66 }, thickness: .8, color: INK });

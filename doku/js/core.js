@@ -22,6 +22,10 @@
     for (const n of live || e.verlauf || []) if (n.own) nimm(n.id, n);
     return [...m.values()].sort((a, b) => a.ts - b.ts);
   };
+  // Wer neben dem Tagebuchführer unterschreibt: Berichte entstehen meist nur für die eigene Einheit, deshalb zuerst der Einheitsführer.
+  // sig.el ist seine Unterschrift; ohne sig.rolle (vor FA 2.17) war das immer der Einsatzleiter
+  C.ROLLEN = ['Einheitsführer', 'Einsatzleiter'];
+  C.sigRolle = sig => (sig && (sig.rolle || (sig.el && C.ROLLEN[1]))) || C.ROLLEN[0];
   // Einsatzleiter aus dem Tagebuch, bei Wechsel mit Zeiten: „Huber (11:02 – 12:10 Uhr), Meier (ab 12:10 Uhr)“
   C.leitung = notes => {
     const l = notes.filter(n => n.el !== undefined).sort((a, b) => a.ts - b.ts), da = l.map((n, i) => ({ el: n.el, ab: n.ts, bis: l[i + 1] && l[i + 1].ts })).filter(x => x.el);

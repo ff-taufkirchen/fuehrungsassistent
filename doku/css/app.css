@@ -123,3 +123,4 @@ body.in-lk header.top{display:none}
 .logf{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}.logf summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650;color:var(--mut)}
 .logf summary::before{content:'▸';margin-right:8px}.logf[open] summary::before{content:'▾'}
 .logf .tl{margin-top:0}.logf .tl li{grid-template-columns:52px minmax(0,1fr);padding:6px 0;font-size:15px}
+.sigr{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;min-height:44px}.sig .sigr label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:650}.sigr input{width:22px;height:22px;accent-color:var(--red);margin:0}

@@ -580,13 +580,14 @@
         <div class="row"><button class="btn n" id="faxgo">Daten übernehmen</button><span class="small mut" id="faxst">Der Text wird nur auf diesem iPad ausgewertet und nicht gespeichert.</span></div></div>
         <b>2. Daten prüfen</b>` : ''}
       <form class="fg" id="ef">${FIELDS.map(([k, l, w]) => `<label class="${w || ''}">${l}${k === 'bemerkung' ? `<textarea name="${k}" rows="3">${esc(e[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(e[k])}" autocomplete="off">`}</label>`).join('')}</form>
-      ${closing ? `<b>3. Unterschriften</b><p class="small mut m0">Einsatzleiter und Tagebuchführer bestätigen das Einsatztagebuch auf Richtigkeit. Mit dem Finger unterschreiben.</p>
-      <div class="sigs">${[['el', 'Einsatzleiter'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig"><label class="small"><b>${l}</b><input type="text" id="sn_${k}" placeholder="Name" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
+      ${closing ? `<b>3. Unterschriften</b><p class="small mut m0">Einheitsführer (oder Einsatzleiter) und Tagebuchführer bestätigen das Einsatztagebuch auf Richtigkeit. Mit dem Finger unterschreiben.</p>
+      <div class="sigs">${[['el', 'Unterzeichner'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig">${k === 'el' ? `<div class="sigr" role="radiogroup" aria-label="Wer unterschreibt?">${C.ROLLEN.map((r, i) => `<label><input type="radio" name="rolle" value="${r}" ${i ? '' : 'checked'}>${r}</label>`).join('')}</div>` : `<div class="sigr"><b>${l}</b></div>`}<label class="small"><input type="text" id="sn_${k}" placeholder="Name" aria-label="Name ${l}" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ok">${closing ? 'Abschließen und hochladen' : 'Speichern'}</button></div>`);
     const pads = {};
     if (closing) requestAnimationFrame(() => { for (const k of ['el', 'etb']) { pads[k] = signPad(m.querySelector('#sc_' + k)); m.querySelector(`[data-clr=${k}]`).onclick = () => pads[k].clear(); } });
-    // Der Einsatzleiter steht schon im Tagebuch
-    if (closing) m.querySelector('#sn_el').value = (allNotes(e, cur && cur.e.id === e.id ? cur.notes : []).filter(n => n.el !== undefined).pop() || {}).el || '';
+    // Unterschreibt der Einsatzleiter, steht sein Name schon im Tagebuch. Beim Einheitsführer bleibt das Feld leer
+    const elName = closing ? (allNotes(e, cur && cur.e.id === e.id ? cur.notes : []).filter(n => n.el !== undefined).pop() || {}).el || '' : '';
+    m.querySelectorAll('[name=rolle]').forEach(r => { r.onchange = () => { const n = m.querySelector('#sn_el'); if (r.value === C.ROLLEN[1]) n.value = n.value || elName; else if (n.value === elName) n.value = ''; }; });
     const form = m.querySelector('#ef');
     form.addEventListener('submit', ev => ev.preventDefault());
     // Fax-Foto nur zur Anzeige (Live Text), wird nicht gespeichert
@@ -614,7 +615,7 @@
       for (const [k] of FIELDS) { const v = form.elements[k].value.trim(); if (closing || v !== (e[k] || '')) { e[k] = v; if (e.auto) delete e.auto[k]; } }
       if (closing) {
         await flugAbgleich(e);
-        const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
+        const sig = { rolle: m.querySelector('[name=rolle]:checked').value }; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!(sig.el && sig.el.png) || !(sig.etb && sig.etb.png)) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
         C.uebernimm(e, live(e)); e.sig = sig; e.weg = (e.weg || []).filter(k => k !== 'sig'); e.zuVon = C.von || 'Doku'; delete e.mit; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)

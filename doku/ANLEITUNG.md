@@ -121,7 +121,7 @@ Alle Dateien beginnen mit Einsatznummer, Datum und Fahrzeug. So lassen sie sich 
 5. **Einsatz abschließen:**
    - Ins Faxfeld tippen, „Text scannen“ wählen, die Kamera aufs Fax halten und „Einfügen“ tippen.
    - **Daten übernehmen** und prüfen.
-   - **Einsatzleiter und Tagebuchführer** unterschreiben mit dem Finger.
+   - **Einheitsführer (oder Einsatzleiter) und Tagebuchführer** unterschreiben mit dem Finger.
    - **Abschließen und hochladen**.
 
    Falls sich die Kamera beim Scannen nicht öffnet: **Fax fotografieren** wählen, im Foto lange auf den Text drücken, dann „Alles auswählen“ und „Kopieren“. Den Text ins Faxfeld einfügen. Das Fax-Foto wird nicht gespeichert.
