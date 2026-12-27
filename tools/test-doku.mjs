@@ -112,8 +112,15 @@ test('Einsatzleiter für die Einsatzdaten: einer nur mit Namen, bei Wechsel mit 
   assert.equal(ED.eintraege({ verlauf: [{ id: 'a', ts: 1, text: 'x', own: true, el: 'Huber' }] }, [], null)[0].el, 'Huber');
 });
 test('Unterschrift: Einheitsführer ist Vorgabe, früher geleistete bleiben die des Einsatzleiters', () => {
-  assert.equal(ED.sigRolle(undefined), 'Einheitsführer'); assert.equal(ED.sigRolle({ rolle: 'Einsatzleiter' }), 'Einsatzleiter');
-  assert.equal(ED.sigRolle({ el: { name: 'Huber' } }), 'Einsatzleiter');
+  assert.equal(ED.sigRolle({}), 'Einheitsführer'); assert.equal(ED.sigRolle({ sig: { rolle: 'Einsatzleiter' } }), 'Einsatzleiter');
+  assert.equal(ED.sigRolle({ sig: { el: { name: 'Huber' } } }), 'Einsatzleiter');
+});
+test('Örtlich zuständig: Einsatzleiter ist Vorgabe, auch auf anderen Tablets und im Bericht; die Wahl geht vor', async () => {
+  const e = ED.neuerEinsatz('X', { sicher: { zust: '1' } }, {}); assert.equal(e.zust, '1'); assert.equal(ED.sigRolle(e), 'Einsatzleiter');
+  assert.equal(ED.neuerEinsatz('X', { sicher: {} }, {}).zust, undefined);
+  assert.equal(ED.sigRolle({ zust: '1', sig: { rolle: 'Einheitsführer' } }), 'Einheitsführer');
+  const { hlf, mzf } = zwei(); hlf.ein.get('e').zust = '1'; await hlf.sync(); await mzf.sync();
+  assert.equal(mzf.ein.get('e').zust, '1'); assert.equal(B.angebot([await V.einsatz('X')]).rolle, 'Einsatzleiter');
 });
 test('Logfile als Tabelle: Semikolon und Formeln sind entschärft', () => {
   const c = ED.logCsv([{ ts: 0, von: 'HLF', text: '=1+1; "x"', pos: [48.1, 12.2] }]);

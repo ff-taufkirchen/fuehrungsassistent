@@ -383,7 +383,7 @@
     if (teil.sig !== false) {
     y -= 16; need(118);
     // Für eine andere Rolle geleistete Unterschriften gelten nicht, dann bleibt das Feld leer
-    const hat = C.sigRolle(e.sig), rolle = teil.rolle || hat, sigs = { ...e.sig, ...(rolle !== hat ? { el: null } : {}) };
+    const hat = C.sigRolle(e), rolle = teil.rolle || hat, sigs = { ...e.sig, ...(rolle !== hat ? { el: null } : {}) };
     page.drawText(`Am Ende des Einsatzes unterschreiben der ${rolle} und der Tagebuchführer das Dokument auf Richtigkeit.`, { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;
     const SW = (CW - 30) / 2;
     for (const [k, l, i] of [['el', rolle, 0], ['etb', 'Tagebuchführer', 1]]) {

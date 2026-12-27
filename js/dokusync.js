@@ -29,7 +29,7 @@ function protVon(t, p = {}) {
 // Alle Teile, die dieses Gerät kennt. fotos: nur hochgeladene; log = false: Logfile jetzt nicht (es ändert sich ständig)
 export function teile(e, fotos, notizen, live, log = true) {
   const m = new Map(), weg = new Set(e.weg || []), put = (id, d) => { if (!weg.has(id)) m.set(id, JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(d).sort(([a], [b]) => (a < b ? -1 : 1)))))); };   // feste Reihenfolge, damit die Prüfsummen auf allen Geräten gleich sind
-  const head = { start: e.start, uebung: !!e.uebung, titel: e.titel || undefined, ende: Math.max(e.ende || 0, e.endeAlt || 0) || undefined, auf: e.auf || undefined, zuVon: e.zuVon || undefined };
+  const head = { start: e.start, uebung: !!e.uebung, titel: e.titel || undefined, zust: e.zust || undefined, ende: Math.max(e.ende || 0, e.endeAlt || 0) || undefined, auf: e.auf || undefined, zuVon: e.zuVon || undefined };
   for (const [k] of ED().FIELDS) if (e[k] !== undefined && !(e.auto && e.auto[k] === e[k])) head[k] = e[k];
   put('head', head);
   for (const { id, ...n } of ED().eintraege(e, notizen, live)) put('l:' + id, n);
@@ -50,7 +50,7 @@ export function einsetzen(e, id, d, liveAuf = 0) {
     return;
   }
   if (art === 'head') {
-    for (const f of [...ED().FIELDS.map(x => x[0]), 'titel', 'zuVon']) if (d[f] !== undefined) { e[f] = d[f]; if (e.auto) delete e.auto[f]; }
+    for (const f of [...ED().FIELDS.map(x => x[0]), 'titel', 'zuVon', 'zust']) if (d[f] !== undefined) { e[f] = d[f]; if (e.auto) delete e.auto[f]; }
     if (d.start) e.start = d.start;
     if (d.uebung) e.uebung = true;
     if (d.auf) e.auf = Math.max(e.auf || 0, d.auf);

@@ -581,13 +581,16 @@
         <b>2. Daten prüfen</b>` : ''}
       <form class="fg" id="ef">${FIELDS.map(([k, l, w]) => `<label class="${w || ''}">${l}${k === 'bemerkung' ? `<textarea name="${k}" rows="3">${esc(e[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(e[k])}" autocomplete="off">`}</label>`).join('')}</form>
       ${closing ? `<b>3. Unterschriften</b><p class="small mut m0">Einheitsführer (oder Einsatzleiter) und Tagebuchführer bestätigen das Einsatztagebuch auf Richtigkeit. Mit dem Finger unterschreiben.</p>
-      <div class="sigs">${[['el', 'Unterzeichner'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig">${k === 'el' ? `<div class="sigr" role="radiogroup" aria-label="Wer unterschreibt?">${C.ROLLEN.map((r, i) => `<label><input type="radio" name="rolle" value="${r}" ${i ? '' : 'checked'}>${r}</label>`).join('')}</div>` : `<div class="sigr"><b>${l}</b></div>`}<label class="small"><input type="text" id="sn_${k}" placeholder="Name" aria-label="Name ${l}" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
+      <div class="sigs">${[['el', 'Unterzeichner'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig">${k === 'el' ? `<div class="sigr" role="radiogroup" aria-label="Wer unterschreibt?">${C.ROLLEN.map((r, i) => `<label><input type="radio" name="rolle" value="${r}" ${r === C.sigRolle({ zust: e.zust }) ? 'checked' : ''}>${r}</label>`).join('')}</div>` : `<div class="sigr"><b>${l}</b></div>`}<label class="small"><input type="text" id="sn_${k}" placeholder="Name" aria-label="Name ${l}" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ok">${closing ? 'Abschließen und hochladen' : 'Speichern'}</button></div>`);
     const pads = {};
     if (closing) requestAnimationFrame(() => { for (const k of ['el', 'etb']) { pads[k] = signPad(m.querySelector('#sc_' + k)); m.querySelector(`[data-clr=${k}]`).onclick = () => pads[k].clear(); } });
     // Unterschreibt der Einsatzleiter, steht sein Name schon im Tagebuch. Beim Einheitsführer bleibt das Feld leer
     const elName = closing ? (allNotes(e, cur && cur.e.id === e.id ? cur.notes : []).filter(n => n.el !== undefined).pop() || {}).el || '' : '';
-    m.querySelectorAll('[name=rolle]').forEach(r => { r.onchange = () => { const n = m.querySelector('#sn_el'); if (r.value === C.ROLLEN[1]) n.value = n.value || elName; else if (n.value === elName) n.value = ''; }; });
+    let zust = e.zust, selbst = false;   // selbst: von Hand gewählt, das Fax ändert dann nichts mehr
+    const elFeld = rolle => { const n = m.querySelector('#sn_el'); if (rolle === C.ROLLEN[1]) n.value = n.value || elName; else if (n.value === elName) n.value = ''; };
+    m.querySelectorAll('[name=rolle]').forEach(r => { r.onchange = () => { selbst = true; elFeld(r.value); }; if (r.checked) elFeld(r.value); });
+    const faxZust = r => { if (!r.zust) return; zust = r.zust; if (!selbst) { m.querySelector(`[name=rolle][value=${C.ROLLEN[1]}]`).checked = true; elFeld(C.ROLLEN[1]); } };
     const form = m.querySelector('#ef');
     form.addEventListener('submit', ev => ev.preventDefault());
     // Fax-Foto nur zur Anzeige (Live Text), wird nicht gespeichert
@@ -599,13 +602,13 @@
         // In der Lagekarte: Fax direkt per Texterkennung auslesen (offline, auf dem iPad)
         if (LK && LK.readFax) {
           const stx = m.querySelector('#faxst'); stx.textContent = 'Fax wird gelesen…';
-          try { const r = await LK.readFax(f); let n = 0; for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; } if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start); stx.textContent = n ? `${n} Felder aus dem Foto übernommen – bitte prüfen.` : 'Nichts erkannt – Fax gerade und formatfüllend fotografieren.'; if (n) return; }
+          try { const r = await LK.readFax(f); let n = 0; faxZust(r); for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; } if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start); stx.textContent = n ? `${n} Felder aus dem Foto übernommen – bitte prüfen.` : 'Nichts erkannt – Fax gerade und formatfüllend fotografieren.'; if (n) return; }
           catch (err) { stx.textContent = 'Texterkennung fehlgeschlagen: ' + err.message; }
         } faxUrl = URL.createObjectURL(f); const i = m.querySelector('#faximg'); i.src = faxUrl; i.hidden = false; m.querySelector('#faxclr').hidden = false; };
       m.querySelector('#faxclr').onclick = clearFax;
     }
     if (closing) m.querySelector('#faxgo').onclick = () => {
-      const r = parseFax(m.querySelector('#faxt').value); let n = 0;
+      const r = parseFax(m.querySelector('#faxt').value); let n = 0; faxZust(r);
       for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; }
       if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start);
       m.querySelector('#faxt').value = ''; if (n) clearFax();
@@ -614,6 +617,7 @@
     m.querySelector('#ok').onclick = async () => {
       for (const [k] of FIELDS) { const v = form.elements[k].value.trim(); if (closing || v !== (e[k] || '')) { e[k] = v; if (e.auto) delete e.auto[k]; } }
       if (closing) {
+        if (zust) e.zust = zust;
         await flugAbgleich(e);
         const sig = { rolle: m.querySelector('[name=rolle]:checked').value }; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
         if (!(sig.el && sig.el.png) || !(sig.etb && sig.etb.png)) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }

@@ -42,8 +42,27 @@
     return null;
   }
 
+  // „Örtlich zust. FF:“ steht in der Spalte Einsatzmittel, die Wehr dahinter oder in der nächsten Zeile dieser Spalte.
+  // '1' nur, wenn dort die eigene Wehr steht; Feld fehlt, unleserlich oder andere Wehr: ''
+  const EIGENE = /ta[uo]fk[il1]r[co]hen(?!\s*\(\s*[^v\s])/i;
+  const WEHR = /^(FF|FFW|Freiw|Feuerw|Florian|FL|[A-ZÄÖÜ]{2,3}\s?-\s?[A-ZÄÖÜ])\b|\d\s*\/\s*\d/i;
+  function ortZust(text) {
+    const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+    const i = lines.findIndex(l => /rt\S{0,3}ch\w*\s*zust/i.test(l));
+    if (i < 0) return '';
+    const rest = lines[i].replace(/^.*rt\S{0,3}ch\w*\s*zust[a-zäöü]*[\s.:;,]*(FF\b)?[\s.:;,|]*/i, '');
+    if (/\p{L}{3}/u.test(rest)) return EIGENE.test(rest) ? '1' : '';
+    for (const l of lines.slice(i + 1, i + 5)) {
+      const sp = l.trim().split(/\s{6,}|\s+[|]\s+/), v = sp[sp.length - 1];
+      if (sp.length === 1 && !/^\s{6}/.test(l) && !WEHR.test(v)) continue;   // nur Text aus der Spalte Bemerkung
+      if (/^(TMO|DMO)\b/i.test(v)) continue;
+      return !/:\s*$/.test(v) && EIGENE.test(v) ? '1' : '';
+    }
+    return '';
+  }
+
   function parseFax(text) {
-    const out = { nr: '', schlagwort: '', stichwort: '', strasse: '', ort: '', objekt: '', mitteiler: '', einsatzmittel: '', bemerkung: '' };
+    const out = { zust: ortZust(text), nr: '', schlagwort: '', stichwort: '', strasse: '', ort: '', objekt: '', mitteiler: '', einsatzmittel: '', bemerkung: '' };
     const sec = {};
     let cur = 'fax';
     for (let raw of String(text || '').split(/\r?\n/)) {

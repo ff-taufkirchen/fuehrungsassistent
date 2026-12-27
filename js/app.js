@@ -316,7 +316,7 @@ const bestFaxRaw = text => mergeFax(parseAlarmFax(text), window.parseFax ? windo
 let pendingFax = null;
 function applyFax(e, r, src = 'Alarmfax') {
   pendingFax = { id: e.id, data: r };
-  e.alarm = { prio: r.prio || '', nr: r.nr || '', schlagwort: r.schlagwort || '', stichwort: r.stichwort || '', strasse: r.strasse || '', ort: r.ort || '', objekt: r.objekt || '', einsatzmittel: r.einsatzmittel || '', alarm: fmtDateTime(e.created) };
+  e.alarm = { prio: r.prio || '', nr: r.nr || '', schlagwort: r.schlagwort || '', stichwort: r.stichwort || '', strasse: r.strasse || '', ort: r.ort || '', objekt: r.objekt || '', einsatzmittel: r.einsatzmittel || '', ...(r.zust ? { zust: r.zust } : {}), alarm: fmtDateTime(e.created) };
   // Koordinaten aus dem Fax: Karte gleich auf den Einsatzort stellen (keine Adresssuche nötig)
   if (r.koord) { e.alarm.koord = r.koordText || ''; e.map.center = [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)]; e.map.zoom = 18; e.ziel = [...e.map.center]; preloadHyd(e.ziel); }
   // Zusammenarbeitsfunkgruppe (z. B. „TMO BR_ED / KW = 1964 …“) → Funkskizze, nicht auf die Lagekarte

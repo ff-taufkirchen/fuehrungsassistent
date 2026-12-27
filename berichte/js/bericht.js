@@ -9,7 +9,7 @@ export function angebot(teile) {
   return {
     fotos, notizen: teile.flatMap(x => x.notizen).sort(nach), log: teile.flatMap(x => x.log).sort(nach),
     prots: teile.flatMap(x => [...(x.e.mess?.list?.length ? [{ id: MESS + ':' + x.doc, type: MESS, ts: x.e.mess.list[0].ts, e: x.e }] : []), ...(x.e.prots || []).filter(p => M.PROT[p.type]).map(p => ({ id: p.id, type: p.type, ts: p.ts, p, e: x.e }))]).sort(nach),
-    lage: teile.some(x => x.e.lageF), zwei, rolle: ED.sigRolle(teile[0].e.sig),
+    lage: teile.some(x => x.e.lageF), zwei, rolle: ED.sigRolle(teile[0].e),
   };
 }
 // Vorgabe für einen neuen Bericht: alles aus Tagebuch, Fotos und Protokollen, Logfile und Mitteiler nicht (Personendaten)

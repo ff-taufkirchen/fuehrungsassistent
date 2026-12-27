@@ -25,7 +25,8 @@
   // Wer neben dem Tagebuchführer unterschreibt: Berichte entstehen meist nur für die eigene Einheit, deshalb zuerst der Einheitsführer.
   // sig.el ist seine Unterschrift; ohne sig.rolle (vor FA 2.17) war das immer der Einsatzleiter
   C.ROLLEN = ['Einheitsführer', 'Einsatzleiter'];
-  C.sigRolle = sig => (sig && (sig.rolle || (sig.el && C.ROLLEN[1]))) || C.ROLLEN[0];
+  // Ohne Unterschrift gilt die Vorgabe: Einsatzleiter, wenn die eigene Wehr laut Fax örtlich zuständig ist (e.zust), sonst Einheitsführer
+  C.sigRolle = ({ sig, zust }) => (sig && (sig.rolle || (sig.el && C.ROLLEN[1]))) || C.ROLLEN[zust ? 1 : 0];
   // Einsatzleiter aus dem Tagebuch, bei Wechsel mit Zeiten: „Huber (11:02 – 12:10 Uhr), Meier (ab 12:10 Uhr)“
   C.leitung = notes => {
     const l = notes.filter(n => n.el !== undefined).sort((a, b) => a.ts - b.ts), da = l.map((n, i) => ({ el: n.el, ab: n.ts, bis: l[i + 1] && l[i + 1].ts })).filter(x => x.el);
@@ -61,6 +62,7 @@
   // Einsatzdaten eintragen. e.auto: nur aus Titel und Ort abgeleitet, darf die echten Angaben eines anderen Tablets nicht verdrängen
   C.angaben = (e, info, fax) => {
     e.auto = e.auto || {};
+    if (fax.zust || (info.sicher || {}).zust) e.zust = '1';
     for (const [k] of C.FIELDS) {
       const sicher = fax[k] || (info.sicher || {})[k], v = sicher || info[k];
       if (!v || (e[k] && !(sicher && e.auto[k] === e[k]))) continue;
