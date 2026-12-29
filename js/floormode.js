@@ -16,6 +16,7 @@ const WALL = 0.24;          // Wandstärke in m
 const GRID = 0.25;          // Fangraster in m
 const TOOLS = [
   { id: 'hand', icon: 'hand', label: 'Bewegen' },
+  { id: 'pen', icon: 'free', label: 'Stift' },
   { id: 'sketch', icon: 'sketch', label: 'Skizze' },
   { id: 'wall', icon: 'wall', label: 'Wand' },
   { id: 'door', icon: 'door', label: 'Tür' },
@@ -33,6 +34,10 @@ let inited = false, tool = 'wall', placingSym = null;
 let floorId = null;
 const V = { s: 40, ox: 0, oy: 0 };
 let drag = null, preview = null;
+// Stift: freie Markierungen in Farbe (fl.sketch mit c = Farbe, w = Breite in m). Sie bleiben beim Umwandeln der Skizze stehen
+const PEN = { r: 'Rot', b: 'Blau', g: 'Grün', k: 'Schwarz / Weiß' }, PEN_PX = 4;
+let penC = 'r';
+const roh = fl => fl.sketch.filter(s => !s.c);   // nur die Skizze, aus der Wände werden
 
 // Bei angezeigter Aufzeichnung (S.view) wird deren Stand gezeigt, sonst der aktuelle
 const FL = () => S.view?.floors || S.e.floors;
@@ -84,7 +89,7 @@ function init() {
     if (t) {
       if (t.dataset.floor === floorId) return presenting() ? (fit(), render()) : floorMenu();
       if (presenting()) { floorId = t.dataset.floor; fit(); render(); return; }
-      floorId = t.dataset.floor; render(); return;
+      floorId = t.dataset.floor; render(); if (tool === 'pen') setTool('pen'); return;   // Farben passen zum Hintergrund
     }
     if (e.target.closest('[data-act=addfloor]')) addFloorDlg();
   });
@@ -99,6 +104,7 @@ function setTool(t) {
   if (t !== 'symbol') placingSym = null;
   $$('#floorTools .tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   const hint = {
+    pen: `<span class="pen-cols">${Object.entries(PEN).map(([k, n]) => `<button data-pen="${k}" class="${k === penC ? 'on' : ''}" style="background:${lookOf(F()).pen[k]}" aria-label="${n}" title="${n}"></button>`).join('')}</span>`,
     sketch: 'Grundriss frei skizzieren – danach „Umwandeln“',
     wall: 'Wände zeichnen – Striche werden automatisch begradigt',
     door: 'Auf eine Wand tippen, um eine Tür zu setzen',
@@ -116,6 +122,7 @@ function setTool(t) {
   chip.innerHTML = hint ? `${hint} <button class="chip-x" aria-label="Beenden">✕</button>` : '';
   chip.classList.toggle('hidden', !hint);
   chip.querySelector('.chip-x')?.addEventListener('click', () => setTool('hand'));
+  chip.querySelectorAll('[data-pen]').forEach(b => b.addEventListener('click', () => { penC = b.dataset.pen; setTool('pen'); }));
 }
 
 // ---------------------------------------------------------------- Ansicht
@@ -147,11 +154,11 @@ function fit() {
 // Blaupause am Bildschirm und im Bildexport. Hell bleibt es unter einem Feuerwehrplan (seine Farben sind genormt)
 // und im Bericht der Doku (wird gedruckt).
 const BLUE = {
-  bg: '#17447f', min: '#285692', maj: '#4774b0', ink: '#f4f8ff', soft: '#c9dcf5', line: '#a9d0ff', sketch: '#9fbbdc', sel: '#ffd23f', head: '#ffffff',
+  bg: '#17447f', min: '#285692', maj: '#4774b0', ink: '#f4f8ff', soft: '#c9dcf5', line: '#a9d0ff', sketch: '#9fbbdc', sel: '#ffd23f', head: '#ffffff', pen: { r: '#ff5a6a', b: '#7cc4ff', g: '#4ade80', k: '#ffffff' },
   area: [['#e5304a', 0.45], ['#ffb020', 0.42], ['#22c55e', 0.42]],
 };
 const PAPER = {
-  bg: '#ffffff', min: '#dfe5ec', maj: '#c3ccd6', ink: '#1b1d21', soft: '#4b5563', line: '#3d7bd9', sketch: '#7d8894', sel: '#c8102e', head: '#c8102e',
+  bg: '#ffffff', min: '#dfe5ec', maj: '#c3ccd6', ink: '#1b1d21', soft: '#4b5563', line: '#3d7bd9', sketch: '#7d8894', sel: '#c8102e', head: '#c8102e', pen: { r: '#e00020', b: '#0b5fd6', g: '#0f8a3c', k: '#111111' },
   area: SEARCH.map(x => [x.fill, x.op]),
 };
 const lookOf = fl => (BG(fl) ? PAPER : BLUE);
@@ -191,15 +198,15 @@ export function render() {
   if (cap) cap.innerHTML = `Innenansicht ${esc(fl.name)}${rms.length ? ` · <span class="srch s0">${rms.filter(r => !r.search?.n).length} offen</span> <span class="srch s1">${rms.filter(r => r.search?.n === 1).length} einmal</span> <span class="srch s2">${rms.filter(r => r.search?.n === 2).length} zweimal</span>` : ''}`;
   $$('#floorTools [data-act=dims]').forEach(b => b.classList.toggle('on', prefs.dims));
   $$('#floorTools [data-act=ghost]').forEach(b => b.classList.toggle('on', prefs.ghost));
-  $('#floorTools [data-act=convert]').classList.toggle('pulse', fl.sketch.length > 0);
-  $('#floorTools [data-act=convert]').disabled = !fl.sketch.length;
+  $('#floorTools [data-act=convert]').classList.toggle('pulse', roh(fl).length > 0);
+  $('#floorTools [data-act=convert]').disabled = !roh(fl).length;
 }
 
 // Präsentation: alle Geschosse nebeneinander, ohne Bedienelemente; Durchsuchung nur als Raumfarbe + Zeichen
 let LABK = 1;
 function renderPresFloors() {
   const box = $('#presFloors'); if (!box) return;
-  const fls = FL().filter(f => contentBounds(f));
+  const alle = FL().filter(f => contentBounds(f)), eins = alle.filter(f => f.id === box.dataset.one), fls = eins.length ? eins : alle;   // one: angetipptes Geschoss groß
   if (!fls.length) { box.innerHTML = '<div class="pf-empty">Noch kein Grundriss gezeichnet.</div>'; return; }
   const s0 = V.s; V.s = 40; LABK = 1.35;   // Raumbeschriftungen in der Übersicht etwas größer   // Strichstärken der Skizze unabhängig vom Editor-Zoom
   // Spaltenzahl so wählen, dass die Grundrisse möglichst groß werden (breite Gebäude eher untereinander)
@@ -212,7 +219,7 @@ function renderPresFloors() {
     const f = f0;
     const b = bb[i], w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
     const rms = f.items.filter(i => i.type === 'room'), done = rms.filter(r => (r.search?.n || 0) > 0).length;
-    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
+    return `<figure class="pf" data-fid="${esc(f.id)}"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ''}</figcaption></figure>`;
   }).join('');
   V.s = s0; LABK = 1;
@@ -341,12 +348,14 @@ function dimsSVG(fl) {
 
 function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
   C = look;
-  const sk = fl.sketch.map(s => `<polyline points="${s.pts.map(p => p.map(f3).join(',')).join(' ')}" fill="none" stroke="${C.sketch}" stroke-width="${Math.max(0.05, 2.2 / V.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+  const linie = (s, col, w) => `<polyline points="${s.pts.map(p => p.map(f3).join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const pen = fl.sketch.filter(s => s.c).map(s => linie(s, C.pen[s.c] || C.pen.r, s.w || 0.1)).join('');
+  const sk = roh(fl).map(s => linie(s, C.sketch, Math.max(0.05, 2.2 / V.s))).join('');
   const items = fl.items.filter(i => i.type === 'stairs').map(i => itemSVG(i, sel?.id === i.id)).join('');
   const items2 = fl.items.filter(i => i.type !== 'stairs').map(i => itemSVG(i, sel?.id === i.id, fl)).join('');
   const fills = fl.items.filter(i => i.type === 'room').map(i => { const r = roomRegion(fl, i), st = C.area[i.search?.n || 0]; return r ? `<path d="${r.path}" fill="${st[0]}" fill-opacity="${st[1]}"/>` : ''; }).join('');
   const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${bg.op ?? 0.7}" preserveAspectRatio="none"/>` : '';
-  return `${bgs}${fills}${sk}${items}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ''}${items2}`;
+  return `${bgs}${fills}${sk}${items}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ''}${items2}${pen}`;
 }
 
 // ---------------------------------------------------------------- Treffer
@@ -414,9 +423,9 @@ function bindGestures() {
       if (tool === 'eraser') { drag = { kind: 'erase', snap: false }; eraseAt(w); return; }
       if (tool === 'bgmove') { const bg = BG(F()); if (bg) drag = { kind: 'bg', start: w, orig: [bg.x, bg.y], snap: false }; return; }
       if (tool === 'calib' || tool === 'room') { preview = [p]; $('#fPreview').innerHTML = tool === 'room' ? `<rect fill="${C.sel}" fill-opacity=".12" stroke="${C.sel}" stroke-width="2" stroke-dasharray="6 4"/>` : `<line stroke="${C.line}" stroke-width="3" stroke-linecap="round"/>`; return; }
-      if (tool === 'sketch' || tool === 'wall') {
+      if (tool === 'sketch' || tool === 'wall' || tool === 'pen') {
         preview = [p];
-        $('#fPreview').innerHTML = `<polyline fill="none" stroke="${tool === 'wall' ? C.ink : C.sketch}" stroke-width="${tool === 'wall' ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        $('#fPreview').innerHTML = `<polyline fill="none" stroke="${tool === 'pen' ? lookOf(F()).pen[penC] : tool === 'wall' ? C.ink : C.sketch}" stroke-width="${tool === 'pen' ? PEN_PX : tool === 'wall' ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     },
     onStrokeMove(p) {
@@ -480,6 +489,7 @@ function bindGestures() {
       }
       if (preview) {
         const pts = preview.map(toW); preview = null; $('#fPreview').innerHTML = '';
+        if (tool === 'pen') { if (!isTap) commit(() => F().sketch.push({ id: uid(), c: penC, w: +(PEN_PX / V.s).toFixed(4), pts: rdp(pts, 0.8 / V.s).map(q => q.map(f3)) })); return; }
         if (isTap || pathLen(pts) < 0.3) return;
         if (tool === 'sketch') return commit(() => F().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V.s).map(q => q.map(f3)) }));
         const probe = strokeToWalls(pts, F().walls);
@@ -708,11 +718,11 @@ export function strokeToWalls(pts, existing, scale = V.s, opt = {}) {
 function convertSketch() {
   if (refuse()) return;
   const fl = F();
-  if (!fl.sketch.length) return toast('Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen');
+  if (!roh(fl).length) return toast('Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen');
   commit(() => {
     const f = F();
-    for (const s of f.sketch) addStrokeToFloor(f, s.pts);
-    f.sketch = [];
+    for (const s of roh(f)) addStrokeToFloor(f, s.pts);
+    f.sketch = f.sketch.filter(s => s.c);
   });
   toast('Skizze in Grundriss umgewandelt');
   if (tool === 'sketch') setTool('hand');

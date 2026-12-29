@@ -2,8 +2,12 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 151;
+export const BUILD = 152;
 export const NEUES = [
+  { v: '2.23.0', d: '29.12.2026', t: [
+    'Neu im Grundriss: Mit „Stift“ zeichnest du frei in Rot, Blau, Grün oder Schwarz, zum Beispiel auf einer Rettungskarte. Die Striche erscheinen auch in der Präsentation, löschen geht mit dem Radierer.',
+    'Neu in der Präsentation: Über das kleine Zeichen neben der Uhr hakst du an, welche Infoblöcke zu sehen sind. Tippst du einen Block oder ein Geschoss an, wird es groß, nochmal tippen führt zurück.',
+  ] },
   { v: '2.22.0', d: '29.12.2026', t: [
     'Neu im Grundriss: Mit „PDF“ in der Werkzeugleiste legst du ein PDF oder Bild vom Gerät auf die Grundrissseite, als eigenes Blatt oder unter ein Geschoss, zum Beispiel eine Rettungskarte. Bei mehreren Seiten wählst du eine aus. In einem gemeinsamen Einsatz sehen es alle Tablets.',
   ] },
