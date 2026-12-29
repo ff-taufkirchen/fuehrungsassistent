@@ -466,7 +466,7 @@ async function onClosed(id) {
   if (!S.e || S.e.id !== id) return;
   if (!S.e.closed) {
     closeCurrent();
-    if (S.e.sync?.room === activeRoom()) noteClosed(S.e.sync.room, S.e.closed);   // gemeinsamer Einsatz: gilt für alle Tablets
+    if (S.e.sync?.room) noteClosed(S.e.sync.room, S.e.closed);   // gemeinsamer Einsatz: gilt für alle Tablets, auch wenn schon ein anderer läuft
     capture(true).catch(() => {});   // letzter Stand in die Aufzeichnungen
   }
   closedDlg(true);

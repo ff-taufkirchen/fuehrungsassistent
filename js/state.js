@@ -132,9 +132,13 @@ export function closeByRoom(rooms) {
     if (!t || (t !== true && t <= auf)) continue;
     e.closed = t === true ? Math.max(Date.now(), auf + 1) : t;
     try { saveEinsatz(e, true); } catch { /* Speicher voll: gilt trotzdem, solange der Einsatz offen ist */ }
-    if (cur) emit();
+    if (cur) emit(); else window.dispatchEvent(new Event('lk:heim'));
   }
 }
+
+// Gemeinsame Einsätze, die auf diesem Gerät noch offen, aber nicht auf dem Bildschirm sind: { id, room, auf, abgeglichen }
+export const offeneGemeinsame = unit => listEinsaetze().filter(x => !x.closed && x.id !== S.e?.id).map(x => loadEinsatz(x.id)).filter(e => e?.sync?.room?.startsWith(unit + ':'))
+  .map(e => ({ id: e.id, room: e.sync.room, auf: e.auf || 0, abgeglichen: /"meta":/.test(localStorage.getItem('lk:sync:' + e.id) || ''), stand: e.updated }));
 
 export function snapshot() {
   if (locked()) return;
