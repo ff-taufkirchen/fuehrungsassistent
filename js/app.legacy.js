@@ -8143,6 +8143,7 @@ var ICON = {
   eraser: i('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/>'),
   magic: i('<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/><path d="m3 21 12-12"/><path d="M19 13l.7 1.3L21 15l-1.3.7L19 17l-.7-1.3L17 15l1.3-.7Z"/>'),
   fit: i('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  pdf: i('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M12 18v-6M9.5 14.5 12 12l2.5 2.5"/>'),
   ruler: i('<path d="M3 17 17 3l4 4L7 21Z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/>'),
   ghost: i('<rect x="3" y="3" width="13" height="13" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13"/>'),
   rec: i('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6"/>'),
@@ -8569,6 +8570,87 @@ async function renderPage(p, n, maxPx) {
     cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
   }
   return cv;
+}
+async function pageToFloor(p, pg, info) {
+  let wPt, hPt, m = null, c;
+  if (p.kind === "pdf") {
+    const page = await (await openDoc(p)).getPage(pg), vp = page.getViewport({ scale: 1 });
+    const txt2 = (await page.getTextContent()).items.map((i2) => i2.str).join(" ");
+    m = txt2.match(/(?:M|Maßstab|Massstab)\.?\s*1\s*:\s*(\d{2,4})/i) || txt2.match(/\b1\s*:\s*(50|100|200|250|500|1000)\b/);
+    [wPt, hPt] = [vp.width, vp.height];
+    c = await renderPage(p, pg, 2e3);
+  } else {
+    c = await renderPage(p, 1, 2e3);
+    const k = 842 / Math.max(c.width, c.height);
+    [wPt, hPt] = [c.width * k, c.height * k];
+  }
+  window.dispatchEvent(new CustomEvent("lk:floorbg", { detail: { src: c.toDataURL("image/jpeg", 0.72), wPt, hPt, page: pg, scale: m ? +m[1] : null, ...info } }));
+}
+function pickForFloor() {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "application/pdf,.pdf,image/*";
+  inp.onchange = () => {
+    if (inp.files[0]) fileToFloor(inp.files[0]);
+  };
+  inp.click();
+}
+async function fileToFloor(f) {
+  var _a7, _b2;
+  const kind = f.type === "application/pdf" || /\.pdf$/i.test(f.name) ? "pdf" : f.type.startsWith("image/") ? "img" : null;
+  if (!kind) return toast(`${f.name}: nur PDF oder Bild möglich`, 3500);
+  const eid2 = (_a7 = S.e) == null ? void 0 : _a7.id, p = { id: "datei-" + uid(), kind, file: f }, name = f.name.replace(/\.[^.]+$/, "").replace(/_+/g, " ");
+  const done2 = async () => {
+    var _a8;
+    const d = docs.get(p.id);
+    docs.delete(p.id);
+    try {
+      (_a8 = await d) == null ? void 0 : _a8.destroy();
+    } catch (e) {
+    }
+  };
+  const lay = async (pg) => {
+    var _a8;
+    try {
+      if (((_a8 = S.e) == null ? void 0 : _a8.id) === eid2) await pageToFloor(p, pg, { name: pages > 1 ? `${name} – Seite ${pg}` : name, sheet: name });
+    } catch (e) {
+      toast("Seite konnte nicht übernommen werden", 4e3);
+    }
+    done2();
+  };
+  let pages = 1;
+  toast("Datei wird gelesen…");
+  try {
+    if (kind === "pdf") pages = (await openDoc(p)).numPages;
+  } catch (err) {
+    done2();
+    return toast((err == null ? void 0 : err.name) === "PasswordException" ? "Das PDF ist mit einem Passwort geschützt und kann nicht gelesen werden" : `${f.name} konnte nicht gelesen werden`, 4500);
+  }
+  if (((_b2 = S.e) == null ? void 0 : _b2.id) !== eid2) return done2();
+  if (pages === 1) return lay(1);
+  let picked = false, open2 = true;
+  const body = document.createElement("div");
+  body.className = "pdf-pages";
+  body.innerHTML = Array.from({ length: pages }, (_, i2) => `<button type="button" data-pg="${i2 + 1}"><span class="pp-img"></span><b>Seite ${i2 + 1}</b></button>`).join("");
+  const sh = sheet({ title: "Welche Seite?", body, wide: true });
+  sh.onClose = () => {
+    open2 = false;
+    if (!picked) done2();
+  };
+  body.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pg]");
+    if (!b || picked) return;
+    picked = true;
+    sh.close();
+    lay(+b.dataset.pg);
+  });
+  for (let i2 = 1; i2 <= pages && open2; i2++) {
+    try {
+      const c = await renderPage(p, i2, 360);
+      if (open2) body.querySelector(`[data-pg="${i2}"] .pp-img`).append(c);
+    } catch (e) {
+    }
+  }
 }
 var PAGE_KINDS = [
   [/objektinformation|allgemeine gebäudedaten/i, "Objektinformation"],
@@ -9218,21 +9300,7 @@ async function openViewer(id, pageNo = 1, opt2 = {}) {
       const t = ((_c = p.titles) == null ? void 0 : _c[page - 1]) || "", pg2 = /objektinfo|wasserplan|umgebungsplan/i.test(t) ? p.overview || page : page;
       toast("Plan wird vorbereitet…");
       try {
-        const doc = await openDoc(p), pdfPage = await doc.getPage(pg2), vp = pdfPage.getViewport({ scale: 1 });
-        const txt2 = (await pdfPage.getTextContent()).items.map((i3) => i3.str).join(" ");
-        const m = txt2.match(/(?:M|Maßstab|Massstab)\.?\s*1\s*:\s*(\d{2,4})/i) || txt2.match(/\b1\s*:\s*(50|100|200|250|500|1000)\b/);
-        const c = await renderPage(p, pg2, 2e3);
-        const floorName = floorOf((_d = p.titles) == null ? void 0 : _d[pg2 - 1]);
-        window.dispatchEvent(new CustomEvent("lk:floorbg", { detail: {
-          src: c.toDataURL("image/jpeg", 0.72),
-          wPt: vp.width,
-          hPt: vp.height,
-          name: `${p.name} – ${((_e = p.titles) == null ? void 0 : _e[pg2 - 1]) || "Seite " + pg2}`,
-          plan: p.id,
-          page: pg2,
-          scale: m ? +m[1] : null,
-          floorName
-        } }));
+        await pageToFloor(p, pg2, { name: `${p.name} – ${((_d = p.titles) == null ? void 0 : _d[pg2 - 1]) || "Seite " + pg2}`, plan: p.id, floorName: floorOf((_e = p.titles) == null ? void 0 : _e[pg2 - 1]) });
         v.remove();
       } catch (err) {
         toast("Seite konnte nicht übernommen werden: " + err.message, 4e3);
@@ -10578,6 +10646,7 @@ var BG = (fl) => {
   var _a7, _b2;
   return ((_b2 = (_a7 = S.e) == null ? void 0 : _a7.floorBg) == null ? void 0 : _b2[fl.id]) || null;
 };
+var bgWort = (bg) => bg.plan ? "Feuerwehrplan" : "Hintergrund";
 var PT_M = 0.0254 / 72;
 var toW = (p) => [(p[0] - V2.ox) / V2.s, (p[1] - V2.oy) / V2.s];
 var snapG = (v) => Math.round(v / GRID) * GRID;
@@ -10597,6 +10666,7 @@ function init2() {
   const tb = $("#floorTools");
   tb.innerHTML = TOOLS3.map((t) => `<button class="tool" data-tool="${t.id}" title="${t.label}">${ICON[t.icon]}<span>${t.label}</span></button>`).join("") + `<div class="tool-sep"></div>
       <button class="tool act" data-act="convert" title="Skizze in Grundriss umwandeln">${ICON.magic}<span>Umwandeln</span></button>
+      <button class="tool act" data-act="pdf" title="PDF oder Bild auf den Grundriss legen">${ICON.pdf}<span>PDF</span></button>
       <button class="tool act" data-act="dims" title="Maße ein/aus">${ICON.ruler}<span>Maße</span></button>
       <button class="tool act" data-act="rooms" title="Raumliste">${ICON.list}<span>Räume</span></button>
       <button class="tool act" data-act="ghost" title="Geschoss darunter einblenden">${ICON.ghost}<span>Darunter</span></button>
@@ -10611,6 +10681,7 @@ function init2() {
     if (b.dataset.tool) return setTool(b.dataset.tool);
     const a = b.dataset.act;
     if (a === "convert") convertSketch();
+    if (a === "pdf" && !refuse()) pickForFloor();
     if (a === "dims") {
       prefs.dims = !prefs.dims;
       savePrefs();
@@ -11783,7 +11854,7 @@ function floorMenu() {
     <button class="list-btn" data-act="dup">Duplizieren (darüber)</button>
     <button class="list-btn" data-act="up" ${i2 === S.e.floors.length - 1 ? "disabled" : ""}>Nach oben verschieben</button>
     <button class="list-btn" data-act="down" ${i2 === 0 ? "disabled" : ""}>Nach unten verschieben</button>
-    ${BG(cur) ? '<button class="list-btn" data-act="bg">Feuerwehrplan anpassen…</button>' : ""}
+    ${BG(cur) ? `<button class="list-btn" data-act="bg">${bgWort(BG(cur))} anpassen…</button>` : ""}
     <button class="list-btn" data-act="clear">Inhalt leeren</button>
     <button class="list-btn danger" data-act="del" ${S.e.floors.length < 2 ? "disabled" : ""}>Geschoss löschen</button></div>`;
   const sh = sheet({ title: "Geschoss " + cur.name, body });
@@ -11948,19 +12019,20 @@ function compassDlg() {
 }
 var ROOM_NAMES = ["Flur", "Treppenraum", "Wohnen", "Küche", "Schlafen", "Kind", "Bad", "WC", "Abstellraum", "Büro", "Keller", "Heizung", "Technik", "Garage", "Lager"];
 window.addEventListener("lk:floorbg", (ev) => {
-  var _a7;
+  var _a7, _b2;
   const d = ev.detail;
   if (!S.e || refuse()) return;
+  const own = !!d.sheet, blatt = own && (!d.scale || !!BG(F2()));
   const fls = S.e.floors, guess = d.floorName && fls.find((f) => f.name.toUpperCase() === d.floorName.toUpperCase());
   const body = document.createElement("form");
   body.className = "form";
   body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map((f) => {
     var _a8;
-    return `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === ((_a8 = F2()) == null ? void 0 : _a8.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
-  }).join("")}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(((_a7 = F2()) == null ? void 0 : _a7.name) || "EG", 1))}"></label>
+    return `<option value="${f.id}" ${!blatt && (guess ? guess.id === f.id : f.id === ((_a8 = F2()) == null ? void 0 : _a8.id)) ? "selected" : ""}>${esc(f.name)}${BG(f) ? " (hat schon einen Plan)" : ""}</option>`;
+  }).join("")}<option value="new" ${blatt ? "selected" : ""}>${own ? "Eigenes Blatt…" : "Neues Geschoss…"}</option></select></label>
+    <label class="newfl" ${blatt ? "" : "hidden"}>${own ? "Name des Blatts" : "Name des neuen Geschosses"}<input class="input" name="nn" maxlength="40" value="${esc(d.floorName || ((_a7 = d.sheet) == null ? void 0 : _a7.slice(0, 40)) || suggestName(((_b2 = F2()) == null ? void 0 : _b2.name) || "EG", 1))}"></label>
     <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
-    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
+    <div class="hint">${d.scale ? "Maßstab aus dem Plan gelesen." : own ? "Kein Maßstab gefunden. Bei einer Rettungskarte oder einem Merkblatt ist er egal." : "Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500."} Später genau einmessen: Geschoss antippen › „${bgWort(d)} anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
   body.addEventListener("change", (e) => {
     if (e.target.name === "fl") body.querySelector(".newfl").hidden = e.target.value !== "new";
   });
@@ -11980,16 +12052,17 @@ window.addEventListener("lk:floorbg", (ev) => {
         return z.id === ((_a8 = F2()) == null ? void 0 : _a8.id);
       })) + 1, 0, nf);
       e.floorBg || (e.floorBg = {});
-      e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
-      e.objPlan = d.plan;
+      e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: blatt && nf ? 1 : 0.7, name: d.name, page: d.page, ...d.plan && { plan: d.plan } };
+      if (d.plan) e.objPlan = d.plan;
     });
     floorId = fid;
     window.dispatchEvent(new CustomEvent("lk:mode", { detail: "floor" }));
     setTimeout(() => {
+      if (own) setTool("hand");
       fit();
       render();
     }, 80);
-    toast("Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
+    toast(own ? "Liegt im Grundriss. Zum Anpassen oder Entfernen das Geschoss unten antippen." : "Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.", 6e3);
   } }] });
 });
 function bgDlg() {
@@ -12015,7 +12088,7 @@ function bgDlg() {
     BG(F2()).op = +e.target.value;
     render();
   });
-  const sh = sheet({ title: "Feuerwehrplan anpassen", body, buttons: [{ label: "Fertig", cls: "primary", onClick: () => {
+  const sh = sheet({ title: `${bgWort(bg)} anpassen`, body, buttons: [{ label: "Fertig", cls: "primary", onClick: () => {
     const sc = +new FormData(body).get("sc");
     if (sc && Math.abs(sc - bg.scale) > 0.5) commit((e) => {
       const b = e.floorBg[fl.id], k = sc / b.scale;
@@ -20267,8 +20340,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 150;
+var BUILD = 151;
 var NEUES = [
+  { v: "2.22.0", d: "29.12.2026", t: [
+    "Neu im Grundriss: Mit „PDF“ in der Werkzeugleiste legst du ein PDF oder Bild vom Gerät auf die Grundrissseite, als eigenes Blatt oder unter ein Geschoss, zum Beispiel eine Rettungskarte. Bei mehreren Seiten wählst du eine aus. In einem gemeinsamen Einsatz sehen es alle Tablets."
+  ] },
   { v: "2.21.0", d: "29.12.2026", t: [
     "Neue Kachel „Rettungskarten“ auf der Startseite: Sie öffnet Euro Rescue mit den Rettungskarten der Fahrzeuge. Marke und Modell wählst du dort aus. Dafür braucht das Gerät Netz, ohne Netz hilft die App „Euro Rescue“, wenn sie installiert ist."
   ] },
