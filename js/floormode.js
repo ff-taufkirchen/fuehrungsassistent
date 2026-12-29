@@ -4,6 +4,7 @@ import { symbolSVG, symbolInner, symbolById } from './symbols.js';
 import { ICON } from './icons.js';
 import { attachGestures } from './gestures.js';
 import { openPalette, wireRadios } from './mapmode.js';
+import { pickForFloor } from './plaene.js';
 import { detectRoom } from './planrooms.js';
 import { outerWallIds, roomArea, roomRegion, roomAt, nextRoomNr, listRooms, roomLabel, SEARCH } from './rooms.js';
 import {
@@ -38,6 +39,7 @@ const FL = () => S.view?.floors || S.e.floors;
 const NORTH = () => (S.view ? S.view.north : S.e?.north) || 0;
 const F = () => FL().find(f => f.id === floorId) || FL()[0];
 const BG = fl => S.e?.floorBg?.[fl.id] || null;     // Feuerwehrplan als Hintergrund des Geschosses
+const bgWort = bg => (bg.plan ? 'Feuerwehrplan' : 'Hintergrund');   // ohne plan: eigenes PDF oder Bild
 const PT_M = 0.0254 / 72;                             // PDF-Punkt in Meter (bei Maßstab 1:1)
 const toW = p => [(p[0] - V.ox) / V.s, (p[1] - V.oy) / V.s];
 const snapG = v => Math.round(v / GRID) * GRID;
@@ -59,6 +61,7 @@ function init() {
   tb.innerHTML = TOOLS.map(t => `<button class="tool" data-tool="${t.id}" title="${t.label}">${ICON[t.icon]}<span>${t.label}</span></button>`).join('')
     + `<div class="tool-sep"></div>
       <button class="tool act" data-act="convert" title="Skizze in Grundriss umwandeln">${ICON.magic}<span>Umwandeln</span></button>
+      <button class="tool act" data-act="pdf" title="PDF oder Bild auf den Grundriss legen">${ICON.pdf}<span>PDF</span></button>
       <button class="tool act" data-act="dims" title="Maße ein/aus">${ICON.ruler}<span>Maße</span></button>
       <button class="tool act" data-act="rooms" title="Raumliste">${ICON.list}<span>Räume</span></button>
       <button class="tool act" data-act="ghost" title="Geschoss darunter einblenden">${ICON.ghost}<span>Darunter</span></button>
@@ -69,6 +72,7 @@ function init() {
     if (b.dataset.tool) return setTool(b.dataset.tool);
     const a = b.dataset.act;
     if (a === 'convert') convertSketch();
+    if (a === 'pdf' && !refuse()) pickForFloor();
     if (a === 'dims') { prefs.dims = !prefs.dims; savePrefs(); render(); }
     if (a === 'ghost') { prefs.ghost = !prefs.ghost; savePrefs(); render(); }
     if (a === 'fit') { fit(); render(); }
@@ -990,7 +994,7 @@ function floorMenu() {
     <button class="list-btn" data-act="dup">Duplizieren (darüber)</button>
     <button class="list-btn" data-act="up" ${i === S.e.floors.length - 1 ? 'disabled' : ''}>Nach oben verschieben</button>
     <button class="list-btn" data-act="down" ${i === 0 ? 'disabled' : ''}>Nach unten verschieben</button>
-    ${BG(cur) ? '<button class="list-btn" data-act="bg">Feuerwehrplan anpassen…</button>' : ''}
+    ${BG(cur) ? `<button class="list-btn" data-act="bg">${bgWort(BG(cur))} anpassen…</button>` : ''}
     <button class="list-btn" data-act="clear">Inhalt leeren</button>
     <button class="list-btn danger" data-act="del" ${S.e.floors.length < 2 ? 'disabled' : ''}>Geschoss löschen</button></div>`;
   const sh = sheet({ title: 'Geschoss ' + cur.name, body });
@@ -1102,12 +1106,14 @@ const ROOM_NAMES = ['Flur', 'Treppenraum', 'Wohnen', 'Küche', 'Schlafen', 'Kind
 // ---------------------------------------------------------------- Feuerwehrplan als Grundriss-Hintergrund
 window.addEventListener('lk:floorbg', ev => {
   const d = ev.detail; if (!S.e || refuse()) return;
+  // Eigene Datei ohne Maßstab (z. B. Rettungskarte) oder Geschoss schon belegt: eigenes Blatt vorschlagen
+  const own = !!d.sheet, blatt = own && (!d.scale || !!BG(F()));
   const fls = S.e.floors, guess = d.floorName && fls.find(f => f.name.toUpperCase() === d.floorName.toUpperCase());
   const body = document.createElement('form'); body.className = 'form';
-  body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map(f => `<option value="${f.id}" ${(guess ? guess.id === f.id : f.id === F()?.id) ? 'selected' : ''}>${esc(f.name)}${BG(f) ? ' (hat schon einen Plan)' : ''}</option>`).join('')}<option value="new">Neues Geschoss…</option></select></label>
-    <label class="newfl" hidden>Name des neuen Geschosses<input class="input" name="nn" value="${esc(d.floorName || suggestName(F()?.name || 'EG', 1))}"></label>
+  body.innerHTML = `<label>Geschoss<select class="input" name="fl">${fls.slice().reverse().map(f => `<option value="${f.id}" ${!blatt && (guess ? guess.id === f.id : f.id === F()?.id) ? 'selected' : ''}>${esc(f.name)}${BG(f) ? ' (hat schon einen Plan)' : ''}</option>`).join('')}<option value="new" ${blatt ? 'selected' : ''}>${own ? 'Eigenes Blatt…' : 'Neues Geschoss…'}</option></select></label>
+    <label class="newfl" ${blatt ? '' : 'hidden'}>${own ? 'Name des Blatts' : 'Name des neuen Geschosses'}<input class="input" name="nn" maxlength="40" value="${esc(d.floorName || d.sheet?.slice(0, 40) || suggestName(F()?.name || 'EG', 1))}"></label>
     <label>Maßstab des Plans<div class="row"><span style="align-self:center;font-weight:700">1 :</span><input class="input" name="sc" type="number" min="10" max="5000" step="1" value="${d.scale || 200}"></div></label>
-    <div class="hint">${d.scale ? 'Maßstab aus dem Plan gelesen.' : 'Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500.'} Später genau einmessen: Geschoss antippen › „Feuerwehrplan anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
+    <div class="hint">${d.scale ? 'Maßstab aus dem Plan gelesen.' : own ? 'Kein Maßstab gefunden. Bei einer Rettungskarte oder einem Merkblatt ist er egal.' : 'Kein Maßstab im Plan gefunden – Übersichtspläne meist 1:200 bis 1:500.'} Später genau einmessen: Geschoss antippen › „${bgWort(d)} anpassen“ › „Mit bekannter Strecke einmessen“.</div>`;
   body.addEventListener('change', e => { if (e.target.name === 'fl') body.querySelector('.newfl').hidden = e.target.value !== 'new'; });
   sheet({ title: 'Auf Grundriss legen', body, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => {
     const f = new FormData(body), sc = Math.max(10, +f.get('sc') || 200);
@@ -1118,13 +1124,13 @@ window.addEventListener('lk:floorbg', ev => {
     const x = cb ? (cb[0] + cb[2]) / 2 - w / 2 : 0, y = cb ? (cb[1] + cb[3]) / 2 - h / 2 : 0;
     commit(e => {
       if (nf) e.floors.splice(e.floors.indexOf(e.floors.find(z => z.id === F()?.id)) + 1, 0, nf);
-      e.floorBg ||= {}; e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: 0.7, name: d.name, plan: d.plan, page: d.page };
-      e.objPlan = d.plan;
+      e.floorBg ||= {}; e.floorBg[fid] = { src: d.src, wPt: d.wPt, hPt: d.hPt, scale: sc, x: f3(x), y: f3(y), w: f3(w), h: f3(h), op: blatt && nf ? 1 : 0.7, name: d.name, page: d.page, ...(d.plan && { plan: d.plan }) };
+      if (d.plan) e.objPlan = d.plan;
     });
     floorId = fid;
     window.dispatchEvent(new CustomEvent('lk:mode', { detail: 'floor' }));
-    setTimeout(() => { fit(); render(); }, 80);
-    toast('Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.', 6000);
+    setTimeout(() => { if (own) setTool('hand'); fit(); render(); }, 80);   // Wischen soll verschieben, nicht zeichnen
+    toast(own ? 'Liegt im Grundriss. Zum Anpassen oder Entfernen das Geschoss unten antippen.' : 'Plan liegt im Grundriss. Räume: Werkzeug „Raum“, Rechteck über den Raum ziehen – dann „Durchsucht“ antippen.', 6000);
   } }] });
 });
 
@@ -1144,7 +1150,7 @@ function bgDlg() {
     if (!snap) { snapshot(); snap = true; }
     BG(F()).op = +e.target.value; render();
   });
-  const sh = sheet({ title: 'Feuerwehrplan anpassen', body, buttons: [{ label: 'Fertig', cls: 'primary', onClick: () => {
+  const sh = sheet({ title: `${bgWort(bg)} anpassen`, body, buttons: [{ label: 'Fertig', cls: 'primary', onClick: () => {
     const sc = +new FormData(body).get('sc');
     if (sc && Math.abs(sc - bg.scale) > 0.5) commit(e => { const b = e.floorBg[fl.id], k = sc / b.scale; Object.assign(b, { scale: sc, w: f3(b.w * k), h: f3(b.h * k) }); });
     else if (snap) { persist(); emit(); }

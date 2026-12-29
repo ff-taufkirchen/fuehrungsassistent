@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 150;
+export const BUILD = 151;
 export const NEUES = [
+  { v: '2.22.0', d: '29.12.2026', t: [
+    'Neu im Grundriss: Mit „PDF“ in der Werkzeugleiste legst du ein PDF oder Bild vom Gerät auf die Grundrissseite, als eigenes Blatt oder unter ein Geschoss, zum Beispiel eine Rettungskarte. Bei mehreren Seiten wählst du eine aus. In einem gemeinsamen Einsatz sehen es alle Tablets.',
+  ] },
   { v: '2.21.0', d: '29.12.2026', t: [
     'Neue Kachel „Rettungskarten“ auf der Startseite: Sie öffnet Euro Rescue mit den Rettungskarten der Fahrzeuge. Marke und Modell wählst du dort aus. Dafür braucht das Gerät Netz, ohne Netz hilft die App „Euro Rescue“, wenn sie installiert ist.',
   ] },
