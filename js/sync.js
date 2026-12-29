@@ -3,7 +3,7 @@
 // live per Broadcast an die anderen Geräte und dauerhaft in einer einzigen Tabelle.
 import { logWeather } from './afspdf.js';
 import { SB_DEFAULT } from './config.js';
-import { S, saveEinsatz, unsaved, emit, prefs, blankFloor, hooks } from './state.js';
+import { S, saveEinsatz, unsaved, emit, prefs, blankFloor, hooks, logNeu } from './state.js';
 import { H, fieldMarks, merge, mergeable } from './merge.js';
 import { uid, toast, $ } from './util.js';
 import * as E2E from './e2e.js';
@@ -617,7 +617,57 @@ create policy "lk plans file edit" on storage.objects for update to authenticate
   with check (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
 drop policy if exists "lk plans file del" on storage.objects;
 create policy "lk plans file del" on storage.objects for delete to authenticated
-  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));`;
+  using (bucket_id = 'lk-plans' and public.lk_plan_edit(split_part(name, '/', 1)));
+
+-- Gemeinsame Einsatzdoku (v144): Tagebuch, Fotos, Protokolle, Einsatzdaten, Logfile und Berichte je Einsatz (doc), in Teilen (id).
+-- Alles Ende-zu-Ende-verschlüsselt, bleibt nach dem Einsatz für die Berichtsverwaltung liegen. Nur Admins und Führungskräfte
+-- (auch Fahrzeugtablets), keine Gäste. Ganze Einsätze löschen nur Admins und Führungskräfte mit Personenkonto.
+create table if not exists public.lk_doku (
+  unit text not null references public.lk_units(id) on delete cascade,
+  doc text not null, id text not null, data jsonb,
+  u bigint not null, deleted boolean not null default false,
+  primary key (unit, doc, id));
+alter table public.lk_doku enable row level security;
+revoke all on public.lk_doku from anon, authenticated;
+grant select, insert, update, delete on public.lk_doku to authenticated;
+drop policy if exists "lk doku read" on public.lk_doku;
+create policy "lk doku read" on public.lk_doku for select to authenticated using (public.lk_fixed(unit));
+drop policy if exists "lk doku add" on public.lk_doku;
+create policy "lk doku add" on public.lk_doku for insert to authenticated
+  with check (public.lk_fixed(unit) and (id <> 'head' or not deleted or public.lk_plan_edit(unit)));
+-- Gelöschter Einsatz (Zeile head) lässt sich nicht wieder anlegen, sonst käme er vom nächsten Tablet zurück
+drop policy if exists "lk doku edit" on public.lk_doku;
+create policy "lk doku edit" on public.lk_doku for update to authenticated
+  using (public.lk_fixed(unit) and (id <> 'head' or not deleted))
+  with check (public.lk_fixed(unit) and (id <> 'head' or not deleted or public.lk_plan_edit(unit)));
+drop policy if exists "lk doku del" on public.lk_doku;
+create policy "lk doku del" on public.lk_doku for delete to authenticated using (public.lk_plan_edit(unit));
+
+-- Fotos und Kartenbilder der Doku: Pfad <Einheit>/<Einsatz>/<Datei>, höchstens 20 MB je Datei
+insert into storage.buckets (id, name, public, file_size_limit)
+  values ('lk-doku', 'lk-doku', false, 20971520) on conflict (id) do update set public = false, file_size_limit = 20971520;
+drop policy if exists "lk doku file read" on storage.objects;
+create policy "lk doku file read" on storage.objects for select to authenticated
+  using (bucket_id = 'lk-doku' and public.lk_fixed(split_part(name, '/', 1)));
+drop policy if exists "lk doku file add" on storage.objects;
+create policy "lk doku file add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'lk-doku' and public.lk_fixed(split_part(name, '/', 1)));
+drop policy if exists "lk doku file edit" on storage.objects;
+create policy "lk doku file edit" on storage.objects for update to authenticated
+  using (bucket_id = 'lk-doku' and public.lk_fixed(split_part(name, '/', 1)))
+  with check (bucket_id = 'lk-doku' and public.lk_fixed(split_part(name, '/', 1)));
+drop policy if exists "lk doku file del" on storage.objects;
+create policy "lk doku file del" on storage.objects for delete to authenticated
+  using (bucket_id = 'lk-doku' and public.lk_fixed(split_part(name, '/', 1)));
+-- Belegter Speicher aller Dateien (der Gratis-Tarif hat 1 GB, Pläne und Fotos teilen ihn sich)
+create or replace function public.lk_doku_space(p_unit text) returns bigint
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not lk_fixed(p_unit) then raise exception 'Nur Mitglieder der Einheit'; end if;
+  return (select coalesce(sum((o.metadata->>'size')::bigint), 0) from storage.objects o);
+end $$;
+revoke execute on function public.lk_doku_space(text) from public, anon;
+grant execute on function public.lk_doku_space(text) to authenticated;`;
 
 const BROADCAST_MAX = 120000;   // größere Teile (z. B. Kartenbild) nur als Hinweis senden, Daten aus der Tabelle holen
 let sb = null, chan = null, room = null, unit = null, eid = null, hashes = {}, timer = null, retry = null, peers = 0, state = 'off';
@@ -786,6 +836,7 @@ export async function connect(e) {
   sb = c;
   chan = sb.channel(`lk:${unit}:${room}`, { config: { private: true, broadcast: { self: false }, presence: { key: uid() } } });
   chan.on('broadcast', { event: 'rows' }, ({ payload }) => { if (g === gen) receiveSealed(payload.rows); });
+  chan.on('broadcast', { event: 'doku' }, () => { if (g === gen) window.dispatchEvent(new Event('lk:doku')); });
   chan.on('presence', { event: 'sync' }, () => { peers = Object.keys(chan.presenceState()).length; badge(); });
   const ch = chan; let first = true;
   // Bei jeder (Wieder-)Anmeldung am Live-Kanal nachholen, was in der Zwischenzeit verpasst wurde
@@ -800,6 +851,8 @@ export async function connect(e) {
 // verloren gehen (Standby, Funkloch, neu verbundener Kanal) – ohne diesen Abgleich bliebe ein Tablet dauerhaft
 // auf altem Stand (z. B. fehlende Fahrzeuge auf der Karte).
 let checking = false;
+// Hinweis ohne Inhalt an die anderen Tablets des Einsatzes: In der gemeinsamen Doku gibt es etwas Neues (dokusync.js)
+export const dokuHint = r => { if (chan && room === r) chan.send({ type: 'broadcast', event: 'doku', payload: {} }).catch(() => {}); };
 async function catchUp() {
   if (!sb || !S.e || S.e.id !== eid || checking) return;
   checking = true;
@@ -874,7 +927,7 @@ function receive(rows, fromDb = false) {
   }
   if (refs.length) pull(refs);
   if (!changed) return;
-  finish(S.e);
+  finish(S.e); logNeu();
   // Erst der Einsatz, dann die Merker (siehe saveHashes)
   try { saveEinsatz(S.e, true); saveHashes(); }
   catch { setState('err', FULL); toast(FULL, 8000); }

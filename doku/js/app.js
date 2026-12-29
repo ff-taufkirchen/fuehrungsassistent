@@ -11,13 +11,10 @@
   const PICTO = '<svg viewBox="0 0 120 92" aria-hidden="true" focusable="false"><rect x="32" y="4" width="56" height="38" rx="6" fill="#1f4fa3"/><rect x="36" y="8" width="48" height="30" rx="4" fill="none" stroke="#fff" stroke-width="2"/><text x="60" y="32" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="22" fill="#fff">12</text><rect x="4" y="52" width="112" height="34" rx="5" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="5.25" y="53.25" width="16" height="31.5" rx="4" fill="#0a3c9c"/><text x="13.3" y="80" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="9" fill="#fff">D</text><text x="69" y="77" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-weight="700" font-size="21" fill="#111">ED F 112</text></svg>';
   // Piktogramm: Kamera (Kachel „Foto aufnehmen“)
   const CAM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.8"/><circle cx="17.6" cy="9" r=".6" fill="currentColor"/></svg>';
-  const FIELDS = [['nr', 'Einsatznummer'], ['alarm', 'Alarmzeit'], ['schlagwort', 'Schlagwort'], ['stichwort', 'Stichwort'], ['strasse', 'Straße'], ['ort', 'Ort'], ['objekt', 'Abschnitt / Objekt'], ['mitteiler', 'Mitteiler'], ['einsatzmittel', 'Einsatzmittel', 'w'], ['bemerkung', 'Bemerkung', 'w']];
+  const FIELDS = C.FIELDS;
   // Logo und Name der Feuerwehr sind fest eingebaut
   const LOGO = 'icons/logo.png', WEHR = 'Freiwillige Feuerwehr Taufkirchen (Vils)';
-  // Alarmschwellen fürs Messprotokoll: CO nach Dräger-Empfehlung für BOS (A1 20 / A2 200 ppm); O2 üblicher Bereich.
-  // H2S und Ex bitte mit den Einstellungen des eigenen Geräts füllen.
-  const GASE = [{ k: 'o2', n: 'O2', u: 'Vol-%' }, { k: 'co', n: 'CO', u: 'ppm' }, { k: 'h2s', n: 'H2S', u: 'ppm' }, { k: 'ex', n: 'Ex', u: '%UEG' }];
-  const DEF_LIM = { o2min: 19, o2max: 23, coA1: 20, coA2: 200, h2sA1: null, h2sA2: null, exA1: null, exA2: null };
+  const { GASE, DEF_LIM } = Media;
   let st = { fahrzeug: '', tenant: '', clientId: '', folder: '', keepDays: 0, lim: { ...DEF_LIM }, messGeraet: '', messNr: '' };
   let logoImg = null, view = { name: 'home' }, cur = null, urls = [], pending = null, busy = {};
 
@@ -49,8 +46,10 @@
   const statusPill = e => (e.uebung ? '<span class="pill uebung">Übung</span> ' : '') + statusPill0(e);
   // Abgeschlossene Einsätze sind nur noch lesbar. ohneInhalt: hier wurde nichts dokumentiert, es gibt nichts hochzuladen
   const zu = e => e.locked || e.status !== 'offen';
-  const wartet = e => e.status === 'abgeschlossen' && !e.ohneInhalt;
-  const statusPill0 = e => e.ohneInhalt && e.status === 'abgeschlossen' ? '<span class="pill">abgeschlossen</span>' : e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
+  // Auf einem anderen Tablet abgeschlossen und alles in der gemeinsamen Doku: den Einsatzordner lädt das abschließende Tablet hoch
+  const wartet = e => e.status === 'abgeschlossen' && !e.ohneInhalt && !(e.mit && e.zuVon && e.fertig);
+  const geteilt = () => !!(LK && LK.dokuGeteilt && LK.dokuGeteilt());
+  const statusPill0 = e => e.ohneInhalt && e.status === 'abgeschlossen' ? '<span class="pill">abgeschlossen</span>' : e.status === 'offen' ? '<span class="pill">läuft</span>' : e.status === 'abgeschlossen' && !wartet(e) ? '<span class="pill done">in der gemeinsamen Doku</span>' : e.status === 'hochgeladen' ? '<span class="pill done">in OneDrive</span>' : '<span class="pill wait">wartet auf Upload</span>';
 
   /* ---------- Einstellungen laden (nicht vertraulich, unverschlüsselt) ---------- */
   async function loadSettings() { try { const s = await DB.get('kv', 'settings'); if (s) { delete s.logo; delete s.wehr; delete s.lockMin; st = { ...st, ...s }; } } catch (e) {} Cloud.configure(cfg()); await loadLogo(); }
@@ -107,6 +106,11 @@
     if (LK) {
       window.EDEmbed = {
         settings: () => settings(),
+        // Für den Abgleich der gemeinsamen Doku (js/dokusync.js): offener Einsatz, Neues von anderen Tablets, Stand der Übertragung
+        cur: id => (cur && view.name === 'einsatz' && cur.e.id === id ? cur.e : null),
+        fern: id => { if (view.name !== 'einsatz') return render(); if (cur && cur.e.id === id) return auffrischen(); },
+        stand: id => { if (cur && cur.e.id === id) zeigeStand(); },
+        entfernt: id => { if (view.id === id) view = { name: 'home' }; render(); },
         // Tagebuch hat sich in der Lagekarte geändert
         diary: async () => {
           if (await wiederOeffnen()) return render();
@@ -130,15 +134,13 @@
   // Zum Einsatz der Lagekarte gehörenden Doku-Einsatz öffnen bzw. anlegen (Daten aus Lagekarte und Alarmfax)
   async function openLinked() {
     let e = (await Repo.einsaetze()).find(x => x.lk === lkId && !x.locked);
+    const info = (LK.einsatz && LK.einsatz()) || {}, fax = (LK.takeFax && LK.takeFax(lkId)) || {};
     // Abgeschlossener und bereits in OneDrive versiegelter Einsatz: keinen neuen anlegen
     if (!e && LK.einsatz && LK.einsatz()?.closed) { view = { name: 'home' }; return; }
     if (!e) {
-      const info = (LK.einsatz && LK.einsatz()) || {}, fax = (LK.takeFax && LK.takeFax(lkId)) || {};
-      e = { id: C.uid(), start: info.created || Date.now(), status: 'offen', lk: lkId, ...(info.ueb ? { uebung: true } : {}), ...(info.auf ? { forts: info.auf } : {}) };
-      for (const [k] of FIELDS) { const v = fax[k] || info[k]; if (v) e[k] = v; }
-      if (!e.alarm) e.alarm = fDT(e.start);
+      e = C.neuerEinsatz(lkId, info, fax);
       await Repo.saveEinsatz(e);
-    }
+    } else if (e.status === 'offen' && Object.keys(fax).length) { C.angaben(e, info, fax); await Repo.saveEinsatz(e); }
     view = { name: 'einsatz', id: e.id };
     cur = { e, fotos: await Repo.fotos(e.id), notes: await Repo.notizen(e.id) };
     // Beim Mitabschließen unterbrochen (App geschlossen): Kartenbilder nachholen
@@ -154,7 +156,10 @@
     if (!x || x.id !== lkId || x.closed || !x.auf) return false;
     if (view.name === 'home') { if (!homeZu) return false; await openLinked(); return true; }
     if (!e || e.lk !== lkId || zu(e) !== true || e.locked || e.ende >= x.auf || busy[e.id]) return false;
-    e.status = 'offen'; for (const k of ['ende', 'sig', 'mit', 'ohneInhalt', 'lage', 'upload']) delete e[k];
+    // endeAlt: Zeitpunkt des früheren Abschlusses, damit er auf anderen Tablets nicht wieder gilt
+    e.status = 'offen'; e.endeAlt = Math.max(e.endeAlt || 0, e.ende || 0); e.auf = x.auf;
+    if (e.sig) C.entferne(e, 'sig');
+    for (const k of ['ende', 'sig', 'mit', 'ohneInhalt', 'lage', 'upload', 'fertig']) delete e[k];
     await Repo.saveEinsatz(e); return true;
   }
   let lageJob = null, homeZu = false;
@@ -165,8 +170,8 @@
     document.querySelectorAll('.ov').forEach(o => o.remove());
     await flugAbgleich(e);
     if (e.status !== 'offen') return false;   // inzwischen von einem zweiten Aufruf erledigt
-    e.verlauf = shared(e); e.status = 'abgeschlossen'; e.ende = t; e.mit = true;
-    if (!fotos.length && !notes.length && !e.mess && !(e.prots || []).length) e.ohneInhalt = true;
+    C.uebernimm(e, live(e)); e.status = 'abgeschlossen'; e.ende = t; e.mit = true;
+    if (!fotos.length && !notes.length && !Object.keys(e.fern || {}).length && !e.mess && !(e.prots || []).length) e.ohneInhalt = true;
     await Repo.saveEinsatz(e);
     holeLage(e);
     return true;
@@ -177,7 +182,7 @@
   }
   // Hochgeladene Einsätze nach eingestellter Frist vom iPad löschen
   async function housekeeping() {
-    for (const e of await Repo.einsaetze()) if (e.status === 'hochgeladen' && e.upload && Date.now() - e.upload.at >= (st.keepDays || 0) * 864e5) await Repo.deleteEinsatz(e.id);
+    for (const e of await Repo.einsaetze()) if (e.status === 'hochgeladen' && e.upload && Date.now() - e.upload.at >= (st.keepDays || 0) * 864e5 && (e.fertig || !geteilt())) await Repo.deleteEinsatz(e.id);
   }
 
   /* ---------- Ansichten ---------- */
@@ -190,7 +195,7 @@
     } catch (e) {}
   }
   async function render() {
-    syncVehicle();
+    syncVehicle(); C.von = st.fahrzeug || (LK && LK.geraet ? LK.geraet() : '');
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     $('#back').hidden = view.name === 'home';
     $('#hsub').textContent = st.fahrzeug ? 'Fahrzeug: ' + st.fahrzeug : 'Fahrzeug in den Einstellungen festlegen';
@@ -205,49 +210,51 @@
 
   async function renderHome() {
     const list = (await Repo.einsaetze()).sort((a, b) => (a.status === 'offen' ? 0 : 1) - (b.status === 'offen' ? 0 : 1) || b.start - a.start);
-    const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, n + shared(e).length]; }));
-    const waiting = list.filter(wartet).length, lkZu = lkClosed(), tb = lkZu ? LK.diary(lkId) || [] : [];
+    const cnt = await Promise.all(list.map(async e => { const [f, n] = await Repo.counts(e.id); return [f, C.eintraege(e, await (e.locked ? [] : Repo.notizen(e.id)), live(e)).length]; }));
+    const waiting = list.filter(wartet).length, lkZu = lkClosed(), tb = lkZu ? (LK.diary(lkId) || []).filter(n => n.own) : [];
     homeZu = !!lkZu;
     app.innerHTML = `${st.fahrzeug ? '' : '<div class="note"><b>Fahrzeugname fehlt.</b> Bitte unter Einstellungen festlegen – er steht im Ordnernamen.</div>'}
     ${Cloud.ready() ? '' : '<div class="note"><b>OneDrive ist noch nicht eingerichtet.</b> Einsätze bleiben verschlüsselt auf dem iPad, bis der Upload eingerichtet ist.</div>'}
     ${waiting ? `<div class="note"><b>${waiting} Einsatz${waiting > 1 ? 'e warten' : ' wartet'} auf den Upload.</b> ${(await Cloud.status()).in ? 'Wird hochgeladen, sobald Internet da ist.' : 'Bitte bei OneDrive anmelden.'}</div>` : ''}
-    ${lkZu ? `<div class="hero"><div><h2>Einsatz abgeschlossen</h2><p>Abgeschlossen am ${fDT(lkZu)} Uhr. Auf diesem Gerät liegt dazu keine eigene Dokumentation.</p></div></div>
+    ${lkZu ? `<div class="hero"><div><h2>Einsatz abgeschlossen</h2><p>Abgeschlossen am ${fDT(lkZu)} Uhr. Auf diesem Gerät liegt dazu keine eigene Dokumentation.</p></div>${geteilt() ? '<button class="btn p" id="zurbv">Berichtsverwaltung öffnen</button>' : ''}</div>
     <section class="card"><h3>Einsatztagebuch</h3><ol class="tl">${tb.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}</p></li>`).join('') || '<li class="mut tl-empty">Keine Einträge.</li>'}</ol></section>`
       : `<div class="hero"><div><h2>Neuer Einsatz</h2><p>Ein Tipp legt den Einsatzordner an. Fotos und Tagebucheinträge werden sofort verschlüsselt gespeichert, die Einsatzdaten kommen beim Abschließen aus dem Alarmfax.</p></div><div class="row"><button class="btn p xl" id="neu">+ Neuer Einsatz</button><button class="btn g" id="neuu">+ Übung</button></div></div>`}
     <h3>Einsätze auf diesem iPad</h3>
     ${list.length ? `<ul class="list">${list.map((e, i) => `<li><button data-open="${esc(e.id)}" data-locked="${e.locked ? 1 : ''}"><span>${statusPill(e)}</span><span class="c">${cnt[i][0]} Fotos<br>${cnt[i][1]} Einträge</span><b>${e.locked ? '🔒 Einsatz vom ' + fD(e.start) : esc(title(e))}</b><span class="mut">${fDT(e.start)} Uhr${e.locked ? ' · mit alter PIN gesperrt' : (e.ort ? ' · ' + esc(e.ort) : '') + (e.nr ? ' · Nr. ' + esc(e.nr) : '')}</span></button></li>`).join('')}</ul>`
       : '<div class="empty">Keine Einsätze auf diesem iPad. Hochgeladene Einsätze werden automatisch entfernt.</div>'}`;
+    if ($('#zurbv')) $('#zurbv').onclick = () => LK.berichte();
     if (!lkZu) $('#neuu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen', uebung: true }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
     if (!lkZu) $('#neu').onclick = async () => { const e = { id: C.uid(), start: Date.now(), status: 'offen' }; await Repo.saveEinsatz(e); view = { name: 'einsatz', id: e.id }; render(); };
     app.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => { if (b.dataset.locked && !(await openOld(b.dataset.open))) return; view = { name: 'einsatz', id: b.dataset.open }; render(); });
   }
 
   async function renderEinsatz(id) {
+    const fotos = await Repo.fotos(id).catch(() => []), notes = await Repo.notizen(id).catch(() => []);
     const e = await Repo.einsatz(id); if (!e) { view = { name: 'home' }; return renderHome(); }
-    const fotos = await Repo.fotos(id), notes = await Repo.notizen(id);
     cur = { e, fotos, notes }; await flugAbgleich(e); const open = e.status === 'offen';
-    const data = FIELDS.filter(([k]) => e[k]);
-    app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div></div>
+    cur.gez = e.status;
+    app.innerHTML = `<div class="ehead"><div>${statusPill(e)}<h2>${esc(title(e))}</h2><div class="mut">Beginn ${fDT(e.start)} Uhr${e.ende ? ' · Ende ' + fT(e.ende) + ' Uhr' : ''}<br>Ordner: ${esc(folderName(e))}</div><div class="stand" id="stand" role="status"></div></div>
       <div class="row">${open && !(LK && e.lk && LK.canClose && !LK.canClose()) ? '<button class="btn p" id="close">Einsatz abschließen</button>' : ''}<button class="btn g" id="del">Löschen</button></div></div>
-    <div class="stack"><section class="card"><div class="cardh"><h3>Fotos (${fotos.length})</h3></div>
+    <div class="stack"><section class="card"><div class="cardh"><h3>Fotos (<span id="fotozahl">${fotos.length}</span>)</h3></div>
       <div class="grid" id="grid"></div></section>
       <section class="card"><h3>Einsatztagebuch</h3>
         ${open ? `<div class="tlin"><textarea id="nt" rows="3" placeholder="Eintrag: Lagemeldung, Maßnahme, Funkspruch … tippen oder diktieren"></textarea>
         <div class="tlside"><input type="text" id="nb" placeholder="Bemerkung (optional)" autocomplete="off">
         <div class="row"><button class="btn n" id="nsave">Mit Uhrzeit speichern</button></div>
         <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>` : ''}
-        <ol class="tl" id="tl"></ol></section>
+        <ol class="tl" id="tl"></ol>
+        <details class="logf" id="logf"><summary>Logfile: Karte, Kräfte und Status</summary><div id="logl"></div></details></section>
       <section class="card" id="protcard"></section>
       <section class="card" id="messcard" hidden></section>
       <div class="stack" id="protlist"></div>
-      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3>${open ? '<button class="btn sm" id="edit">Bearbeiten</button>' : ''}</div>
-        ${data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>'}</section>
+      <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3>${open ? '<button class="btn sm" id="edit">Bearbeiten</button>' : ''}</div><div id="edata"></div></section>
       <section class="card" id="upcard"></section></div>`;
-    renderGrid(); renderTL(); renderProtCard(); renderMess(); renderProts(); renderUpload();
+    renderGrid(); renderTL(); renderProtCard(); renderMess(); renderProts(); renderUpload(); zeigeStand(); renderDaten();
+    $('#logf').ontoggle = renderLogf;
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
       busy.cam = 1; toast('Foto wird gespeichert …', 1500);
-      try { let nr = (await Repo.fotos(id)).reduce((m, f) => Math.max(m, f.nr), 0); for (const file of files) { const { full, thumb } = await Media.prepare(file); await Repo.addFoto(id, ++nr, Date.now(), full, thumb, shot ? shot.k : '', shot ? shot.t : ''); } }
+      try { for (const file of files) { const { full, thumb } = await Media.prepare(file); await Repo.addFoto(id, 0, Date.now(), full, thumb, shot ? shot.k : '', shot ? shot.t : '', C.von); } }
       catch (err) { toast('Foto konnte nicht gespeichert werden: ' + err.message, 6000); }
       delete busy.cam; render();
     };
@@ -258,33 +265,38 @@
     // In der Gesamt-App läuft der Knopf über denselben Abschluss wie Startmenü/Einstellungen der Lagekarte
     if ($('#close')) $('#close').onclick = () => (LK && e.lk && LK.close ? LK.close() : closeFlow());
     $('#del').onclick = async () => {
-      const sub = e.status === 'hochgeladen' ? 'Der Einsatz liegt bereits in OneDrive.' : 'Achtung: Dieser Einsatz ist noch nicht in OneDrive!';
+      const sub = e.status === 'hochgeladen' ? 'Der Einsatz liegt bereits in OneDrive.' : e.fertig || (geteilt() && e.sy && stand().st === 'ok' && !stand().offen) ? 'In der Berichtsverwaltung bleibt der Einsatz erhalten.' : 'Achtung: Dieser Einsatz ist bisher nur auf diesem iPad gespeichert!';
       if (!(await ask('Einsatz vom iPad löschen?', 'Endgültig löschen', sub))) return;
       await Repo.deleteEinsatz(id); view = { name: 'home' }; render();
     };
   }
 
+  function renderDaten() {
+    const el = $('#edata'), e = cur.e, data = FIELDS.filter(([k]) => e[k]); if (!el) return;
+    el.innerHTML = data.length ? `<div class="dgrid">${data.map(([k, l, w]) => `<div class="di${w ? ' w' : ''}"><dt>${l}</dt><dd>${esc(e[k])}</dd></div>`).join('')}</div>` : '<p class="mut">Noch leer – wird beim Abschließen aus dem Alarmfax übernommen.</p>';
+  }
   async function renderGrid() {
     const g = $('#grid'), ro = zu(cur.e), sh = SHOTS[0], has = cur.fotos.some(f => f.tag === sh.k);
     g.innerHTML = (has || ro ? '' : `<label class="ph shotph"><input type="file" accept="image/*" capture="environment" hidden data-shot="${sh.k}"><span class="pic">${PICTO}</span><span class="pm"><b>${esc(sh.t)} fotografieren</b> <span class="pill">Pflicht</span><span class="small mut">${esc(sh.h)}</span></span></label>`)
       + (ro ? (cur.fotos.length ? '' : '<p class="mut m0">Keine Fotos.</p>') : `<label class="ph camph"><input type="file" accept="image/*" capture="environment" hidden id="cam"><span class="pic">${CAM}</span><span class="pm"><b>Foto aufnehmen</b><span class="small mut">${cur.fotos.length ? 'Weiteres Foto vom Einsatz' : 'Noch kein Foto – antippen, um die Kamera zu öffnen'}</span></span></label>`)
       + cur.fotos.map(f => `<article class="ph" data-id="${esc(f.id)}"><button class="thumb" data-a="big" aria-label="Foto ${f.nr} groß anzeigen"><img alt=""><span class="nr">${p3(f.nr)}</span>${f.tag === sh.k ? `<span class="tagb" title="${esc(sh.t)}">${PICTO}</span>` : ''}</button>
-      <div class="pm"><small class="mut">${fDT(f.ts)} Uhr</small>${ro ? `<p class="m0">${esc(f.kommentar)}</p>` : `<textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div>`}</div></article>`).join('');
+      <div class="pm"><small class="mut">${fDT(f.ts)} Uhr${f.von ? ' · ' + esc(f.von) : ''}</small>${ro ? `<p class="m0">${esc(f.kommentar)}</p>` : `<textarea rows="2" placeholder="Kommentar zum Foto …">${esc(f.kommentar)}</textarea><div class="row"><button class="btn sm g" data-a="delf">Löschen</button></div>`}</div></article>`).join('');
     for (const el of g.querySelectorAll('article.ph')) {
       const f = cur.fotos.find(x => x.id === el.dataset.id), ta = el.querySelector('textarea'); let tm;
       if (!ro) ta.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { f.kommentar = ta.value; Repo.saveFotoMeta(f); }, 400); });
       el.querySelector('[data-a=big]').onclick = async () => modal(`<img src="${url(await Repo.full(f.id))}" alt="Foto ${f.nr}"><div class="row between"><b>Foto ${p3(f.nr)} · ${fDT(f.ts)} Uhr</b><button class="btn" data-x>Schließen</button></div>${f.kommentar ? `<p class="m0">${esc(f.kommentar)}</p>` : ''}`, 'big');
-      if (!ro) el.querySelector('[data-a=delf]').onclick = async () => { if (!(await ask(`Foto ${p3(f.nr)} löschen?`, 'Löschen'))) return; await DB.del('fotos', f.id); render(); };
+      if (!ro) el.querySelector('[data-a=delf]').onclick = async () => { if (!(await ask(`Foto ${p3(f.nr)} löschen?`, 'Löschen', geteilt() ? 'Es verschwindet auf allen Geräten.' : ''))) return; C.entferne(cur.e, 'f:' + f.id); await DB.del('fotos', f.id); await Repo.saveEinsatz(cur.e); render(); };
     }
     for (const el of g.querySelectorAll('article.ph')) { try { el.querySelector('img').src = url(await Repo.thumb(el.dataset.id)); } catch (e) {} }
   }
   /* ---------- Einsatztagebuch ----------
      In der Lagekarte gibt es ein gemeinsames Tagebuch für alle Tablets (LK.diary). Die Doku zeigt es zusammen mit den
      Einträgen, die nur auf diesem Gerät liegen (ohne Lagekarte oder aus älteren Versionen), und hebt eine Kopie davon
-     im verschlüsselten Einsatz auf (e.verlauf), damit nichts fehlt, wenn der Einsatz in der Lagekarte gelöscht ist. */
+     im verschlüsselten Einsatz auf (e.verlauf), damit nichts fehlt, wenn der Einsatz in der Lagekarte gelöscht ist.
+     Was die Lagekarte selbst festhält (Zeichen, Status), steht nicht im Tagebuch, sondern im Logfile. */
   const isLive = e => !!(LK && LK.diary && e.lk && e.status === 'offen');
-  const shared = e => (isLive(e) && LK.diary(e.lk)) || e.verlauf || [];
-  const allNotes = (e, notes) => [...notes.map(n => ({ ...n, own: true, local: true })), ...shared(e)].sort((a, b) => a.ts - b.ts);
+  const live = e => (isLive(e) ? LK.diary(e.lk) : null);
+  const allNotes = (e, notes) => C.eintraege(e, notes, live(e));
   async function addNote(text, bem = '') {
     const e = cur.e, x = isLive(e) ? LK.diaryAdd(e.lk, text, bem) : null;
     if (x) return x.id;
@@ -292,31 +304,68 @@
   }
   async function editNote(id, v, nachtrag) {
     const n = cur.notes.find(x => x.id === id);
-    if (!n) return isLive(cur.e) && LK.diaryEdit(cur.e.lk, id, { t: v.ts, text: v.text, bem: v.bemerkung }, nachtrag);
-    if (nachtrag && v.ts !== n.ts && !n.erfasst) n.erfasst = n.ts;
-    Object.assign(n, v); await Repo.saveNotiz(cur.e.id, n); return true;
+    if (!n && isLive(cur.e) && LK.diaryEdit(cur.e.lk, id, { t: v.ts, text: v.text, bem: v.bemerkung }, nachtrag)) return true;
+    const alt = allNotes(cur.e, cur.notes).find(x => x.id === id); if (!alt) return false;
+    const neu = { ...alt, ...v, ed: Math.max(Date.now(), alt.ed + 1) };
+    if (nachtrag && v.ts !== alt.ts && !alt.erfasst) neu.erfasst = alt.ts;
+    if (!n) { const { id: _, own: _o, ...x } = neu; (cur.e.fern || (cur.e.fern = {}))[id] = x; await Repo.saveEinsatz(cur.e); return true; }   // auf einem anderen Gerät geschrieben
+    Object.assign(n, neu); await Repo.saveNotiz(cur.e.id, n); return true;
   }
   async function delNote(id) {
-    if (!cur.notes.some(n => n.id === id)) return isLive(cur.e) && LK.diaryDel(cur.e.lk, id);
-    await DB.del('notizen', id); cur.notes = cur.notes.filter(n => n.id !== id); return true;
+    C.entferne(cur.e, 'l:' + id);
+    if (cur.notes.some(n => n.id === id)) { await DB.del('notizen', id); cur.notes = cur.notes.filter(n => n.id !== id); }
+    else if (isLive(cur.e)) LK.diaryDel(cur.e.lk, id);
+    await Repo.saveEinsatz(cur.e); return true;
   }
   let keepT = null, tlShown = '';
   function keepDiary() {
     clearTimeout(keepT);
     keepT = setTimeout(async () => {
       const e = cur && cur.e; if (!e || !isLive(e)) return;
-      const v = LK.diary(e.lk);
-      if (v && JSON.stringify(v) !== JSON.stringify(e.verlauf || [])) { e.verlauf = v; await Repo.saveEinsatz(e); }
+      if (C.uebernimm(e, live(e))) await Repo.saveEinsatz(e);
     }, 1000);
   }
   function renderTL() {
     const tl = $('#tl'); if (!tl) return;
-    const e = cur.e, list = allNotes(e, cur.notes), can = n => !zu(e) && (n.local || (!n.map && isLive(e)));
+    const e = cur.e, list = allNotes(e, cur.notes), can = () => !zu(e);
     tlShown = JSON.stringify(list); keepDiary();
-    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="${n.own ? 'own' : ''}"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.map ? '<br><span class="small mut">Zeichen auf der Lagekarte</span>' : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${n.own && can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : zu(e) ? '<li class="mut tl-empty">Keine Einträge.</li>' : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
+    tl.innerHTML = list.length ? list.slice().reverse().map(n => `<li class="own"><time>${fT(n.ts)}</time><p><span class="tx">${esc(n.text)}</span>${n.von ? ` <span class="small mut">${esc(n.von)}</span>` : ''}${n.bemerkung ? `<br><span class="small mut">Bemerkung: ${esc(n.bemerkung)}</span>` : ''}${n.erfasst ? `<br><span class="small mut">nachgetragen, erfasst ${fT(n.erfasst)} Uhr</span>` : ''}${can(n) ? `<br><button class="lnk" data-t="${esc(n.id)}">Uhrzeit ändern</button>` : ''}</p>${can(n) ? `<button class="x" data-n="${esc(n.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</li>`).join('') : zu(e) ? '<li class="mut tl-empty">Keine Einträge.</li>' : '<li class="mut tl-empty">Noch keine Einträge. Jeder Eintrag bekommt beim Speichern Datum und Uhrzeit.</li>';
     tl.querySelectorAll('[data-t]').forEach(b => b.onclick = () => timeDialog(list.find(n => n.id === b.dataset.t)));
-    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen', isLive(e) && !list.find(n => n.id === b.dataset.n).local ? 'Er verschwindet auf allen Tablets dieses Einsatzes.' : ''))) return; await delNote(b.dataset.n); renderTL(); });
+    tl.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { if (!(await ask('Eintrag löschen?', 'Löschen', isLive(e) || geteilt() ? 'Er verschwindet auf allen Tablets dieses Einsatzes.' : ''))) return; await delNote(b.dataset.n); renderTL(); });
+    renderLogf();
   }
+  function renderLogf() {
+    const d = $('#logf'); if (!d) return;
+    const l = C.logzeilen(cur.e, live(cur.e)); d.hidden = !l.length;
+    if (d.open) $('#logl').innerHTML = `<ol class="tl">${l.reverse().map(n => `<li><time>${fT(n.ts)}</time><p>${esc(n.text)}${n.von ? ` <span class="small mut">${esc(n.von)}</span>` : ''}</p></li>`).join('')}</ol>`;
+  }
+
+  /* ---------- Gemeinsame Doku: Stand der Übertragung, Neues von anderen Tablets ---------- */
+  C.onNeu = id => { if (geteilt()) LK.dokuNeu(id); };
+  C.holen = LK && LK.dokuFoto ? (id, art) => LK.dokuFoto(id, art) : null;
+  const stand = () => (LK && LK.dokuStand && cur ? LK.dokuStand(cur.e.id) : { st: 'lokal', offen: 0 });
+  function zeigeStand() {
+    const el = $('#stand'); if (!el || !cur) return;
+    const s = stand(), wart = s.offen ? `${s.offen} Foto${s.offen > 1 ? 's' : ''} noch nicht übertragen` : '';
+    const [art, text] = !LK ? ['', ''] : s.st === 'lokal' ? ['warn', cur.e.zentralWeg ? 'In der Berichtsverwaltung gelöscht, nur noch auf diesem Gerät' : 'Fotos und Protokolle bleiben auf diesem Gerät (nicht mit einem Konto der Einheit angemeldet)']
+      : s.st === 'offline' ? ['warn', `Kein Netz, wird nachgeholt${wart ? ': ' + wart : ''}`] : s.st === 'err' ? ['err', `Gemeinsame Doku: ${s.msg || 'Fehler'}`]
+      : s.st === 'busy' ? ['', wart ? `Wird übertragen: ${wart}` : 'Gemeinsame Doku wird abgeglichen …'] : ['ok', 'Gemeinsame Doku: alle Führungskräfte sehen denselben Stand'];
+    el.className = 'stand ' + art; el.textContent = text;
+  }
+  // Nur Abschnitte neu zeichnen, in denen gerade niemand tippt; die übrigen folgen, sobald das Feld verlassen wird
+  const offenT = new Set();
+  async function auffrischen() {
+    const c = cur; if (!c) return;
+    if (c.e.status !== c.gez) return document.querySelector('.ov') ? null : render();   // inzwischen abgeschlossen
+    c.fotos = await Repo.fotos(c.e.id); c.notes = await Repo.notizen(c.e.id);
+    if (cur !== c || view.name !== 'einsatz') return;
+    for (const [sel, fn] of [['#grid', renderGrid], ['#tl', renderTL], ['#protcard', renderProtCard], ['#messcard', renderMess], ['#protlist', () => renderProts()], ['#edata', renderDaten]]) {
+      const el = $(sel); if (!el) continue;
+      if (el.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) offenT.add(sel); else { offenT.delete(sel); fn(); }
+    }
+    const h = $('#fotozahl'); if (h) h.textContent = c.fotos.length;
+  }
+  document.addEventListener('focusout', () => { if (offenT.size) setTimeout(auffrischen, 600); });
 
   /* ---------- Messprotokoll Mehrgasmessgerät ---------- */
   const num = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) ? x : null; };
@@ -367,7 +416,7 @@
       const ort = $('#mo').value.trim(); if (!any) return toast('Bitte mindestens einen Messwert eintragen.'); if (!ort) return toast('Bitte den Messort angeben.');
       const bem = $('#mb').value.trim(), al = alarmText(v);
       const txt = `Messung ${ort}: ` + GASE.filter(g => v[g.k] != null).map(g => `${g.n} ${fmtN(v[g.k])} ${g.u}`).join(' · ');
-      M.list.push({ id: C.uid(), ts: Date.now(), ort, v, bem }); await syncLastNote(); await Repo.saveEinsatz(e);
+      M.lim = lim(); M.list.push({ id: C.uid(), ts: Date.now(), ort, v, bem }); await syncLastNote(); await Repo.saveEinsatz(e);
       renderTL(); renderMess(); if (al) toast('Achtung: ' + al, 6000);
     };
     c.querySelectorAll('[data-m]').forEach(b => b.onclick = async () => {
@@ -476,7 +525,7 @@
       if (del) del.onclick = async () => {
         if (!(await ask(`Protokoll ${PROT[pr.type].name} löschen?`, 'Löschen', pr.fc ? 'Im Flugcheck bleibt der Flug erhalten.' : 'Alle Eingaben dieses Protokolls gehen verloren.'))) return;
         if (pr.fc) (e.flugWeg || (e.flugWeg = [])).push(pr.fc);
-        e.prots = e.prots.filter(x => x.id !== pr.id);
+        e.prots = e.prots.filter(x => x.id !== pr.id); C.entferne(e, 'p:' + pr.id);
         if (pr.note) { await delNote(pr.note); }
         await Repo.saveEinsatz(e); renderTL(); renderProtCard(); renderProts();
       };
@@ -488,6 +537,9 @@
       out.push({ name: `${filePrefix(e)}_${P.name}_${fT(pr.ts).replace(':', '')}.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'prot', prot: pr }) }); }
     return out;
   };
+
+  // Logfile als Tabelle neben dem Einsatztagebuch
+  const logDatei = e => { const l = C.logzeilen(e, live(e)); return l.length ? { name: `${filePrefix(e)}_Logfile.csv`, blob: new Blob([C.logCsv(l)], { type: 'text/csv' }) } : null; };
 
   const localInput = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
   function timeDialog(n) {
@@ -528,11 +580,17 @@
         <div class="row"><button class="btn n" id="faxgo">Daten übernehmen</button><span class="small mut" id="faxst">Der Text wird nur auf diesem iPad ausgewertet und nicht gespeichert.</span></div></div>
         <b>2. Daten prüfen</b>` : ''}
       <form class="fg" id="ef">${FIELDS.map(([k, l, w]) => `<label class="${w || ''}">${l}${k === 'bemerkung' ? `<textarea name="${k}" rows="3">${esc(e[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(e[k])}" autocomplete="off">`}</label>`).join('')}</form>
-      ${closing ? `<b>3. Unterschriften</b><p class="small mut m0">Einsatzleiter und Tagebuchführer bestätigen das Einsatztagebuch auf Richtigkeit. Mit dem Finger unterschreiben.</p>
-      <div class="sigs">${[['el', 'Einsatzleiter'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig"><label class="small"><b>${l}</b><input type="text" id="sn_${k}" placeholder="Name" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
+      ${closing ? `<b>3. Unterschriften</b><p class="small mut m0">Einheitsführer (oder Einsatzleiter) und Tagebuchführer bestätigen das Einsatztagebuch auf Richtigkeit. Mit dem Finger unterschreiben.</p>
+      <div class="sigs">${[['el', 'Unterzeichner'], ['etb', 'Tagebuchführer']].map(([k, l]) => `<div class="sig">${k === 'el' ? `<div class="sigr" role="radiogroup" aria-label="Wer unterschreibt?">${C.ROLLEN.map((r, i) => `<label><input type="radio" name="rolle" value="${r}" ${r === C.sigRolle({ zust: e.zust }) ? 'checked' : ''}>${r}</label>`).join('')}</div>` : `<div class="sigr"><b>${l}</b></div>`}<label class="small"><input type="text" id="sn_${k}" placeholder="Name" aria-label="Name ${l}" autocomplete="off"></label><canvas id="sc_${k}" aria-label="Unterschrift ${l}"></canvas><button class="btn g sm" data-clr="${k}">Unterschrift löschen</button></div>`).join('')}</div>` : ''}
       <div class="row end"><button class="btn g" data-x>Abbrechen</button><button class="btn p" id="ok">${closing ? 'Abschließen und hochladen' : 'Speichern'}</button></div>`);
     const pads = {};
     if (closing) requestAnimationFrame(() => { for (const k of ['el', 'etb']) { pads[k] = signPad(m.querySelector('#sc_' + k)); m.querySelector(`[data-clr=${k}]`).onclick = () => pads[k].clear(); } });
+    // Unterschreibt der Einsatzleiter, steht sein Name schon im Tagebuch. Beim Einheitsführer bleibt das Feld leer
+    const elName = closing ? (allNotes(e, cur && cur.e.id === e.id ? cur.notes : []).filter(n => n.el !== undefined).pop() || {}).el || '' : '';
+    let zust = e.zust, selbst = false;   // selbst: von Hand gewählt, das Fax ändert dann nichts mehr
+    const elFeld = rolle => { const n = m.querySelector('#sn_el'); if (rolle === C.ROLLEN[1]) n.value = n.value || elName; else if (n.value === elName) n.value = ''; };
+    m.querySelectorAll('[name=rolle]').forEach(r => { r.onchange = () => { selbst = true; elFeld(r.value); }; if (r.checked) elFeld(r.value); });
+    const faxZust = r => { if (!r.zust) return; zust = r.zust; if (!selbst) { m.querySelector(`[name=rolle][value=${C.ROLLEN[1]}]`).checked = true; elFeld(C.ROLLEN[1]); } };
     const form = m.querySelector('#ef');
     form.addEventListener('submit', ev => ev.preventDefault());
     // Fax-Foto nur zur Anzeige (Live Text), wird nicht gespeichert
@@ -544,25 +602,26 @@
         // In der Lagekarte: Fax direkt per Texterkennung auslesen (offline, auf dem iPad)
         if (LK && LK.readFax) {
           const stx = m.querySelector('#faxst'); stx.textContent = 'Fax wird gelesen…';
-          try { const r = await LK.readFax(f); let n = 0; for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; } if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start); stx.textContent = n ? `${n} Felder aus dem Foto übernommen – bitte prüfen.` : 'Nichts erkannt – Fax gerade und formatfüllend fotografieren.'; if (n) return; }
+          try { const r = await LK.readFax(f); let n = 0; faxZust(r); for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; } if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start); stx.textContent = n ? `${n} Felder aus dem Foto übernommen – bitte prüfen.` : 'Nichts erkannt – Fax gerade und formatfüllend fotografieren.'; if (n) return; }
           catch (err) { stx.textContent = 'Texterkennung fehlgeschlagen: ' + err.message; }
         } faxUrl = URL.createObjectURL(f); const i = m.querySelector('#faximg'); i.src = faxUrl; i.hidden = false; m.querySelector('#faxclr').hidden = false; };
       m.querySelector('#faxclr').onclick = clearFax;
     }
     if (closing) m.querySelector('#faxgo').onclick = () => {
-      const r = parseFax(m.querySelector('#faxt').value); let n = 0;
+      const r = parseFax(m.querySelector('#faxt').value); let n = 0; faxZust(r);
       for (const [k] of FIELDS) if (r[k]) { form.elements[k].value = r[k]; n++; }
       if (!form.elements.alarm.value) form.elements.alarm.value = fDT(e.start);
       m.querySelector('#faxt').value = ''; if (n) clearFax();
       m.querySelector('#faxst').textContent = n ? `${n} Felder übernommen – bitte prüfen.` : 'Nichts erkannt – bitte erneut scannen oder von Hand ausfüllen.';
     };
     m.querySelector('#ok').onclick = async () => {
-      for (const [k] of FIELDS) e[k] = form.elements[k].value.trim();
+      for (const [k] of FIELDS) { const v = form.elements[k].value.trim(); if (closing || v !== (e[k] || '')) { e[k] = v; if (e.auto) delete e.auto[k]; } }
       if (closing) {
+        if (zust) e.zust = zust;
         await flugAbgleich(e);
-        const sig = {}; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
-        if (!sig.el || !sig.etb) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
-        e.verlauf = shared(e); e.sig = sig; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
+        const sig = { rolle: m.querySelector('[name=rolle]:checked').value }; for (const k of ['el', 'etb']) { const png = pads[k] && pads[k].png(), name = m.querySelector('#sn_' + k).value.trim(); if (png || name) sig[k] = { name, png }; }
+        if (!(sig.el && sig.el.png) || !(sig.etb && sig.etb.png)) { if (!(await ask('Unterschriften unvollständig', 'Trotzdem abschließen', 'Im Einsatztagebuch bleibt dann ein leeres Unterschriftenfeld zum späteren Unterschreiben auf Papier.'))) return; }
+        C.uebernimm(e, live(e)); e.sig = sig; e.weg = (e.weg || []).filter(k => k !== 'sig'); e.zuVon = C.von || 'Doku'; delete e.mit; e.status = 'abgeschlossen'; e.ende = Math.max(Date.now(), ((LK && e.lk && LK.einsatz && LK.einsatz()?.auf) || 0) + 1);
         // Lage aus der Lagekarte ins Einsatztagebuch übernehmen (Lagekarte, Grundriss, Funkskizze, Stärke, Wetter)
         if (LK && LK.report && e.lk) { const okb = m.querySelector('#ok'); okb.disabled = true; okb.textContent = 'Lage wird übernommen …'; try { e.lage = await LK.report(); } catch (err) { toast('Lagekarte konnte nicht übernommen werden: ' + err.message, 5000); } }
       }
@@ -581,7 +640,7 @@
     else if (!Cloud.ready()) body = '<p class="m0">OneDrive ist noch nicht eingerichtet (Einstellungen).</p>';
     else if (!s.in) body = '<p class="m0">Für den Upload bitte bei OneDrive anmelden.</p><button class="btn p mt" id="login">Bei OneDrive anmelden</button>';
     else body = `<p class="m0 mut">Ziel: ${esc(cfg().folder)}/${esc(folderName(e))}</p><button class="btn p mt" id="upnow" ${busy[e.id] ? 'disabled' : ''}>Jetzt hochladen</button>`;
-    if (!e.locked) body += `<div class="row mt"><button class="btn" id="zipnow" ${busy['zip' + e.id] ? 'disabled' : ''}>${e.status === 'offen' ? 'Zwischenstand als ZIP speichern' : 'Einsatzordner als ZIP speichern'}</button></div><p class="small mut m0">Gleicher Ordner wie in OneDrive (Fotos mit Wasserzeichen, Einsatztagebuch, Protokolle) – zum Speichern auf dem iPad, z. B. in „Dateien“.</p>`;
+    if (!e.locked) body += `<div class="row mt"><button class="btn" id="zipnow" ${busy['zip' + e.id] ? 'disabled' : ''}>${e.status === 'offen' ? 'Zwischenstand als ZIP speichern' : 'Einsatzordner als ZIP speichern'}</button></div><p class="small mut m0">Gleicher Ordner wie in OneDrive (Fotos mit Wasserzeichen, Einsatztagebuch, Protokolle, Logfile) – zum Speichern auf dem iPad, z. B. in „Dateien“.</p>`;
     c.innerHTML = `<h3>OneDrive</h3><div class="mt">${body}</div><div class="bar" ${busy[e.id] ? '' : 'hidden'}><i id="upbar"></i></div><div class="status" id="upst"></div>${e.upload && e.upload.error && e.status !== 'hochgeladen' ? `<div class="status err">Letzter Versuch: ${esc(e.upload.error)}</div>` : ''}`;
     if ($('#login')) $('#login').onclick = () => Cloud.login();
     if ($('#upnow')) $('#upnow').onclick = () => uploadEinsatz(e.id);
@@ -593,7 +652,10 @@
     await lageJob;
     if (!Cloud.ready() || !navigator.onLine) return;
     if (!(await Cloud.status()).in) return;
-    for (const e of await Repo.einsaetze()) if (wartet(e) && !busy[e.id]) await uploadEinsatz(e.id);
+    for (let e of await Repo.einsaetze()) {
+      if (e.mit && wartet(e) && geteilt()) { await LK.dokuJetzt(e.id); e = await Repo.einsatz(e.id); }   // hat ein anderes Tablet abgeschlossen?
+      if (e && wartet(e) && !busy[e.id]) await uploadEinsatz(e.id);
+    }
   }
   window.addEventListener('online', runQueue);
 
@@ -604,10 +666,11 @@
       if (cur && cur.e.id === id && await flugAbgleich(cur.e)) { renderTL(); renderProtCard(); renderProts(); }
       const e = await Repo.einsatz(id), fotos = await Repo.fotos(id), notes = allNotes(e, await Repo.notizen(id));
       if (cur && cur.e.id === id && e.status === 'offen' && e.lk && LK && LK.report) { prog(id, 'Lage aus der Lagekarte wird übernommen …', 0); try { e.lage = await LK.report(); } catch (err) {} }
+      if (!e.lage && LK && LK.dokuLage) e.lage = await LK.dokuLage(id).catch(() => null);
       const root = folderName(e), files = [], pdfImgs = {}, total = fotos.length + 2; let step = 0;
       for (const f of fotos) {
         prog(id, `Foto ${f.nr} von ${fotos.length} wird vorbereitet …`, step++ / total);
-        const info = { nr: e.nr, fotoNr: f.nr, ts: f.ts, kommentar: f.kommentar, fahrzeug: st.fahrzeug, uebung: e.uebung }, full = await Repo.full(f.id);
+        const info = { nr: e.nr, fotoNr: f.nr, ts: f.ts, kommentar: f.kommentar, fahrzeug: f.von || st.fahrzeug, uebung: e.uebung }, full = await Repo.full(f.id);
         pdfImgs[f.id] = await Media.watermark(full, info, logoImg, 1400, .78);
         files.push({ name: `${root}/Fotos/${filePrefix(e)}_Foto_${p3(f.nr)}.jpg`, blob: await Media.withExif(await Media.watermark(full, info, logoImg), info) });
       }
@@ -615,6 +678,7 @@
       const settings = { ...st, wehr: WEHR, lim: lim(), gase: GASE }, logoPng = await (await fetch(LOGO)).arrayBuffer();
       files.push({ name: `${root}/${filePrefix(e)}_Einsatztagebuch.pdf`, blob: await Media.report({ e, fotos, notes, settings, logoPng, images: pdfImgs }) });
       if (e.mess && e.mess.list.length) files.push({ name: `${root}/${filePrefix(e)}_Messprotokoll.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'mess' }) });
+      const lf = logDatei(e); if (lf) files.push({ name: `${root}/${lf.name}`, blob: lf.blob });
       for (const pf of await protFiles(e, settings, logoPng)) files.push({ name: `${root}/${pf.name}`, blob: pf.blob });
       prog(id, 'ZIP wird erstellt …', step / total);
       const zip = await Media.zip(files), fname = `${clean(root.split('/').filter(Boolean).slice(-2).join('_'))}.zip`;
@@ -637,7 +701,7 @@
       const total = fotos.length * 2 + 1; let step = 0;
       const pdfImgs = {};
       for (const f of fotos) {
-        const name = `Fotos/${filePrefix(e)}_Foto_${p3(f.nr)}.jpg`, info = { nr: e.nr, fotoNr: f.nr, ts: f.ts, kommentar: f.kommentar, fahrzeug: st.fahrzeug, uebung: e.uebung };
+        const name = `Fotos/${filePrefix(e)}_Foto_${p3(f.nr)}.jpg`, info = { nr: e.nr, fotoNr: f.nr, ts: f.ts, kommentar: f.kommentar, fahrzeug: f.von || st.fahrzeug, uebung: e.uebung };
         const full = await Repo.full(f.id);
         prog(id, `Foto ${f.nr} von ${fotos.length} wird vorbereitet …`, step++ / total);
         pdfImgs[f.id] = await Media.watermark(full, info, logoImg, 1400, .78);
@@ -657,6 +721,7 @@
         const mpName = `${filePrefix(e)}_Messprotokoll.pdf`; await Cloud.upload(folder, mpName, mp); e.upload.done[mpName] = mp.size;
       }
       for (const pf of await protFiles(e, { ...st, wehr: WEHR }, await (await fetch(LOGO)).arrayBuffer())) { await Cloud.upload(folder, pf.name, pf.blob); e.upload.done[pf.name] = pf.blob.size; }
+      const lf = logDatei(e); if (lf) { await Cloud.upload(folder, lf.name, lf.blob); e.upload.done[lf.name] = lf.blob.size; }
       // Gegenprüfung: Liegt alles vollständig in OneDrive?
       prog(id, 'Upload wird geprüft …', step / total);
       const top = await Cloud.list(folder), pics = fotos.length ? await Cloud.list(folder + '/Fotos') : {};
@@ -664,7 +729,9 @@
       if (missing.length) throw new Error(`${missing.length} Datei(en) nicht vollständig in OneDrive`);
       e.status = 'hochgeladen'; e.upload.at = Date.now();
       await Repo.saveEinsatz(e); prog(id, 'Fertig.', 1);
-      if (!st.keepDays) { await Repo.deleteEinsatz(id); toast('Einsatz liegt vollständig in OneDrive und wurde vom iPad gelöscht.', 6000); if (cur && cur.e.id === id) view = { name: 'home' }; }
+      if (geteilt() && !e.fertig) await LK.dokuJetzt(id);
+      const da = !geteilt() || ((await Repo.einsatz(id)) || {}).fertig;   // erst löschen, wenn auch die gemeinsame Doku alles hat
+      if (!st.keepDays && da) { await Repo.deleteEinsatz(id); toast('Einsatz liegt vollständig in OneDrive und wurde vom iPad gelöscht.', 6000); if (cur && cur.e.id === id) view = { name: 'home' }; }
       else toast('Einsatz liegt vollständig in OneDrive.', 6000);
     } catch (err) {
       console.error(err); e.upload = { ...(e.upload || {}), error: err.auth ? 'Anmeldung abgelaufen – bitte neu anmelden.' : err.message };

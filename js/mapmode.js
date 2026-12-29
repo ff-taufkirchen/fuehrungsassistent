@@ -2,7 +2,7 @@
 import { drawAfs } from './afs.js';
 import { drawUebung, uebStandort, stempel } from './uebung.js';
 import { initFoerder, drawFoerder, foerderCount } from './foerder.js';
-import { S, commit, snapshot, persist, emit, undo, prefs, savePrefs, locked, refuse } from './state.js';
+import { S, commit, snapshot, persist, emit, undo, prefs, savePrefs, locked, refuse, hooks } from './state.js';
 import { SYMBOLS, CATEGORIES, symbolSVG, symbolById } from './symbols.js';
 import { sectionsOf, editSection, unplacedForces, linkForce, forceSym, forceLabel, STATUS, BR_SYM, brOf, brSections, brUnits, brForObj, moveToBR, leaveBR, dropBRForObj, stText,
   isLeader, leadersOn, carrierOf, canCarry, attachLeader, detachLeader, forceFromSym, isVehicleObj, areaSecAt, secFromArea, setAreaSection, unassigned, othersInArea, moveToSection, placeOrder } from './kraefte.js';
@@ -1383,12 +1383,20 @@ export function objText(o) {
   }
   return (KIND_NAME[o.kind] || o.kind) + (o.label ? ': ' + o.label : '');
 }
+hooks.objText = objText;
 function buildLog() {
   const p = $('#logPanel');
   p.innerHTML = `<div class="panel-head"><h3>Einsatztagebuch</h3><button class="icon-btn" data-act="close">✕</button></div>
+    <div class="seg log-seg"><button data-l="tb" class="on">Tagebuch</button><button data-l="lf">Logfile</button></div>
     <div class="log-list"></div>
     <form class="log-add"><input class="input" placeholder="Lagemeldung / Maßnahme eintragen…" autocomplete="off"><button class="btn primary">+</button></form>`;
   p.querySelector('[data-act=close]').onclick = () => { document.body.classList.remove('log-open'); setTimeout(() => map.invalidateSize(), 260); };
+  p.querySelector('.log-seg').addEventListener('click', e => {
+    const b = e.target.closest('[data-l]'); if (!b) return;
+    logArt = b.dataset.l; for (const x of p.querySelectorAll('[data-l]')) x.classList.toggle('on', x === b);
+    p.querySelector('form').hidden = logArt === 'lf'; p.querySelector('h3').textContent = logArt === 'lf' ? 'Logfile' : 'Einsatztagebuch';
+    renderLog();
+  });
   p.querySelector('form').addEventListener('submit', e => {
     e.preventDefault();
     const i = p.querySelector('form input'); const text = i.value.trim(); if (!text) return;
@@ -1396,11 +1404,10 @@ function buildLog() {
   });
   p.querySelector('.log-list').addEventListener('click', e => {
     const row = e.target.closest('[data-id]'); if (!row) return;
-    if (row.dataset.type === 'obj') {
-      const o = find(row.dataset.id); if (!o) return;
-      if (o.ll) map.setView(o.ll, Math.max(map.getZoom(), 17)); else map.fitBounds(L.polyline(o.pts).getBounds(), { maxZoom: 18, padding: [60, 60] });
-      editObj(o.id);
-    } else editLog(row.dataset.id);
+    if (logArt === 'tb') return editLog(row.dataset.id);
+    // Logfile: nur zur Stelle auf der Karte springen, ändern lässt es sich nicht
+    const l = S.e.log.find(x => x.id === row.dataset.id), o = l?.o && find(l.o);
+    if (l?.p) map.setView(l.p, Math.max(map.getZoom(), 17)); else if (o?.pts) map.fitBounds(L.polyline(o.pts).getBounds(), { maxZoom: 18, padding: [60, 60] });
   });
 }
 function editLog(id) {
@@ -1421,26 +1428,26 @@ function editLog(id) {
     ],
   });
 }
-export function timelineEntries() {
+// art: tb = Tagebuch, lf = Logfile, meldungen = Tagebuch und Statusmeldungen ohne Zeichnen (Großbild), karte = Tagebuch und Zeichen (Bildexport)
+let logArt = 'tb';
+const LOG_ART = { tb: l => l.m, lf: l => !l.m, meldungen: l => !l.k, karte: l => l.m };
+export function timelineEntries(art = 'tb') {
   const lim = S.view?.t ?? Infinity;
   return [
-    ...S.e.log.filter(l => l.t <= lim).map(l => ({ id: l.id, t: l.t, type: 'log', text: l.text, bem: l.bem, own: l.m })),
-    ...OBJ().map(o => ({ id: o.id, t: o.t, type: 'obj', text: objText(o), o })),
+    ...S.e.log.filter(l => l.t <= lim && LOG_ART[art](l)).map(l => ({ id: l.id, t: l.t, type: 'log', text: l.text, bem: l.bem, own: l.m, von: l.w })),
+    ...(art === 'karte' ? OBJ() : []).map(o => ({ id: o.id, t: o.t, type: 'obj', text: objText(o), o })),
   ].sort((a, b) => a.t - b.t);
 }
 function renderLog() {
   const list = $('#logPanel .log-list'); if (!list) return;
-  const rows = timelineEntries();
+  const rows = timelineEntries(logArt);
   let lastDay = '';
   list.innerHTML = rows.map(r => {
     const day = new Date(r.t).toDateString();
     const dayHead = day !== lastDay ? `<div class="log-day">${new Date(r.t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>` : '';
     lastDay = day;
-    const ic = r.type === 'obj'
-      ? (r.o.kind === 'symbol' ? symbolSVG(r.o.sym, { text: r.o.text }) : `<span class="dot" style="background:${r.o.color}"></span>`)
-      : '<span class="dot msg"></span>';
     return `${dayHead}<div class="log-row${r.own ? ' own' : ''}" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
-      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ''}</span></div>`;
+      <span class="log-time">${fmtTime(r.t)}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ''}${r.von ? `<small>${esc(r.von)}</small>` : ''}</span></div>`;
   }).join('') || '<div class="hint">Noch keine Einträge.</div>';
   list.scrollTop = list.scrollHeight;
 }
@@ -1635,9 +1642,9 @@ function drawNorthAndScale(ctx, W, H) {
 
 function drawSide(ctx, W, top, SW, H, stand) {
   ctx.fillStyle = '#f5f6f8'; ctx.fillRect(W, top, SW, H);
-  ctx.fillStyle = '#111'; ctx.font = '700 16px Helvetica, Arial'; ctx.fillText('Einsatztagebuch', W + 16, top + 26);
+  ctx.fillStyle = '#111'; ctx.font = '700 16px Helvetica, Arial'; ctx.fillText('Einsatztagebuch und Zeichen', W + 16, top + 26);
   let y = top + 50;
-  const rows = timelineEntries().filter(r => r.t <= stand);
+  const rows = timelineEntries('karte').filter(r => r.t <= stand);
   ctx.font = '13px Helvetica, Arial';
   const lines = [];
   for (const r of rows) {

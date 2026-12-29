@@ -1,6 +1,7 @@
 // Testumgebung für js/sync.js und js/fe2.js: nachgebildete Datenbank, Browser-Speicher und Live-Kanal.
 // Je Testdatei ein eigener Prozess (node --test), deshalb genügt ein gemeinsamer Zustand.
 export const db = new Map();                 // Raum|Kennung → Zeile
+export const doku = new Map(), dateien = new Map();   // gemeinsame Doku: Einsatz|Kennung → Zeile, Pfad → Datei
 export const ctl = { cap: 1000, limit: Infinity, hold: null };   // cap: Zeilen je Abfrage, limit: Speicher in Zeichen, hold: Abfrage anhalten
 export const toasts = [], channels = [];
 const store = new Map();
@@ -26,30 +27,37 @@ globalThis.setInterval = () => 0;
 globalThis.window = globalThis;
 
 // Abfragen wie bei supabase-js, nur was die App benutzt
-function table() {
+function table(name) {
+  const db_ = name === 'lk_doku' ? doku : db;
   const f = []; let op = 'select', val = null, limit = Infinity, order = null;
   const o = {
     select: () => o, order: k => { order = k; return o; }, limit: n => { limit = n; return o; },
-    eq: (k, v) => { f.push(r => r[k] === v); return o; }, in: (k, v) => { f.push(r => v.includes(r[k])); return o; }, like: (k, v) => { f.push(r => r[k].startsWith(v.replace('%', ''))); return o; }, gt: (k, v) => { f.push(r => r[k] > v); return o; },
+    neq: (k, v) => { f.push(r => r[k] !== v); return o; }, eq: (k, v) => { f.push(r => r[k] === v); return o; }, in: (k, v) => { f.push(r => v.includes(r[k])); return o; }, like: (k, v) => { f.push(r => r[k].startsWith(v.replace('%', ''))); return o; }, gt: (k, v) => { f.push(r => r[k] > v); return o; },
     update: v => { op = 'update'; val = v; return o; }, delete: () => { op = 'delete'; return o; }, upsert: v => { op = 'upsert'; val = v; return o; },
     then: (a, b) => run().then(a, b),
   };
   async function run() {
     if (ctl.hold) await ctl.hold(op);
-    if (op === 'upsert') { for (const r of val) db.set(r.room + '|' + r.id, structuredClone(r)); return { data: null, error: null }; }
-    const hit = [...db].filter(([, r]) => f.every(t => t(r)));
-    if (op === 'update') for (const [k, r] of hit) db.set(k, { ...r, ...val });
-    if (op === 'delete') for (const [k] of hit) db.delete(k);
-    let rows = hit.map(([k, r]) => structuredClone(op === 'update' ? db.get(k) : r));
+    if (op === 'upsert') { for (const r of val) db_.set((r.room || r.doc) + '|' + r.id, structuredClone(r)); return { data: null, error: null }; }
+    const hit = [...db_].filter(([, r]) => f.every(t => t(r)));
+    if (op === 'update') for (const [k, r] of hit) db_.set(k, { ...r, ...val });
+    if (op === 'delete') for (const [k] of hit) db_.delete(k);
+    let rows = hit.map(([k, r]) => structuredClone(op === 'update' ? db_.get(k) : r));
     if (order) rows.sort((x, y) => (x[order] < y[order] ? -1 : 1));
     return { data: rows.slice(0, Math.min(limit, ctl.cap)), error: null };
   }
   return o;
 }
-const channel = () => { const c = { on(t, _f, cb) { if (t === 'broadcast') c.recv = cb; return c; }, subscribe: () => c, track: async () => {}, send: async () => {}, unsubscribe: async () => {}, teardown() {}, presenceState: () => ({}) }; channels.push(c); return c; };
+const channel = () => { const c = { recv: {}, on(t, f, cb) { if (t === 'broadcast') c.recv[f.event] = cb; return c; }, subscribe: () => c, track: async () => {}, send: async () => {}, unsubscribe: async () => {}, teardown() {}, presenceState: () => ({}) }; channels.push(c); return c; };
 export const rpc = {};
 export const client = { auth: { getSession: async () => ({ data: { session: { access_token: 't', user: { id: 'u' } } } }), onAuthStateChange() {} },
-  realtime: { setAuth: async () => {}, channels: [] }, from: table, channel, rpc: async n => ({ data: await rpc[n]?.(), error: null }) };
+  realtime: { setAuth: async () => {}, channels: [] }, from: table, channel, rpc: async n => ({ data: await rpc[n]?.(), error: null }),
+  storage: { from: () => ({
+    upload: async (p, b) => { dateien.set(p, b); return { data: {}, error: null }; },
+    download: async p => (dateien.has(p) ? { data: dateien.get(p), error: null } : { data: null, error: new Error('fehlt') }),
+    list: async d => ({ data: [...dateien.keys()].filter(p => p.startsWith(d + '/')).map(p => ({ name: p.slice(d.length + 1) })), error: null }),
+    remove: async l => ({ data: l.filter(p => dateien.delete(p)), error: null }),
+  }) } };
 window.supabase = { createClient: () => client };
 
 export const state = await import('../js/state.js');

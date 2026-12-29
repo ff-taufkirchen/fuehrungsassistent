@@ -46,4 +46,17 @@ test('Fax ohne lesbaren Einsatzort gilt als unvollständig', () => {
   assert.equal(faxComplete(zeilen('Musterweg', '1')), true);
   assert.equal(faxComplete('Hs. Nr. 1\nTaufkirchen (Vils)\nEinsatzmittel\nFlorian Taufkirchen 40/1'), false);
 });
+test('Örtlich zuständige Wehr: nur die eigene zählt, fehlendes Feld nicht', () => {
+  const f = zeilen('Musterweg', '1'), z = t => lesen(t).zust || '';
+  const EIN = 'Florian Taufkirchen (Vils) 40/1', nach = s => z(f.replace(EIN, s));
+  assert.equal(z(f), '1');
+  assert.equal(nach('Anfahrt frei\nTesttext                                    FF Taufkirchen (Vils)'), '1');
+  assert.equal(z(f.replace('zust. FF:', 'zust. FF: Taufkirchen')), '1');
+  assert.equal(z(f.replace('zust. FF:', 'zust. FF: Musterdorf')), '');
+  assert.equal(nach('Florian Musterdorf 43/1\n' + EIN), '');
+  assert.equal(nach('Florian Taufkirchen (Inn) 40/1'), '');
+  assert.equal(nach('über Taufkirchen anfahren\nFlorian Musterdorf 43/1'), '');
+  assert.equal(nach('Testtext                                    Weitere Kräfte:\n' + EIN), '');
+  assert.equal(z(f.replace('Örtlich zust. FF:', '')), '');
+});
 test('„zw.“ und „km“ im Objekt sind kein Lesefehler', () => assert.ok(fieldOk('zw. Musterdorf und Beispielhausen, km 3,2')));

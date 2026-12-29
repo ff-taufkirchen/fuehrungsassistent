@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 16;
+export const BUILD = 17;
 export const NEUES = [
+  { v: '1.9.1', d: '27.12.2026', t: [
+    'Bei „Fahrzeuge“ lässt sich die neue Kachel „Berichte“ ein- und ausblenden.',
+  ] },
   { v: '1.9.0', d: '24.12.2026', t: [
     'Neu bei „Fahrzeuge“: Jedes Fahrzeug kann einen Vorrang bekommen (Stufe 1 bis 3). Beim Platzieren auf der Lagekarte stehen diese Fahrzeuge vor allen anderen.',
   ] },

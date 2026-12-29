@@ -6,5 +6,5 @@ create table realtime.messages (id bigserial primary key, topic text, extension 
 create function realtime.topic() returns text language sql stable as $$ select ''::text $$;
 create function realtime.send(jsonb, text, text, boolean) returns void language sql as $$ select $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
-create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
+create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text, metadata jsonb);
 grant usage on schema public, auth, realtime, storage to anon, authenticated, service_role;

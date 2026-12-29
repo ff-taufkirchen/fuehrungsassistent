@@ -169,9 +169,14 @@
   };
   // Flugprotokoll aus dem Flugcheck: fertige Texte in pr.teile, hier nur anzeigen (siehe protokoll() in flugcheck/js/logik.js)
   M.PROT.flug = { name: 'Flugprotokoll', sub: 'Drohnenflug, aus dem Flugcheck übernommen', fields: [] };
-  M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null }) => {
+  // Alarmschwellen fürs Messprotokoll: CO nach Dräger-Empfehlung für BOS (A1 20 / A2 200 ppm); O2 üblicher Bereich.
+  // H2S und Ex bitte mit den Einstellungen des eigenen Geräts füllen.
+  M.GASE = [{ k: 'o2', n: 'O2', u: 'Vol-%' }, { k: 'co', n: 'CO', u: 'ppm' }, { k: 'h2s', n: 'H2S', u: 'ppm' }, { k: 'ex', n: 'Ex', u: '%UEG' }];
+  M.DEF_LIM = { o2min: 19, o2max: 23, coA1: 20, coA2: 200, h2sA1: null, h2sA2: null, exA1: null, exA2: null };
+  // teil (nur Berichtsverwaltung): { name: Überschrift, daten, lage, sig: false = weglassen, log: Zeilen aus dem Logfile, rolle: wer unterschreibt }
+  M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null, teil = {} }) => {
     const MESS = mode === 'mess', PR = mode === 'prot' && prot ? prot : null, PT = PR ? M.PROT[PR.type] : null, ETB = !MESS && !PR;
-    const DOCN = MESS ? 'Messprotokoll' : PT ? (PR.type === 'flug' ? PT.name : 'Protokoll ' + PT.name) : 'Einsatztagebuch';
+    const DOCN = MESS ? 'Messprotokoll' : PT ? (PR.type === 'flug' ? PT.name : 'Protokoll ' + PT.name) : teil.name || 'Einsatztagebuch';
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle(safe(`${e.uebung ? 'Übung – ' : ''}${DOCN} ${e.nr || fD(e.start)}`)); doc.setAuthor(safe(settings.wehr || '')); doc.setCreator('Einsatzdoku'); doc.setProducer('Einsatzdoku');
@@ -199,7 +204,7 @@
       page.drawRectangle({ x: 0, y: PH - 78, width: PW, height: 78, color: NAVY });
       page.drawRectangle({ x: 0, y: PH - 82, width: PW, height: 4, color: RED });
       if (logo) { const s = 46 / logo.height; page.drawImage(logo, { x: ML, y: PH - 62, width: logo.width * s, height: 46 }); }
-      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : PR.type === 'flug' ? 'Drohnenflug' : 'Elektro-/Hybridfahrzeug') : 'mit Fotodokumentation';
+      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : PR.type === 'flug' ? 'Drohnenflug' : 'Elektro-/Hybridfahrzeug') : teil.name ? (settings.wehr || '') : 'mit Fotodokumentation';
       page.drawText(t1, { x: PW - MR - B.widthOfTextAtSize(t1, 18), y: PH - 40, size: 18, font: B, color: rgb(1, 1, 1) });
       page.drawText(t2, { x: PW - MR - R.widthOfTextAtSize(t2, 11), y: PH - 57, size: 11, font: R, color: rgb(.85, .89, .94) });
     };
@@ -207,25 +212,26 @@
     const heading = (t, keep = 0) => { need(40 + keep); y -= 14; page.drawText(safe(t), { x: ML, y: y - 14, size: 14.5, font: B, color: NAVY }); y -= 20; page.drawLine({ start: { x: ML, y }, end: { x: PW - MR, y }, thickness: .8, color: LINE }); y -= 10; };
     newPage();
     // Titelzeile
-    const title = e.stichwort || e.schlagwort || 'Einsatz';
+    const title = e.stichwort || e.schlagwort || e.titel || 'Einsatz';
     for (const l of wrap(title, B, 22, CW)) { need(28); page.drawText(l, { x: ML, y: y - 22, size: 22, font: B, color: INK }); y -= 27; }
     page.drawText(safe([e.nr && 'Einsatznummer ' + e.nr, fD(e.start), settings.fahrzeug].filter(Boolean).join('  ·  ')), { x: ML, y: y - 12, size: 11, font: R, color: MUT }); y -= 22;
     // Einsatzdaten
+    if (teil.daten !== false) {
     heading('Einsatzdaten');
-    const rows = [['Einsatznummer', e.nr], ['Alarmzeit', e.alarm], ['Schlagwort', e.schlagwort], ['Stichwort', e.stichwort], ['Einsatzort', [e.strasse, e.ort].filter(Boolean).join(', ')], ['Abschnitt / Objekt', e.objekt], ['Mitteiler', e.mitteiler], ['Einsatzmittel', e.einsatzmittel], ['Bemerkung', e.bemerkung], ['Art', e.uebung ? 'Übung' : ''], ['Fahrzeug', settings.fahrzeug], ['Dokumentation', `${fDT(e.start)} – ${e.ende ? fT(e.ende) : 'läuft'} Uhr`]].filter(r => r[1]);
+    const rows = [['Einsatznummer', e.nr], ['Alarmzeit', e.alarm], ['Schlagwort', e.schlagwort], ['Stichwort', e.stichwort], ['Einsatzort', [e.strasse, e.ort].filter(Boolean).join(', ')], ['Abschnitt / Objekt', e.objekt], ['Einsatzleiter', e.leitung || C.leitung(notes)], ['Mitteiler', e.mitteiler], ['Einsatzmittel', e.einsatzmittel], ['Bemerkung', e.bemerkung], ['Art', e.uebung ? 'Übung' : ''], ['Fahrzeug', settings.fahrzeug], ['Dokumentation', `${fDT(e.start)} – ${e.ende ? fT(e.ende) : 'läuft'} Uhr`]].filter(r => r[1]);
     for (const [k, v] of rows) {
       const lines = wrap(v, R, 10.5, CW - 130); const h = lines.length * 14 + 6; need(h);
       page.drawText(k, { x: ML, y: y - 11, size: 10, font: R, color: MUT });
       lines.forEach((l, i) => page.drawText(l, { x: ML + 130, y: y - 11 - i * 14, size: 10.5, font: R, color: INK }));
       y -= h; page.drawLine({ start: { x: ML, y: y + 3 }, end: { x: PW - MR, y: y + 3 }, thickness: .4, color: LINE });
     }
+    }
     if (ETB) {
     // Einsatztagebuch als Tabelle: Lfd. Nr. | Datum / Uhrzeit | Eintrag | Bemerkung
     heading('Einsatztagebuch');
     const rows2 = [
-      // Das gemeinsame Tagebuch der Lagekarte beginnt schon mit „Einsatz angelegt“
-      ...(notes.some(n => !n.local) ? [] : [{ ts: e.start, t: 'Einsatzbeginn – Dokumentation gestartet', b: '', f: B }]),
-      ...notes.map(n => ({ ts: n.ts, t: n.text, b: [n.map && 'Zeichen auf der Lagekarte', n.bemerkung, n.erfasst && `nachgetragen, erfasst ${new Date(n.erfasst).toDateString() === new Date(n.ts).toDateString() ? fT(n.erfasst) : fDT(n.erfasst)} Uhr`].filter(Boolean).join(' · '), f: R })),
+      { ts: e.start, t: 'Einsatzbeginn – Dokumentation gestartet', b: '', f: B },
+      ...notes.map(n => ({ ts: n.ts, t: n.text, b: [n.bemerkung, n.erfasst && `nachgetragen, erfasst ${new Date(n.erfasst).toDateString() === new Date(n.ts).toDateString() ? fT(n.erfasst) : fDT(n.erfasst)} Uhr`].filter(Boolean).join(' · '), f: R })),
       ...fotos.map(f => ({ ts: f.ts, t: `Foto ${p3(f.nr)} aufgenommen`, b: f.kommentar || '', f: R })),
       ...(e.ende ? [{ ts: e.ende + 1, t: 'Einsatz abgeschlossen', b: '', f: B }] : []),
     ].sort((a, b) => a.ts - b.ts);
@@ -327,7 +333,7 @@
       }
     }
     // Lage aus der Lagekarte: Stärkemeldung, Wetter, Lagekarte, Grundriss, Funkskizze
-    if (ETB && e.lage) {
+    if (ETB && e.lage && teil.lage !== false) {
       const Lg = e.lage, st = Lg.staerke;
       if (st && st.rows && st.rows.length) {
         heading('Stärkemeldung', 60);
@@ -363,20 +369,33 @@
         } catch (err) {}
       }
     }
+    if (ETB && teil.log && teil.log.length) {
+      heading('Aus dem Logfile', 40);
+      for (const l of teil.log) {
+        const ls = wrap(l.text + (l.von ? ` (${l.von})` : ''), R, 9, CW - 100), h = ls.length * 12 + 4; need(h);
+        page.drawText(fDT(l.ts), { x: ML, y: y - 11, size: 9, font: R, color: MUT });
+        ls.forEach((t, i) => page.drawText(t, { x: ML + 100, y: y - 11 - i * 12, size: 9, font: R, color: INK }));
+        y -= h;
+      }
+    }
     if (ETB) {
-    // Unterschriften (Einsatzleiter, Tagebuchführer)
+    // Unterschriften (Einheitsführer oder Einsatzleiter, Tagebuchführer)
+    if (teil.sig !== false) {
     y -= 16; need(118);
-    page.drawText('Am Ende des Einsatzes unterschreiben der Einsatzleiter und der Tagebuchführer das Dokument auf Richtigkeit.', { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;
-    const SW = (CW - 30) / 2, sigs = e.sig || {};
-    for (const [k, l, i] of [['el', 'Einsatzleiter', 0], ['etb', 'Tagebuchführer', 1]]) {
+    // Für eine andere Rolle geleistete Unterschriften gelten nicht, dann bleibt das Feld leer
+    const hat = C.sigRolle(e), rolle = teil.rolle || hat, sigs = { ...e.sig, ...(rolle !== hat ? { el: null } : {}) };
+    page.drawText(`Am Ende des Einsatzes unterschreiben der ${rolle} und der Tagebuchführer das Dokument auf Richtigkeit.`, { x: ML, y: y - 10, size: 8.5, font: I, color: MUT }); y -= 20;
+    const SW = (CW - 30) / 2;
+    for (const [k, l, i] of [['el', rolle, 0], ['etb', 'Tagebuchführer', 1]]) {
       const x0 = ML + i * (SW + 30), sg = sigs[k] || {};
       if (sg.png) { try { const img = await doc.embedPng(sg.png); const sc = Math.min(SW / img.width, 58 / img.height); page.drawImage(img, { x: x0, y: y - 64, width: img.width * sc, height: img.height * sc }); } catch (err) {} }
       page.drawLine({ start: { x: x0, y: y - 66 }, end: { x: x0 + SW, y: y - 66 }, thickness: .8, color: INK });
       page.drawText(safe(sg.name ? `${sg.name} (${l})` : l), { x: x0, y: y - 79, size: 9.5, font: R, color: MUT });
     }
     y -= 92;
+    }
     // Fotos
-    heading(`Fotos (${fotos.length})`, fotos.length ? 280 : 0);
+    if (fotos.length || !teil.name) heading(`Fotos (${fotos.length})`, fotos.length ? 280 : 0);
     for (const f of fotos) {
       const img = await doc.embedJpg(await images[f.id].arrayBuffer());
       const iw = 300, ih = Math.min(260, img.height * iw / img.width), w2 = ih < img.height * iw / img.width ? img.width * ih / img.height : iw;

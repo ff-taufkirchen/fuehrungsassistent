@@ -127,7 +127,7 @@ export function renderWeather() {
     v.addEventListener('click', e => {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'refresh') refreshWeather(true);
-      if (a === 'log') { const wx = S.e.weather; if (!wx?.cur) return; commit(ev => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx.obs || wx.t)}): ${weatherLine(wx)}` })); toast('Im Einsatztagebuch eingetragen'); }
+      if (a === 'log') { const wx = S.e.weather; if (!wx?.cur) return; commit(ev => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx.obs || wx.t)}): ${weatherLine(wx)}`, m: 1 })); toast('Im Einsatztagebuch eingetragen'); }
     });
     v.addEventListener('change', e => { if (e.target.name === 'windmap') { prefs.windOnMap = e.target.checked; savePrefs(); } });
   }
