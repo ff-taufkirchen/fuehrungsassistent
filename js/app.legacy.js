@@ -15942,6 +15942,7 @@ var TILES = [
   { id: "fs", btn: "fsBtn", name: "Förderstrecke", def: true },
   { id: "ueb", btn: "uebBtn", name: "Übung", def: true },
   { id: "berichte", btn: "brBtn", name: "Berichte", def: true },
+  { id: "rk", btn: "rkBtn", name: "Rettungskarten (Euro Rescue)", def: true },
   { id: "fc", btn: "fcBtn", name: "Flugcheck Drohne", def: false }
 ];
 var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
@@ -20266,8 +20267,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 149;
+var BUILD = 150;
 var NEUES = [
+  { v: "2.21.0", d: "29.12.2026", t: [
+    "Neue Kachel „Rettungskarten“ auf der Startseite: Sie öffnet Euro Rescue mit den Rettungskarten der Fahrzeuge. Marke und Modell wählst du dort aus. Dafür braucht das Gerät Netz, ohne Netz hilft die App „Euro Rescue“, wenn sie installiert ist."
+  ] },
   { v: "2.20.0", d: "29.12.2026", t: [
     "Checklisten in der Doku: Ein Admin legt jetzt für die ganze Einheit fest, ob und wie sie verwendet werden. Alle Tablets richten sich danach."
   ] },
@@ -20689,6 +20693,10 @@ function openBerichte(doc, archiv) {
   location.href = "berichte/" + (doc ? "#e=" + encodeURIComponent(doc) + (archiv ? "&archiv=1" : "") : "");
 }
 $("#brBtn").addEventListener("click", () => openBerichte());
+$("#rkBtn").addEventListener("click", () => {
+  if (navigator.onLine === false) return toast("Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.", 5e3);
+  window.open("https://rescue.euroncap.com/", "_blank", "noopener");
+});
 $("#fcBtn").addEventListener("click", () => {
   if (window.__lkLegacy) return toast("Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
   location.href = "flugcheck/";
