@@ -147,8 +147,9 @@ export const ohneAbgleich = e => { const { sync: _s, ...r } = e; return r; };
 
 // Die Lagekarte zu einem Einsatz der gemeinsamen Doku, wie sie auf diesem Gerät liegt: { e, snaps, afs } oder null.
 // lk: Kennung der Lagekarte, falls die Doku dieses Geräts sie kennt
+export const lageFinden = (doc, lk) => listEinsaetze().filter(x => !istLage(x)).map(x => loadEinsatz(x.id)).find(x => x && (x.id === lk || (x.sync?.room ? x.sync.room.split(':').pop() === doc : 'e-' + x.id === doc))) || null;
 export async function lageHier(doc, lk) {
-  const e = listEinsaetze().filter(x => !istLage(x)).map(x => loadEinsatz(x.id)).find(x => x && (x.id === lk || (x.sync?.room ? x.sync.room.split(':').pop() === doc : 'e-' + x.id === doc)));
+  const e = lageFinden(doc, lk);
   if (!e) return null;
   const afs = {};
   for (const id of afsFotos(e)) { const f = await tx('p', 'readonly', s => s.get(id), 'afs').catch(() => null); if (f) afs[id] = f; }

@@ -3,7 +3,7 @@
 // Szenarien anlegen, Tablets zuweisen und steuern: Verwaltung › Übungen (verwaltung/js/uebungen.js).
 // Echte Alarme haben Vorrang, siehe fe2.js (automatisch anlegen) und unit.js (Übung ablösen).
 import { S, prefs, hooks, persist, emit } from './state.js';
-import { $, esc, sheet } from './util.js';
+import { $, esc, sheet, toast } from './util.js';
 import { FMS } from './afs.js';
 import { forceLabel, forceSym, funkKey } from './kraefte.js';
 import { SZENARIEN } from './szenarien.js';
@@ -95,10 +95,22 @@ export function uebBalken(host) {
 
 // ---------------------------------------------------------------- Übung starten
 const frist = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
-// start(sc, fahrzeuge, fuerAlle) legt an; einheit: Tablet ist mit der Einheit verbunden
-export async function uebungDlg({ einheit, start }) {
+// Tablets für die Übung auswählen, fertig(Kennungen)
+function tabletsDlg(tablets, fertig) {
+  const b = document.createElement('div');
+  b.innerHTML = `<p class="hint">Nur angehakte Tablets kommen in die Übung. Die übrigen bleiben im normalen Betrieb und können von Hand beitreten.</p>
+    <div class="list ueb-fz">${tablets.map((t, i) => `<label class="check"><input type="checkbox" value="${i}" ${t.ich ? 'checked disabled' : ''}> ${esc(t.name)} <small>${t.ich ? 'dieses Tablet' : t.on ? 'verbunden' : 'gerade nicht verbunden'}</small></label>`).join('')}</div>`;
+  sheet({ title: 'Tablets für die Übung', body: b, buttons: [{ label: 'Abbrechen' }, { label: 'Übung starten', cls: 'primary', onClick: () => {
+    const w = [...b.querySelectorAll('input:checked')].map(x => tablets[+x.value].uid);
+    if (w.length < 2) { toast('Bitte mindestens ein weiteres Tablet auswählen', 4000); return false; }
+    fertig(w);
+  } }] });
+}
+// start(sc, fahrzeuge, fuerEinheit, tablets) legt an; einheit: Tablet ist mit der Einheit verbunden; tablets(): Geräte der Einheit zur Auswahl
+export async function uebungDlg({ einheit, tablets, start }) {
   const flotte = einheit ? (await frist(loadFleet().catch(() => null), 3000))?.list || [] : [];
   const alle = [...SZENARIEN, ...(einheit ? await frist(ladeSzenarien().catch(() => []), 3000) || [] : [])];
+  const geraete = einheit ? await frist(tablets().catch(() => []), 3000) || [] : [], mehr = geraete.length > 1;
   let sc = alle[0], fz = vorschlag(sc, flotte);
   const body = document.createElement('div');
   const draw = () => {
@@ -116,6 +128,7 @@ export async function uebungDlg({ einheit, start }) {
   const los = fuerAlle => () => { start(sc, fz.filter(v => v.an), fuerAlle); };
   sheet({ title: 'Übung starten', body, wide: true, buttons: [{ label: 'Abbrechen' },
     { label: einheit ? 'Nur dieses Tablet' : 'Übung starten', cls: einheit ? '' : 'primary', onClick: los(false) },
+    ...(mehr ? [{ label: 'Tablets auswählen…', onClick: () => { tabletsDlg(geraete, w => start(sc, fz.filter(v => v.an), true, w)); } }] : []),
     ...(einheit ? [{ label: 'Für alle Tablets starten', cls: 'primary', onClick: los(true) }] : [])] });
 }
 

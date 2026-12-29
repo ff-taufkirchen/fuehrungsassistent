@@ -80,3 +80,9 @@ test('Zu welcher Doku eine Lagekarte gehört', async () => {
   hier = [{ lk: 'q', doc: 'X' }]; assert.equal(await D.docZuLage({ id: 'q' }), 'X');
   await V.loeschen('X'); assert.equal(await D.docZuLage({ id: 'q' }), null);
 });
+test('Abgeschlossene Einsätze, die nur auf diesem Gerät liegen', async () => {
+  await server(); neuerEinsatz('auf dem Server', 'U:X', { closed: 900 }); const alt = neuerEinsatz('von früher', null, { closed: 900 }); neuerEinsatz('offen', null);
+  assert.deepEqual((await AD.nurHier(['X'])).map(e => e.id), [alt.id]);
+  hier = [{ lk: alt.id, doc: 'Y' }]; assert.deepEqual(await AD.nurHier(['X', 'Y']), []);
+  assert.equal(await AD.lageKennung('Y'), alt.id); assert.equal(await AD.lageKennung('Z'), null);
+});

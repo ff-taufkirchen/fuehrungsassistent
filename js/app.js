@@ -16,7 +16,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, activeRoom, uebLeitung, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, myName, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, uebLeitung, uebTablets, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, myName, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
@@ -39,16 +39,26 @@ function showHome() {
   S.e = null; S.view = null; document.body.classList.remove('afs'); applyLock();
   uebBalken();
   unitTrack(); unitRender(); refreshPreview();
-  const all = listEinsaetze(), list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
+  // Abgeschlossene stehen in „Berichte“ und unter Einstellungen (geschlosseneDlg)
+  const all = listEinsaetze(), offene = all.filter(e => !e.closed);
+  $('#einsatzList').innerHTML = einsatzKarten(offene, all.length ? 'Kein offener Einsatz. Abgeschlossene findest du in „Berichte“.' : 'Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.');
+}
+// Übungen stehen getrennt unter den echten Einsätzen
+function einsatzKarten(all, leer) {
+  const list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
   const card = e => `
     <li class="card" data-id="${e.id}">
-      <div class="card-main"><b>${esc(e.title)}${e.closed ? ` <span class="closed-chip">${ARCHIV.istLage(e) ? 'Archiv, nur lesbar' : 'abgeschlossen'}</span>` : ''}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || '')}</span></div>
-      <div class="card-meta">${fmtDateTime(e.updated)}</div>
+      <div class="card-main"><b>${esc(e.title)}${ARCHIV.istLage(e) ? ' <span class="closed-chip">Archiv, nur lesbar</span>' : ''}</b><span><span class="lv-chip">${LEVELS[lvOf(e)].name}</span> ${esc(e.ort || '')}</span></div>
+      <div class="card-meta">${fmtDateTime(e.closed || e.updated)}</div>
       <button class="icon-btn" data-act="more" aria-label="Optionen">${ICON.more}</button>
     </li>`;
-  // Übungen stehen getrennt unter den echten Einsätzen
-  $('#einsatzList').innerHTML = (list.map(card).join('') || '<li class="empty">Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.</li>')
+  return (list.map(card).join('') || (ueb.length ? '' : `<li class="empty">${leer}</li>`))
     + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join('')}` : '');
+}
+// Abgeschlossene Einsätze auf diesem Gerät: für alles, was „Berichte“ nicht hat (Geräte ohne Führungskraft-Konto, Einsätze ohne gemeinsame Doku, Löschen vom Gerät)
+function geschlosseneDlg() {
+  const sh = sheet({ title: 'Abgeschlossene Einsätze auf diesem Gerät', wide: true, body: `<ul class="cards">${einsatzKarten(listEinsaetze().filter(e => e.closed), 'Keine abgeschlossenen Einsätze auf diesem Gerät.')}</ul>` });
+  sh.body.addEventListener('click', e => { if (e.target.closest('[data-id], [data-act]')) { sh.close(); einsatzTipp(e); } });
 }
 
 // Übungen samt Aufzeichnungen und Doku vom Gerät entfernen
@@ -60,9 +70,10 @@ async function deleteUebungen(ids) {
 $('#uebBtn').addEventListener('click', async () => {
   const run = await runningUnit();
   if (run && !run.ueb) return toast('Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich', 5000);
-  uebungDlg({ einheit: unitReady(), start: startUebung });
+  uebungDlg({ einheit: unitReady(), tablets: uebTablets, start: startUebung });
 });
-async function startUebung(sc, fz, alle) {
+// alle: mit der Einheit, tablets: davon nur diese (null = alle)
+async function startUebung(sc, fz, alle, tablets = null) {
   const run = alle && await runningUnit();
   if (run && !run.ueb) return toast('Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich', 5000);
   if (run && !await confirmDlg(`„${run.title}“ läuft noch. Beenden und die neue Übung starten?`, 'Neue Übung starten')) return;
@@ -71,7 +82,7 @@ async function startUebung(sc, fz, alle) {
   einrichten(e, sc, fz); saveEinsatz(e);
   if (S.e) return deleteEinsatz(e.id);   // in der Zwischenzeit kam ein Einsatz herein
   openEinsatz(e.id, true);
-  if (alle && !await startForUnit(S.e)) {
+  if (alle && !await startForUnit(S.e, tablets)) {
     if (S.e?.id === e.id) { delete S.e.sync; syncDisconnect(); showHome(); }
     deleteEinsatz(e.id);
     toast('Die Übung wurde nicht für die Einheit gestartet', 5000);
@@ -84,7 +95,8 @@ $('#uebBar').addEventListener('click', async ev => {
   if (!await confirmDlg('Übung beenden?', 'Beenden') || S.e?.id !== id) return;
   closeCurrent(); showHome();
 });
-$('#einsatzList').addEventListener('click', async e => {
+$('#einsatzList').addEventListener('click', einsatzTipp);
+async function einsatzTipp(e) {
   if (e.target.closest('[data-act=delueb]')) {
     const ids = listEinsaetze().filter(x => x.ueb).map(x => x.id);
     if (await confirmDlg(`${ids.length === 1 ? 'Die Übung' : `Alle ${ids.length} Übungen`} mit Fotos und Tagebuch von diesem Tablet löschen?`, 'Löschen', true)) deleteUebungen(ids);
@@ -108,7 +120,7 @@ $('#einsatzList').addEventListener('click', async e => {
     return;
   }
   openEinsatz(id);
-});
+}
 
 $('#newBtn').addEventListener('click', async () => {
   let fax = null;
@@ -767,6 +779,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">${sichernText(S.e)}</button>` : ''}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
+      ${E1 ? '' : '<button class="list-btn" data-a="zu">Abgeschlossene Einsätze auf diesem Gerät…</button>'}
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
     <div class="list">
@@ -804,6 +817,7 @@ function settingsDlg(inE) {
     if (a === 'doku') withDoku(ed => ed.settings());
     if (a === 'upd') hardUpdate();
     if (a === 'import') $('#importFile').click();
+    if (a === 'zu') geschlosseneDlg();
     if (a === 'fb') feedbackDlg();
   });
 }
@@ -845,7 +859,7 @@ function privacy() {
     <h4>Bitte beachten</h4>
     <ul><li>In Meldungen keine Patienten- oder Gesundheitsdaten eintragen.</li>
     <li>Lage-Dateien, ZIP, PDF und exportierte Pläne sind nicht verschlüsselt: nur über dienstliche Wege weitergeben und nach Gebrauch löschen.</li>
-    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (Startseite → Einsatz → Löschen).</li></ul>
+    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (vom Server in „Berichte“, vom Gerät unter Einstellungen › Abgeschlossene Einsätze auf diesem Gerät).</li></ul>
   </div>` });
 }
 
@@ -857,7 +871,7 @@ function help() {
     <li>Solange ein Fahrzeug angemeldet ist, geht sein Standort an die AFS (📍 auf dem Gerät). Ende beim Ausbuchen oder Lageende.</li>
     <li>„Liste Landkreis (CSV)“ und „Berichte (PDF)“ fassen alle Einsatzstellen zusammen.</li></ul>
     <h4>Übung (Planspiel)</h4>
-    <ul><li>Startseite › <b>Übung</b>: Szenario und Fahrzeuge wählen, für alle Tablets oder nur auf diesem starten. Die Fahrzeuge fahren von selbst auf der Lagekarte an und melden Status 3 und 4.</li>
+    <ul><li>Startseite › <b>Übung</b>: Szenario und Fahrzeuge wählen, für alle Tablets, nur für ausgewählte oder nur auf diesem starten. Die Fahrzeuge fahren von selbst auf der Lagekarte an und melden Status 3 und 4.</li>
     <li>Oben steht dauerhaft <b>ÜBUNG</b>, auch auf Bildern und im Tagebuch-PDF. „Fahrzeug abstellen“ nimmt den vorgegebenen Standort statt GPS.</li>
     <li>Kommt ein echter Alarm, endet die Übung und alle Tablets wechseln in den Einsatz. Übungen stehen auf der Startseite getrennt und lassen sich zusammen löschen.</li>
     <li>Ein Admin kann in der Verwaltung unter <b>Übungen</b> eigene Szenarien anlegen, Tablets und Fahrzeuge einteilen und die Übung steuern.</li></ul>
@@ -1014,10 +1028,10 @@ window.Lagekarte = {
 };
 // Beitritts-Link (#join=…)
 function checkJoinHash() {
-  // Lagekarte aus einem Archiv, aufgerufen aus der Berichtsverwaltung
-  if (location.hash.startsWith('#archiv=')) {
-    const id = decodeURIComponent(location.hash.slice(8)); history.replaceState(null, '', location.pathname);
-    if (ARCHIV.istLage({ id })) openEinsatz(id);
+  // Lagekarte eines abgeschlossenen Einsatzes oder eines Archivs, aufgerufen aus der Berichtsverwaltung
+  if (location.hash.startsWith('#lage=')) {
+    const id = decodeURIComponent(location.hash.slice(6)); history.replaceState(null, '', location.pathname);
+    if (listEinsaetze().some(x => x.id === id && x.closed)) openEinsatz(id);
     return;
   }
   if (location.hash.startsWith('#unit=')) { const h = location.hash; history.replaceState(null, '', location.pathname); joinUnit(h); return; }

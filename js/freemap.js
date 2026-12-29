@@ -1,4 +1,4 @@
-// Freie Karte: Karte ohne Einsatz ansehen (Adresse suchen, Standort, Hydranten). Es wird nichts gespeichert außer dem Ausschnitt.
+// Freie Karte: Karte ohne Einsatz ansehen (Adresse suchen, Standort, Hydranten). Sie beginnt immer am Heimatort, gespeichert wird nur die Kartenart.
 import { prefs, savePrefs } from './state.js';
 import { $, esc, sheet, toast, promptDlg } from './util.js';
 import { hydIcon } from './mapmode.js';
@@ -12,7 +12,8 @@ let map, baseLayers = [], hydLayer, locLayer, planLayer, prevPlans, hydTimer = 0
 
 export function openFreeMap() {
   document.body.dataset.screen = 'freemap';
-  if (!map) init(); else map.invalidateSize();
+  if (!map) init(); else { map.invalidateSize(); locLayer.clearLayers(); }
+  map.setView(START.c, START.z, { animate: false });   // nicht dort, wo zuletzt gesucht wurde
 }
 function close() { document.body.dataset.screen = 'home'; refreshPreview(); }
 
@@ -28,13 +29,13 @@ export function initPreview() {
 }
 export function refreshPreview() {
   if (!prev) return;
-  const v = prefs.freeMap || {}, key = BASES[v.base] ? v.base : 'hybrid';
+  const b = prefs.freeMap?.base, key = BASES[b] ? b : 'hybrid';
   if (key !== prevKey) {
     prevBase.forEach(l => l.remove()); prevKey = key;
     prevBase = BASES[key].layers.map(d => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? 'anonymous' : undefined }).addTo(prev));
   }
   prev.invalidateSize();
-  prev.setView(v.c || START.c, Math.min(v.z || START.z, 16), { animate: false });
+  prev.setView(START.c, START.z, { animate: false });
 }
 window.addEventListener('resize', () => { if (prev && document.body.dataset.screen === 'home') { clearTimeout(prev._rt); prev._rt = setTimeout(refreshPreview, 200); } });
 
@@ -48,11 +49,8 @@ function init() {
   planLayer = L.layerGroup().addTo(map);
   drawPlans(planLayer, true);
   setBase(prefs.freeMap?.base || 'hybrid');
-  const v = prefs.freeMap || {};
-  map.setView(v.c || START.c, v.z || START.z);
+  map.setView(START.c, START.z);
   map.on('moveend', () => {
-    const c = map.getCenter();
-    prefs.freeMap = { ...prefs.freeMap, c: [c.lat, c.lng], z: map.getZoom() }; savePrefs();
     clearTimeout(hydTimer); hydTimer = setTimeout(drawHyd, 150);
   });
   drawHyd();
@@ -73,7 +71,7 @@ function setBase(key) {
   if (!BASES[key]) key = 'hybrid';
   baseLayers.forEach(l => l.remove());
   baseLayers = BASES[key].layers.map(d => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, attribution: d.attr, crossOrigin: d.cors ? 'anonymous' : undefined }).addTo(map));
-  prefs.freeMap = { ...prefs.freeMap, base: key }; savePrefs();
+  prefs.freeMap = { base: key }; savePrefs();
 }
 function baseDlg() {
   const cur = prefs.freeMap?.base || 'hybrid';

@@ -30,9 +30,9 @@ const ROOM = () => U().id + ':unit';                 // Raum für den Einheitsst
 export const unitReady = () => !!(U()?.id && configured() && ustate === 'ok');
 const myUid = () => sb?._uid;
 export const activeRoom = () => active?.room || null;
-// Vorgaben der Übungsleitung für die offene Übung, ich = zugewiesenes Fahrzeug ('' = nur mitarbeiten)
-export const uebLeitung = () => (active?.ueb && active.room === S.e?.sync?.room ? { st: uebst?.room === active.room ? uebst.st : null, ich: active.teil?.[myUid()] } : null);
-// Die Übungsleitung hat Tablets ausgewählt und dieses ist nicht dabei. Gäste gibt es nur zum Mitmachen, sie zählen immer dazu
+// Vorgaben der Übungsleitung für die offene Übung, ich = zugewiesenes Fahrzeug ('' = nur mitarbeiten, undefined = wie sonst „Mein Fahrzeug“)
+export const uebLeitung = () => (active?.ueb && active.room === S.e?.sync?.room ? { st: uebst?.room === active.room ? uebst.st : null, ich: active.teil?.[myUid()] ?? undefined } : null);
+// Für die Übung sind Tablets ausgewählt (Verwaltung oder Start im FA) und dieses ist nicht dabei. Gäste gibt es nur zum Mitmachen, sie zählen immer dazu
 const ohneMich = () => !!(active?.ueb && active.teil && U()?.role !== 'guest' && !(myUid() in active.teil));
 function setUeb(d, u) { if (d && u > (uebst?.u || 0)) uebst = { ...d, u }; }
 export const isHost = () => !!active && !!myUid() && active.host === myUid();
@@ -426,7 +426,16 @@ async function dropExercise() {
   if (isFixed()) await Promise.race([sb.rpc('lk_end_guests', { p_unit: U().id }).then(() => {}, () => {}), new Promise(r => setTimeout(r, 4000))]);
   return room;
 }
-export async function startForUnit(e) {
+// Tablets der Einheit zur Auswahl für eine Übung, ohne Gäste: [{ uid, name, on, ich }], verbundene zuerst
+export async function uebTablets() {
+  if (!isFixed()) return [];
+  await loadMembers();
+  const onl = new Set(online.map(o => o.uid)), zeit = m => new Date(m.updated).getTime() || 0;
+  return members.filter(m => m.status === 'ok' && m.role !== 'guest' && (m.uid === myUid() || !/ · (Verwaltung|Berichte)$/.test(m.name || '')))
+    .map(m => ({ uid: m.uid, name: m.name || 'Gerät', ich: m.uid === myUid(), on: m.uid === myUid() || onl.has(m.uid), t: zeit(m) })).sort((a, b) => b.ich - a.ich || b.on - a.on || b.t - a.t);
+}
+// tablets: nur diese Geräte in die Übung einbuchen (Kennungen), null = alle. Die übrigen bleiben im normalen Betrieb und können von Hand beitreten
+export async function startForUnit(e, tablets = null) {
   const old = await dropExercise();
   e.sync = { room: U().id + ':' + newRoom(), unit: U().id }; saveEinsatz(e);
   prefs.unitFollowed = e.sync.room; savePrefs();
@@ -439,8 +448,8 @@ export async function startForUnit(e) {
       return false;
     }
   }
-  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || '', started: Date.now(), host: myUid(), hostName: myName(), ...(e.afs ? { afs: true } : {}), ...(e.ueb ? { ueb: true } : {}) });
-  if (ok) toast(`${e.ueb ? 'Übung' : 'Einsatz'} für die Einheit gestartet – alle Tablets werden eingebucht`, 4000);
+  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || '', started: Date.now(), host: myUid(), hostName: myName(), ...(e.afs ? { afs: true } : {}), ...(e.ueb ? { ueb: true } : {}), ...(e.ueb && tablets ? { teil: Object.fromEntries([...new Set([myUid(), ...tablets])].map(k => [k, null])) } : {}) });
+  if (ok) toast(e.ueb && tablets ? 'Übung gestartet – die ausgewählten Tablets werden eingebucht' : `${e.ueb ? 'Übung' : 'Einsatz'} für die Einheit gestartet – alle Tablets werden eingebucht`, 4000);
   if (ok && old) { notifyMembers(); sb.from('lk_items').delete().eq('unit', U().id).in('room', [old, old + ':fs']).then(() => {}, () => {}); }
   setTimeout(fetchActive, 2500);   // zwei Tablets gleichzeitig? Die zuletzt geschriebene Zeile gilt für alle.
   return ok;

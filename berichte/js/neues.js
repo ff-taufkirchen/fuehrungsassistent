@@ -4,6 +4,7 @@ export const NEUES = [
   { v: '1.1.0', d: '27.12.2026', t: [
     'Archivdatei: Ein abgeschlossener Einsatz lässt sich mit Lagekarte, Fotos, Protokollen, Logfile und Berichten in einer verschlüsselten Datei sichern. Die App prüft die gespeicherte Datei und bietet danach an, den Einsatz vom Server zu löschen.',
     'Archivdateien lassen sich hier wieder öffnen, auch ohne Netz: nur zum Lesen und nur auf diesem Gerät.',
+    'Bei abgeschlossenen Einsätzen lässt sich die Lagekarte öffnen, wenn dieses Gerät im Einsatz war. Einsätze, die nur auf diesem Gerät liegen, stehen darunter.',
   ] },
   { v: '1.0.0', d: '27.12.2026', t: [
     'Alle Einsätze aus der gemeinsamen Doku an einer Stelle: Tagebuch, Fotos, Protokolle, Einsatzdaten und Logfile.',

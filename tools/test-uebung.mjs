@@ -83,3 +83,9 @@ test('Eigenes Szenario: eigene Wege und Nachalarmierung', () => {
   assert.equal(ueb.stand(e, n, T0 + 700e3).s, 2); assert.equal(ueb.stand(e, n, T0 + 725e3).s, 3); assert.equal(ueb.stand(e, n, T0 + 1200e3).s, 4);
   assert.equal(n.sym, 'fw-dlk');
 });
+
+test('Tablets für die Übung: Kennungen kommen in die Zeile „active“, ohne eigenes Fahrzeug vorzugeben', async () => {
+  const { readFileSync } = await import('node:fs'), unit = readFileSync(new URL('../js/unit.js', import.meta.url), 'utf8');
+  assert.match(unit, /new Set\(\[myUid\(\), \.\.\.tablets\]\)\]\.map\(k => \[k, null\]\)/, 'das startende Tablet ist immer dabei');
+  assert.match(unit, /active\.teil\?\.\[myUid\(\)\] \?\? undefined/, 'null heißt: wie sonst „Mein Fahrzeug“');
+});

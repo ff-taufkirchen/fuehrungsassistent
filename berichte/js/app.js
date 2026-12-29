@@ -133,9 +133,14 @@ function uebersicht(box, hier) {
   box.innerHTML = `<h2>Einsätze</h2>
     <div class="be-bar"><input class="input" type="search" placeholder="Stichwort, Ort, Einsatznummer oder Datum" aria-label="Einsatz suchen" value="${esc(suche)}">
     <div class="be-seg" role="group" aria-label="Anzeigen">${[['alle', 'Alle'], ['einsatz', 'Einsätze'], ['uebung', 'Übungen']].map(([k, n]) => `<button data-a="${k}" aria-pressed="${art === k}">${n}</button>`).join('')}</div></div>
-    <div data-l><p class="hint">Wird geladen…</p></div><p class="hint" data-platz></p><div data-archive></div>`;
+    <div data-l><p class="hint">Wird geladen…</p></div><p class="hint" data-platz></p><div data-hier></div><div data-archive></div>`;
   archivListe(box.querySelector('[data-archive]'), hier);
   const l = box.querySelector('[data-l]');
+  const nurHier = () => AD.nurHier(liste.map(h => h.doc)).then(n => {
+    if (!hier()) return;
+    box.querySelector('[data-hier]').innerHTML = n.length ? `<div class="be-wkopf be-arch"><h3>Nur auf diesem Gerät</h3></div><p class="hint">Abgeschlossene Einsätze ohne gemeinsame Doku, zum Beispiel von früher.</p>${n.map(e => `<button class="be-row" data-lage="${esc(e.id)}"><span class="d"><b>${fmtDate(e.created).slice(0, 6)}</b><small>${new Date(e.created).getFullYear()}</small></span><span class="t"><b>${esc(e.title)}</b> ${e.ueb ? '<span class="be-chip ueb">Übung</span>' : ''}<small>${esc(e.ort || '')}</small></span></button>`).join('')}` : '';
+  }, err => console.warn('Nur hier', err));
+  box.querySelector('[data-hier]').addEventListener('click', e => { const b = e.target.closest('[data-lage]'); if (b) zurLage(b.dataset.lage); });
   const zeichne = () => {
     if (!liste) return;
     const q = suche.trim().toLowerCase(), t = liste.filter(h => (art === 'alle' || (art === 'uebung') === !!h.uebung) && (!q || [titel(h), h.titel, h.schlagwort, ortVon(h), h.objekt, h.nr, fmtDate(h.start)].join(' ').toLowerCase().includes(q)));
@@ -145,7 +150,7 @@ function uebersicht(box, hier) {
       return `${kopf}<button class="be-row" data-doc="${esc(h.doc)}"><span class="d"><b>${fmtDate(h.start).slice(0, 6)}</b><small>${fmtTime(h.start)} Uhr</small></span><span class="t"><b>${esc(titel(h))}</b> ${chips(h)}<small>${esc([ortVon(h), h.nr && 'Nr. ' + h.nr].filter(Boolean).join(' · '))}</small></span></button>`;
     }).join('') || `<p class="be-leer">${liste.length ? 'Kein Einsatz passt zur Suche.' : 'Noch keine Einsätze. Sobald auf einem angemeldeten Tablet die Doku benutzt wird, erscheint der Einsatz hier.'}</p>`;
   };
-  const lade = () => D.einsaetze().then(x => { liste = x; if (hier()) zeichne(); }, err => { if (!hier()) return; if (liste) toast(klar(err), 5000); else fehler(l, err, () => render()); });
+  const lade = () => D.einsaetze().then(x => { liste = x; if (hier()) { zeichne(); nurHier(); } }, err => { if (!hier()) return; if (liste) toast(klar(err), 5000); else fehler(l, err, () => render()); });
   l.addEventListener('click', e => { const b = e.target.closest('[data-doc]'); if (b) zu(b.dataset.doc); });
   box.querySelector('input').addEventListener('input', e => { suche = e.target.value; zeichne(); });
   box.querySelector('.be-seg').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; art = b.dataset.a; $$('[data-a]', box).forEach(x => x.setAttribute('aria-pressed', x === b)); zeichne(); });
@@ -203,6 +208,8 @@ function zeichneEinsatz(box, x) {
     <div class="be-ende"><span>${x.archiv ? (x.archiv.karte ? '<button class="btn primary" data-k="karte">Lagekarte öffnen</button>' : '') : D.laeuft(e) ? '' : '<button class="btn" data-k="archiv">Archivdatei…</button>'}<button class="btn" data-k="zip">Alles als ZIP speichern</button></span>${x.archiv ? '<button class="btn" data-k="raus">Vom Gerät entfernen</button>' : loeschbar && !D.laeuft(e) ? '<button class="btn danger" data-k="weg">Einsatz löschen</button>' : ''}</div>
     <p class="hint">${x.archiv ? '' : 'Die <b>Archivdatei</b> ist verschlüsselt und lässt sich in der App wieder öffnen. '}Die <b>ZIP</b> enthält PDF und Fotos für die Auswertung außerhalb der App und ist nicht verschlüsselt.</p>`;
   zurueck(box, 'Einsätze', () => zu());
+  // War dieses Gerät im Einsatz, liegt die Lagekarte noch hier
+  if (!x.archiv && !D.laeuft(e)) AD.lageKennung(x.doc).then(id => { const s = box.querySelector('.be-ende span'); if (id && s && !s.querySelector('[data-k=lage]')) s.insertAdjacentHTML('afterbegin', `<button class="btn primary" data-k="lage" data-id="${esc(id)}">Lagekarte öffnen</button>`); }, () => {});
   bilderIn(box, x.fotos);
   box.onclick = async ev => {
     const d = ev.target.closest('button')?.dataset; if (!d) return;
@@ -217,14 +224,16 @@ function zeichneEinsatz(box, x) {
     }
     if (d.k === 'weg') loeschDlg(x);
     if (d.k === 'archiv') archivDlg(x);
+    if (d.k === 'lage') zurLage(d.id);
     if (d.k === 'karte') {
-      try { const id = await ARCHIV.lageOeffnen(x.doc); location.href = '../#archiv=' + encodeURIComponent(id); } catch (err) { toast('Lagekarte nicht geöffnet: ' + klar(err), 6000); }
+      try { const id = await ARCHIV.lageOeffnen(x.doc); zurLage(id); } catch (err) { toast('Lagekarte nicht geöffnet: ' + klar(err), 6000); }
     }
     if (d.k === 'raus' && await confirmDlg('Dieses Archiv vom Gerät entfernen? Deine Archivdatei bleibt erhalten und lässt sich wieder öffnen.', 'Entfernen', true)) {
       try { await ARCHIV.entfernen(x.doc); offen.delete(x.doc); zu(); } catch (err) { toast(klar(err), 6000); }
     }
   };
 }
+const zurLage = id => { location.href = '../#lage=' + encodeURIComponent(id); };
 const quelle = { foto: (f, a) => D.foto(f, a), lage: x => D.lage(x) };
 async function loeschDlg(x, archiviert) {
   const e = x.e;

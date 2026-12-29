@@ -1,5 +1,5 @@
 // Archivdatei erstellen und prüfen. Aufbau der Datei und geöffnete Archive: ../../js/archiv.js
-import { prefs } from '../../js/state.js';
+import { prefs, listEinsaetze } from '../../js/state.js';
 import { api } from '../../js/sync.js';
 import { laden } from '../../js/dokusync.js';
 import * as A from '../../js/archiv.js';
@@ -12,6 +12,14 @@ export function pwVorschlag() {
   while (out.length < 12) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 248 && out.length < 12) out.push(z[b % 31]);
   return out.join('').replace(/(.{4})(?=.)/g, '$1-');
 }
+const lkVon = async doc => (await window.ED.Repo.einsaetze()).find(e => e.doc === doc)?.lk;
+// Kennung der abgeschlossenen Lagekarte dieses Einsatzes auf diesem Gerät, null = hier nicht vorhanden
+export async function lageKennung(doc) { const e = A.lageFinden(doc, await lkVon(doc)); return e?.closed ? e.id : null; }
+// Abgeschlossene Einsätze, die nur auf diesem Gerät liegen (zum Beispiel aus der Zeit vor der gemeinsamen Doku). docs: alle auf dem Server
+export async function nurHier(docs) {
+  const da = new Set(docs.map(d => A.lageFinden(d)?.id)), lk = new Map((await window.ED.Repo.einsaetze()).filter(e => e.lk).map(e => [e.lk, e.doc])), s = new Set(docs);
+  return listEinsaetze().filter(x => x.closed && !A.istLage(x) && !da.has(x.id) && !s.has(lk.get(x.id)));
+}
 const fotosVon = rows => rows.filter(r => r.id.startsWith('f:')).map(r => r.id.slice(2));
 
 // Alles vom Server in eine Datei, dazu die vollständige Lagekarte: von diesem Gerät (mit Aufzeichnungen), sonst die beim Abschluss
@@ -22,7 +30,7 @@ export async function erstellen(doc, pw, prog = () => {}) {
   if (D.laeuft(kopf)) throw new Error('Der Einsatz läuft noch');
   const sb = await api(), fotos = fotosVon(rows), teile = [];
   for (const id of fotos) for (const n of [id, id + '.t']) teile.push([n, () => laden(sb, doc, n)]);
-  let karte = await A.lageHier(doc, (await window.ED.Repo.einsaetze()).find(e => e.doc === doc)?.lk);
+  let karte = await A.lageHier(doc, await lkVon(doc));
   if (rows.some(r => r.id === 'lage')) {
     const { karte: k, ...lage } = JSON.parse(dec.decode(await laden(sb, doc, 'lage')));
     if (k && !karte?.e.closed) karte = { e: k, snaps: karte?.snaps || [], afs: karte?.afs || {} };
