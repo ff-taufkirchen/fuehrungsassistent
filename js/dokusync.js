@@ -5,7 +5,7 @@
 // Örtlich liegt die Doku in IndexedDB (doku/js/core.js). Ein Einsatz besteht aus Teilen: head (Einsatzdaten), l:<Eintrag>, f:<Foto>,
 // p:<Protokoll>, mess, sig, lage (Kartenbilder), log (Logfile), r:<Bericht> (nur Berichtsverwaltung).
 // e.sy merkt je Teil [Prüfsumme, Zeitstempel, Feldmarken] des letzten gemeinsamen Stands. Gelöscht wird nur, was in e.weg steht.
-import { S, prefs, onChange, loadEinsatz, unsaved } from './state.js';
+import { S, prefs, onChange, loadEinsatz, unsaved, offeneGemeinsame } from './state.js';
 import { api, configured, dokuHint } from './sync.js';
 import { H, fieldMarks, merge } from './merge.js';
 import { diary } from './tagebuch.js';
@@ -211,6 +211,26 @@ async function zentralGeloescht(e) {
   const sauber = e.sy?.head && fotos.every(f => f.up) && [...alles].every(([k, d]) => e.sy[k]?.[0] === H(d));
   if (sauber && e.status !== 'offen') { await ED().Repo.deleteEinsatz(e.id); opt.rahmen?.()?.EDEmbed?.entfernt?.(e.id); return; }
   e.zentralWeg = true; await ED().Repo.saveEinsatz(e); melde(e.id, { st: 'lokal', offen: 0 });
+}
+
+// Verpasste Abschlüsse: Ein anderes Tablet hat den Einsatz abgeschlossen, hier ist er noch offen. Das steht im Einsatz selbst (Zeile meta),
+// in der gemeinsamen Doku (Zeile head), oder er ist auf dem Server gelöscht. Das passiert nur mit „für alle beenden“ und wenn eine Übung abgelöst wird.
+// aktiv: Raum, der für die Einheit gerade läuft. Ergebnis für closeByRoom(): Raum → Zeitpunkt
+export async function abschluesse(sb, aktiv) {
+  const l = offeneGemeinsame(U().id), out = {}, doc = x => x.room.split(':').pop();
+  for (let i = 0; i < l.length; i += 50) {
+    const t = l.slice(i, i + 50);
+    const m = await E2E.openRows(ok(await sb.from('lk_items').select('room,id,data,u,deleted').eq('unit', U().id).in('room', t.map(x => x.room)).eq('id', 'meta')));
+    const h = darf() ? await E2E.openRows(ok(await sb.from('lk_doku').select('doc,id,data,u,deleted').eq('unit', U().id).in('doc', t.map(doc)).eq('id', 'head'))) : { rows: [], bad: 0 };
+    if (m.bad || h.bad) continue;   // Schlüssel passt nicht: lieber nichts annehmen
+    for (const x of t) {
+      const meta = m.rows.find(r => r.room === x.room), kopf = h.rows.find(r => r.doc === doc(x) && !r.deleted)?.data;
+      const auf = Math.max(x.auf, meta?.data?.auf || 0, kopf?.auf || 0), zu = Math.max(meta?.data?.closed || 0, kopf?.ende || 0);
+      if (zu > auf) out[x.room] = zu;
+      else if (!meta && x.room !== aktiv && x.abgeglichen && !auf) out[x.room] = x.stand;
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- Ablauf: immer nur ein Abgleich zur selben Zeit

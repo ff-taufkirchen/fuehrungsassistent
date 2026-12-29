@@ -7,6 +7,7 @@
 // - Startet ein Tablet einen Einsatz und läuft noch keiner, werden alle anderen automatisch eingebucht.
 // - Das startende Tablet ist Host; die Rolle kann (unter Stammgeräten) übergeben oder übernommen werden.
 import { istLage } from './archiv.js';
+import { abschluesse } from './dokusync.js';
 import { vehImage } from './fahrzeugbild.js';
 import { S, prefs, savePrefs, saveEinsatz, commit, onChange, closeByRoom, closeCurrent } from './state.js';
 import { uid, toast, sheet, esc, $, confirmDlg, promptDlg } from './util.js';
@@ -30,6 +31,9 @@ const ROOM = () => U().id + ':unit';                 // Raum für den Einheitsst
 export const unitReady = () => !!(U()?.id && configured() && ustate === 'ok');
 const myUid = () => sb?._uid;
 export const activeRoom = () => active?.room || null;
+// Gemeinsamer Einsatz, der für die Einheit nicht mehr läuft. Nur sicher zu sagen, wenn der Stand vom Server gerade bekannt ist
+let geholt = false;
+export const vorbei = room => unitReady() && geholt && !!room && room.startsWith(U().id + ':') && room !== active?.room;
 // Vorgaben der Übungsleitung für die offene Übung, ich = zugewiesenes Fahrzeug ('' = nur mitarbeiten, undefined = wie sonst „Mein Fahrzeug“)
 export const uebLeitung = () => (active?.ueb && active.room === S.e?.sync?.room ? { st: uebst?.room === active.room ? uebst.st : null, ich: active.teil?.[myUid()] ?? undefined } : null);
 // Für die Übung sind Tablets ausgewählt (Verwaltung oder Start im FA) und dieses ist nicht dabei. Gäste gibt es nur zum Mitmachen, sie zählen immer dazu
@@ -127,7 +131,7 @@ function fail(msg) {
 function disconnectUnit() {
   clearInterval(poll); clearTimeout(retryT);
   dropChannel(chU);
-  chU = null; online = []; ustate = 'off';
+  chU = null; online = []; ustate = 'off'; geholt = false; gesehen = 0;
 }
 async function refresh() {
   if (!U()?.id || !configured()) return;
@@ -185,6 +189,15 @@ async function fetchActive() {
   const x = data?.find(r => r.id === 'ueb'), r = data?.find(r => r.id === 'active');
   if (x && !x.deleted) setUeb(await E2E.open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await E2E.open(r.data).catch(() => null), r.u); else setActive(null, 1);
+  if (!geholt) { geholt = true; render(); }
+  if (data.length) nachsehen();
+}
+// Abschlüsse nachholen, die dieses Tablet verpasst hat. Höchstens alle 10 Minuten
+let gesehen = 0;
+async function nachsehen() {
+  if (!isFixed() || Date.now() - gesehen < 600e3) return;
+  gesehen = Date.now();
+  try { closeByRoom(await abschluesse(sb, active?.room)); } catch { gesehen = 0; }
 }
 // Abgeschlossene Einsätze der Einheit (Zeile „zu“: Raum → Zeitpunkt). Der Abschluss steht auch im Einsatz selbst, der
 // verschwindet mit „für alle beenden“ aber vom Server. Tablets, die da kein Netz hatten, erfahren es hier.
@@ -213,12 +226,14 @@ async function sendClosed() {
     if (r.error) return;
     for (const k of Object.keys(neu)) if (prefs.zuOffen[k] === neu[k]) delete prefs.zuOffen[k];
     savePrefs();
+    chU?.send({ type: 'broadcast', event: 'unit', payload: { type: 'zu' } }).catch(() => {});   // Tablets, die ihn gerade nicht offen haben
   } catch { /* nächster Versuch mit dem nächsten Abgleich */ } finally { zuBusy = false; }
 }
 function onMsg(p) {
   if (p?.type === 'active') E2E.open(p.data).then(d => setActive(d, p.u), () => {});
   if (p?.type === 'ueb') E2E.open(p.data).then(d => setUeb(d, p.u), () => {});
   if (p?.type === 'members') refresh();
+  if (p?.type === 'zu') fetchActive();
   if (p?.type === 'as' && p.uid === myUid()) pullAs();
   if (p?.type === 'fe2') fe2Hint(p);
 }
@@ -707,6 +722,7 @@ export function loginDlg(force = false) {
 
 // ---------------------------------------------------------------- Anzeige (Startseite + Kopfzeile)
 export function render() {
+  window.dispatchEvent(new Event('lk:heim'));   // Einsatzliste der Startseite
   const bar = $('#unitBar'), tag = $('#hostTag');
   const pending = isFixed() ? members.filter(m => m.status === 'pending').length : 0;
   const chip = $('#unitChip');

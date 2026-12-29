@@ -46,6 +46,22 @@ export function saveEinsatz(e, quiet = false) {
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || 'gross', ...(e.ueb ? { ueb: true } : {}) });
   writeIndex(list);
 }
+// Was auf die Startseite gehört: offen, für die Einheit nicht vorbei und zuletzt vor höchstens 12 Stunden bearbeitet.
+// Viele alte Einsätze wurden nie förmlich abgeschlossen, sie stehen unter „Frühere Einsätze“. vorbei(Raum): siehe unit.js
+// Maßgeblich sind Einträge in Tagebuch und Logfile: x.updated ändert sich schon beim bloßen Ansehen
+const FRISCH = 12 * 3600e3, stand = {};
+function heimStand(x) {
+  const e = loadEinsatz(x.id); let t = Math.max(e?.created || 0, e?.auf || 0, e?.geladen || 0);
+  for (const l of e?.log || []) if (l.t > t && l.t <= x.updated) t = l.t;
+  return { u: x.updated, t, room: e?.sync?.room || null };
+}
+export function heimEinsaetze(vorbei = () => false, now = Date.now()) {
+  return listEinsaetze().filter(x => {
+    if (x.closed || now - x.updated > FRISCH) return false;
+    if (stand[x.id]?.u !== x.updated) stand[x.id] = heimStand(x);
+    return now - stand[x.id].t <= FRISCH && !vorbei(stand[x.id].room);
+  });
+}
 export function deleteEinsatz(id) {
   localStorage.removeItem(PRE + id); localStorage.removeItem('lk:sync:' + id); localStorage.removeItem(NOTES + id);
   writeIndex(listEinsaetze().filter(x => x.id !== id));
@@ -71,6 +87,7 @@ export function importEinsatz(obj) {
   if (!obj || !obj.map || !obj.floors) throw new Error('Keine gültige Lagekarten-Datei');
   const exists = loadEinsatz(obj.id);
   if (exists) obj.id = uid();
+  obj.geladen = Date.now();   // gehört damit wieder auf die Startseite
   saveEinsatz(migrate(obj));
   return obj;
 }
@@ -115,9 +132,13 @@ export function closeByRoom(rooms) {
     if (!t || (t !== true && t <= auf)) continue;
     e.closed = t === true ? Math.max(Date.now(), auf + 1) : t;
     try { saveEinsatz(e, true); } catch { /* Speicher voll: gilt trotzdem, solange der Einsatz offen ist */ }
-    if (cur) emit();
+    if (cur) emit(); else window.dispatchEvent(new Event('lk:heim'));
   }
 }
+
+// Gemeinsame Einsätze, die auf diesem Gerät noch offen, aber nicht auf dem Bildschirm sind: { id, room, auf, abgeglichen }
+export const offeneGemeinsame = unit => listEinsaetze().filter(x => !x.closed && x.id !== S.e?.id).map(x => loadEinsatz(x.id)).filter(e => e?.sync?.room?.startsWith(unit + ':'))
+  .map(e => ({ id: e.id, room: e.sync.room, auf: e.auf || 0, abgeglichen: /"meta":/.test(localStorage.getItem('lk:sync:' + e.id) || ''), stand: e.updated }));
 
 export function snapshot() {
   if (locked()) return;
