@@ -150,7 +150,7 @@ function uebersicht(box, hier) {
       return `${kopf}<button class="be-row" data-doc="${esc(h.doc)}"><span class="d"><b>${fmtDate(h.start).slice(0, 6)}</b><small>${fmtTime(h.start)} Uhr</small></span><span class="t"><b>${esc(titel(h))}</b> ${chips(h)}<small>${esc([ortVon(h), h.nr && 'Nr. ' + h.nr].filter(Boolean).join(' · '))}</small></span></button>`;
     }).join('') || `<p class="be-leer">${liste.length ? 'Kein Einsatz passt zur Suche.' : 'Noch keine Einsätze. Sobald auf einem angemeldeten Tablet die Doku benutzt wird, erscheint der Einsatz hier.'}</p>`;
   };
-  const lade = () => D.einsaetze().then(x => { liste = x; if (hier()) { zeichne(); nurHier(); } }, err => { if (!hier()) return; if (liste) toast(klar(err), 5000); else fehler(l, err, () => render()); });
+  const lade = () => D.einsaetze().then(x => { liste = x; if (hier()) { zeichne(); nurHier(); } D.nachholen(x).then(neu => { if (neu && liste === x && hier()) zeichne(); }, err => console.warn('Abschluss nachholen', err)); }, err => { if (!hier()) return; if (liste) toast(klar(err), 5000); else fehler(l, err, () => render()); });
   l.addEventListener('click', e => { const b = e.target.closest('[data-doc]'); if (b) zu(b.dataset.doc); });
   box.querySelector('input').addEventListener('input', e => { suche = e.target.value; zeichne(); });
   box.querySelector('.be-seg').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; art = b.dataset.a; $$('[data-a]', box).forEach(x => x.setAttribute('aria-pressed', x === b)); zeichne(); });
@@ -205,7 +205,7 @@ function zeichneEinsatz(box, x) {
     <section class="be-card"><h3>Einsatzdaten</h3>${daten.length ? `<dl class="be-dl">${daten.map(([k, l]) => `<dt>${l}</dt><dd>${esc(k === 'leitung' ? leitung : e[k])}</dd>`).join('')}</dl>` : '<p class="hint">Noch leer.</p>'}</section>
     <details class="be-card"><summary><h3>Logfile (${x.log.length})</h3></summary><p class="hint">Automatisch festgehalten: Änderungen auf Karte und Grundriss, Kräfte und Status, jeweils mit Uhrzeit und Tablet.</p>
       ${x.log.length ? `<button class="btn small" data-k="csv">Als Tabelle speichern (CSV)</button><ol class="be-tl klein">${mitTag(x.log, n => `<li>${zeileHtml(n)}</li>`)}</ol>` : ''}</details>
-    <div class="be-ende"><span>${x.archiv ? (x.archiv.karte ? '<button class="btn primary" data-k="karte">Lagekarte öffnen</button>' : '') : D.laeuft(e) ? '' : '<button class="btn" data-k="archiv">Archivdatei…</button>'}<button class="btn" data-k="zip">Alles als ZIP speichern</button></span>${x.archiv ? '<button class="btn" data-k="raus">Vom Gerät entfernen</button>' : loeschbar && !D.laeuft(e) ? '<button class="btn danger" data-k="weg">Einsatz löschen</button>' : ''}</div>
+    <div class="be-ende"><span>${x.archiv ? (x.archiv.karte ? '<button class="btn primary" data-k="karte">Lagekarte öffnen</button>' : '') : D.laeuft(e) ? '<button class="btn" data-k="zu">Einsatz abschließen…</button>' : '<button class="btn" data-k="archiv">Archivdatei…</button>'}<button class="btn" data-k="zip">Alles als ZIP speichern</button></span>${x.archiv ? '<button class="btn" data-k="raus">Vom Gerät entfernen</button>' : loeschbar && !D.laeuft(e) ? '<button class="btn danger" data-k="weg">Einsatz löschen</button>' : ''}</div>
     <p class="hint">${x.archiv ? '' : 'Die <b>Archivdatei</b> ist verschlüsselt und lässt sich in der App wieder öffnen. '}Die <b>ZIP</b> enthält PDF und Fotos für die Auswertung außerhalb der App und ist nicht verschlüsselt.</p>`;
   zurueck(box, 'Einsätze', () => zu());
   // War dieses Gerät im Einsatz, liegt die Lagekarte noch hier
@@ -223,6 +223,7 @@ function zeichneEinsatz(box, x) {
       try { await D.berichtLoeschen(x.doc, d.bx); render(); } catch (err) { toast(klar(err), 6000); }
     }
     if (d.k === 'weg') loeschDlg(x);
+    if (d.k === 'zu') schliessDlg(x);
     if (d.k === 'archiv') archivDlg(x);
     if (d.k === 'lage') zurLage(d.id);
     if (d.k === 'karte') {
@@ -235,6 +236,14 @@ function zeichneEinsatz(box, x) {
 }
 const zurLage = id => { location.href = '../#lage=' + encodeURIComponent(id); };
 const quelle = { foto: (f, a) => D.foto(f, a), lage: x => D.lage(x) };
+// Für Einsätze, die auf keinem Tablet mehr abgeschlossen werden (Tablet zurückgesetzt, Lagekarte gelöscht)
+async function schliessDlg(x) {
+  try {
+    if (await D.istAktiv(x.doc)) { toast('Dieser Einsatz läuft gerade für die Einheit. Bitte im Führungsassistenten abschließen.', 6000); return; }
+    if (!await confirmDlg(`„${titel(x.e)}“ vom ${fmtDate(x.e.start)} abschließen? Als Ende gilt der letzte Eintrag. Die Doku ist danach auf allen Tablets nur noch lesbar. Arbeitet noch jemand daran, bitte stattdessen auf diesem Tablet abschließen.`, 'Abschließen')) return;
+    await D.abschliessen(x.doc); liste = null; render();
+  } catch (err) { toast('Nicht abgeschlossen: ' + klar(err), 6000); }
+}
 async function loeschDlg(x, archiviert) {
   const e = x.e;
   if (!await confirmDlg(`„${titel(e)}“ vom ${fmtDate(e.start)} endgültig löschen? Tagebuch, ${x.fotos.length === 1 ? '1 Foto' : x.fotos.length + ' Fotos'}, Protokolle, Logfile und Berichte sind dann für alle weg, auch auf den Tablets. ${archiviert ? 'Die Archivdatei und Ordner in OneDrive bleiben' : 'Ordner in OneDrive bleiben'} erhalten.`, 'Endgültig löschen', true)) return;

@@ -126,14 +126,37 @@ export async function docZuLage(x) {
   const h = ok(await (await api()).from('lk_doku').select('id,deleted').eq('unit', U().id).eq('doc', doc).eq('id', 'head'));
   return h.length && !h[0].deleted ? doc : null;
 }
+// Letzter Eintrag, letztes Foto oder Protokoll: So lange wurde am Einsatz gearbeitet
+export const letzte = (start, ...listen) => Math.max(start || 0, ...listen.flat().map(x => x?.ts || 0).filter(t => t <= Date.now()));
+// Doku auf diesem Gerät abschließen, deren Lagekarte abgeschlossen ist oder hier nicht mehr liegt. Die offene Doku macht das selbst (doku/js/app.js)
+async function nachAbschluss(id) {
+  const e = await ED().Repo.einsatz(id), x = lkVon(e || {});
+  if (!e?.lk || e.status !== 'offen' || e.locked || S.e?.id === e.lk || opt.rahmen?.()?.EDEmbed?.cur?.(id)) return;
+  let ende = x?.closed || 0;
+  if (!x && !gemeinsam(e)) {   // Lagekarte gelöscht: Hier kann niemand mehr weiterarbeiten. Bei einem gemeinsamen Einsatz arbeiten vielleicht andere daran
+    ende = letzte(e.start, e.verlauf || [], await ED().Repo.notizen(id), await ED().Repo.fotos(id), e.prots || [], Object.values(e.fern || {}));
+    if (Date.now() - ende < 864e5) return;
+  }
+  if (!(ende > (e.auf || 0))) return;
+  ED().uebernimm(e, liveVon(e)); Object.assign(e, { status: 'abgeschlossen', ende, mit: true });
+  await ED().Repo.saveEinsatz(e);
+}
+const gemeinsam = e => !!e.doc && !/^[ed]-/.test(e.doc);
+// Lagekarte hier gelöscht und noch nie abgeglichen: Hat ein anderes Tablet denselben Einsatz (gleicher Beginn), dort anschließen, sonst stünde er doppelt da
+async function gleicher(sb, e) {
+  if (e.doc || !e.lk || lkVon(e)) return null;
+  const { rows } = await E2E.openRows(ok(await sb.from('lk_doku').select('doc,id,data,deleted').eq('unit', U().id).eq('id', 'head').eq('deleted', false).limit(1000)));
+  return rows.find(r => r.data?.start === e.start)?.doc || null;
+}
 const logZeit = new Map();   // Logfile höchstens alle 5 Minuten, beim Abschluss sofort
 
 async function abgleich(id) {
   let e = await nimm(id);
   if (!e || !darf() || e.zentralWeg) return;
-  const doc = docVon(e); if (!doc) return setTimeout(() => anstossen(id), 21000);
+  let doc = docVon(e); if (!doc) return setTimeout(() => anstossen(id), 21000);
   if (navigator.onLine === false) return melde(id, { st: 'offline', offen: await offen(id) });
   const sb = await api();
+  doc = await gleicher(sb, e) || doc;
   // Nach jedem Warten neu lesen: Die Doku kann inzwischen etwas eingetragen haben
   const frisch = async () => { const x = await nimm(id); if (x) { x.doc = doc; x.sy ||= {}; x.titel ||= lkVon(x)?.title || ''; } return x; };
   // 1. Holen, was sich in der gemeinsamen Doku geändert hat
@@ -250,7 +273,7 @@ export function anstossen(id, ms = 1200) { clearTimeout(uhr.get(id)); uhr.set(id
 // Alle Einsätze auf diesem Gerät, die noch nicht vollständig in der gemeinsamen Doku liegen (auch von früher)
 export async function alle() {
   if (!darf() || !ED()) return;
-  for (const e of await ED().Repo.einsaetze()) if (!e.locked && !e.fertig && !e.zentralWeg) await jetzt(e.id);
+  for (const e of await ED().Repo.einsaetze()) if (!e.locked && !e.fertig && !e.zentralWeg) { await nachAbschluss(e.id); await jetzt(e.id); }
 }
 export async function holen(id, art) {
   const r = await ED().DB.get('fotos', id), e = r && await ED().Repo.einsatz(r.einsatzId);

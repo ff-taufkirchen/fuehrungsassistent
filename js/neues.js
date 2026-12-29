@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 147;
+export const BUILD = 148;
 export const NEUES = [
+  { v: '2.19.2', d: '29.12.2026', t: [
+    'Ist die Lagekarte abgeschlossen oder vom Tablet gelöscht, wird auch die Doku dazu abgeschlossen. Bisher blieb sie manchmal in „Berichte“ als laufend stehen.',
+  ] },
   { v: '2.19.1', d: '29.12.2026', t: [
     'Auf der Startseite steht nur noch, woran gerade gearbeitet wird. Ältere Einsätze, die nie abgeschlossen wurden, findest du über den Knopf „Frühere, nicht abgeschlossene Einsätze“ darunter.',
     'Es genügt, einen gemeinsamen Einsatz auf einem Tablet abzuschließen. Tablets, die den Abschluss bisher verpasst haben, holen ihn nach, auch bei älteren Einsätzen.',

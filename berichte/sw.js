@@ -1,6 +1,6 @@
 // Service Worker der Berichtsverwaltung: Programm offline vorhalten. Einsätze und Fotos kommen immer vom Server.
 // Bei jeder Änderung VERSION hochzählen, gleich wie BUILD in js/neues.js (auch bei Änderungen an den mitbenutzten Dateien aus ../js).
-const VERSION = 'be-v3';
+const VERSION = 'be-v4';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/daten.js', 'js/bericht.js', 'js/archiv.js', 'js/neues.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   '../js/state.js', '../js/logfile.js', '../js/util.js', '../js/config.js', '../js/e2e.js', '../js/sync.js', '../js/merge.js', '../js/afspdf.js', '../js/tagebuch.js', '../js/dokusync.js', '../js/archiv.js', '../js/record.js', '../js/konten.js',
   '../doku/js/core.js', '../doku/js/media.js', '../doku/vendor/pdf-lib.min.js', '../doku/icons/logo.png', '../css/app.css', '../vendor/supabase/supabase.js'];
