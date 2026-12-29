@@ -22,7 +22,6 @@ export const ICON = {
   list: i('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   back: i('<path d="m15 18-6-6 6-6"/>'),
   sketch: i('<path d="M3 17c3-6 5 2 8-4s4 3 7-3 3 0 3 0"/>'),
-  ruler: i('<path d="M3 16 16 3l5 5L8 21z"/><path d="m7 12 2 2M10 9l3 3M13 6l2 2"/>'),
   wall: i('<rect x="3" y="4" width="18" height="16"/><path d="M3 12h9v8"/>', 'stroke-width="2.6"'),
   door: i('<path d="M4 20h16M6 20V6M6 6a14 14 0 0 1 14 14" /><path d="M6 6 L6 20" stroke-width="3"/>'),
   window: i('<path d="M3 10h18M3 14h18M3 10v4M21 10v4M12 10v4"/>'),
