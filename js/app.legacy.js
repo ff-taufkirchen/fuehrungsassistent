@@ -271,6 +271,73 @@ var init_util = __esm({
   }
 });
 
+// js/logfile.js
+function elZeile(e, alt) {
+  const was = alt.el, el2 = elVon(e), zeilen2 = e.log.filter((l) => l.el !== void 0), stand2 = zeilen2.length ? zeilen2[zeilen2.length - 1].el : null;
+  if (was === el2 || el2 === (stand2 != null ? stand2 : "")) return;
+  const erster = stand2 === null && !was, now = Date.now();
+  e.log.push({
+    id: uid(),
+    t: erster ? Math.min(e.created || now, now) : now,
+    ...erster ? { erf: now } : {},
+    m: 1,
+    el: el2,
+    text: erster ? `Einsatzleiter: ${el2}` : !el2 ? `Einsatzleiter ausgetragen, bisher ${was}` : was ? `Einsatzleiter gewechselt: ${was} → ${el2}` : `Einsatzleiter: ${el2}`
+  });
+}
+function logUnterschied(e, alt, { objText: objText2, wer } = {}) {
+  const now = Date.now(), w = (wer == null ? void 0 : wer()) || "", name = (o) => objText2 ? objText2(o) : o.kind || "Zeichen", da = /* @__PURE__ */ new Set();
+  const zeile2 = (text, o, art) => {
+    const p = (o == null ? void 0 : o.ll) ? o.ll.map((x) => +(+x).toFixed(5)) : void 0, last2 = e.log[e.log.length - 1];
+    if (o && art && (last2 == null ? void 0 : last2.k) && last2.o === o.id && last2.a === art && now - last2.t < RUHE) {
+      e.log[e.log.length - 1] = { ...last2, t: now, text, ...p ? { p } : {} };
+      return;
+    }
+    e.log.push({ id: uid(), t: now, text, k: 1, ...o ? { o: o.id } : {}, ...art ? { a: art } : {}, ...p ? { p } : {} });
+  };
+  for (const o of e.map.objects) {
+    da.add(o.id);
+    const v = alt.obj.get(o.id);
+    if (!v) {
+      zeile2(`Karte: ${name(o)} gesetzt`, o);
+      continue;
+    }
+    if (name(v) !== name(o)) zeile2(`Karte: ${name(v)} geändert in ${name(o)}`, o);
+    if (!gleich(v.ll, o.ll)) zeile2(`Karte: ${name(o)} verschoben`, o, "v");
+    if (!gleich(v.pts, o.pts)) zeile2(`Karte: Verlauf von ${name(o)} geändert`, o, "p");
+  }
+  for (const [id, v] of alt.obj) if (!da.has(id)) zeile2(`Karte: ${name(v)} gelöscht`, v);
+  for (const f of e.floors) {
+    const v = alt.geschosse.get(f.id);
+    if (!v) zeile2(`Grundriss: ${f.name} angelegt`);
+    else if (v[1] !== JSON.stringify(f)) zeile2(`Grundriss: ${f.name} geändert`, { id: f.id }, "g");
+  }
+  for (const [id, v] of alt.geschosse) if (!e.floors.some((f) => f.id === id)) zeile2(`Grundriss: ${v[0]} gelöscht`);
+  elZeile(e, alt);
+  if (w) {
+    for (const l of e.log) if (!alt.log.has(l.id) && !l.w) l.w = w;
+  }
+}
+var RUHE, elVon, logStand, gleich;
+var init_logfile = __esm({
+  "js/logfile.js"() {
+    init_util();
+    RUHE = 6e4;
+    elVon = (e) => {
+      var _a5;
+      return (((_a5 = e.el) == null ? void 0 : _a5.leiter) || "").trim();
+    };
+    logStand = (e) => ({
+      eid: e.id,
+      el: elVon(e),
+      log: new Set(e.log.map((l) => l.id)),
+      obj: new Map(e.map.objects.map((o) => [o.id, structuredClone(o)])),
+      geschosse: new Map(e.floors.map((f) => [f.id, [f.name, JSON.stringify(f)]]))
+    });
+    gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  }
+});
+
 // js/state.js
 var state_exports = {};
 __export(state_exports, {
@@ -289,6 +356,7 @@ __export(state_exports, {
   listEinsaetze: () => listEinsaetze,
   loadEinsatz: () => loadEinsatz,
   locked: () => locked,
+  logNeu: () => logNeu,
   onChange: () => onChange,
   persist: () => persist,
   prefs: () => prefs,
@@ -376,8 +444,8 @@ function blankEinsatz({ title, ort = "", stichwort = "", level = "karte" }) {
     el: {}
   };
 }
-function createEinsatz(opt) {
-  const e = blankEinsatz(opt);
+function createEinsatz(opt2) {
+  const e = blankEinsatz(opt2);
   saveEinsatz(e);
   return e;
 }
@@ -392,6 +460,7 @@ function setCurrent(e) {
   S.e = e;
   S.undo = [];
   S.redo = [];
+  logNeu();
   emit();
 }
 function onChange(fn) {
@@ -441,7 +510,9 @@ function snapshot() {
 }
 function store() {
   var _a5;
+  if (logAlt && S.e.id === logAlt.eid) logUnterschied(S.e, logAlt, hooks);
   saveEinsatz(S.e);
+  logNeu();
   (_a5 = hooks.afterPersist) == null ? void 0 : _a5.call(hooks);
 }
 function persist() {
@@ -456,15 +527,17 @@ function commit(fn) {
   store();
   emit();
 }
-function keepOwn(now, back) {
-  const own = now.log.filter((l) => l.m), ids = new Set(own.map((l) => l.id));
-  back.log = [...back.log.filter((l) => !l.m && !ids.has(l.id)), ...own].sort((a, b) => a.t - b.t);
+function keepLog(now, back, text) {
+  var _a5, _b2;
+  const vorher = new Set(back.log.map((l) => l.id)), z = now.log.filter((l) => l.el !== void 0).pop();
+  const weg = z && !vorher.has(z.id) && z.el === (((_a5 = now.el) == null ? void 0 : _a5.leiter) || "").trim() && z.el !== (((_b2 = back.el) == null ? void 0 : _b2.leiter) || "").trim();
+  back.log = [...weg ? now.log.filter((l) => l !== z) : now.log, { id: uid(), t: Date.now(), text }];
   return back;
 }
 function undo() {
   if (locked() || !S.undo.length) return false;
   S.redo.push(JSON.stringify(S.e));
-  S.e = keepOwn(S.e, JSON.parse(S.undo.pop()));
+  S.e = keepLog(S.e, JSON.parse(S.undo.pop()), "Rückgängig: letzten Schritt zurückgenommen");
   persist();
   emit();
   return true;
@@ -472,7 +545,7 @@ function undo() {
 function redo() {
   if (locked() || !S.redo.length) return false;
   S.undo.push(JSON.stringify(S.e));
-  S.e = keepOwn(S.e, JSON.parse(S.redo.pop()));
+  S.e = keepLog(S.e, JSON.parse(S.redo.pop()), "Wiederholt: zurückgenommener Schritt gilt wieder");
   persist();
   emit();
   return true;
@@ -480,10 +553,11 @@ function redo() {
 function savePrefs() {
   localStorage.setItem(PREFS, JSON.stringify(prefs));
 }
-var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, locked, hooks, prefs;
+var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, logAlt, logNeu, locked, hooks, prefs;
 var init_state = __esm({
   "js/state.js"() {
     init_util();
+    init_logfile();
     IDX = "lk:index";
     PRE = "lk:e:";
     PREFS = "lk:prefs";
@@ -491,12 +565,16 @@ var init_state = __esm({
     unsaved = /* @__PURE__ */ new Set();
     warnT = null;
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
+    logAlt = null;
+    logNeu = () => {
+      logAlt = S.e ? logStand(S.e) : null;
+    };
     locked = () => {
       var _a5;
       return !!((_a5 = S.e) == null ? void 0 : _a5.closed);
     };
     sheetLock.on = locked;
-    hooks = { afterPersist: null, reconcile: null, stempel: null };
+    hooks = { afterPersist: null, reconcile: null, stempel: null, objText: null, wer: null };
     prefs = Object.assign(
       { penOnly: false, showTimes: true, showLabels: true, color: "#c8102e", symSize: "m", dims: true, ghost: true, lastCat: "fzg", recMin: 15 },
       (() => {
@@ -526,6 +604,71 @@ var require_core = __commonJS({
       C2.fD = (t) => new Date(t).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
       C2.fT = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
       C2.fDT = (t) => C2.fD(t) + " " + C2.fT(t);
+      C2.FIELDS = [["nr", "Einsatznummer"], ["alarm", "Alarmzeit"], ["schlagwort", "Schlagwort"], ["stichwort", "Stichwort"], ["strasse", "Straße"], ["ort", "Ort"], ["objekt", "Abschnitt / Objekt"], ["mitteiler", "Mitteiler"], ["einsatzmittel", "Einsatzmittel", "w"], ["bemerkung", "Bemerkung", "w"]];
+      C2.eintraege = (e, notizen, live) => {
+        const weg = new Set(e.weg || []), m = /* @__PURE__ */ new Map();
+        const nimm2 = (id, n) => {
+          const a = m.get(id);
+          if (!weg.has("l:" + id) && (!a || (n.ed || 0) > a.ed)) m.set(id, { id, ts: n.ts, text: n.text, bemerkung: n.bemerkung || "", erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || "", ...n.el !== void 0 ? { el: n.el } : {} });
+        };
+        for (const [id, n] of Object.entries(e.fern || {})) nimm2(id, n);
+        for (const n of notizen) nimm2(n.id, n);
+        for (const n of live || e.verlauf || []) if (n.own) nimm2(n.id, n);
+        return [...m.values()].sort((a, b) => a.ts - b.ts);
+      };
+      C2.ROLLEN = ["Einheitsführer", "Einsatzleiter"];
+      C2.sigRolle = ({ sig, zust }) => sig && (sig.rolle || sig.el && C2.ROLLEN[1]) || C2.ROLLEN[zust ? 1 : 0];
+      C2.leitung = (notes) => {
+        const l = notes.filter((n) => n.el !== void 0).sort((a, b) => a.ts - b.ts), da = l.map((n, i2) => ({ el: n.el, ab: n.ts, bis: l[i2 + 1] && l[i2 + 1].ts })).filter((x) => x.el);
+        return l.length === 1 ? l[0].el : da.map((x) => `${x.el} (${x.bis ? `${C2.fT(x.ab)} – ${C2.fT(x.bis)}` : `ab ${C2.fT(x.ab)}`} Uhr)`).join(", ");
+      };
+      C2.logzeilen = (e, live) => {
+        const m = /* @__PURE__ */ new Map();
+        for (const n of [...e.logF || [], ...live || e.verlauf || []]) if (!n.own) m.set(n.id, { id: n.id, ts: n.ts, text: n.text, ...n.von ? { von: n.von } : {}, ...n.pos ? { pos: n.pos } : {} });
+        return [...m.values()].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+      };
+      C2.uebernimm = (e, live) => {
+        if (!live || JSON.stringify(live) === JSON.stringify(e.verlauf || [])) return false;
+        const da = new Set(live.map((n) => n.id));
+        for (const n of e.verlauf || []) if (n.own && !da.has(n.id)) C2.entferne(e, "l:" + n.id);
+        e.verlauf = live;
+        return true;
+      };
+      const feld = (v) => {
+        v = String(v != null ? v : "");
+        if (/^[=+\-@\t]/.test(v)) v = "'" + v;
+        return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+      };
+      C2.logCsv = (liste) => {
+        const z = liste.map((l) => {
+          const d = new Date(l.ts);
+          return [d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }), d.toLocaleTimeString("de-DE"), l.von || "", l.text, l.pos ? l.pos.join(", ") : ""].map(feld).join(";");
+        });
+        return "\uFEFF" + ["Datum;Uhrzeit;Tablet;Ereignis;Koordinaten", ...z].join("\r\n") + "\r\n";
+      };
+      C2.entferne = (e, teil) => {
+        if (!(e.weg || (e.weg = [])).includes(teil)) e.weg.push(teil);
+      };
+      C2.neuerEinsatz = (lkId, info, fax2) => {
+        const e = { id: "lk-" + lkId, start: info.created || Date.now(), status: "offen", lk: lkId, titel: info.titel || "", ...info.ueb ? { uebung: true } : {}, ...info.auf ? { forts: info.auf, auf: info.auf } : {} };
+        C2.angaben(e, info, fax2);
+        if (!e.alarm) {
+          e.alarm = C2.fDT(e.start);
+          e.auto.alarm = e.alarm;
+        }
+        return e;
+      };
+      C2.angaben = (e, info, fax2) => {
+        e.auto = e.auto || {};
+        if (fax2.zust || (info.sicher || {}).zust) e.zust = "1";
+        for (const [k] of C2.FIELDS) {
+          const sicher = fax2[k] || (info.sicher || {})[k], v = sicher || info[k];
+          if (!v || e[k] && !(sicher && e.auto[k] === e[k])) continue;
+          e[k] = v;
+          if (sicher) delete e.auto[k];
+          else e.auto[k] = v;
+        }
+      };
       let dbp3;
       function open2() {
         return dbp3 || (dbp3 = new Promise((res, rej) => {
@@ -643,6 +786,16 @@ var require_core = __commonJS({
       C2.seal = async (o) => sealWith2(await devKey(), enc2.encode(JSON.stringify(o)));
       C2.unseal = async (s) => JSON.parse(dec.decode(await openWith2(await devKey(), s)));
       const PLAIN = ["start", "status", "uebung"];
+      const neu = (eid2) => {
+        if (C2.onNeu) C2.onNeu(eid2);
+      };
+      async function bild(id, art) {
+        const r = await DB3.get("fotos", id);
+        if (!r) throw new Error("Foto fehlt");
+        if (r[art]) return openBlob(await keyFor(r.einsatzId), r[art]);
+        if (!C2.holen) throw new Error("Foto ist noch nicht auf diesem Gerät");
+        return C2.holen(id, art);
+      }
       C2.Repo = {
         async einsaetze() {
           return Promise.all((await DB3.all("einsaetze")).map(async (r) => {
@@ -671,40 +824,61 @@ var require_core = __commonJS({
           delete rest.locked;
           r.s = await sealObj(await keyOf(r), rest);
           await DB3.put("einsaetze", r);
+          neu(id);
         },
         async fotos(eid2) {
           const k = await keyFor(eid2);
-          return (await Promise.all((await DB3.byE("fotos", eid2)).map(async (r) => ({ id: r.id, einsatzId: eid2, nr: r.nr, ...await openObj(k, r.m) })))).sort((a, b) => a.nr - b.nr);
+          return (await Promise.all((await DB3.byE("fotos", eid2)).map(async (r) => ({ id: r.id, einsatzId: eid2, up: !!r.up, da: !!r.b, ...await openObj(k, r.m) })))).sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)).map((f, i2) => ({ ...f, nr: i2 + 1 }));
         },
-        async addFoto(eid2, nr, ts, full, thumb, tag = "", kommentar = "") {
+        async addFoto(eid2, nr, ts, full, thumb, tag = "", kommentar = "", von = "") {
           const k = await keyFor(eid2), id = C2.uid();
-          await DB3.put("fotos", { id, einsatzId: eid2, nr, m: await sealObj(k, { ts, kommentar, tag }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) });
+          await DB3.put("fotos", { id, einsatzId: eid2, nr, m: await sealObj(k, { ts, kommentar, tag, von }), t: await sealBlob(k, thumb), b: await sealBlob(k, full) });
+          neu(eid2);
           return id;
         },
         async saveFotoMeta(f) {
-          const r = await DB3.get("fotos", f.id);
-          r.m = await sealObj(await keyFor(r.einsatzId), { ts: f.ts, kommentar: f.kommentar, tag: f.tag || "" });
+          const m = async (r2) => sealObj(await keyFor(r2.einsatzId), { ts: f.ts, kommentar: f.kommentar || "", tag: f.tag || "", von: f.von || "" });
+          const r02 = await DB3.get("fotos", f.id);
+          if (!r02) return;
+          const s = await m(r02), r = await DB3.get("fotos", f.id);
+          if (!r) return;
+          r.m = s;
           await DB3.put("fotos", r);
+          neu(r.einsatzId);
+        },
+        // Foto von einem anderen Tablet: zuerst nur die Angaben, Bild und Vorschau kommen mit setFoto() nach
+        async fernFoto(eid2, id, m) {
+          await DB3.put("fotos", { id, einsatzId: eid2, up: 1, m: await sealObj(await keyFor(eid2), { ts: m.ts, kommentar: m.kommentar || "", tag: m.tag || "", von: m.von || "" }) });
+        },
+        // x: { t: Vorschau, b: Bild, up: 1 = liegt in der gemeinsamen Doku }
+        async setFoto(id, x) {
+          const r02 = await DB3.get("fotos", id);
+          if (!r02) return;
+          const k = await keyFor(r02.einsatzId), s = {};
+          for (const f of ["t", "b"]) if (x[f]) s[f] = await sealBlob(k, x[f]);
+          if (x.up) s.up = 1;
+          const r = await DB3.get("fotos", id);
+          if (r) await DB3.put("fotos", { ...r, ...s });
         },
         async thumb(id) {
-          const r = await DB3.get("fotos", id);
-          return openBlob(await keyFor(r.einsatzId), r.t);
+          return bild(id, "t");
         },
         async full(id) {
-          const r = await DB3.get("fotos", id);
-          return openBlob(await keyFor(r.einsatzId), r.b);
+          return bild(id, "b");
         },
         async notizen(eid2) {
           const k = await keyFor(eid2);
           return (await Promise.all((await DB3.byE("notizen", eid2)).map(async (r) => ({ id: r.id, ...await openObj(k, r.s) })))).sort((a, b) => a.ts - b.ts);
         },
         async addNotiz(eid2, text, bemerkung = "") {
-          const n = { id: C2.uid(), ts: Date.now(), text, bemerkung };
-          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text, bemerkung }) });
+          const n = { id: C2.uid(), ts: Date.now(), text, bemerkung, von: C2.von || "" };
+          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text, bemerkung, von: n.von }) });
+          neu(eid2);
           return n;
         },
         async saveNotiz(eid2, n) {
-          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text: n.text, bemerkung: n.bemerkung || "", erfasst: n.erfasst || null }) });
+          await DB3.put("notizen", { id: n.id, einsatzId: eid2, s: await sealObj(await keyFor(eid2), { ts: n.ts, text: n.text, bemerkung: n.bemerkung || "", erfasst: n.erfasst || null, ed: n.ed || 0, von: n.von || "" }) });
+          neu(eid2);
         },
         async counts(eid2) {
           return [await DB3.count("fotos", eid2), await DB3.count("notizen", eid2)];
@@ -762,8 +936,24 @@ var require_fax = __commonJS({
         }
         return null;
       }
+      const EIGENE2 = /ta[uo]fk[il1]r[co]hen(?!\s*\(\s*[^v\s])/i;
+      const WEHR = /^(FF|FFW|Freiw|Feuerw|Florian|FL|[A-ZÄÖÜ]{2,3}\s?-\s?[A-ZÄÖÜ])\b|\d\s*\/\s*\d/i;
+      function ortZust(text) {
+        const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
+        const i2 = lines.findIndex((l) => /rt\S{0,3}ch\w*\s*zust/i.test(l));
+        if (i2 < 0) return "";
+        const rest = lines[i2].replace(/^.*rt\S{0,3}ch\w*\s*zust[a-zäöü]*[\s.:;,]*(FF\b)?[\s.:;,|]*/i, "");
+        if (new RegExp("\\p{L}{3}", "u").test(rest)) return EIGENE2.test(rest) ? "1" : "";
+        for (const l of lines.slice(i2 + 1, i2 + 5)) {
+          const sp = l.trim().split(/\s{6,}|\s+[|]\s+/), v = sp[sp.length - 1];
+          if (sp.length === 1 && !/^\s{6}/.test(l) && !WEHR.test(v)) continue;
+          if (/^(TMO|DMO)\b/i.test(v)) continue;
+          return !/:\s*$/.test(v) && EIGENE2.test(v) ? "1" : "";
+        }
+        return "";
+      }
       function parseFax(text) {
-        const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
+        const out = { zust: ortZust(text), nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "" };
         const sec = {};
         let cur = "fax";
         for (let raw of String(text || "").split(/\r?\n/)) {
@@ -1202,7 +1392,7 @@ function signDlg() {
       drawn = false;
       body.querySelector(".sig-hint").style.display = "";
     };
-    let ok = false;
+    let ok2 = false;
     const sh = sheet({ title: "Gesamtbericht unterschreiben", body, buttons: [{ label: "Abbrechen" }, { label: "Unterschreiben und erstellen", cls: "primary", onClick: () => {
       const name = body.querySelector("[name=n]").value.trim();
       if (!name) {
@@ -1221,12 +1411,12 @@ function signDlg() {
         ev.afsSign = sign;
         ev.log.push({ id: Math.random().toString(36).slice(2), t: sign.t, text: `Gesamtbericht AFS unterschrieben (${name})` });
       });
-      ok = true;
+      ok2 = true;
     } }] });
     const close2 = sh.onClose;
     sh.onClose = () => {
       close2 == null ? void 0 : close2();
-      res(ok);
+      res(ok2);
     };
   });
 }
@@ -1714,6 +1904,9 @@ async function connect(e) {
   chan.on("broadcast", { event: "rows" }, ({ payload }) => {
     if (g === gen) receiveSealed(payload.rows);
   });
+  chan.on("broadcast", { event: "doku" }, () => {
+    if (g === gen) window.dispatchEvent(new Event("lk:doku"));
+  });
   chan.on("presence", { event: "sync" }, () => {
     peers = Object.keys(chan.presenceState()).length;
     badge();
@@ -1730,6 +1923,10 @@ async function connect(e) {
   if (await pull()) await push();
 }
 var checking = false;
+var dokuHint = (r) => {
+  if (chan && room === r) chan.send({ type: "broadcast", event: "doku", payload: {} }).catch(() => {
+  });
+};
 async function catchUp() {
   if (!sb || !S.e || S.e.id !== eid || checking) return;
   checking = true;
@@ -1825,6 +2022,7 @@ function receive(rows, fromDb = false) {
   if (refs.length) pull(refs);
   if (!changed2) return;
   finish(S.e);
+  logNeu();
   try {
     saveEinsatz(S.e, true);
     saveHashes();
@@ -1941,7 +2139,7 @@ async function push(checked = false) {
 function scheduleRetry() {
   clearTimeout(retry);
   retry = setTimeout(() => {
-    pull().then((ok) => ok && push());
+    pull().then((ok2) => ok2 && push());
   }, 15e3);
 }
 window.addEventListener("online", () => {
@@ -3128,15 +3326,15 @@ async function setFms(n) {
     toast("Status konnte nicht gesendet werden (kein Netz?) – bitte erneut drücken", 4e3);
   }
 }
-async function setStatus(j, status) {
+async function setStatus(j, status2) {
   var _a5;
-  j.status = status;
-  if (status === "vorort") j.vorortT = Date.now();
-  (j.tsv || (j.tsv = {}))[status] = Date.now();
+  j.status = status2;
+  if (status2 === "vorort") j.vorortT = Date.now();
+  (j.tsv || (j.tsv = {}))[status2] = Date.now();
   renderVeh();
-  if (status === "uebernommen" && (((_a5 = V.reg) == null ? void 0 : _a5.fms) || 1) !== 4) setFms(3);
-  if (status === "vorort") setFms(4);
-  await queue([{ id: "st:" + j.id, data: { id: j.id, status, t: Date.now(), uid: V.myUid, ts: { ...j.tsv } } }]);
+  if (status2 === "uebernommen" && (((_a5 = V.reg) == null ? void 0 : _a5.fms) || 1) !== 4) setFms(3);
+  if (status2 === "vorort") setFms(4);
+  await queue([{ id: "st:" + j.id, data: { id: j.id, status: status2, t: Date.now(), uid: V.myUid, ts: { ...j.tsv } } }]);
 }
 async function checkout() {
   if (!V || !await confirmDlg("Aus der AFS-Lage ausbuchen? Die Ortung endet, offene Aufträge gehen an die AFS zurück.", "Ausbuchen", true)) return;
@@ -3246,15 +3444,15 @@ async function flushOut() {
     if (!items2.length) return;
     await client();
     for (const it of items2) {
-      let ok = true;
+      let ok2 = true;
       for (const r of it.rows) {
         const { error } = await sb2.from("lk_items").upsert([{ unit: prefs.unit.id, room: it.room, id: r.id, kind: "afs", data: r.data, u: Date.now(), deleted: false }]);
         if (error) {
-          ok = false;
+          ok2 = false;
           break;
         }
       }
-      if (!ok) break;
+      if (!ok2) break;
       await idbDel("out", it.k);
       notify(`lk:${it.inRoom}:in`, { type: "st" });
       if (it.jobId && V) {
@@ -6860,7 +7058,7 @@ function setSectionLead(e, f, from, to) {
   const box = (id) => id === "el" ? e.el || (e.el = {}) : (e.sections || []).find((s) => s.id === id);
   const old = from && box(from);
   if (old && old.leiterF === f.id) {
-    logLead(e, old, from === "el", old.leiter, "");
+    if (from !== "el") logLead(e, old, old.leiter, "");
     old.leiter = "";
     delete old.leiterF;
   }
@@ -6869,13 +7067,13 @@ function setSectionLead(e, f, from, to) {
   const was = nb.leiter || "";
   nb.leiter = leadName(f);
   nb.leiterF = f.id;
-  logLead(e, nb, to === "el", was, nb.leiter);
+  if (to !== "el") logLead(e, nb, was, nb.leiter);
 }
-function logLead(e, box, isEl, was, now) {
+function logLead(e, box, was, now) {
   was = (was || "").trim();
   now = (now || "").trim();
   if (was === now) return;
-  const role = isEl ? "Einsatzleiter" : box.br ? `Leiter ${box.name || "Bereitstellungsraum"}` : `Abschnittsleiter ${box.name || "Abschnitt"}`;
+  const role = box.br ? `Leiter ${box.name || "Bereitstellungsraum"}` : `Abschnittsleiter ${box.name || "Abschnitt"}`;
   const text = !was ? `${role} bestimmt: ${now}` : !now ? `${role} ausgetragen (bisher ${was})` : `${role} gewechselt: ${was} → ${now}`;
   e.log.push({ id: uid(), t: Date.now(), text });
 }
@@ -6961,7 +7159,6 @@ function editEL() {
       const prev2 = e.el || {}, leiter = d.get("leiter").trim();
       e.el = { leiter, fk: d.get("fk").trim(), funk: d.get("funk").trim(), za: d.get("za").trim(), ort: d.get("ort").trim() };
       if (prev2.leiterF && prev2.leiter === leiter) e.el.leiterF = prev2.leiterF;
-      logLead(e, e.el, true, prev2.leiter, leiter);
     });
   } }] });
 }
@@ -7008,7 +7205,7 @@ function editSection(id, after, name = "") {
       Object.assign(x, { name: d.get("name").trim() || "Abschnitt", leiter: d.get("leiter").trim(), funk: d.get("funk").trim(), auftrag: d.get("auftrag").trim(), color: d.get("color") || x.color || s.color });
       if (x.leiter !== was) delete x.leiterF;
       if (!id) ev.log.push({ id: uid(), t: Date.now(), text: `Einsatzabschnitt „${x.name}“ gebildet` });
-      logLead(ev, x, false, was, x.leiter);
+      logLead(ev, x, was, x.leiter);
       const on = new Set(d.getAll("unit"));
       for (const u of units) {
         const f = (ev.forces || []).find((y) => y.id === u.id), was2 = !!id && u.sec === id;
@@ -7388,11 +7585,11 @@ var frist = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
 async function uebungDlg({ einheit, start }) {
   var _a5;
   const flotte = einheit ? ((_a5 = await frist(loadFleet().catch(() => null), 3e3)) == null ? void 0 : _a5.list) || [] : [];
-  const alle = [...SZENARIEN, ...einheit ? await frist(ladeSzenarien().catch(() => []), 3e3) || [] : []];
-  let sc = alle[0], fz = vorschlag(sc, flotte);
+  const alle2 = [...SZENARIEN, ...einheit ? await frist(ladeSzenarien().catch(() => []), 3e3) || [] : []];
+  let sc = alle2[0], fz = vorschlag(sc, flotte);
   const body = document.createElement("div");
   const draw = () => {
-    body.innerHTML = `<div class="seg-row">${alle.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
+    body.innerHTML = `<div class="seg-row">${alle2.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
       <p><b>${esc(sc.stichwort)} – ${esc(sc.schlagwort)}</b><br>${esc(sc.strasse)}, ${esc(sc.ort)}</p><p>${esc(sc.meldung)}</p>
       <h4 class="sub">Alarmierte Fahrzeuge</h4><div class="list ueb-fz">${fz.map((v, i2) => `<label class="check"><input type="checkbox" name="fz" value="${i2}" ${v.an ? "checked" : ""}> ${esc(v.name)} <small>${esc(v.typ)}</small></label>`).join("")}</div>
       <div class="hint">Die Fahrzeuge fahren in echter Zeit auf der Lagekarte an und melden Status 3 und 4. „Fahrzeug abstellen“ und „Mein Standort“ nehmen den vorgegebenen Standort statt GPS. Kommt ein echter Alarm, bricht die Übung ab.</div>
@@ -7401,7 +7598,7 @@ async function uebungDlg({ einheit, start }) {
   draw();
   body.addEventListener("change", (ev) => {
     if (ev.target.name === "sc") {
-      sc = alle.find((s) => s.id === ev.target.value);
+      sc = alle2.find((s) => s.id === ev.target.value);
       fz = vorschlag(sc, flotte);
       draw();
     }
@@ -7431,14 +7628,11 @@ init_state();
 // js/tagebuch.js
 init_state();
 init_util();
-function diary(id, objText2) {
+function diary(id) {
   var _a5;
   const e = ((_a5 = S.e) == null ? void 0 : _a5.id) === id ? S.e : loadEinsatz(id);
   if (!e) return null;
-  return [
-    ...e.log.map((l) => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || "", erfasst: l.erf || null, own: !!l.m })),
-    ...e.map.objects.filter((o) => o.t).map((o) => ({ id: o.id, ts: o.t, text: objText2(o), bemerkung: "", erfasst: null, own: false, map: true }))
-  ].sort((a, b) => a.ts - b.ts);
+  return e.log.map((l) => ({ id: l.id, ts: l.t, text: l.text, bemerkung: l.bem || "", erfasst: l.erf || null, own: !!l.m, ed: l.ed || 0, von: l.w || "", ...l.p ? { pos: l.p } : {}, ...l.el !== void 0 ? { el: l.el } : {} })).sort((a, b) => a.ts - b.ts);
 }
 function change(fn) {
   if (refuse()) return false;
@@ -7453,21 +7647,26 @@ function change(fn) {
   emit();
   return true;
 }
+var spur = (text) => ({ id: uid(), t: Date.now(), text });
 var addEntry = (text, bem = "") => {
   const x = { id: uid(), t: Date.now(), text, ...bem ? { bem } : {}, m: 1 };
   return change((log) => [...log, x]) ? x : null;
 };
 var editEntry = (id, v, nachtrag = true) => {
-  if (!S.e.log.some((l) => l.id === id)) return false;
-  return change((log) => log.map((l) => {
+  const alt = S.e.log.find((l) => l.id === id);
+  if (!alt) return false;
+  return change((log) => [...log.map((l) => {
     if (l.id !== id) return l;
-    const x = { ...l, ...v, m: 1 };
+    const x = { ...l, ...v, m: 1, ed: Math.max(Date.now(), (l.ed || 0) + 1) };
     if (!x.bem) delete x.bem;
     if (nachtrag && x.t !== l.t) x.erf = l.erf || l.t;
     return x;
-  }));
+  }), ...nachtrag ? [spur(`Tagebucheintrag geändert, vorher ${fmtTime(alt.t)} Uhr: ${alt.text}${alt.bem ? ` (${alt.bem})` : ""}`)] : []]);
 };
-var removeEntry = (id) => change((log) => log.filter((l) => l.id !== id));
+var removeEntry = (id) => change((log) => {
+  const alt = log.find((l) => l.id === id), rest = log.filter((l) => l.id !== id);
+  return alt ? [...rest, spur(`Tagebucheintrag gelöscht, ${fmtTime(alt.t)} Uhr: ${alt.text}${alt.bem ? ` (${alt.bem})` : ""}`)] : rest;
+});
 
 // js/wetter.js
 init_state();
@@ -7662,7 +7861,7 @@ function renderWeather() {
       if (a === "log") {
         const wx2 = S.e.weather;
         if (!(wx2 == null ? void 0 : wx2.cur)) return;
-        commit((ev) => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx2.obs || wx2.t)}): ${weatherLine(wx2)}` }));
+        commit((ev) => ev.log.push({ id: uid(), t: Date.now(), text: `Wetter (${fmtTime(wx2.obs || wx2.t)}): ${weatherLine(wx2)}`, m: 1 }));
         toast("Im Einsatztagebuch eingetragen");
       }
     });
@@ -8631,7 +8830,7 @@ function editPlan(id, after) {
   if (p.pages > 1) tabPreviews(p, body);
 }
 var PENS = [["#d0021b", "Rot"], ["#0a5bd3", "Blau"], ["#12833a", "Grün"], ["#111111", "Schwarz"]];
-async function openViewer(id, pageNo = 1, opt = {}) {
+async function openViewer(id, pageNo = 1, opt2 = {}) {
   var _a5, _b2;
   const p = plans().find((x) => x.id === id);
   if (!p) return toast("Plan nicht gefunden");
@@ -8709,7 +8908,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
       const ctx3 = cv.getContext("2d");
       ctx3.drawImage(c, 0, 0);
       fit2();
-      const ll = opt.focus || (isGas(p) ? focusPos() : null), g = p.geo && page === p.geo.page && ll ? geoOf(p) : null;
+      const ll = opt2.focus || (isGas(p) ? focusPos() : null), g = p.geo && page === p.geo.page && ll ? geoOf(p) : null;
       if (g) {
         const [u, vv] = g.toPage(ll);
         if (u > -0.05 && u < 1.05 && vv > -0.05 && vv < 1.05) {
@@ -8728,7 +8927,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
           ctx3.lineTo(X, Y + r * 3.5);
           ctx3.stroke();
           focusAt(X / 2, Y / 2, 5);
-        } else if (opt.focus) toast("Der Einsatzort liegt außerhalb dieses Plans", 3500);
+        } else if (opt2.focus) toast("Der Einsatzort liegt außerhalb dieses Plans", 3500);
       }
       drawNotes();
     } catch (err) {
@@ -8958,7 +9157,7 @@ async function openViewer(id, pageNo = 1, opt = {}) {
     }
     if (a === "geo") calibrate2();
     if (a === "focus") {
-      opt.focus = focusPos();
+      opt2.focus = focusPos();
       if (p.geo && page !== p.geo.page) page = p.geo.page;
       show3();
     }
@@ -10998,11 +11197,11 @@ function projLine(pt, p, d) {
   const t = (pt[0] - p[0]) * d[0] + (pt[1] - p[1]) * d[1];
   return [p[0] + d[0] * t, p[1] + d[1] * t];
 }
-function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
+function strokeToWalls(pts, existing, scale = V2.s, opt2 = {}) {
   var _a5, _b2;
   const total = pathLen(pts);
   if (total < 0.3) return [];
-  const eps = (_a5 = opt.eps) != null ? _a5 : Math.max(0.18, 9 / scale, Math.min(total * 0.035, 0.45));
+  const eps = (_a5 = opt2.eps) != null ? _a5 : Math.max(0.18, 9 / scale, Math.min(total * 0.035, 0.45));
   let simp = rdp(pts, eps);
   if (simp.length < 2) return [];
   let closed = simp.length >= 4 && dist(simp[0], simp[simp.length - 1]) < Math.max(0.5, total * 0.12);
@@ -11013,13 +11212,13 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
     if (L3 < 1e-6) continue;
     const raw = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const k90 = Math.round(raw / (Math.PI / 2)) * (Math.PI / 2);
-    const ang = opt.ortho ? opt.strict || Math.abs(raw - k90) < 22 * Math.PI / 180 ? k90 : raw : snapAngle(raw);
+    const ang = opt2.ortho ? opt2.strict || Math.abs(raw - k90) < 22 * Math.PI / 180 ? k90 : raw : snapAngle(raw);
     segs.push({ a, b, L: L3, ang, mx: (a[0] + b[0]) / 2 * L3, my: (a[1] + b[1]) / 2 * L3 });
   }
-  const minL = (_b2 = opt.minL) != null ? _b2 : Math.max(0.2, Math.min(total * 0.04, 0.7));
+  const minL = (_b2 = opt2.minL) != null ? _b2 : Math.max(0.2, Math.min(total * 0.04, 0.7));
   if (segs.length > 1) segs = segs.filter((s) => s.L >= minL);
   const isAxis = (a) => Math.abs(Math.sin(2 * a)) < 1e-6;
-  if (!opt.keepHooks) segs = segs.filter((sg, i2) => {
+  if (!opt2.keepHooks) segs = segs.filter((sg, i2) => {
     if (isAxis(sg.ang) || sg.L > 1.2) return true;
     const pv = segs[i2 - 1] || (closed ? segs[segs.length - 1] : null), nx = segs[i2 + 1] || (closed ? segs[0] : null);
     return !(pv && nx && isAxis(pv.ang) && isAxis(nx.ang));
@@ -11044,15 +11243,15 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   if (!merged.length) return [];
   if (closed && merged.length < 3) closed = false;
   let lines = merged.map((s) => ({ p: [s.mx / s.L, s.my / s.L], d: [Math.cos(s.ang), Math.sin(s.ang)], s, L: s.L }));
-  if (opt.jog && closed) {
+  if (opt2.jog && closed) {
     for (let guard = 0; guard < 200 && lines.length > 4; guard++) {
       const n2 = lines.length;
-      let pick = -1, minLen = opt.jog;
+      let pick = -1, minLen = opt2.jog;
       for (let i2 = 0; i2 < n2; i2++) {
         const A3 = lines[(i2 - 1 + n2) % n2], B2 = lines[(i2 + 1) % n2];
         if (Math.abs(A3.d[0] * B2.d[1] - A3.d[1] * B2.d[0]) < 1e-6 && A3.d[0] * B2.d[0] + A3.d[1] * B2.d[1] > 0) {
           const off = Math.abs((B2.p[0] - A3.p[0]) * -A3.d[1] + (B2.p[1] - A3.p[1]) * A3.d[0]);
-          const notch = off < opt.jog * 1.6 && lines[i2].L < opt.jog * 1.6 && Math.min(A3.L, B2.L) < opt.jog * 1.6;
+          const notch = off < opt2.jog * 1.6 && lines[i2].L < opt2.jog * 1.6 && Math.min(A3.L, B2.L) < opt2.jog * 1.6;
           const eff2 = notch ? off / 1.6 : off;
           if (eff2 < minLen) {
             minLen = eff2;
@@ -11067,7 +11266,7 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
           const par = (u, v) => Math.abs(u.d[0] * v.d[1] - u.d[1] * v.d[0]) < 1e-6 && u.d[0] * v.d[0] + u.d[1] * v.d[1] > 0;
           const depth = Math.abs((b.p[0] - A0.p[0]) * -A0.d[1] + (b.p[1] - A0.p[1]) * A0.d[0]);
           const wid = Math.abs((c.p[0] - a.p[0]) * -a.d[1] + (c.p[1] - a.p[1]) * a.d[0]);
-          if (depth < opt.jog && wid < opt.jog * 3 && par(A0, C0) && par(A0, b) && a.d[0] * c.d[0] + a.d[1] * c.d[1] < 0) {
+          if (depth < opt2.jog && wid < opt2.jog * 3 && par(A0, C0) && par(A0, b) && a.d[0] * c.d[0] + a.d[1] * c.d[1] < 0) {
             const tot = depth * wid;
             if (tot < bestL) {
               bestL = tot;
@@ -11138,7 +11337,7 @@ function strokeToWalls(pts, existing, scale = V2.s, opt = {}) {
   const snapR = Math.max(0.35, 16 / scale);
   const ends = existing.flatMap((w) => [w.a, w.b]);
   const snapped = verts.map((v, vi) => {
-    if (!closed && (vi === 0 || vi === verts.length - 1) && !opt.snapEnds) return [snapG(v[0]), snapG(v[1])];
+    if (!closed && (vi === 0 || vi === verts.length - 1) && !opt2.snapEnds) return [snapG(v[0]), snapG(v[1])];
     let best = null, bd = closed ? 0.2 : snapR;
     for (const e of ends) {
       const d = dist(v, e);
@@ -12481,14 +12680,14 @@ function endTool() {
 var justPlaced = () => !!here || Date.now() - placedAt < 500;
 var FAVS = ["el", BR_SYM, "schadenstelle", "brand-entst", "brand", "brand-voll"];
 var FAV_NAME = { schadenstelle: "Schadensort", "brand-entst": "Brand (Entstehung)", brand: "Brand", "brand-voll": "Vollbrand" };
-function openPalette(onPick, opt = {}) {
+function openPalette(onPick, opt2 = {}) {
   var _a5, _b2;
-  const live = () => opt.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
+  const live = () => opt2.forces && S.e && !S.view ? (S.e.forces || []).filter((f) => f.status !== "ab") : [];
   const onMap = (f) => !!(f.obj && S.e.map.objects.some((o) => o.id === f.obj));
   const parked = (f) => !!brOf(S.e, f.sec) || !!carrierOf(S.e, f);
-  const fav = !!opt.forces && !!S.e && !S.view, onlyKr = opt.only === "kr";
+  const fav = !!opt2.forces && !!S.e && !S.view, onlyKr = opt2.only === "kr";
   const catList = fav ? [{ id: "kr", name: onlyKr ? "Kräfte" : "★ Favoriten" }, ...onlyKr ? [] : CATEGORIES] : CATEGORIES;
-  let start = opt.cat || (fav ? "kr" : prefs.lastCat || "fzg");
+  let start = opt2.cat || (fav ? "kr" : prefs.lastCat || "fzg");
   if (!catList.some((c) => c.id === start)) start = "fzg";
   const cats = catList.map((c) => `<button class="seg-btn ${c.id === "kr" ? "seg-kr" : ""}" data-cat="${c.id}">${c.name}</button>`).join("");
   const body = document.createElement("div");
@@ -12501,7 +12700,7 @@ function openPalette(onPick, opt = {}) {
       pal.innerHTML = FAVS.map((id) => `<button class="pal-item" data-id="${id}">${symbolSVG(id)}<span>${esc(FAV_NAME[id] || symbolById(id).name)}</span></button>`).join("");
       return;
     }
-    pal.innerHTML = (list.length ? "" : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`) + (n > 1 && !opt.forces.at ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : "") + list.map(({ f, on }) => {
+    pal.innerHTML = (list.length ? "" : `<p class="hint kr-hint">Noch keine Kräfte – sie kommen aus Alarmfax, FE2 oder der Kräfteübersicht.</p>`) + (n > 1 && !opt2.forces.at ? `<button class="btn primary kr-all" data-all>Alle ${n} nacheinander platzieren</button>` : "") + list.map(({ f, on }) => {
       var _a6, _b3;
       return `<button class="pal-item kr-item ${on ? "placed" : ""}" data-f="${f.id}" title="${esc(forceLabel(f))}">
         ${symbolSVG(forceSym(f), { text: f.typ })}<span class="kr-name">${esc(f.name || f.typ || "Einheit")}</span>
@@ -12534,7 +12733,7 @@ function openPalette(onPick, opt = {}) {
       const ids = live().filter((f) => !onMap(f) && !parked(f)).sort(placeOrder()).map((f) => f.id);
       if (ids.length) {
         sh.close();
-        opt.forces.place(ids);
+        opt2.forces.place(ids);
       }
       return;
     }
@@ -12543,7 +12742,7 @@ function openPalette(onPick, opt = {}) {
       const f = (S.e.forces || []).find((x) => x.id === fi.dataset.f);
       if (!f) return;
       sh.close();
-      return onMap(f) ? opt.forces.show(f.obj) : opt.forces.place([f.id]);
+      return onMap(f) ? opt2.forces.show(f.obj) : opt2.forces.place([f.id]);
     }
     const it = e.target.closest(".pal-item[data-id]");
     if (it) {
@@ -12551,7 +12750,7 @@ function openPalette(onPick, opt = {}) {
       onPick(it.dataset.id);
     }
   });
-  if ((_a5 = opt.forces) == null ? void 0 : _a5.drop) {
+  if ((_a5 = opt2.forces) == null ? void 0 : _a5.drop) {
     const hotOff = () => {
       var _a6, _b3;
       (_b3 = (_a6 = drag3 == null ? void 0 : drag3.hot) == null ? void 0 : _a6.el) == null ? void 0 : _b3.classList.remove("br-hot");
@@ -12575,7 +12774,7 @@ function openPalette(onPick, opt = {}) {
       drag3.cx = ev.clientX;
       drag3.cy = ev.clientY;
       drag3.ghost.style.transform = `translate(${ev.clientX - 30}px, ${ev.clientY - 28}px)`;
-      const t = opt.forces.target(drag3.item, ev.clientX, ev.clientY);
+      const t = opt2.forces.target(drag3.item, ev.clientX, ev.clientY);
       if ((t == null ? void 0 : t.key) !== ((_a6 = drag3.hot) == null ? void 0 : _a6.key)) {
         hotOff();
         (_b3 = t == null ? void 0 : t.el) == null ? void 0 : _b3.classList.add("br-hot");
@@ -12596,8 +12795,8 @@ function openPalette(onPick, opt = {}) {
       setTimeout(() => {
         justDragged = false;
       }, 50);
-      const ok = !cancel && opt.forces.drop(d.item, (_d = ev.clientX) != null ? _d : d.cx, (_e = ev.clientY) != null ? _e : d.cy, d.hot);
-      if (ok) sh.close();
+      const ok2 = !cancel && opt2.forces.drop(d.item, (_d = ev.clientX) != null ? _d : d.cx, (_e = ev.clientY) != null ? _e : d.cy, d.hot);
+      if (ok2) sh.close();
       else sh.el.classList.remove("drag-out");
     };
     const onMove = (ev) => {
@@ -12657,7 +12856,7 @@ function openPalette(onPick, opt = {}) {
     });
   }
   show3(start);
-  if ((_b2 = opt.forces) == null ? void 0 : _b2.drop) {
+  if ((_b2 = opt2.forces) == null ? void 0 : _b2.drop) {
     const fit2 = () => {
       const sb4 = sh.el.querySelector(".sheet-body");
       pal.classList.toggle("no-scroll", !!sb4 && sb4.scrollHeight <= sb4.clientHeight + 2);
@@ -13476,8 +13675,8 @@ function hydIcon(kind, sz) {
 var hydTimer = 0;
 function preloadHyd(ll) {
   if (!ll || prefs.hydrants === false) return;
-  near(ll).then((ok) => {
-    if (ok && inited2 && S.e) drawHyd(false);
+  near(ll).then((ok2) => {
+    if (ok2 && inited2 && S.e) drawHyd(false);
   });
 }
 function hydSoon() {
@@ -13610,14 +13809,14 @@ function searchDlg() {
     }
   });
 }
-function vehicleDlg(after, opt = {}) {
+function vehicleDlg(after, opt2 = {}) {
   var _a5;
   const v = { sym: "fw-hlf", text: "", label: "", ...prefs.myVeh || {} };
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
   const fz = SYMBOLS.filter((s) => s.cat === "fzg");
-  body.innerHTML = `${opt.hint ? `<div class="hint"><b>${opt.hint}</b></div>` : ""}<div data-fleet></div><div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
+  body.innerHTML = `${opt2.hint ? `<div class="hint"><b>${opt2.hint}</b></div>` : ""}<div data-fleet></div><div class="hint">Gilt dauerhaft für dieses Tablet. Bei jedem Einsatz wird das Tablet automatisch dem passenden Fahrzeug aus dem Alarmfax zugeordnet (gleicher Ort und gleiche Nummer im Funkrufnamen). Mit dem Knopf <b>Fahrzeug abstellen</b> wird das Fahrzeug am aktuellen GPS-Standort auf die Lagekarte gesetzt.</div>
     <div class="palette veh-pal">${fz.map((s) => `<button type="button" class="pal-item ${s.id === v.sym ? "on" : ""}" data-id="${s.id}">${symbolSVG(s.id)}<span>${esc(s.name)}</span></button>`).join("")}</div>
     <label>Text im Zeichen<input class="input" name="text" value="${esc(v.text || "")}" placeholder="z. B. HLF 20"></label>
     <label>Funkrufname<input class="input" name="label" value="${esc(v.label || "")}" placeholder="z. B. Florian Taufkirchen 40/1"></label>`;
@@ -13647,15 +13846,15 @@ function vehicleDlg(after, opt = {}) {
   }).catch(() => {
   });
   let saved = false;
-  const sh = sheet({ title: opt.title || "Mein Fahrzeug", body, wide: true, buttons: [
-    ...prefs.myVeh && !opt.required ? [{ label: "Entfernen", cls: "danger", onClick: () => {
+  const sh = sheet({ title: opt2.title || "Mein Fahrzeug", body, wide: true, buttons: [
+    ...prefs.myVeh && !opt2.required ? [{ label: "Entfernen", cls: "danger", onClick: () => {
       delete prefs.myVeh;
       savePrefs();
     } }] : [],
     { label: "Abbrechen" },
-    { label: opt.ok || "Speichern", cls: "primary", onClick: () => {
+    { label: opt2.ok || "Speichern", cls: "primary", onClick: () => {
       const f = new FormData(body);
-      if (opt.required && !f.get("label").trim()) {
+      if (opt2.required && !f.get("label").trim()) {
         toast("Bitte den Funkrufnamen eintragen", 3500);
         return false;
       }
@@ -13666,7 +13865,7 @@ function vehicleDlg(after, opt = {}) {
       after == null ? void 0 : after(true);
     } }
   ] });
-  if (opt.required) sh.onClose = () => {
+  if (opt2.required) sh.onClose = () => {
     if (!saved) after == null ? void 0 : after(false);
   };
 }
@@ -13765,15 +13964,26 @@ function objText(o) {
   }
   return (KIND_NAME2[o.kind] || o.kind) + (o.label ? ": " + o.label : "");
 }
+hooks.objText = objText;
 function buildLog() {
   const p = $("#logPanel");
   p.innerHTML = `<div class="panel-head"><h3>Einsatztagebuch</h3><button class="icon-btn" data-act="close">✕</button></div>
+    <div class="seg log-seg"><button data-l="tb" class="on">Tagebuch</button><button data-l="lf">Logfile</button></div>
     <div class="log-list"></div>
     <form class="log-add"><input class="input" placeholder="Lagemeldung / Maßnahme eintragen…" autocomplete="off"><button class="btn primary">+</button></form>`;
   p.querySelector("[data-act=close]").onclick = () => {
     document.body.classList.remove("log-open");
     setTimeout(() => map.invalidateSize(), 260);
   };
+  p.querySelector(".log-seg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-l]");
+    if (!b) return;
+    logArt = b.dataset.l;
+    for (const x of p.querySelectorAll("[data-l]")) x.classList.toggle("on", x === b);
+    p.querySelector("form").hidden = logArt === "lf";
+    p.querySelector("h3").textContent = logArt === "lf" ? "Logfile" : "Einsatztagebuch";
+    renderLog();
+  });
   p.querySelector("form").addEventListener("submit", (e) => {
     e.preventDefault();
     const i2 = p.querySelector("form input");
@@ -13784,13 +13994,10 @@ function buildLog() {
   p.querySelector(".log-list").addEventListener("click", (e) => {
     const row = e.target.closest("[data-id]");
     if (!row) return;
-    if (row.dataset.type === "obj") {
-      const o = find(row.dataset.id);
-      if (!o) return;
-      if (o.ll) map.setView(o.ll, Math.max(map.getZoom(), 17));
-      else map.fitBounds(L.polyline(o.pts).getBounds(), { maxZoom: 18, padding: [60, 60] });
-      editObj(o.id);
-    } else editLog(row.dataset.id);
+    if (logArt === "tb") return editLog(row.dataset.id);
+    const l = S.e.log.find((x) => x.id === row.dataset.id), o = (l == null ? void 0 : l.o) && find(l.o);
+    if (l == null ? void 0 : l.p) map.setView(l.p, Math.max(map.getZoom(), 17));
+    else if (o == null ? void 0 : o.pts) map.fitBounds(L.polyline(o.pts).getBounds(), { maxZoom: 18, padding: [60, 60] });
   });
 }
 function editLog(id) {
@@ -13815,26 +14022,27 @@ function editLog(id) {
     ]
   });
 }
-function timelineEntries() {
+var logArt = "tb";
+var LOG_ART = { tb: (l) => l.m, lf: (l) => !l.m, meldungen: (l) => !l.k, karte: (l) => l.m };
+function timelineEntries(art = "tb") {
   var _a5, _b2;
   const lim = (_b2 = (_a5 = S.view) == null ? void 0 : _a5.t) != null ? _b2 : Infinity;
   return [
-    ...S.e.log.filter((l) => l.t <= lim).map((l) => ({ id: l.id, t: l.t, type: "log", text: l.text, bem: l.bem, own: l.m })),
-    ...OBJ().map((o) => ({ id: o.id, t: o.t, type: "obj", text: objText(o), o }))
+    ...S.e.log.filter((l) => l.t <= lim && LOG_ART[art](l)).map((l) => ({ id: l.id, t: l.t, type: "log", text: l.text, bem: l.bem, own: l.m, von: l.w })),
+    ...(art === "karte" ? OBJ() : []).map((o) => ({ id: o.id, t: o.t, type: "obj", text: objText(o), o }))
   ].sort((a, b) => a.t - b.t);
 }
 function renderLog() {
   const list = $("#logPanel .log-list");
   if (!list) return;
-  const rows = timelineEntries();
+  const rows = timelineEntries(logArt);
   let lastDay = "";
   list.innerHTML = rows.map((r) => {
     const day = new Date(r.t).toDateString();
     const dayHead = day !== lastDay ? `<div class="log-day">${new Date(r.t).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</div>` : "";
     lastDay = day;
-    const ic = r.type === "obj" ? r.o.kind === "symbol" ? symbolSVG(r.o.sym, { text: r.o.text }) : `<span class="dot" style="background:${r.o.color}"></span>` : '<span class="dot msg"></span>';
     return `${dayHead}<div class="log-row${r.own ? " own" : ""}" data-id="${r.id}" data-type="${r.type}" data-t="${r.t}">
-      <span class="log-time">${fmtTime(r.t)}</span><span class="log-ic">${ic}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ""}</span></div>`;
+      <span class="log-time">${fmtTime(r.t)}</span><span class="log-text">${esc(r.text)}${r.bem ? `<small>${esc(r.bem)}</small>` : ""}${r.von ? `<small>${esc(r.von)}</small>` : ""}</span></div>`;
   }).join("") || '<div class="hint">Noch keine Einträge.</div>';
   list.scrollTop = list.scrollHeight;
 }
@@ -14143,9 +14351,9 @@ function drawSide(ctx3, W, top, SW, H2, stand2) {
   ctx3.fillRect(W, top, SW, H2);
   ctx3.fillStyle = "#111";
   ctx3.font = "700 16px Helvetica, Arial";
-  ctx3.fillText("Einsatztagebuch", W + 16, top + 26);
+  ctx3.fillText("Einsatztagebuch und Zeichen", W + 16, top + 26);
   let y = top + 50;
-  const rows = timelineEntries().filter((r) => r.t <= stand2);
+  const rows = timelineEntries("karte").filter((r) => r.t <= stand2);
   ctx3.font = "13px Helvetica, Arial";
   const lines = [];
   for (const r of rows) {
@@ -14182,6 +14390,407 @@ function drawSide(ctx3, W, top, SW, H2, stand2) {
     l.out.forEach((s, i2) => ctx3.fillText(s, W + 66, y + i2 * 17));
     y += l.out.length * 17 + 6;
   }
+}
+
+// js/dokusync.js
+init_state();
+var BUCKET2 = "lk-doku";
+var MAX = 1024 ** 3;
+var VOLL = 950 * 1024 ** 2;
+var U = () => prefs.unit;
+var PAGE2 = 500;
+var darf = () => {
+  var _a5;
+  return !!(((_a5 = U()) == null ? void 0 : _a5.id) && U().ek && ["admin", "lead", "fixed"].includes(U().role) && configured());
+};
+var pfad = (doc, datei) => `${U().id}/${doc}/${datei}`;
+var ok = ({ data, error }) => {
+  if (error) throw error;
+  return data;
+};
+var ED = () => window.ED;
+var fotoTeil = (f) => ({ ts: f.ts, kommentar: f.kommentar || "", tag: f.tag || "", von: f.von || "" });
+var protTeil = (p) => ({ id: p.id, type: p.type, ts: p.ts, note: p.note, fc: p.fc, teile: p.teile, ...Object.fromEntries(Object.entries(p.v || {}).map(([k, v]) => ["v." + k, v])), ...Object.fromEntries(Object.entries(p.rows || {}).map(([k, v]) => ["r." + k, v])) });
+function protVon(t, p = {}) {
+  p.v || (p.v = {});
+  p.rows || (p.rows = {});
+  for (const [k, v] of Object.entries(t)) if (k.startsWith("v.")) p.v[k.slice(2)] = v;
+  else if (k.startsWith("r.")) p.rows[k.slice(2)] = v;
+  else p[k] = v;
+  return p;
+}
+function teile(e, fotos, notizen, live, log = true) {
+  const m = /* @__PURE__ */ new Map(), weg = new Set(e.weg || []), put2 = (id, d) => {
+    if (!weg.has(id)) m.set(id, JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(d).sort(([a], [b]) => a < b ? -1 : 1)))));
+  };
+  const head = { start: e.start, uebung: !!e.uebung, titel: e.titel || void 0, zust: e.zust || void 0, ende: Math.max(e.ende || 0, e.endeAlt || 0) || void 0, auf: e.auf || void 0, zuVon: e.zuVon || void 0 };
+  for (const [k] of ED().FIELDS) if (e[k] !== void 0 && !(e.auto && e.auto[k] === e[k])) head[k] = e[k];
+  put2("head", head);
+  for (const { id, ...n } of ED().eintraege(e, notizen, live)) put2("l:" + id, n);
+  for (const f of fotos) put2("f:" + f.id, fotoTeil(f));
+  for (const p of e.prots || []) put2("p:" + p.id, protTeil(p));
+  if (e.mess) put2("mess", e.mess);
+  if (e.sig) put2("sig", e.sig);
+  if (log) {
+    const l = ED().logzeilen(e, live);
+    if (l.length) put2("log", { l });
+  }
+  return m;
+}
+function einsetzen(e, id, d, liveAuf = 0) {
+  const c = id.indexOf(":"), art = c < 0 ? id : id.slice(0, c), k = id.slice(c + 1);
+  if (d === null) {
+    ED().entferne(e, id);
+    if (art === "l" && e.fern) delete e.fern[k];
+    if (art === "p") {
+      const p = (e.prots || []).find((x) => x.id === k);
+      if (p == null ? void 0 : p.fc) (e.flugWeg || (e.flugWeg = [])).push(p.fc);
+      e.prots = (e.prots || []).filter((x) => x.id !== k);
+    }
+    return;
+  }
+  if (art === "head") {
+    for (const f of [...ED().FIELDS.map((x) => x[0]), "titel", "zuVon", "zust"]) if (d[f] !== void 0) {
+      e[f] = d[f];
+      if (e.auto) delete e.auto[f];
+    }
+    if (d.start) e.start = d.start;
+    if (d.uebung) e.uebung = true;
+    if (d.auf) e.auf = Math.max(e.auf || 0, d.auf);
+    if (d.ende > Math.max(e.auf || 0, liveAuf)) {
+      e.ende = d.ende;
+      if (e.status === "offen") {
+        e.status = "abgeschlossen";
+        e.mit = true;
+      }
+    } else if (d.ende) e.endeAlt = Math.max(e.endeAlt || 0, d.ende);
+  } else if (art === "l") (e.fern || (e.fern = {}))[k] = d;
+  else if (art === "p") {
+    const p = (e.prots || (e.prots = [])).find((x) => x.id === k);
+    if (p) protVon(d, p);
+    else {
+      e.prots.push(protVon(d));
+      e.prots.sort((a, b) => a.ts - b.ts);
+    }
+  } else if (art === "mess") {
+    d.list = (d.list || []).sort((a, b) => a.ts - b.ts);
+    if (e.mess) Object.assign(e.mess, d);
+    else e.mess = d;
+  } else if (art === "sig") e.sig = d;
+  else if (art === "log") e.logF = d.l || [];
+  else if (art === "lage") e.lageF = d;
+}
+function vereine(id, marken2, hier, dort) {
+  const basis = marken2 || Object.fromEntries(Object.entries(hier).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, { l: {} }]));
+  const { data } = merge(basis, hier, dort);
+  if (id === "head") for (const k of ["ende", "auf"]) {
+    const v = Math.max(hier[k] || 0, dort[k] || 0);
+    if (v) data[k] = v;
+  }
+  if (id === "log") {
+    const m = new Map([...dort.l || [], ...hier.l || []].map((x) => [x.id, x]));
+    data.l = [...m.values()].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+  }
+  return data;
+}
+async function zeilen(sb4, doc, spalten, ids) {
+  const out = [];
+  for (; ; ) {
+    let q = sb4.from("lk_doku").select(spalten).eq("unit", U().id).eq("doc", doc);
+    if (ids) q = q.in("id", ids);
+    if (out.length) q = q.gt("id", out[out.length - 1].id);
+    const d = ok(await q.order("id").limit(PAGE2));
+    out.push(...d);
+    if (d.length < PAGE2) return out;
+  }
+}
+var zeile = async (doc, id, data, u = Date.now()) => ({ unit: U().id, doc, id, data: data === null ? null : await seal(data), u, deleted: data === null });
+async function hochladen(sb4, doc, datei, u8) {
+  ok(await sb4.storage.from(BUCKET2).upload(pfad(doc, datei), new Blob([await sealBytes(u8)], { type: "application/octet-stream" }), { upsert: true, contentType: "application/octet-stream", cacheControl: "3600" }));
+}
+async function laden(sb4, doc, datei) {
+  const b = ok(await sb4.storage.from(BUCKET2).download(pfad(doc, datei)));
+  return openBytes(new Uint8Array(await b.arrayBuffer()));
+}
+var ladeFoto = async (sb4, doc, id, art) => new Blob([await laden(sb4, doc, art === "t" ? id + ".t" : id)], { type: "image/jpeg" });
+var ladeLage = async (sb4, doc) => JSON.parse(new TextDecoder().decode(await laden(sb4, doc, "lage")));
+var belegt = async (sb4) => +ok(await sb4.rpc("lk_doku_space", { p_unit: U().id })) || 0;
+async function kleiner(blob, max = 2048) {
+  var _a5;
+  const b = await createImageBitmap(blob), s = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement("canvas");
+  c.width = Math.round(b.width * s);
+  c.height = Math.round(b.height * s);
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+  (_a5 = b.close) == null ? void 0 : _a5.call(b);
+  return new Promise((r, j) => c.toBlob((x) => x ? r(x) : j(new Error("Foto nicht lesbar")), "image/jpeg", 0.8));
+}
+var opt = {};
+var zustand = /* @__PURE__ */ new Map();
+var status = (id) => darf() ? zustand.get(id) || { st: "busy", offen: 0 } : { st: "lokal", offen: 0 };
+var melde = (id, z) => {
+  var _a5, _b2, _c, _d;
+  const alt = JSON.stringify(zustand.get(id));
+  zustand.set(id, z);
+  if (alt !== JSON.stringify(z)) (_d = (_c = (_b2 = (_a5 = opt.rahmen) == null ? void 0 : _a5.call(opt)) == null ? void 0 : _b2.EDEmbed) == null ? void 0 : _c.stand) == null ? void 0 : _d.call(_c, id);
+};
+var nimm = async (id) => {
+  var _a5, _b2, _c, _d;
+  return ((_d = (_c = (_b2 = (_a5 = opt.rahmen) == null ? void 0 : _a5.call(opt)) == null ? void 0 : _b2.EDEmbed) == null ? void 0 : _c.cur) == null ? void 0 : _d.call(_c, id)) || ED().Repo.einsatz(id);
+};
+var lkVon = (e) => {
+  var _a5;
+  return !e.lk ? null : ((_a5 = S.e) == null ? void 0 : _a5.id) === e.lk ? S.e : loadEinsatz(e.lk);
+};
+var liveVon = (e) => e.lk && e.status === "offen" ? diary(e.lk) : null;
+function docVon(e) {
+  var _a5;
+  if (e.doc) return e.doc;
+  const x = lkVon(e), r = (_a5 = x == null ? void 0 : x.sync) == null ? void 0 : _a5.room;
+  if (r) return r.split(":").pop();
+  if (x && Date.now() - x.created < 2e4) return null;
+  return e.lk ? "e-" + e.lk : "d-" + e.id;
+}
+var logZeit = /* @__PURE__ */ new Map();
+async function abgleich(id) {
+  var _a5, _b2, _c, _d, _e, _f, _g, _h, _i;
+  let e = await nimm(id);
+  if (!e || !darf() || e.zentralWeg) return;
+  const doc = docVon(e);
+  if (!doc) return setTimeout(() => anstossen(id), 21e3);
+  if (navigator.onLine === false) return melde(id, { st: "offline", offen: await offen(id) });
+  const sb4 = await api();
+  const frisch = async () => {
+    var _a6;
+    const x = await nimm(id);
+    if (x) {
+      x.doc = doc;
+      x.sy || (x.sy = {});
+      x.titel || (x.titel = ((_a6 = lkVon(x)) == null ? void 0 : _a6.title) || "");
+    }
+    return x;
+  };
+  const kopf2 = (await zeilen(sb4, doc, "id,u,deleted")).filter((r) => !r.id.startsWith("r:"));
+  e = await frisch();
+  if (!e) return;
+  if (kopf2.some((r) => r.id === "head" && r.deleted)) return zentralGeloescht(e);
+  const neu = kopf2.filter((r) => {
+    var _a6, _b3;
+    return ((_b3 = (_a6 = e.sy) == null ? void 0 : _a6[r.id]) == null ? void 0 : _b3[1]) !== r.u;
+  }).map((r) => r.id), voll = [];
+  for (let i2 = 0; i2 < neu.length; i2 += 80) voll.push(...await zeilen(sb4, doc, "id,data,u,deleted", neu.slice(i2, i2 + 80)));
+  const { rows, bad } = await openRows(voll);
+  if (bad) throw new Error("Doku nicht lesbar, der Schlüssel der Einheit passt nicht");
+  let notizen = await ED().Repo.notizen(id), fotos = await ED().Repo.fotos(id), fern = false;
+  e = await frisch();
+  if (!e) return;
+  ED().uebernimm(e, liveVon(e));
+  const hier = teile(e, fotos, notizen, liveVon(e)), auf = ((_a5 = lkVon(e)) == null ? void 0 : _a5.auf) || 0, fotoNeu = [], fotoWeg = [];
+  for (const r of rows) {
+    const alt = e.sy[r.id], mein = hier.get(r.id), foto = r.id.startsWith("f:"), k = r.id.slice(2);
+    if (r.deleted) {
+      einsetzen(e, r.id, null);
+      if (foto) fotoWeg.push(k);
+      e.sy[r.id] = ["x", r.u];
+      fern = true;
+      continue;
+    }
+    if ((e.weg || []).includes(r.id)) {
+      e.sy[r.id] = [H(r.data), r.u];
+      continue;
+    }
+    const d = mein && (!alt || H(mein) !== alt[0]) && H(mein) !== H(r.data) ? vereine(r.id, alt == null ? void 0 : alt[2], mein, r.data) : r.data;
+    if (foto) fotoNeu.push([k, d]);
+    else einsetzen(e, r.id, d, auf);
+    e.sy[r.id] = [H(r.data), r.u, fieldMarks(r.data)];
+    if (!mein || H(mein) !== H(d)) fern = true;
+  }
+  if (rows.length) await ED().Repo.saveEinsatz(e);
+  for (const k of fotoWeg) await ED().DB.del("fotos", k);
+  for (const [k, d] of fotoNeu) {
+    if (fotos.some((f) => f.id === k)) await ED().Repo.saveFotoMeta({ id: k, ...d });
+    else await ED().Repo.fernFoto(id, k, d);
+  }
+  if (fern) (_e = (_d = (_c = (_b2 = opt.rahmen) == null ? void 0 : _b2.call(opt)) == null ? void 0 : _c.EDEmbed) == null ? void 0 : _d.fern) == null ? void 0 : _e.call(_d, id);
+  let fehler = "", platz = null;
+  for (const f of await ED().Repo.fotos(id)) {
+    if (f.up || !f.da) continue;
+    melde(id, { st: "busy", offen: await offen(id) });
+    try {
+      platz != null ? platz : platz = await belegt(sb4);
+      if (platz > VOLL) {
+        fehler = "Der gemeinsame Speicher ist voll. Bitte in der Berichtsverwaltung alte Einsätze löschen.";
+        break;
+      }
+      const b = await kleiner(await ED().Repo.full(f.id)), t = await ED().Repo.thumb(f.id);
+      await hochladen(sb4, doc, f.id, new Uint8Array(await b.arrayBuffer()));
+      await hochladen(sb4, doc, f.id + ".t", new Uint8Array(await t.arrayBuffer()));
+      await ED().Repo.setFoto(f.id, { up: 1 });
+      platz += b.size + t.size;
+    } catch (err) {
+      fehler = "Foto nicht übertragen: " + ((err == null ? void 0 : err.message) || err);
+    }
+  }
+  e = await frisch();
+  if (!e) return;
+  let lage = null;
+  if (e.lage && (e.lageUp || 0) < e.lage.at && (!e.sy.lage || !e.mit)) {
+    await hochladen(sb4, doc, "lage", new TextEncoder().encode(JSON.stringify(e.lage)));
+    lage = { at: e.lage.at };
+  }
+  notizen = await ED().Repo.notizen(id);
+  fotos = (await ED().Repo.fotos(id)).filter((f) => f.up);
+  e = await frisch();
+  if (!e) return;
+  const zu = e.status !== "offen", now = Date.now(), logDran = zu || !(now - (logZeit.get(id) || 0) < 3e5);
+  if (ED().uebernimm(e, liveVon(e))) await ED().Repo.saveEinsatz(e);
+  const raus = [], sy2 = {}, geloescht = [];
+  for (const [k, d] of teile(e, fotos, notizen, liveVon(e), logDran)) {
+    const h = H(d);
+    if (((_f = e.sy[k]) == null ? void 0 : _f[0]) !== h) {
+      raus.push([k, d]);
+      sy2[k] = [h, now, fieldMarks(d)];
+    }
+  }
+  if (lage) {
+    raus.push(["lage", lage]);
+    sy2.lage = [H(lage), now];
+  }
+  for (const k of e.weg || []) if (((_g = e.sy[k]) == null ? void 0 : _g[0]) !== "x") {
+    raus.push([k, null]);
+    sy2[k] = ["x", now];
+    if (k.startsWith("f:")) geloescht.push(k.slice(2));
+  }
+  if (raus.length) {
+    const enc2 = await Promise.all(raus.map(([k, d]) => zeile(doc, k, d, now)));
+    for (let i2 = 0; i2 < enc2.length; i2 += 100) ok(await sb4.from("lk_doku").upsert(enc2.slice(i2, i2 + 100)));
+    e = await frisch();
+    if (!e) return;
+    Object.assign(e.sy, sy2);
+    if (lage) e.lageUp = lage.at;
+    if (sy2.log || logDran) logZeit.set(id, now);
+    await ED().Repo.saveEinsatz(e);
+    const r = (_i = (_h = lkVon(e)) == null ? void 0 : _h.sync) == null ? void 0 : _i.room;
+    if (r) dokuHint(r);
+    if (geloescht.length) await sb4.storage.from(BUCKET2).remove(geloescht.flatMap((k) => [pfad(doc, k), pfad(doc, k + ".t")])).catch(() => {
+    });
+  }
+  const rest = await offen(id), fertig = zu && !rest && !fehler;
+  if (!!e.fertig !== fertig) {
+    e = await frisch();
+    if (!e) return;
+    e.fertig = fertig;
+    await ED().Repo.saveEinsatz(e);
+  }
+  melde(id, { st: fehler ? "err" : "ok", offen: rest, ...fehler ? { msg: fehler } : {} });
+}
+var offen = async (id) => (await ED().Repo.fotos(id)).filter((f) => !f.up && f.da).length;
+async function zentralGeloescht(e) {
+  var _a5, _b2, _c, _d, _e;
+  const fotos = await ED().Repo.fotos(e.id), alles = teile(e, fotos.filter((f) => f.up), await ED().Repo.notizen(e.id), liveVon(e), false);
+  const sauber2 = ((_a5 = e.sy) == null ? void 0 : _a5.head) && fotos.every((f) => f.up) && [...alles].every(([k, d]) => {
+    var _a6;
+    return ((_a6 = e.sy[k]) == null ? void 0 : _a6[0]) === H(d);
+  });
+  if (sauber2 && e.status !== "offen") {
+    await ED().Repo.deleteEinsatz(e.id);
+    (_e = (_d = (_c = (_b2 = opt.rahmen) == null ? void 0 : _b2.call(opt)) == null ? void 0 : _c.EDEmbed) == null ? void 0 : _d.entfernt) == null ? void 0 : _e.call(_d, e.id);
+    return;
+  }
+  e.zentralWeg = true;
+  await ED().Repo.saveEinsatz(e);
+  melde(e.id, { st: "lokal", offen: 0 });
+}
+var wartend = /* @__PURE__ */ new Map();
+var laeuft2 = Promise.resolve();
+var allein = (fn) => navigator.locks ? navigator.locks.request("lk-doku", fn) : fn();
+function jetzt(id) {
+  if (wartend.has(id)) return wartend.get(id);
+  const p = laeuft2.then(() => {
+    wartend.delete(id);
+    return allein(() => abgleich(id));
+  }).catch((err) => {
+    console.warn("Gemeinsame Doku", err);
+    melde(id, { st: navigator.onLine === false ? "offline" : "err", offen: 0, msg: /lk_doku|schema cache|bucket/i.test((err == null ? void 0 : err.message) || "") ? "Die Datenbank kennt die gemeinsame Doku noch nicht." : String((err == null ? void 0 : err.message) || err) });
+  });
+  wartend.set(id, p);
+  laeuft2 = p;
+  return p;
+}
+var uhr2 = /* @__PURE__ */ new Map();
+function anstossen(id, ms = 1200) {
+  clearTimeout(uhr2.get(id));
+  uhr2.set(id, setTimeout(() => jetzt(id), ms));
+}
+async function alle() {
+  if (!darf() || !ED()) return;
+  for (const e of await ED().Repo.einsaetze()) if (!e.locked && !e.fertig && !e.zentralWeg) await jetzt(e.id);
+}
+async function holen(id, art) {
+  const r = await ED().DB.get("fotos", id), e = r && await ED().Repo.einsatz(r.einsatzId);
+  if (!(e == null ? void 0 : e.doc) || !darf()) throw new Error("Foto ist noch nicht auf diesem Gerät");
+  const b = await ladeFoto(await api(), e.doc, id, art);
+  await ED().Repo.setFoto(id, { [art]: b }).catch(() => {
+  });
+  return b;
+}
+async function lageVon(id) {
+  const e = await ED().Repo.einsatz(id);
+  return (e == null ? void 0 : e.lage) || ((e == null ? void 0 : e.lageF) && e.doc ? ladeLage(await api(), e.doc) : null);
+}
+var gesehen2 = null;
+async function anlegen() {
+  var _a5, _b2, _c, _d;
+  const x = S.e;
+  if (!x || x.afsVeh || !darf() || gesehen2 === x.id || unsaved.has(x.id) || ((_a5 = opt.offen) == null ? void 0 : _a5.call(opt))) return;
+  if (!x.closed && !x.log.some((l) => l.m)) return;
+  gesehen2 = x.id;
+  try {
+    if ((await ED().Repo.einsaetze()).some((e2) => e2.lk === x.id)) return;
+    const room4 = (_b2 = x.sync) == null ? void 0 : _b2.room;
+    if (room4 && ok(await (await api()).from("lk_doku").select("id").eq("unit", U().id).eq("doc", room4.split(":").pop()).eq("id", "head")).length) return;
+    if (((_c = S.e) == null ? void 0 : _c.id) !== x.id || ((_d = opt.offen) == null ? void 0 : _d.call(opt))) {
+      gesehen2 = null;
+      return;
+    }
+    const e = ED().neuerEinsatz(x.id, opt.info(), {});
+    ED().uebernimm(e, diary(x.id));
+    if (x.closed) {
+      e.status = "abgeschlossen";
+      e.ende = x.closed;
+      e.mit = true;
+      e.ohneInhalt = true;
+    }
+    await ED().Repo.saveEinsatz(e);
+    jetzt(e.id);
+  } catch (err) {
+    gesehen2 = null;
+    console.warn("Gemeinsame Doku", err);
+  }
+}
+async function laufender() {
+  if (!S.e || !darf()) return;
+  const id = S.e.id, e = (await ED().Repo.einsaetze()).find((x) => x.lk === id && !x.locked);
+  if (e && !(e.fertig && e.status !== "offen")) anstossen(e.id);
+  else if (!e) anlegen();
+}
+async function initDoku(o) {
+  opt = o;
+  if (!window.ED) await Promise.resolve().then(() => __toESM(require_core()));
+  let t = null;
+  const bald = () => {
+    clearTimeout(t);
+    t = setTimeout(laufender, 1500);
+  };
+  onChange(bald);
+  window.addEventListener("lk:doku", bald);
+  window.addEventListener("lk:unitok", () => setTimeout(alle, 3e3));
+  window.addEventListener("online", () => setTimeout(alle, 3e3));
+  setInterval(() => {
+    if (document.visibilityState === "visible") bald();
+  }, 2e4);
+  setInterval(() => {
+    if (document.visibilityState === "visible") alle();
+  }, 3e5);
 }
 
 // js/sound.js
@@ -14588,7 +15197,7 @@ async function search() {
     const x = (await (await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&countrycodes=de&q=${encodeURIComponent(v)}`)).json())[0];
     if (!x) return toast("Adresse nicht gefunden");
     map2.setView([+x.lat, +x.lon], 18);
-    near([+x.lat, +x.lon]).then((ok) => ok && drawHyd2(false)).catch(() => {
+    near([+x.lat, +x.lon]).then((ok2) => ok2 && drawHyd2(false)).catch(() => {
     });
   } catch (e) {
     toast("Adresssuche nicht erreichbar (offline?)");
@@ -14810,6 +15419,7 @@ var TILES = [
   { id: "plaene", btn: "plansBtn", name: "Feuerwehrpläne", def: true },
   { id: "fs", btn: "fsBtn", name: "Förderstrecke", def: true },
   { id: "ueb", btn: "uebBtn", name: "Übung", def: true },
+  { id: "berichte", btn: "brBtn", name: "Berichte", def: true },
   { id: "fc", btn: "fcBtn", name: "Flugcheck Drohne", def: false }
 ];
 var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
@@ -14876,11 +15486,11 @@ function show2() {
   }
   window.dispatchEvent(new Event("resize"));
 }
-async function vehImage(ok) {
+async function vehImage(ok2) {
   var _a5, _b2;
   show2();
   const veh = mine(), unit3 = (_a5 = prefs.unit) == null ? void 0 : _a5.id;
-  if (!ok || !unit3 || prefs.unit.role === "guest" || busy6 || veh === seen && Date.now() - at2 < EVERY) return;
+  if (!ok2 || !unit3 || prefs.unit.role === "guest" || busy6 || veh === seen && Date.now() - at2 < EVERY) return;
   busy6 = true;
   at2 = Date.now();
   seen = veh;
@@ -14905,7 +15515,7 @@ async function vehImage(ok) {
     busy6 = false;
   }
   show2();
-  if (mine() && mine() !== veh) vehImage(ok);
+  if (mine() && mine() !== veh) vehImage(ok2);
 }
 var _a2;
 (_a2 = globalThis.addEventListener) == null ? void 0 : _a2.call(globalThis, "lk:unitlost", () => {
@@ -14921,7 +15531,7 @@ init_util();
 // js/konten.js
 init_state();
 init_util();
-var U = () => prefs.unit;
+var U2 = () => prefs.unit;
 var ACC_PREFS = ["myVeh", "guestAs", "asU", "devName", "saverMin", "recMin", "einsatzTon", "hydrants", "homeWx", "level"];
 async function restoreAccPrefs(blob) {
   if (!blob) return;
@@ -14948,7 +15558,7 @@ function pwOk(f, n1 = "pw", n2 = "pw2") {
   }
   return pw;
 }
-var blobFor = (k) => sealWith(k.key, { unit: U().id, ek: U().ek, name: U().name });
+var blobFor = (k) => sealWith(k.key, { unit: U2().id, ek: U2().ek, name: U2().name });
 function passwdDlg() {
   const body = document.createElement("form");
   body.className = "form";
@@ -14961,8 +15571,8 @@ function passwdDlg() {
     const f = new FormData(body), pw = pwOk(f);
     if (!pw) return false;
     try {
-      const old = await accKeys(U().acc, String(f.get("old"))), k = await accKeys(U().acc, pw);
-      const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+      const old = await accKeys(U2().acc, String(f.get("old"))), k = await accKeys(U2().acc, pw);
+      const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U2().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
       if (error) {
         toast(sqlHint(error), 6e3);
         return false;
@@ -15001,12 +15611,12 @@ function firstPwDlg(old) {
       const f = new FormData(body), pw = pwOk(f);
       if (!pw) return false;
       try {
-        const k = await accKeys(U().acc, pw);
+        const k = await accKeys(U2().acc, pw);
         if (k.proof === old.proof) {
           toast("Bitte ein anderes Passwort als das Startpasswort wählen", 4e3);
           return false;
         }
-        const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
+        const { error } = await (await api()).rpc("lk_acc_passwd", { p_login: U2().acc, p_old: old.proof, p_proof: k.proof, p_blob: await blobFor(k) });
         if (error) {
           toast(sqlHint(error), 6e3);
           return false;
@@ -17133,12 +17743,12 @@ function findPaper(full) {
     Sa[i2] = mx ? (mx - mn) / mx : 0;
   }
   const sorted = Float32Array.from(L3).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
-  const ok = new Uint8Array(n);
-  for (let i2 = 0; i2 < n; i2++) ok[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
+  const ok2 = new Uint8Array(n);
+  for (let i2 = 0; i2 < n; i2++) ok2[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
   const lab = new Int32Array(n).fill(-1);
   let best = -1, bestN = 0, id = 0;
   for (let s0 = 0; s0 < n; s0++) {
-    if (!ok[s0] || lab[s0] >= 0) continue;
+    if (!ok2[s0] || lab[s0] >= 0) continue;
     const st2 = [s0];
     lab[s0] = id;
     let cnt = 0;
@@ -17146,7 +17756,7 @@ function findPaper(full) {
       const p = st2.pop();
       cnt++;
       const px = p % gw, py = p / gw | 0;
-      for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok[q] && lab[q] < 0) {
+      for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok2[q] && lab[q] < 0) {
         lab[q] = id;
         st2.push(q);
       }
@@ -17458,8 +18068,8 @@ async function setKind(id, from, to, u, oldU) {
 }
 var claim = (id) => setKind(id, "fe2", "fe2c", Date.now());
 var release = (w) => setKind(w.id, "fe2c", "fe2", w.at);
-async function settle(w, ok) {
-  if (ok) {
+async function settle(w, ok2) {
+  if (ok2) {
     made.add(w.id);
     await take(w.id);
   } else {
@@ -17570,14 +18180,14 @@ async function checkFe2() {
       waiting = list.slice(0, -1);
       if (await claim(last2.id)) {
         renderWaiting();
-        let ok = false;
+        let ok2 = false;
         try {
-          ok = await ctx2.create(last2.r, last2.at, true);
+          ok2 = await ctx2.create(last2.r, last2.at, true);
         } catch (err) {
           console.error("FE2-Alarm anlegen:", err);
         }
-        await settle(last2, ok);
-        if (!ok) {
+        await settle(last2, ok2);
+        if (!ok2) {
           waiting = list;
           renderWaiting();
           toast(`FE2-Alarm konnte hier nicht angelegt werden: ${summary(last2.r)} – bitte auf der Startseite anlegen`, 15e3);
@@ -17621,10 +18231,10 @@ function findForce2(e, name) {
   });
   return same2.length === 1 ? same2[0] : null;
 }
-function newForce(e, name, status, t) {
+function newForce(e, name, status2, t) {
   const v = vehFromCall(name), pr = personRole(name);
-  const f = { id: uid(), t, name, ...v, status, sec: null, funk: "", auftrag: "", fe2: name, ...pr ? personFields(pr) : {} };
-  if (status !== "anfahrt") f.ankunft = t;
+  const f = { id: uid(), t, name, ...v, status: status2, sec: null, funk: "", auftrag: "", fe2: name, ...pr ? personFields(pr) : {} };
+  if (status2 !== "anfahrt") f.ankunft = t;
   (e.forces || (e.forces = [])).push(f);
   return f;
 }
@@ -17715,9 +18325,9 @@ async function onWaitingClick(ev) {
     return;
   }
   let claimed = false;
-  let ok = false;
+  let ok2 = false;
   try {
-    ok = await ctx2.create(w.r, w.at, false, async () => {
+    ok2 = await ctx2.create(w.r, w.at, false, async () => {
       claimed = await claim(w.id);
       waiting = waiting.filter((x) => x !== w);
       renderWaiting();
@@ -17727,8 +18337,8 @@ async function onWaitingClick(ev) {
     console.error("FE2-Alarm anlegen:", err);
   }
   if (!claimed) return;
-  await settle(w, ok);
-  if (!ok) {
+  await settle(w, ok2);
+  if (!ok2) {
     toast("Einsatz konnte nicht angelegt werden – der Alarm steht wieder auf der Startseite", 8e3);
     checkFe2();
   }
@@ -17755,11 +18365,11 @@ if (!prefs.devId) {
   prefs.devId = uid() + uid();
   savePrefs();
 }
-var U2 = () => prefs.unit;
-var ROOM2 = () => U2().id + ":unit";
+var U3 = () => prefs.unit;
+var ROOM2 = () => U3().id + ":unit";
 var unitReady = () => {
   var _a5;
-  return !!(((_a5 = U2()) == null ? void 0 : _a5.id) && configured() && ustate === "ok");
+  return !!(((_a5 = U3()) == null ? void 0 : _a5.id) && configured() && ustate === "ok");
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
 var activeRoom = () => (active == null ? void 0 : active.room) || null;
@@ -17769,7 +18379,7 @@ var uebLeitung = () => {
 };
 var ohneMich = () => {
   var _a5;
-  return !!((active == null ? void 0 : active.ueb) && active.teil && ((_a5 = U2()) == null ? void 0 : _a5.role) !== "guest" && !(myUid() in active.teil));
+  return !!((active == null ? void 0 : active.ueb) && active.teil && ((_a5 = U3()) == null ? void 0 : _a5.role) !== "guest" && !(myUid() in active.teil));
 };
 function setUeb(d, u) {
   if (d && u > ((uebst == null ? void 0 : uebst.u) || 0)) uebst = { ...d, u };
@@ -17786,11 +18396,11 @@ var inActive = () => {
 };
 var isFixed = () => {
   var _a5;
-  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a5 = U2()) == null ? void 0 : _a5.role);
+  return ustate === "ok" && ["admin", "lead", "fixed"].includes((_a5 = U3()) == null ? void 0 : _a5.role);
 };
 var isAdmin = () => {
   var _a5;
-  return ustate === "ok" && ["admin", "fixed"].includes((_a5 = U2()) == null ? void 0 : _a5.role);
+  return ustate === "ok" && ["admin", "fixed"].includes((_a5 = U3()) == null ? void 0 : _a5.role);
 };
 function myName() {
   var _a5;
@@ -17804,7 +18414,7 @@ async function initUnit(hooks4) {
   app = hooks4;
   initFe2({
     sb: () => sb3,
-    unit: U2,
+    unit: U3,
     fixed: () => isFixed(),
     active: () => active,
     notify: () => chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "fe2" } }).catch(() => {
@@ -17837,7 +18447,7 @@ async function initUnit(hooks4) {
 async function connectUnit() {
   var _a5;
   disconnectUnit();
-  if (!((_a5 = U2()) == null ? void 0 : _a5.id) || !configured()) return render4();
+  if (!((_a5 = U3()) == null ? void 0 : _a5.id) || !configured()) return render4();
   ustate = "busy";
   uerr = "";
   render4();
@@ -17846,16 +18456,16 @@ async function connectUnit() {
   } catch (err) {
     return fail(sbError(err));
   }
-  if (U2().uid && U2().uid === sb3._uid) {
-    const { data: me, error: e0 } = await sb3.from("lk_members").select("status").eq("unit", U2().id).eq("uid", sb3._uid);
+  if (U3().uid && U3().uid === sb3._uid) {
+    const { data: me, error: e0 } = await sb3.from("lk_members").select("status").eq("unit", U3().id).eq("uid", sb3._uid);
     if (!e0 && !(me == null ? void 0 : me.length)) {
       removed();
       return;
     }
   }
-  const { data, error } = await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() });
+  const { data, error } = await sb3.rpc("lk_join", { p_unit: U3().id, p_key: U3().key, p_dev: myName() });
   if (error) {
-    if (/ungültig|unbekannt/i.test(error.message) && U2().role === "guest") {
+    if (/ungültig|unbekannt/i.test(error.message) && U3().role === "guest") {
       guestDone();
       return;
     }
@@ -17868,7 +18478,7 @@ async function connectUnit() {
     }
     return fail(sbError(error));
   }
-  prefs.unit = { ...U2(), name: data.name, role: data.role, uid: sb3._uid };
+  prefs.unit = { ...U3(), name: data.name, role: data.role, uid: sb3._uid };
   savePrefs();
   if (data.status === "pending") {
     ustate = "pending";
@@ -17884,7 +18494,7 @@ async function connectUnit() {
     return;
   }
   clearInterval(poll);
-  chU = sb3.channel(`lk:${U2().id}:u`, { config: { private: true, broadcast: { self: false }, presence: { key: myUid() } } });
+  chU = sb3.channel(`lk:${U3().id}:u`, { config: { private: true, broadcast: { self: false }, presence: { key: myUid() } } });
   chU.on("broadcast", { event: "unit" }, ({ payload }) => onMsg(payload));
   chU.on("presence", { event: "sync" }, () => {
     online = Object.values(chU.presenceState()).map((a) => a[a.length - 1]).filter(Boolean);
@@ -17917,7 +18527,7 @@ var unitLost = () => window.dispatchEvent(new Event("lk:unitlost"));
 async function checkPending() {
   var _a5;
   if (!sb3 || ustate !== "pending") return clearInterval(poll);
-  const { data } = await sb3.from("lk_members").select("status,role").eq("unit", U2().id).eq("uid", myUid());
+  const { data } = await sb3.from("lk_members").select("status,role").eq("unit", U3().id).eq("uid", myUid());
   const st = (_a5 = data == null ? void 0 : data[0]) == null ? void 0 : _a5.status;
   if (st === "ok") {
     clearInterval(poll);
@@ -17931,7 +18541,7 @@ async function checkPending() {
     ustate = "blocked";
     render4();
   }
-  if (!st && U2().role === "guest") {
+  if (!st && U3().role === "guest") {
     clearInterval(poll);
     guestDone();
   }
@@ -17955,9 +18565,9 @@ function disconnectUnit() {
 }
 async function refresh() {
   var _a5;
-  if (!((_a5 = U2()) == null ? void 0 : _a5.id) || !configured()) return;
+  if (!((_a5 = U3()) == null ? void 0 : _a5.id) || !configured()) return;
   if (ustate !== "ok") return connectUnit();
-  const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U2().id).eq("uid", myUid());
+  const { data, error } = await sb3.from("lk_members").select("status").eq("unit", U3().id).eq("uid", myUid());
   if (!(data == null ? void 0 : data[0]) || data[0].status !== "ok") {
     if (!error) unitLost();
     lostAccess();
@@ -17974,7 +18584,7 @@ async function refresh() {
 }
 async function pushAccPrefs() {
   var _a5;
-  if (((_a5 = U2()) == null ? void 0 : _a5.kind) !== "device" || !sb3 || ustate !== "ok") return;
+  if (((_a5 = U3()) == null ? void 0 : _a5.kind) !== "device" || !sb3 || ustate !== "ok") return;
   const o = {};
   for (const k of ACC_PREFS) if (prefs[k] !== void 0) o[k] = prefs[k];
   const j = JSON.stringify(o);
@@ -17985,7 +18595,7 @@ async function pushAccPrefs() {
   } catch (e) {
     return;
   }
-  const { error } = await sb3.rpc("lk_acc_prefs", { p_unit: U2().id, p_blob: enc2 });
+  const { error } = await sb3.rpc("lk_acc_prefs", { p_unit: U3().id, p_blob: enc2 });
   if (!error) {
     prefs.accPrefsSent = j;
     savePrefs();
@@ -17993,23 +18603,23 @@ async function pushAccPrefs() {
 }
 function guestDone() {
   var _a5, _b2, _c, _d;
-  const n = ((_a5 = U2()) == null ? void 0 : _a5.name) || "Einheit";
+  const n = ((_a5 = U3()) == null ? void 0 : _a5.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
-  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
+  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U3()) == null ? void 0 : _d.id)) app.home();
   leave(true);
   toast(`Gastzugang bei „${n}“ beendet – die Verbindung wurde getrennt`, 6e3);
 }
 function removed() {
   var _a5, _b2, _c, _d, _e;
-  const n = ((_a5 = U2()) == null ? void 0 : _a5.name) || "Einheit";
+  const n = ((_a5 = U3()) == null ? void 0 : _a5.name) || "Einheit";
   if (vehicleActive()) stopVehicle();
-  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U2()) == null ? void 0 : _d.id)) app.home();
-  leave(((_e = U2()) == null ? void 0 : _e.role) === "guest");
+  if (((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.unit) === ((_d = U3()) == null ? void 0 : _d.id)) app.home();
+  leave(((_e = U3()) == null ? void 0 : _e.role) === "guest");
   toast(`Dieses Tablet wurde aus der Einheit „${n}“ entfernt oder das Konto wurde gelöscht. Zum erneuten Beitritt bitte mit einem Benutzerkonto anmelden.`, 7e3);
 }
 function lostAccess() {
   var _a5, _b2, _c;
-  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.unit) === ((_c = U2()) == null ? void 0 : _c.id)) {
+  if (((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.unit) === ((_c = U3()) == null ? void 0 : _c.id)) {
     toast("Zugriff auf die Einheit wurde beendet", 5e3);
     app.home();
   }
@@ -18017,11 +18627,11 @@ function lostAccess() {
 function track2() {
   var _a5, _b2;
   if (!chU || ustate !== "ok") return;
-  chU.track({ uid: myUid(), name: myName(), role: U2().role, room: ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
+  chU.track({ uid: myUid(), name: myName(), role: U3().role, room: ((_b2 = (_a5 = S.e) == null ? void 0 : _a5.sync) == null ? void 0 : _b2.room) || null, at: Date.now() }).catch(() => {
   });
 }
 async function loadMembers() {
-  const { data } = await sb3.from("lk_members").select("uid,name,role,status,updated").eq("unit", U2().id);
+  const { data } = await sb3.from("lk_members").select("uid,name,role,status,updated").eq("unit", U3().id);
   if (data) {
     members = data;
     render4();
@@ -18055,11 +18665,11 @@ function noteClosed(room4, t) {
 }
 var canReopen = () => {
   var _a5, _b2, _c;
-  return ((_a5 = U2()) == null ? void 0 : _a5.id) ? isAdmin() : !((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.room);
+  return ((_a5 = U3()) == null ? void 0 : _a5.id) ? isAdmin() : !((_c = (_b2 = S.e) == null ? void 0 : _b2.sync) == null ? void 0 : _c.room);
 };
 var reopenName = () => {
   var _a5;
-  return ((_a5 = U2()) == null ? void 0 : _a5.accName) || myName();
+  return ((_a5 = U3()) == null ? void 0 : _a5.accName) || myName();
 };
 async function runsForAll(e) {
   var _a5;
@@ -18077,7 +18687,7 @@ async function sendClosed() {
     const old = data[0] && !data[0].deleted ? await open(data[0].data) : {};
     const all = Object.fromEntries(Object.entries({ ...old, ...neu }).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 50));
     const u = Math.max(Date.now(), (((_a5 = data[0]) == null ? void 0 : _a5.u) || 0) + 1);
-    const r = await sb3.from("lk_items").upsert([{ unit: U2().id, room: ROOM2(), id: "zu", kind: "unit", data: await seal(all), u, deleted: false }]);
+    const r = await sb3.from("lk_items").upsert([{ unit: U3().id, room: ROOM2(), id: "zu", kind: "unit", data: await seal(all), u, deleted: false }]);
     if (r.error) return;
     for (const k of Object.keys(neu)) if (prefs.zuOffen[k] === neu[k]) delete prefs.zuOffen[k];
     savePrefs();
@@ -18148,7 +18758,7 @@ async function follow(force = false, forceFull = false) {
   savePrefs();
   if (!((_d = S.e) == null ? void 0 : _d.ueb)) toast(`Eingebucht in ${active.ueb ? "die" : "Einsatz"} „${active.title}“`, 4e3);
   try {
-    await join(active.room, U2().id, (id) => {
+    await join(active.room, U3().id, (id) => {
       app.open(id);
       addAsForce();
     });
@@ -18156,11 +18766,11 @@ async function follow(force = false, forceFull = false) {
     following = null;
   }
 }
-function asDlg(opt = {}) {
+function asDlg(opt2 = {}) {
   return new Promise((res) => {
     let done2 = false;
-    const cur = opt.cur || {};
-    const sh = sheet({ title: "Als Einheit eintragen", body: `<div class="hint">${opt.guest ? "<b>Gast-Tablet:</b> Bitte zuerst eintragen, wer sich anmeldet. Damit wirst du in der Kräfteübersicht des Einsatzes geführt und kannst freigegeben werden." : "Wofür wird dieses Tablet genutzt? Die Angabe gilt dauerhaft und lässt sich unter <b>Einheit</b> ändern."}</div>
+    const cur = opt2.cur || {};
+    const sh = sheet({ title: "Als Einheit eintragen", body: `<div class="hint">${opt2.guest ? "<b>Gast-Tablet:</b> Bitte zuerst eintragen, wer sich anmeldet. Damit wirst du in der Kräfteübersicht des Einsatzes geführt und kannst freigegeben werden." : "Wofür wird dieses Tablet genutzt? Die Angabe gilt dauerhaft und lässt sich unter <b>Einheit</b> ändern."}</div>
       <div class="list"><button class="list-btn" data-k="veh">🚒 Als Fahrzeug (Fahrzeugtyp und Funkrufname)</button>
       <button class="list-btn" data-k="person">👤 Als Person / Führungskraft (z. B. KBM, Kommandant)</button>
       <button class="list-btn" data-k="work">🗂️ Nur mitarbeiten (z. B. Lagekartenführer, Melder) – kein Eintrag in den Kräften</button></div>` });
@@ -18219,7 +18829,7 @@ function applyAs(as, u = Date.now()) {
 }
 async function announceName() {
   var _a5;
-  if (sb3 && ((_a5 = U2()) == null ? void 0 : _a5.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() }).then(() => {
+  if (sb3 && ((_a5 = U3()) == null ? void 0 : _a5.id) && ustate === "ok") await sb3.rpc("lk_join", { p_unit: U3().id, p_key: U3().key, p_dev: myName() }).then(() => {
   }, () => {
   });
   track2();
@@ -18269,7 +18879,7 @@ var linkT = null;
 function linkMyVeh() {
   var _a5, _b2;
   const v = prefs.myVeh, e = S.e;
-  if (!(v == null ? void 0 : v.label) || !((_a5 = e == null ? void 0 : e.forces) == null ? void 0 : _a5.length) || e.closed || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") return;
+  if (!(v == null ? void 0 : v.label) || !((_a5 = e == null ? void 0 : e.forces) == null ? void 0 : _a5.length) || e.closed || ((_b2 = U3()) == null ? void 0 : _b2.role) === "guest") return;
   if (e.forces.some((f) => f.vehKey === v.key)) return;
   const f0 = matchForce(e, v.label);
   if (!f0) return;
@@ -18292,7 +18902,7 @@ onChange(() => {
 });
 function addAsForce() {
   var _a5, _b2, _c;
-  const g = prefs.guestAs, e = S.e, guest = ((_a5 = U2()) == null ? void 0 : _a5.role) === "guest";
+  const g = prefs.guestAs, e = S.e, guest = ((_a5 = U3()) == null ? void 0 : _a5.role) === "guest";
   if (!(g == null ? void 0 : g.label) || !e || e.closed || !((_b2 = e.sync) == null ? void 0 : _b2.room) || g.kind === "work") return;
   if (g.kind === "veh" && !guest) return;
   if (((_c = prefs).asIn || (_c.asIn = {}))[e.id] || (e.forces || []).some((f) => f.guestKey === g.key)) return;
@@ -18324,7 +18934,7 @@ async function writeActive(a) {
     toast(err.message, 6e3);
     return false;
   }
-  const { error } = await sb3.from("lk_items").upsert([{ unit: U2().id, room: ROOM2(), id: "active", kind: "unit", data: enc2, u, deleted: !a }]);
+  const { error } = await sb3.from("lk_items").upsert([{ unit: U3().id, room: ROOM2(), id: "active", kind: "unit", data: enc2, u, deleted: !a }]);
   if (error) {
     toast("Einheit nicht erreichbar: " + error.message, 5e3);
     return false;
@@ -18377,14 +18987,14 @@ async function runningUnit() {
 async function dropExercise() {
   if (!(active == null ? void 0 : active.ueb)) return null;
   const room4 = active.room;
-  if (isFixed()) await Promise.race([sb3.rpc("lk_end_guests", { p_unit: U2().id }).then(() => {
+  if (isFixed()) await Promise.race([sb3.rpc("lk_end_guests", { p_unit: U3().id }).then(() => {
   }, () => {
   }), new Promise((r) => setTimeout(r, 4e3))]);
   return room4;
 }
 async function startForUnit(e) {
   const old = await dropExercise();
-  e.sync = { room: U2().id + ":" + newRoom(), unit: U2().id };
+  e.sync = { room: U3().id + ":" + newRoom(), unit: U3().id };
   saveEinsatz(e);
   prefs.unitFollowed = e.sync.room;
   savePrefs();
@@ -18393,20 +19003,20 @@ async function startForUnit(e) {
   if (e.ueb) {
     await fetchActive();
     if (active && !active.ueb) {
-      await sb3.from("lk_items").delete().eq("unit", U2().id).eq("room", e.sync.room);
+      await sb3.from("lk_items").delete().eq("unit", U3().id).eq("room", e.sync.room);
       return false;
     }
   }
-  const ok = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || "", started: Date.now(), host: myUid(), hostName: myName(), ...e.afs ? { afs: true } : {}, ...e.ueb ? { ueb: true } : {} });
-  if (ok) toast(`${e.ueb ? "Übung" : "Einsatz"} für die Einheit gestartet – alle Tablets werden eingebucht`, 4e3);
-  if (ok && old) {
+  const ok2 = await writeActive({ room: e.sync.room, title: e.title, ort: e.ort || "", started: Date.now(), host: myUid(), hostName: myName(), ...e.afs ? { afs: true } : {}, ...e.ueb ? { ueb: true } : {} });
+  if (ok2) toast(`${e.ueb ? "Übung" : "Einsatz"} für die Einheit gestartet – alle Tablets werden eingebucht`, 4e3);
+  if (ok2 && old) {
     notifyMembers();
-    sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [old, old + ":fs"]).then(() => {
+    sb3.from("lk_items").delete().eq("unit", U3().id).in("room", [old, old + ":fs"]).then(() => {
     }, () => {
     });
   }
   setTimeout(fetchActive, 2500);
-  return ok;
+  return ok2;
 }
 async function still(room4) {
   await fetchActive();
@@ -18416,8 +19026,8 @@ async function still(room4) {
 }
 async function endForAll() {
   if (!active) return;
-  const room4 = active.room, offen = !active.ueb && inActive();
-  if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.${offen ? " Danach kann niemand mehr etwas ändern. Der Einsatz ist noch nicht abgeschlossen, in der Doku fehlen dann Unterschriften und Einsatzdaten." : " Danach kann niemand mehr etwas ändern."}`, "Beenden", true)) return;
+  const room4 = active.room, offen2 = !active.ueb && inActive();
+  if (!await confirmDlg(`${active.ueb ? "" : "Einsatz "}„${active.title}“ für alle Tablets beenden? Die Daten bleiben auf allen Geräten gespeichert, die Kopie auf dem Server wird gelöscht. Gast-Tablets werden komplett getrennt.${offen2 ? " Danach kann niemand mehr etwas ändern. Der Einsatz ist noch nicht abgeschlossen, in der Doku fehlen dann Unterschriften und Einsatzdaten." : " Danach kann niemand mehr etwas ändern."}`, "Beenden", true)) return;
   if (!await still(room4)) return;
   const t = active.title;
   if (inActive()) closeCurrent(`Einsatz beendet und abgeschlossen (${myName()})`);
@@ -18425,8 +19035,8 @@ async function endForAll() {
   await beforeEnd(room4);
   if (await writeActive(null)) {
     noteClosed(room4, Date.now());
-    if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U2().id });
-    await sb3.from("lk_items").delete().eq("unit", U2().id).in("room", [room4, room4 + ":fs"]);
+    if (isFixed()) await sb3.rpc("lk_end_guests", { p_unit: U3().id });
+    await sb3.from("lk_items").delete().eq("unit", U3().id).in("room", [room4, room4 + ":fs"]);
     notifyMembers();
     toast(`„${t}“ beendet`);
     app.home();
@@ -18444,22 +19054,22 @@ async function takeover() {
   if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Host übernommen von ${myName()}` }));
   await writeActive({ ...active, host: myUid(), hostName: myName() });
 }
-async function setMember(m, status) {
-  const { error } = await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: status });
+async function setMember(m, status2) {
+  const { error } = await sb3.rpc("lk_set_member", { p_unit: U3().id, p_uid: m.uid, p_status: status2 });
   if (error) return toast(error.message, 4e3);
-  const txt2 = { ok: "freigegeben", blocked: "gesperrt", pending: "Freigabe entzogen" }[status];
+  const txt2 = { ok: "freigegeben", blocked: "gesperrt", pending: "Freigabe entzogen" }[status2];
   if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} ${txt2}` }));
   notifyMembers();
   await loadMembers();
   toast(`${m.name}: ${txt2}`);
 }
 async function guestLink() {
-  const { data, error } = await sb3.rpc("lk_keys", { p_unit: U2().id, p_renew: false });
+  const { data, error } = await sb3.rpc("lk_keys", { p_unit: U3().id, p_renew: false });
   if (error) {
     toast(error.message, 4e3);
     return null;
   }
-  return `${location.origin + location.pathname}#unit=${encodeURIComponent(U2().id)}&k=${data.guest_key}&n=${encodeURIComponent(U2().name)}&e=${U2().ek}&g=1&sb=${encodeURIComponent(btoa(prefs.sb.url + "|" + prefs.sb.key))}`;
+  return `${location.origin + location.pathname}#unit=${encodeURIComponent(U3().id)}&k=${data.guest_key}&n=${encodeURIComponent(U3().name)}&e=${U3().ek}&g=1&sb=${encodeURIComponent(btoa(prefs.sb.url + "|" + prefs.sb.key))}`;
 }
 async function joinUnit(input) {
   const s = String(input || "").trim();
@@ -18487,7 +19097,7 @@ async function joinUnit(input) {
   if (!configured()) return toast("Der Einladungslink enthält keine Verbindungsdaten. Bitte einen neuen Link geben lassen.", 5e3);
   await connectUnit();
   if (ustate === "ok") {
-    toast(`Einheit „${U2().name}“: dieses Tablet ist als ${U2().role === "fixed" ? "Stammgerät" : "Gast"} verbunden`, 4e3);
+    toast(`Einheit „${U3().name}“: dieses Tablet ist als ${U3().role === "fixed" ? "Stammgerät" : "Gast"} verbunden`, 4e3);
     follow(true);
   } else if (ustate === "pending") toast("Beitritt angefragt – ein Stammgerät der Einheit muss dieses Tablet freigeben", 5e3);
   else if (ustate === "invalid") toast("Einladungslink ungültig oder erneuert", 5e3);
@@ -18497,7 +19107,7 @@ function nameDlg() {
     if (v == null) return;
     prefs.devName = v;
     savePrefs();
-    if (sb3 && U2()) await sb3.rpc("lk_join", { p_unit: U2().id, p_key: U2().key, p_dev: myName() });
+    if (sb3 && U3()) await sb3.rpc("lk_join", { p_unit: U3().id, p_key: U3().key, p_dev: myName() });
     track2();
     notifyMembers();
     unitDlg();
@@ -18505,10 +19115,10 @@ function nameDlg() {
 }
 function leave(guest = false) {
   var _a5, _b2;
-  if (!guest && sb3 && ((_a5 = U2()) == null ? void 0 : _a5.id)) sb3.rpc("lk_leave", { p_unit: U2().id }).then(() => {
+  if (!guest && sb3 && ((_a5 = U3()) == null ? void 0 : _a5.id)) sb3.rpc("lk_leave", { p_unit: U3().id }).then(() => {
   }, () => {
   });
-  if (guest || ((_b2 = U2()) == null ? void 0 : _b2.role) === "guest") {
+  if (guest || ((_b2 = U3()) == null ? void 0 : _b2.role) === "guest") {
     delete prefs.sb;
     delete prefs.guestAs;
   }
@@ -18525,7 +19135,7 @@ function leave(guest = false) {
 }
 async function unitDlg() {
   var _a5, _b2, _c;
-  if (!((_a5 = U2()) == null ? void 0 : _a5.id)) {
+  if (!((_a5 = U3()) == null ? void 0 : _a5.id)) {
     const sh2 = sheet({ title: "Einheit", body: `<div class="hint">Eine <b>Einheit</b> verbindet die Geräte deiner Feuerwehr. Geräte der Einheit melden sich mit einem <b>Benutzerkonto</b> (Name + Passwort) an, das ein Admin angelegt hat. <b>Gast-Tablets</b> (z. B. Nachbarwehr, Kreisbrandmeister) kommen per Gast-Link und müssen freigegeben werden. Startet ein Gerät einen Einsatz, werden alle anderen automatisch eingebucht.</div>
       <div class="list"><button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden (Name + Passwort)</button>
       <button class="list-btn" data-a="scan">📷 Als Gast beitreten: Einladungs-QR-Code scannen</button>
@@ -18553,7 +19163,7 @@ async function unitDlg() {
       blocked: "Dieses Tablet wurde für die Einheit gesperrt.",
       invalid: uerr ? esc(uerr) : "Der Einladungslink ist ungültig oder wurde erneuert. Bitte mit einem Benutzerkonto anmelden oder einen neuen Link anfordern."
     }[ustate];
-    const sh2 = sheet({ title: "Einheit " + U2().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
+    const sh2 = sheet({ title: "Einheit " + U3().name, body: `<div class="hint">${msg}</div><div class="list">${ustate === "invalid" ? '<button class="list-btn" data-a="login">👤 Mit Benutzerkonto anmelden</button>' : ""}<button class="list-btn" data-a="retry">Erneut prüfen</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
       var _a6;
       const a = (_a6 = ev.target.closest("[data-a]")) == null ? void 0 : _a6.dataset.a;
@@ -18570,7 +19180,7 @@ async function unitDlg() {
     return;
   }
   if (ustate === "err" || ustate === "offline" || ustate === "busy") {
-    const sh2 = sheet({ title: "Einheit " + U2().name, body: `<div class="hint">Dieses Tablet (${roleName(U2().role)}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
+    const sh2 = sheet({ title: "Einheit " + U3().name, body: `<div class="hint">Dieses Tablet (${roleName(U3().role)}) ist gerade <b>${ustate === "busy" ? "beim Verbinden" : ustate === "offline" ? "offline" : "nicht mit der Einheit verbunden"}</b>.${uerr ? `<br>Grund: ${esc(uerr)}` : ""}</div>
       <div class="hint">Die App versucht es selbst erneut. Die Einheit und die Daten auf diesem Tablet bleiben erhalten.</div>
       <div class="list"><button class="list-btn" data-a="retry">Jetzt erneut verbinden</button><button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button><button class="list-btn danger" data-a="leave">Einheit auf diesem Tablet verlassen</button></div>` });
     sh2.body.addEventListener("click", async (ev) => {
@@ -18587,7 +19197,7 @@ async function unitDlg() {
         } else unitDlg();
       }
       if (a === "name") nameDlg();
-      if (a === "leave" && await confirmDlg(`Einheit „${U2().name}“ auf diesem Tablet verlassen?`, "Verlassen", true)) {
+      if (a === "leave" && await confirmDlg(`Einheit „${U3().name}“ auf diesem Tablet verlassen?`, "Verlassen", true)) {
         leave();
         toast("Einheit verlassen");
       }
@@ -18598,7 +19208,7 @@ async function unitDlg() {
   const host = isHost(), fixed = isFixed();
   let info = {};
   if (fixed) try {
-    info = (await sb3.rpc("lk_info", { p_unit: U2().id })).data || {};
+    info = (await sb3.rpc("lk_info", { p_unit: U3().id })).data || {};
   } catch (e) {
   }
   const guestRow = (m) => fixed && m.role === "guest" && m.uid !== myUid();
@@ -18615,8 +19225,8 @@ async function unitDlg() {
       <span class="dev-act">${m.status === "pending" ? '<small class="warn">wartet auf Freigabe</small>' : m.status === "blocked" ? "<small>gesperrt</small>" : `<small>${onl.has(m.uid) ? inE2.has(m.uid) ? "im Einsatz" : "online" : "offline"}</small>`}
       ${guestRow(m) ? (m.status === "pending" ? '<button class="btn small primary" data-m="ok">Freigeben</button><button class="btn small" data-m="blocked">Ablehnen</button>' : m.status === "ok" ? '<button class="btn small" data-m="blocked">Sperren</button>' : '<button class="btn small" data-m="ok">Entsperren</button>') + '<button class="btn small danger" data-m="remove">Entfernen</button>' : ""}</span></div>`;
   const hostCands = list.filter((m) => ["admin", "lead", "fixed"].includes(m.role) && m.status === "ok" && m.uid !== myUid() && onl.has(m.uid));
-  const legacy = U2().role === "fixed";
-  const body = `<div class="hint">Einheit <b>${esc(U2().name)}</b> · ${st} · ${U2().acc ? `angemeldet als <b>${esc(U2().accName || U2().acc)}</b>` : "dieses Tablet"}: ${roleName(U2().role)}</div>
+  const legacy = U3().role === "fixed";
+  const body = `<div class="hint">Einheit <b>${esc(U3().name)}</b> · ${st} · ${U3().acc ? `angemeldet als <b>${esc(U3().accName || U3().acc)}</b>` : "dieses Tablet"}: ${roleName(U3().role)}</div>
     ${legacy && !info.has_admin ? `<div class="hint warn-box"><b>Neu: Benutzerkonten.</b> Lege zuerst in der Verwaltung (getrennte Anwendung) unter „Zugänge“ dein persönliches Admin-Konto an.</div>` : ""}
     ${legacy && info.has_admin ? '<div class="hint warn-box">Dieses Gerät nutzt noch einen alten Stammgerät-Link. Bitte mit einem Benutzerkonto anmelden – die alten Links werden bald abgeschaltet.</div><button class="btn primary" data-a="relogin">Mit Benutzerkonto anmelden</button>' : ""}
     ${active ? `<div class="unit-active"><b>${esc(active.title)}</b><span>seit ${hhmm3(active.started)} · Host: ${esc(active.hostName)}${host ? " (dieses Tablet)" : ""}</span></div>` : '<div class="hint">Kein Einsatz offen. Der nächste „Neuer Einsatz“ wird für alle Tablets gestartet.</div>'}
@@ -18629,8 +19239,8 @@ async function unitDlg() {
       ${fixed && active ? '<button class="list-btn" data-a="inv-guest">Gast-Tablet für diesen Einsatz einladen (Freigabe nötig)</button>' : ""}
       <button class="list-btn" data-a="as">Anmeldung dieses Tablets: ${esc(asText(prefs.guestAs))}</button>
       <button class="list-btn" data-a="name">Name dieses Tablets: ${esc(myName())}</button>
-      ${U2().acc ? '<button class="list-btn" data-a="pw">Eigenes Passwort ändern</button>' : ""}
-      <button class="list-btn danger" data-a="leave">${U2().acc ? `Abmelden (${esc(U2().accName || U2().acc)})` : "Einheit auf diesem Tablet verlassen"}</button>
+      ${U3().acc ? '<button class="list-btn" data-a="pw">Eigenes Passwort ändern</button>' : ""}
+      <button class="list-btn danger" data-a="leave">${U3().acc ? `Abmelden (${esc(U3().accName || U3().acc)})` : "Einheit auf diesem Tablet verlassen"}</button>
     </div>`;
   const sh = sheet({ title: "Einheit", body, wide: true });
   sh.body.addEventListener("click", async (ev) => {
@@ -18641,7 +19251,7 @@ async function unitDlg() {
       if (!m) return;
       if (mb.dataset.m === "remove") {
         if (!await confirmDlg(`${m.name} aus der Einheit entfernen? Das Gast-Tablet wird getrennt.`, "Entfernen", true)) return;
-        const { error } = await sb3.rpc("lk_remove_member", { p_unit: U2().id, p_uid: m.uid });
+        const { error } = await sb3.rpc("lk_remove_member", { p_unit: U3().id, p_uid: m.uid });
         if (error) return toast(sbError(error), 5e3);
         if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `Tablet ${m.name} entfernt` }));
         notifyMembers();
@@ -18676,7 +19286,7 @@ async function unitDlg() {
         [
           { label: "Link teilen…", onClick: () => {
             var _a7;
-            if (navigator.share) navigator.share({ title: `Lagekarte – Gast bei ${U2().name}`, url: l }).catch(() => {
+            if (navigator.share) navigator.share({ title: `Lagekarte – Gast bei ${U3().name}`, url: l }).catch(() => {
             });
             else (_a7 = navigator.clipboard) == null ? void 0 : _a7.writeText(l).then(() => toast("Link kopiert"), () => toast(l, 8e3));
             return false;
@@ -18688,7 +19298,7 @@ async function unitDlg() {
     }
     sh.close();
     if (a === "okall") {
-      for (const m of list.filter((x) => x.status === "pending")) await sb3.rpc("lk_set_member", { p_unit: U2().id, p_uid: m.uid, p_status: "ok" });
+      for (const m of list.filter((x) => x.status === "pending")) await sb3.rpc("lk_set_member", { p_unit: U3().id, p_uid: m.uid, p_status: "ok" });
       if (inActive()) commit((e) => e.log.push({ id: uid(), t: Date.now(), text: `${list.filter((x) => x.status === "pending").length} Tablets freigegeben` }));
       notifyMembers();
       await loadMembers();
@@ -18702,7 +19312,7 @@ async function unitDlg() {
     if (a === "end") endForAll();
     if (a === "name") nameDlg();
     if (a === "as") changeAs();
-    if (a === "leave" && await confirmDlg(U2().acc ? `Auf diesem Gerät abmelden? Zum erneuten Anmelden werden Kontoname und Passwort gebraucht.` : `Einheit „${U2().name}“ auf diesem Tablet verlassen?`, U2().acc ? "Abmelden" : "Verlassen", true)) {
+    if (a === "leave" && await confirmDlg(U3().acc ? `Auf diesem Gerät abmelden? Zum erneuten Anmelden werden Kontoname und Passwort gebraucht.` : `Einheit „${U3().name}“ auf diesem Tablet verlassen?`, U3().acc ? "Abmelden" : "Verlassen", true)) {
       leave();
       toast("Abgemeldet");
     }
@@ -18712,7 +19322,7 @@ async function accLogin2(name, pw, k) {
   sb3 = await api();
   return signIn(name, pw, k, (unit3) => {
     var _a5;
-    if (((_a5 = U2()) == null ? void 0 : _a5.id) && U2().id !== unit3) {
+    if (((_a5 = U3()) == null ? void 0 : _a5.id) && U3().id !== unit3) {
       disconnectUnit();
       delete prefs.unitActive;
       delete prefs.unitFollowed;
@@ -18723,7 +19333,7 @@ async function accLogin2(name, pw, k) {
 }
 function loginDlg(force = false) {
   var _a5;
-  if (((_a5 = U2()) == null ? void 0 : _a5.id) && ustate === "ok" && !force) return unitDlg();
+  if (((_a5 = U3()) == null ? void 0 : _a5.id) && ustate === "ok" && !force) return unitDlg();
   const body = document.createElement("form");
   body.className = "form";
   body.onsubmit = (e) => e.preventDefault();
@@ -18771,7 +19381,7 @@ function loginDlg(force = false) {
       }
       await connectUnit();
       if (ustate === "ok") {
-        toast(`Angemeldet als ${U2().accName} (${roleName(U2().role)}) · Einheit „${U2().name}“`, 4500);
+        toast(`Angemeldet als ${U3().accName} (${roleName(U3().role)}) · Einheit „${U3().name}“`, 4500);
         follow(true);
       } else unitDlg();
     } catch (err) {
@@ -18800,17 +19410,17 @@ function render4() {
   const chip = $("#unitChip");
   if (chip) {
     const v = prefs.myVeh, vname = v ? v.label || v.text || "" : "", vsub = (v == null ? void 0 : v.label) && v.text && v.text !== v.label ? v.text : "";
-    const label = !((_a5 = U2()) == null ? void 0 : _a5.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
-    const sub = [vsub, ((_b2 = U2()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U2().name)} · ${label}` : label].filter(Boolean).join(" · ");
-    chip.innerHTML = `<div class="unit-show">${((_c = U2()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
+    const label = !((_a5 = U3()) == null ? void 0 : _a5.id) ? "keine Einheit" : { pending: "wartet auf Freigabe", blocked: "gesperrt", invalid: "Link ungültig", err: "nicht erreichbar", offline: "offline", busy: "verbinde…" }[ustate] || `${online.length} online`;
+    const sub = [vsub, ((_b2 = U3()) == null ? void 0 : _b2.id) ? `Einheit ${esc(U3().name)} · ${label}` : label].filter(Boolean).join(" · ");
+    chip.innerHTML = `<div class="unit-show">${((_c = U3()) == null ? void 0 : _c.id) ? `<span class="sdot" data-state="${ustate}"></span>` : ""}<span class="uc-t"><b>${vname ? esc(vname) : "Kein Fahrzeug"}</b><small>${vname ? sub : "Fahrzeug in den Einstellungen festlegen" + (sub ? " · " + sub : "")}${pending ? ` · <b class="warn">${pending} Freigabe${pending > 1 ? "n" : ""} offen</b>` : ""}</small></span></div>`;
   }
   vehImage(ustate === "ok");
   const join2 = $("#joinBtn b");
   if (join2) {
-    join2.textContent = ((_d = U2()) == null ? void 0 : _d.id) && ustate === "ok" ? "Einheit" : "Anmelden";
+    join2.textContent = ((_d = U3()) == null ? void 0 : _d.id) && ustate === "ok" ? "Einheit" : "Anmelden";
   }
   if (bar3) {
-    bar3.innerHTML = ((_e = U2()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
+    bar3.innerHTML = ((_e = U3()) == null ? void 0 : _e.id) && active && ustate === "ok" ? `<button class="btn primary unit-go" data-go>${active.ueb ? "Laufende Übung" : "Laufender Einsatz"}: ${esc(active.title)} – ${ohneMich() ? "dieses Tablet ist nicht eingeteilt, trotzdem öffnen" : "öffnen"}</button>` : "";
     bar3.hidden = !bar3.innerHTML;
   }
   if (tag) {
@@ -19083,10 +19693,10 @@ function anleitungDlg(app2, titel) {
     const bild = e.target.closest("figure");
     if (bild) bild.classList.toggle("gross");
   });
-  laden(app2, sh);
+  laden2(app2, sh);
   return sh;
 }
-async function laden(app2, sh) {
+async function laden2(app2, sh) {
   try {
     const res = await fetch(`${ORDNER}${app2}.html`);
     if (!res.ok) throw new Error(res.status);
@@ -19105,8 +19715,14 @@ async function laden(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 143;
+var BUILD = 144;
 var NEUES = [
+  { v: "2.17.0", d: "27.12.2026", t: [
+    "Gemeinsame Doku: Fotos, Protokolle, Messungen und Einsatzdaten erscheinen jetzt auf den Tablets aller Führungskräfte. Was das HLF fotografiert, sieht der Einsatzleiter im MZF. Gäste sehen keine Fotos.",
+    "Beim Abschließen unterschreibt der Einsatzleiter, wenn unsere Wehr laut Alarmfax örtlich zuständig ist, sonst der Einheitsführer. Beides lässt sich umstellen.",
+    "Neue Kachel „Berichte“: gespeicherte Einsätze ansehen und einen Einsatzbericht als PDF erstellen. Tagebuchzeilen und Fotos für den Bericht einzeln anhaken.",
+    "Im Einsatztagebuch stehen nur noch Einträge aus der Doku. Der Einsatzleiter wird aus der Funkskizze übernommen, der erste ab Einsatzbeginn. Änderungen auf der Karte, Statuswechsel und Wechsel der Abschnittsleitung stehen mit Uhrzeit und Tablet im neuen Logfile."
+  ] },
   { v: "2.16.1", d: "26.12.2026", t: [
     "Alarmfax fotografieren: Liegt ein Schatten auf dem Blatt, liest die App jetzt auch den dunkleren Teil. Bisher konnten dadurch Straße, Schlagwort und Koordinaten fehlen.",
     "Die Einsatznummer oben rechts auf dem Fax wird übernommen.",
@@ -19259,9 +19875,9 @@ $("#uebBtn").addEventListener("click", async () => {
   if (run && !run.ueb) return toast("Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich", 5e3);
   uebungDlg({ einheit: unitReady(), start: startUebung });
 });
-async function startUebung(sc, fz, alle) {
+async function startUebung(sc, fz, alle2) {
   var _a5;
-  const run = alle && await runningUnit();
+  const run = alle2 && await runningUnit();
   if (run && !run.ueb) return toast("Es läuft ein echter Einsatz – eine Übung ist gerade nicht möglich", 5e3);
   if (run && !await confirmDlg(`„${run.title}“ läuft noch. Beenden und die neue Übung starten?`, "Neue Übung starten")) return;
   const e = createEinsatz({ title: uebTitel(sc.name), ort: `${sc.strasse}, ${sc.ort}`, stichwort: sc.stichwort, level: newLevel() });
@@ -19270,7 +19886,7 @@ async function startUebung(sc, fz, alle) {
   saveEinsatz(e);
   if (S.e) return deleteEinsatz(e.id);
   openEinsatz(e.id, true);
-  if (alle && !await startForUnit(S.e)) {
+  if (alle2 && !await startForUnit(S.e)) {
     if (((_a5 = S.e) == null ? void 0 : _a5.id) === e.id) {
       delete S.e.sync;
       disconnect();
@@ -19466,6 +20082,12 @@ $("#fsBtn").addEventListener("click", () => {
   }
   location.href = "foerderstrecke/";
 });
+function openBerichte(doc) {
+  if (window.__lkLegacy) return toast("Die Berichtsverwaltung läuft auf diesem Gerät nicht. Bitte am iPad oder PC öffnen.", 5e3);
+  if (S.e) persist();
+  location.href = "berichte/" + (doc ? "#e=" + encodeURIComponent(doc) : "");
+}
+$("#brBtn").addEventListener("click", () => openBerichte());
 $("#fcBtn").addEventListener("click", () => {
   if (window.__lkLegacy) return toast("Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
   location.href = "flugcheck/";
@@ -19538,9 +20160,9 @@ function setMode(m) {
   else if (m === "map") {
     const ask = autoSearch && !((_a5 = S.e) == null ? void 0 : _a5.map.center) && !((_b2 = S.e) == null ? void 0 : _b2.ziel);
     openMap();
-    if (ask) locateEinsatz(S.e.ort).then((ok) => {
+    if (ask) locateEinsatz(S.e.ort).then((ok2) => {
       var _a6;
-      if (!ok && document.body.dataset.mode === "map") (_a6 = $("#mapCtl [data-act=search]")) == null ? void 0 : _a6.click();
+      if (!ok2 && document.body.dataset.mode === "map") (_a6 = $("#mapCtl [data-act=search]")) == null ? void 0 : _a6.click();
     });
     autoSearch = false;
   } else if (m === "floor") openFloor();
@@ -19572,7 +20194,7 @@ var pendingFax = null;
 function applyFax(e, r, src = "Alarmfax") {
   var _a5;
   pendingFax = { id: e.id, data: r };
-  e.alarm = { prio: r.prio || "", nr: r.nr || "", schlagwort: r.schlagwort || "", stichwort: r.stichwort || "", strasse: r.strasse || "", ort: r.ort || "", objekt: r.objekt || "", einsatzmittel: r.einsatzmittel || "", alarm: fmtDateTime(e.created) };
+  e.alarm = { prio: r.prio || "", nr: r.nr || "", schlagwort: r.schlagwort || "", stichwort: r.stichwort || "", strasse: r.strasse || "", ort: r.ort || "", objekt: r.objekt || "", einsatzmittel: r.einsatzmittel || "", ...r.zust ? { zust: r.zust } : {}, alarm: fmtDateTime(e.created) };
   if (r.koord) {
     e.alarm.koord = r.koordText || "";
     e.map.center = [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)];
@@ -19742,10 +20364,10 @@ function applyLock() {
 onChange(applyLock);
 async function reopen() {
   var _a5, _b2, _c;
-  const id = S.e.id, alle = ((_a5 = S.e.sync) == null ? void 0 : _a5.room) && await runsForAll(S.e);
-  if (!await confirmDlg(`Einsatz wieder öffnen? ${alle ? "Alle Tablets können dann wieder Änderungen eintragen." : ((_b2 = S.e.sync) == null ? void 0 : _b2.room) ? "Er wurde schon für alle Tablets beendet und lässt sich deshalb nur noch auf diesem Tablet bearbeiten." : "Danach lässt er sich wieder bearbeiten."} Beim nächsten Abschließen wird neu unterschrieben.`, "Wieder öffnen", true)) return;
+  const id = S.e.id, alle2 = ((_a5 = S.e.sync) == null ? void 0 : _a5.room) && await runsForAll(S.e);
+  if (!await confirmDlg(`Einsatz wieder öffnen? ${alle2 ? "Alle Tablets können dann wieder Änderungen eintragen." : ((_b2 = S.e.sync) == null ? void 0 : _b2.room) ? "Er wurde schon für alle Tablets beendet und lässt sich deshalb nur noch auf diesem Tablet bearbeiten." : "Danach lässt er sich wieder bearbeiten."} Beim nächsten Abschließen wird neu unterschrieben.`, "Wieder öffnen", true)) return;
   if (((_c = S.e) == null ? void 0 : _c.id) !== id || !locked() || !canReopen()) return;
-  if (alle) noteClosed(S.e.sync.room, 0);
+  if (alle2) noteClosed(S.e.sync.room, 0);
   else if (S.e.sync) {
     disconnect();
     delete S.e.sync;
@@ -19855,7 +20477,7 @@ function renderMenu() {
     return (((_a6 = r.search) == null ? void 0 : _a6.n) || 0) > 0;
   }).length;
   const veh = e.map.objects.filter((o) => o.kind === "symbol").length;
-  const pool = poolCount(), last2 = e.log.reduce((a, l) => !a || l.t >= a.t ? l : a, null);
+  const pool = poolCount(), last2 = e.log.reduce((a, l) => l.m && (!a || l.t >= a.t) ? l : a, null);
   const start = e.created, dur = Math.max(0, Math.round((Date.now() - start) / 6e4));
   const tiles = [
     ...e.afs ? [
@@ -19906,7 +20528,7 @@ var hhmm4 = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", mi
 function renderPresent() {
   var _a5;
   if (document.body.dataset.mode !== "present" || !S.e) return;
-  const e = S.e, rows = timelineEntries(), v = S.view;
+  const e = S.e, rows = timelineEntries("meldungen"), v = S.view;
   document.body.classList.toggle("viewing", !!v);
   const start = rows.length ? Math.min(e.created || Infinity, rows[0].t) : e.created;
   const dur = Math.max(0, Math.round((Date.now() - start) / 6e4));
@@ -20184,8 +20806,8 @@ function settingsDlg(inE2) {
     if (a === "level") levelDlg();
     if (a === "rec") recordDlg();
     if (a === "unit") unitDlg();
-    if (a === "veh") vehicleDlg((ok) => {
-      if (ok) {
+    if (a === "veh") vehicleDlg((ok2) => {
+      if (ok2) {
         vehAsSaved();
         render4();
       }
@@ -20226,10 +20848,11 @@ var showAnleitung = () => anleitungDlg("fa", "QuickStart Führungsassistent");
 function privacy() {
   sheet({ title: "Datenschutz", wide: true, body: `<div class="help">
     <h4>Wo die Daten liegen</h4>
-    <ul><li>Einsätze, Kräfte, Meldungen, Aufzeichnungen und Feuerwehrpläne werden nur auf diesem Gerät gespeichert. Kein Tracking, keine Werbung, keine Analyse.</li>
+    <ul><li>Einsätze, Kräfte, Meldungen und Aufzeichnungen werden auf diesem Gerät gespeichert, bei angemeldeten Geräten zusätzlich wie unten beschrieben. Kein Tracking, keine Werbung, keine Analyse.</li>
     <li>Schutz über die Geräteverschlüsselung: Das iPad muss mit Code gesperrt sein.</li>
-    <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
+    <li>Mit Supabase-Verbindung werden Einsatzdaten zwischen den Tablets der Einheit über Server in Frankfurt abgeglichen. Die Inhalte sind Ende-zu-Ende-verschlüsselt: Der Schlüssel steckt nur im Einladungslink, Supabase sieht keine Einsatzinhalte, nur Gerätenamen und Zeitpunkte. Beim Beenden für alle wird die Serverkopie der Lagekarte gelöscht. Einladungslinks wie Passwörter behandeln. Ein Auftragsverarbeitungsvertrag mit Supabase ist trotzdem nötig (kostenlos). Feuerwehrpläne werden nicht hochgeladen – nur eine Planseite, die ihr auf den Grundriss legt, wird als Bild mit den Tablets geteilt.</li>
     <li><b>Feuerwehrpläne</b> der Einheit liegen Ende-zu-Ende-verschlüsselt (PDF und Objektdaten) bei Supabase in Frankfurt und offline auf den Geräten der Einheit. Anlegen, ändern und löschen dürfen nur Admins und Führungskräfte mit Personenkonto, und zwar in der Verwaltung. Gäste und Gerätekonten mit „Pläne offline“ aus bekommen nur den Plan des laufenden Einsatzes, der bei Einsatzende wieder gelöscht wird. Gesperrte oder abgemeldete Geräte löschen die Pläne beim nächsten Kontakt mit dem Server.</li>
+    <li><b>Doku:</b> Einsatztagebuch, Fotos, Protokolle, Einsatzdaten (auch der Mitteiler) und Logfile liegen Ende-zu-Ende-verschlüsselt bei Supabase in Frankfurt, damit alle Admins und Führungskräfte der Einheit damit arbeiten können. Sie bleiben dort nach dem Einsatz, bis jemand den Einsatz in der Berichtsverwaltung löscht. Gäste sehen nur die Texte im Einsatztagebuch des laufenden Einsatzes, keine Fotos und Protokolle.</li>
     <li>Gelöschte Einsätze werden samt Aufzeichnungen vom Gerät entfernt.</li></ul>
     <h4>Was an externe Dienste geht</h4>
     <ul><li><b>Kartenkacheln</b> (Esri, OpenStreetMap, BKG): IP-Adresse und angezeigter Kartenausschnitt.</li>
@@ -20260,7 +20883,7 @@ function help() {
     <li>Ein Admin kann in der Verwaltung unter <b>Übungen</b> eigene Szenarien anlegen, Tablets und Fahrzeuge einteilen und die Übung steuern.</li></ul>
     <h4>Umfang (Stufen)</h4>
     <ul><li>Beim Anlegen wählst du den Umfang: <b>Doku</b> (nur Dokumentation), <b>Lagekarte</b> (Karte, Grundriss, Feuerwehrpläne + Doku) oder <b>Große Lage</b> (zusätzlich Kräfte, Funkskizze, Wetter, Präsentation).</li>
-    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Einsatztagebuch und gilt für alle verbundenen Tablets.</li></ul>
+    <li>Wird die Lage größer: oben auf das Stufen-Symbol neben den Bereichen tippen und erweitern. Alles bisher Erfasste bleibt erhalten; der Wechsel steht im Logfile und gilt für alle verbundenen Tablets.</li></ul>
     <h4>Lagekarte</h4>
     <ul><li>Unten: <b>Kräfte</b> (alarmierte Fahrzeuge), <b>Zeichen</b>, <b>Bereich</b>, <b>Weg / Linie</b> und <b>Mehr</b> (Text, Adresse suchen, Navigation, Fahrzeug abstellen). Zeichen oder Fahrzeug wählen, dann einmal auf die Karte tippen, oder direkt auf die Karte ziehen.</li>
     <li>Danach stehen kurz <b>Rückgängig</b>, <b>Verschieben</b> und <b>Noch einmal</b> bereit. Weiterarbeiten geht jederzeit.</li>
@@ -20269,18 +20892,18 @@ function help() {
     <li>Zeichen ziehen verschiebt es, antippen öffnet Beschriftung, Uhrzeit, Farbe und Löschen.</li>
     <li>Mit <b>zwei Fingern</b> kann man immer verschieben und zoomen. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig.</li>
     <li><b>Tastatur</b>: K Kräfte, Z Zeichen, B Bereich, W Weg / Linie, M Mehr, F Adresse suchen, T Einsatztagebuch, 1–9 Feld der offenen Auswahl, Esc Abbrechen, Strg+Z Rückgängig, Strg+Y Wiederholen.</li>
-    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Jedes Zeichen bekommt automatisch eine Uhrzeit.</li>
+    <li><b>Einsatztagebuch</b> (Listen-Knopf): dasselbe Tagebuch wie in der Doku. Meldungen mit Uhrzeit eintragen, alle verbundenen Tablets sehen sie. Änderungen auf der Karte und Statuswechsel stehen nicht im Tagebuch, sondern mit Uhrzeit und Tablet im <b>Logfile</b> daneben.</li>
     </ul>
     <h4>Kräfteübersicht</h4>
     <ul><li><b>+ Einheit</b>: Fahrzeugtyp wählen (Besatzung und Atemschutzgeräteträger werden vorbelegt), Funkrufname, Status, Einsatzabschnitt, Auftrag.</li>
     <li>Fahrzeuge und Einheiten, die auf der Lagekarte stehen, erscheinen automatisch in der Übersicht.</li>
-    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Einsatztagebuch. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
+    <li>Status antippen: Anfahrt, Am Einsatzort, Im Einsatz, Bereitstellung, Abgerückt. Jeder Wechsel steht mit Uhrzeit im Logfile. Oben steht die Stärke (Führer/Unterführer/Mannschaft/Gesamt) und die Zahl der PA-Träger vor Ort.</li></ul>
     <h4>Funkskizze &amp; Einsatzabschnitte</h4>
     <ul><li>Einsatzleitung und Abschnitte mit Leiter und Funkgruppe; die Einheiten erscheinen automatisch unter ihrem Abschnitt. Export als Bild über den Teilen-Knopf oben rechts.</li>
     <li>Auf der Lagekarte einen <b>Bereich</b> zeichnen, antippen und einen <b>Einsatzabschnitt</b> wählen: der Bereich bekommt Farbe und Namen des Abschnitts.</li></ul>
     <h4>Wetter</h4>
     <ul><li>Aktuelles Wetter des Deutschen Wetterdienstes für den Einsatzort (Kartenmitte): Wind mit Richtungspfeil, Böen, Temperatur, Feuchte, Niederschlag, Vorhersage der nächsten Stunden und DWD-Warnungen.</li>
-    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Einsatztagebuch vermerkt.</li></ul>
+    <li>Aktualisiert sich alle 15 Minuten. Der Windpfeil erscheint auch auf der Lagekarte und im Export; eine Winddrehung ab 45° wird im Logfile vermerkt.</li></ul>
     <h4>Aufzeichnung</h4>
     <ul><li>Die App sichert Lagekarte und Grundriss automatisch <b>alle 15 Minuten</b> (einstellbar: aus, 5, 10, 15, 30, 60 min), solange der Einsatz geöffnet ist. Unveränderte Stände werden übersprungen.</li>
     <li>Über die Kachel <b>Aufzeichnungen</b> in der Einsatzübersicht oder ⋯ › Aufzeichnungen: Liste aller Stände, <b>Jetzt aufzeichnen</b>, Abstand ändern.</li>
@@ -20403,13 +21026,15 @@ var _a4, _b;
 });
 setTimeout(() => preload(), 15e3);
 showHome();
+var dokuInfo = () => {
+  var _a5, _b2;
+  return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a5 = S.e.alarm) == null ? void 0 : _a5.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb, titel: S.e.title, sicher: S.e.alarm || {} };
+};
 window.Lagekarte = {
   rooms: () => S.e ? listRooms(S.e, roomArea) : [],
   // Einsatzdaten für die Doku (ohne Mitteiler/Bemerkung – die bleiben nur im Speicher, s. takeFax)
-  einsatz: () => {
-    var _a5, _b2;
-    return S.e && { id: S.e.id, created: S.e.created, ...S.e.alarm || {}, stichwort: ((_a5 = S.e.alarm) == null ? void 0 : _a5.stichwort) || S.e.stichwort || S.e.title, strasse: ((_b2 = S.e.alarm) == null ? void 0 : _b2.strasse) || S.e.ort || "", closed: S.e.closed || null, auf: S.e.auf || null, ueb: !!S.e.ueb };
-  },
+  // sicher: Angaben aus Alarmfax oder FE2, alles andere ist aus Titel und Ort abgeleitet
+  einsatz: () => dokuInfo(),
   // Fahrzeug dieses Tablets – gilt für Lagekarte und Doku gemeinsam
   vehicle: () => prefs.myVeh ? prefs.myVeh.text || prefs.myVeh.label || "" : "",
   setVehicle: (name) => {
@@ -20422,7 +21047,16 @@ window.Lagekarte = {
   // Lagebericht für das Einsatztagebuch: Lagekarte, Grundriss, Funkskizze als Bilder, Stärkemeldung und Wetter
   report: async () => buildReport(),
   // Gemeinsames Einsatztagebuch. Schreiben geht nur im geöffneten Einsatz, sonst kommt null/false zurück
-  diary: (id) => diary(id, objText),
+  diary: (id) => diary(id),
+  // Gemeinsame Doku (dokusync.js): Änderung melden, sofort abgleichen, Stand, Fotos und Kartenbilder anderer Tablets
+  dokuNeu: (id) => anstossen(id),
+  dokuJetzt: (id) => jetzt(id),
+  dokuStand: (id) => status(id),
+  dokuGeteilt: () => darf(),
+  dokuFoto: (id, art) => holen(id, art),
+  dokuLage: (id) => lageVon(id),
+  geraet: () => myName(),
+  berichte: (doc) => openBerichte(doc),
   diaryAdd: (id, text, bem) => {
     var _a5;
     return ((_a5 = S.e) == null ? void 0 : _a5.id) === id ? addEntry(text, bem) : null;
@@ -20475,7 +21109,12 @@ async function endHome() {
   }), new Promise((r) => setTimeout(r, 8e3))]);
   if (((_d = S.e) == null ? void 0 : _d.id) === id) showHome();
 }
-initUnit({ open: (id) => openEinsatz(id), home: () => endHome(), vehicle: (after, opt) => vehicleDlg(after, opt), alarm: alarmEinsatz });
+initUnit({ open: (id) => openEinsatz(id), home: () => endHome(), vehicle: (after, opt2) => vehicleDlg(after, opt2), alarm: alarmEinsatz });
+hooks.wer = myName;
+initDoku({ info: dokuInfo, rahmen: () => {
+  var _a5;
+  return (_a5 = $("#dokuView iframe")) == null ? void 0 : _a5.contentWindow;
+}, offen: () => !!$("#dokuView iframe") }).catch((err) => console.warn("Gemeinsame Doku", err));
 initUebung(uebHost, () => {
   var _a5;
   return !((_a5 = S.e.sync) == null ? void 0 : _a5.room) || S.e.sync.room === activeRoom();
