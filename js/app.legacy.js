@@ -15474,6 +15474,13 @@ function zusammen(eigene) {
     return !v.aus && ((_a7 = v.p) == null ? void 0 : _a7.length);
   });
 }
+var EINST = { art: "alle", eigene: true };
+var einstVon = (d) => ({ art: ["alle", "passend", "aus"].includes(d == null ? void 0 : d.art) ? d.art : EINST.art, eigene: (d == null ? void 0 : d.eigene) !== false });
+function angebot(list, einst, text) {
+  if (einst.art === "aus") return [];
+  const l = list.map((v) => ({ ...v, passt: passt(v, text) })).sort((a, b) => b.passt - a.passt);
+  return einst.art === "passend" && String(text || "").trim() ? l.filter((v) => v.passt || !String(v.w || "").trim()) : l;
+}
 function passt(liste, text) {
   const T = " " + String(text || "").toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ") + " ";
   return String(liste.w || "").toLowerCase().split(",").map((w) => w.replace(/[^a-z0-9äöüß]+/g, " ").trim()).filter(Boolean).some((w) => T.includes(" " + w + (w.length <= 3 && w !== "gas" ? " " : "")));
@@ -15484,29 +15491,30 @@ function kopie() {
   var _a7;
   try {
     const c = JSON.parse(localStorage.getItem(KEY3));
-    return (c == null ? void 0 : c.unit) === ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && Array.isArray(c.list) ? c.list : [];
+    if ((c == null ? void 0 : c.unit) === ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && Array.isArray(c.list)) return { list: c.list, einst: einstVon(c.einst) };
   } catch (e) {
-    return [];
   }
+  return { list: [], einst: einstVon() };
 }
 var _a3;
 (_a3 = globalThis.addEventListener) == null ? void 0 : _a3.call(globalThis, "lk:unitlost", () => localStorage.removeItem(KEY3));
-async function ladeEigene() {
-  const { data, error } = await (await api()).from("lk_items").select("id,data,u,deleted").eq("room", RAUM2()).like("id", "cl:%");
+async function lade() {
+  const { data, error } = await (await api()).from("lk_items").select("id,data,u,deleted").eq("room", RAUM2()).like("id", "cl%");
   if (error) throw error;
   const { rows, bad } = await openRows(data.filter((r) => !r.deleted));
-  const list = rows.filter((r) => r.data).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => String(a.name).localeCompare(String(b.name), "de"));
+  const cfg2 = rows.find((r) => r.id === "clcfg" && r.data), einst = einstVon(cfg2 == null ? void 0 : cfg2.data);
+  const list = rows.filter((r) => r.data && r.id.startsWith("cl:")).map((r) => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => String(a.name).localeCompare(String(b.name), "de"));
   if (!bad) try {
-    localStorage.setItem(KEY3, JSON.stringify({ unit: prefs.unit.id, list }));
+    localStorage.setItem(KEY3, JSON.stringify({ unit: prefs.unit.id, list, einst }));
   } catch (e) {
   }
-  return list;
+  return { list, einst, einstU: (cfg2 == null ? void 0 : cfg2.u) || 0 };
 }
 function listen(neu) {
   var _a7;
-  const alt = zusammen(kopie());
-  if (neu && ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && prefs.unit.ek && navigator.onLine !== false) ladeEigene().then((l) => {
-    const n = zusammen(l);
+  const fertig = (c) => ({ list: zusammen(c.list), einst: c.einst }), alt = fertig(kopie());
+  if (neu && ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && prefs.unit.ek && navigator.onLine !== false) lade().then((c) => {
+    const n = fertig(c);
     if (JSON.stringify(n) !== JSON.stringify(alt)) neu(n);
   }, () => {
   });
@@ -20258,8 +20266,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 148;
+var BUILD = 149;
 var NEUES = [
+  { v: "2.20.0", d: "29.12.2026", t: [
+    "Checklisten in der Doku: Ein Admin legt jetzt für die ganze Einheit fest, ob und wie sie verwendet werden. Alle Tablets richten sich danach."
+  ] },
   { v: "2.19.2", d: "29.12.2026", t: [
     "Ist die Lagekarte abgeschlossen oder vom Tablet gelöscht, wird auch die Doku dazu abgeschlossen. Bisher blieb sie manchmal in „Berichte“ als laufend stehen."
   ] },
@@ -21681,9 +21692,9 @@ window.Lagekarte = {
   dokuFoto: (id, art) => holen(id, art),
   dokuLage: (id) => lageVon(id),
   geraet: () => myName(),
-  // Vorlagen der Checklisten; neu(liste) meldet sich, wenn der Server andere hat
+  // Checklisten und Einstellung der Einheit { list, einst }; neu(…) meldet sich, wenn der Server etwas anderes hat
   checklisten: (neu) => listen(neu),
-  clPasst: (liste, text) => passt(liste, text),
+  clAngebot: (list, einst, text) => angebot(list, einst, text),
   berichte: (doc) => openBerichte(doc),
   diaryAdd: (id, text, bem) => {
     var _a7;
