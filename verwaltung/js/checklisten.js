@@ -24,7 +24,7 @@ export async function checklistPage(box, here) {
       <label>Auslösewörter, mit Komma getrennt<input class="input" name="w" maxlength="300" autocomplete="off" value="${esc(v?.w || '')}" placeholder="z. B. Unwetter, Sturm, Hochwasser"></label>
       <label>Punkte, je Zeile einer<textarea class="input" name="p" rows="14" placeholder="# Erkunden&#10;Rückmeldung an die Leitstelle">${esc(v ? alsText(v.p) : '')}</textarea></label>
       <p class="hint">Eine Zeile mit # am Anfang wird zur Zwischenüberschrift.</p>
-      ${v ? `<label class="check"><input type="checkbox" name="aus" ${v.aus ? 'checked' : ''}> Im Einsatz nicht anbieten</label>` : ''}`;
+      ${v ? `<label class="check" style="flex-direction:row;justify-content:flex-start;align-items:center"><input type="checkbox" name="aus" ${v.aus ? 'checked' : ''}> Im Einsatz nicht anbieten</label>` : ''}`;
     const E = b.elements;
     sheet({ title: v ? 'Checkliste ändern' : 'Eigene Checkliste anlegen', body: b, wide: true, buttons: [
       ...(v && !v.fest ? [{ label: v.geaendert ? 'Auf Vorlage zurücksetzen' : 'Löschen', cls: 'danger', onClick: async () => {
