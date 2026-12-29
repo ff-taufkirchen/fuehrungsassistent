@@ -273,9 +273,9 @@ var init_util = __esm({
 
 // js/logfile.js
 function elZeile(e, alt) {
-  const was = alt.el, el2 = elVon(e), zeilen2 = e.log.filter((l) => l.el !== void 0), stand2 = zeilen2.length ? zeilen2[zeilen2.length - 1].el : null;
-  if (was === el2 || el2 === (stand2 != null ? stand2 : "")) return;
-  const erster = stand2 === null && !was, now = Date.now();
+  const was = alt.el, el2 = elVon(e), zeilen2 = e.log.filter((l) => l.el !== void 0), stand3 = zeilen2.length ? zeilen2[zeilen2.length - 1].el : null;
+  if (was === el2 || el2 === (stand3 != null ? stand3 : "")) return;
+  const erster = stand3 === null && !was, now = Date.now();
   e.log.push({
     id: uid(),
     t: erster ? Math.min(e.created || now, now) : now,
@@ -351,12 +351,14 @@ __export(state_exports, {
   createEinsatz: () => createEinsatz,
   deleteEinsatz: () => deleteEinsatz,
   emit: () => emit,
+  heimEinsaetze: () => heimEinsaetze,
   hooks: () => hooks,
   importEinsatz: () => importEinsatz,
   listEinsaetze: () => listEinsaetze,
   loadEinsatz: () => loadEinsatz,
   locked: () => locked,
   logNeu: () => logNeu,
+  offeneGemeinsame: () => offeneGemeinsame,
   onChange: () => onChange,
   persist: () => persist,
   prefs: () => prefs,
@@ -419,6 +421,21 @@ function saveEinsatz(e, quiet = false) {
   list.unshift({ id: e.id, title: e.title, ort: e.ort, created: e.created, updated: e.updated, closed: e.closed || null, level: e.level || "gross", ...e.ueb ? { ueb: true } : {} });
   writeIndex(list);
 }
+function heimStand(x) {
+  var _a7;
+  const e = loadEinsatz(x.id);
+  let t = Math.max((e == null ? void 0 : e.created) || 0, (e == null ? void 0 : e.auf) || 0, (e == null ? void 0 : e.geladen) || 0);
+  for (const l of (e == null ? void 0 : e.log) || []) if (l.t > t && l.t <= x.updated) t = l.t;
+  return { u: x.updated, t, room: ((_a7 = e == null ? void 0 : e.sync) == null ? void 0 : _a7.room) || null };
+}
+function heimEinsaetze(vorbei2 = () => false, now = Date.now()) {
+  return listEinsaetze().filter((x) => {
+    var _a7;
+    if (x.closed || now - x.updated > FRISCH) return false;
+    if (((_a7 = stand[x.id]) == null ? void 0 : _a7.u) !== x.updated) stand[x.id] = heimStand(x);
+    return now - stand[x.id].t <= FRISCH && !vorbei2(stand[x.id].room);
+  });
+}
 function deleteEinsatz(id) {
   localStorage.removeItem(PRE + id);
   localStorage.removeItem("lk:sync:" + id);
@@ -453,6 +470,7 @@ function importEinsatz(obj) {
   if (!obj || !obj.map || !obj.floors) throw new Error("Keine gültige Lagekarten-Datei");
   const exists = loadEinsatz(obj.id);
   if (exists) obj.id = uid();
+  obj.geladen = Date.now();
   saveEinsatz(migrate(obj));
   return obj;
 }
@@ -500,6 +518,7 @@ function closeByRoom(rooms) {
     } catch (e2) {
     }
     if (cur) emit();
+    else window.dispatchEvent(new Event("lk:heim"));
   }
 }
 function snapshot() {
@@ -553,7 +572,7 @@ function redo() {
 function savePrefs() {
   localStorage.setItem(PREFS, JSON.stringify(prefs));
 }
-var IDX, PRE, PREFS, NOTES, unsaved, warnT, S, logAlt, logNeu, locked, hooks, prefs;
+var IDX, PRE, PREFS, NOTES, unsaved, warnT, FRISCH, stand, S, logAlt, logNeu, locked, offeneGemeinsame, hooks, prefs;
 var init_state = __esm({
   "js/state.js"() {
     init_util();
@@ -564,6 +583,8 @@ var init_state = __esm({
     NOTES = "lk:pn:";
     unsaved = /* @__PURE__ */ new Set();
     warnT = null;
+    FRISCH = 12 * 36e5;
+    stand = {};
     S = { e: null, view: null, undo: [], redo: [], listeners: /* @__PURE__ */ new Set() };
     logAlt = null;
     logNeu = () => {
@@ -574,6 +595,13 @@ var init_state = __esm({
       return !!((_a7 = S.e) == null ? void 0 : _a7.closed);
     };
     sheetLock.on = locked;
+    offeneGemeinsame = (unit3) => listEinsaetze().filter((x) => {
+      var _a7;
+      return !x.closed && x.id !== ((_a7 = S.e) == null ? void 0 : _a7.id);
+    }).map((x) => loadEinsatz(x.id)).filter((e) => {
+      var _a7, _b2;
+      return (_b2 = (_a7 = e == null ? void 0 : e.sync) == null ? void 0 : _a7.room) == null ? void 0 : _b2.startsWith(unit3 + ":");
+    }).map((e) => ({ id: e.id, room: e.sync.room, auf: e.auf || 0, abgeglichen: /"meta":/.test(localStorage.getItem("lk:sync:" + e.id) || ""), stand: e.updated }));
     hooks = { afterPersist: null, reconcile: null, stempel: null, objText: null, wer: null };
     prefs = Object.assign(
       { penOnly: false, showTimes: true, showLabels: true, color: "#c8102e", symSize: "m", dims: true, ghost: true, lastCat: "fzg", recMin: 15 },
@@ -7387,7 +7415,7 @@ function zeiten(e, f) {
   const xab = f.ueb.ab * 1e3, xan = Math.round(xab + Math.max(0, laenge(w) - f.ueb.stop) / f.ueb.v * 1e3);
   return { xab, xan, ab: echt(e, xab), an: echt(e, xan) };
 }
-function stand(e, f, now = Date.now()) {
+function stand2(e, f, now = Date.now()) {
   const z = zeiten(e, f);
   if (!z) return null;
   const x = uhr(e, now), w = wegVon(e, f), m = Math.min(Math.max(0, laenge(w) - f.ueb.stop), Math.max(0, (x - z.xab) / 1e3 * f.ueb.v));
@@ -7467,7 +7495,7 @@ async function ladeSzenarien() {
 function fortschreiben(e, now = Date.now()) {
   let n = 0;
   for (const f of e.forces || []) {
-    const st = f.ueb && stand(e, f, now);
+    const st = f.ueb && stand2(e, f, now);
     if (!st) continue;
     for (const s of [3, 4]) {
       if (st.s < s || f.ueb.s >= s) continue;
@@ -7535,7 +7563,7 @@ function drawUebung(L3, layer) {
   const e = S.e, da = /* @__PURE__ */ new Set();
   if ((e == null ? void 0 : e.ueb) && !S.view && !e.closed) for (const f of e.forces || []) {
     if (f.obj || f.status === "ab") continue;
-    const st = stand(e, f);
+    const st = stand2(e, f);
     if (!st) continue;
     const k = e.id + f.id;
     const html = `<span><i class="fms-n" style="--c:${FMS[st.s].c};--on:${FMS[st.s].on || "#fff"}">${st.s}</i> ${esc(String(f.name || f.typ).replace(/^(Florian|FL)\s+/i, ""))}${st.s === 3 ? ` <small>${st.min} min</small>` : ""}</span>`;
@@ -7556,7 +7584,7 @@ function drawUebung(L3, layer) {
 function uebStandort(e = S.e) {
   const v = prefs.myVeh, k = funkKey(v == null ? void 0 : v.label), fz = (e.forces || []).filter((x) => x.ueb);
   const f = e.uebIch !== void 0 ? fz.find((x) => x.name === e.uebIch) : v && fz.find((x) => x.vehKey === v.key || x.guestKey === v.key || k && ((y) => (y == null ? void 0 : y.nr) === k.nr && y.place === k.place)(funkKey(x.name)));
-  const st = f && stand(e, f);
+  const st = f && stand2(e, f);
   if (!st) return null;
   return { ll: st.ll.map((x) => +x.toFixed(7)), da: st.s === 4, veh: e.uebIch !== void 0 ? { key: "ueb-" + f.id, sym: forceSym(f), text: f.typ, label: f.name } : v };
 }
@@ -14235,7 +14263,7 @@ async function exportMap(asBlob = false) {
   await drawObjectsCanvas(ctx3);
   drawNorthAndScale(ctx3, W, H2);
   ctx3.restore();
-  const stand2 = (_c = (_b2 = S.view) == null ? void 0 : _b2.t) != null ? _c : Date.now();
+  const stand3 = (_c = (_b2 = S.view) == null ? void 0 : _b2.t) != null ? _c : Date.now();
   ctx3.fillStyle = "#c8102e";
   ctx3.fillRect(0, 0, 8, HEAD);
   ctx3.fillStyle = "#111";
@@ -14247,7 +14275,7 @@ async function exportMap(asBlob = false) {
   ctx3.textAlign = "right";
   ctx3.font = "700 16px Helvetica, Arial, sans-serif";
   ctx3.fillStyle = "#111";
-  ctx3.fillText("Lage: " + fmtDateTime(stand2), W + SIDE - 18, 34);
+  ctx3.fillText("Lage: " + fmtDateTime(stand3), W + SIDE - 18, 34);
   ctx3.font = "13px Helvetica, Arial, sans-serif";
   ctx3.fillStyle = "#666";
   ctx3.fillText("erstellt " + fmtDateTime(Date.now()), W + SIDE - 18, 56);
@@ -14272,10 +14300,10 @@ async function exportMap(asBlob = false) {
   ctx3.translate(0, HEAD);
   stempel(ctx3, W, H2);
   ctx3.restore();
-  if (SIDE) drawSide(ctx3, W, HEAD, SIDE, H2, stand2);
+  if (SIDE) drawSide(ctx3, W, HEAD, SIDE, H2, stand3);
   const blob = await new Promise((r) => cv.toBlob(r, asBlob ? "image/jpeg" : "image/png", 0.85));
   if (asBlob) return blob;
-  const d = new Date(stand2);
+  const d = new Date(stand3);
   await shareOrDownload(blob, `${safeName(S.e.title)}_Lage_${d.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`);
 }
 async function mapReportBlob() {
@@ -14496,14 +14524,14 @@ function drawNorthAndScale(ctx3, W, H2) {
   ctx3.font = "700 11px Helvetica, Arial";
   ctx3.fillText(len >= 1e3 ? len / 1e3 + " km" : len + " m", 26, H2 - 35);
 }
-function drawSide(ctx3, W, top, SW, H2, stand2) {
+function drawSide(ctx3, W, top, SW, H2, stand3) {
   ctx3.fillStyle = "#f5f6f8";
   ctx3.fillRect(W, top, SW, H2);
   ctx3.fillStyle = "#111";
   ctx3.font = "700 16px Helvetica, Arial";
   ctx3.fillText("Einsatztagebuch und Zeichen", W + 16, top + 26);
   let y = top + 50;
-  const rows = timelineEntries("karte").filter((r) => r.t <= stand2);
+  const rows = timelineEntries("karte").filter((r) => r.t <= stand3);
   ctx3.font = "13px Helvetica, Arial";
   const lines = [];
   for (const r of rows) {
@@ -15220,6 +15248,23 @@ async function zentralGeloescht(e) {
   e.zentralWeg = true;
   await ED().Repo.saveEinsatz(e);
   melde(e.id, { st: "lokal", offen: 0 });
+}
+async function abschluesse(sb4, aktiv) {
+  var _a7, _b2, _c;
+  const l = offeneGemeinsame(U().id), out = {}, doc = (x) => x.room.split(":").pop();
+  for (let i2 = 0; i2 < l.length; i2 += 50) {
+    const t = l.slice(i2, i2 + 50);
+    const m = await openRows(ok(await sb4.from("lk_items").select("room,id,data,u,deleted").eq("unit", U().id).in("room", t.map((x) => x.room)).eq("id", "meta")));
+    const h = darf() ? await openRows(ok(await sb4.from("lk_doku").select("doc,id,data,u,deleted").eq("unit", U().id).in("doc", t.map(doc)).eq("id", "head"))) : { rows: [], bad: 0 };
+    if (m.bad || h.bad) continue;
+    for (const x of t) {
+      const meta = m.rows.find((r) => r.room === x.room), kopf2 = (_a7 = h.rows.find((r) => r.doc === doc(x) && !r.deleted)) == null ? void 0 : _a7.data;
+      const auf2 = Math.max(x.auf, ((_b2 = meta == null ? void 0 : meta.data) == null ? void 0 : _b2.auf) || 0, (kopf2 == null ? void 0 : kopf2.auf) || 0), zu = Math.max(((_c = meta == null ? void 0 : meta.data) == null ? void 0 : _c.closed) || 0, (kopf2 == null ? void 0 : kopf2.ende) || 0);
+      if (zu > auf2) out[x.room] = zu;
+      else if (!meta && x.room !== aktiv && x.abgeglichen && !auf2) out[x.room] = x.stand;
+    }
+  }
+  return out;
 }
 var wartend = /* @__PURE__ */ new Map();
 var laeuft2 = Promise.resolve();
@@ -18813,6 +18858,8 @@ var unitReady = () => {
 };
 var myUid = () => sb3 == null ? void 0 : sb3._uid;
 var activeRoom = () => (active == null ? void 0 : active.room) || null;
+var geholt = false;
+var vorbei = (room4) => unitReady() && geholt && !!room4 && room4.startsWith(U3().id + ":") && room4 !== (active == null ? void 0 : active.room);
 var uebLeitung = () => {
   var _a7, _b2, _c, _d;
   return (active == null ? void 0 : active.ueb) && active.room === ((_b2 = (_a7 = S.e) == null ? void 0 : _a7.sync) == null ? void 0 : _b2.room) ? { st: (uebst == null ? void 0 : uebst.room) === active.room ? uebst.st : null, ich: (_d = (_c = active.teil) == null ? void 0 : _c[myUid()]) != null ? _d : void 0 } : null;
@@ -19002,6 +19049,8 @@ function disconnectUnit() {
   chU = null;
   online = [];
   ustate = "off";
+  geholt = false;
+  gesehen3 = 0;
 }
 async function refresh() {
   var _a7;
@@ -19095,6 +19144,21 @@ async function fetchActive() {
   if (x && !x.deleted) setUeb(await open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await open(r.data).catch(() => null), r.u);
   else setActive(null, 1);
+  if (!geholt) {
+    geholt = true;
+    render4();
+  }
+  if (data.length) nachsehen();
+}
+var gesehen3 = 0;
+async function nachsehen() {
+  if (!isFixed() || Date.now() - gesehen3 < 6e5) return;
+  gesehen3 = Date.now();
+  try {
+    closeByRoom(await abschluesse(sb3, active == null ? void 0 : active.room));
+  } catch (e) {
+    gesehen3 = 0;
+  }
 }
 var zuU = 0;
 var zuBusy = false;
@@ -19131,6 +19195,8 @@ async function sendClosed() {
     if (r.error) return;
     for (const k of Object.keys(neu)) if (prefs.zuOffen[k] === neu[k]) delete prefs.zuOffen[k];
     savePrefs();
+    chU == null ? void 0 : chU.send({ type: "broadcast", event: "unit", payload: { type: "zu" } }).catch(() => {
+    });
   } catch (e) {
   } finally {
     zuBusy = false;
@@ -19142,6 +19208,7 @@ function onMsg(p) {
   if ((p == null ? void 0 : p.type) === "ueb") open(p.data).then((d) => setUeb(d, p.u), () => {
   });
   if ((p == null ? void 0 : p.type) === "members") refresh();
+  if ((p == null ? void 0 : p.type) === "zu") fetchActive();
   if ((p == null ? void 0 : p.type) === "as" && p.uid === myUid()) pullAs();
   if ((p == null ? void 0 : p.type) === "fe2") onHint(p);
 }
@@ -19851,6 +19918,7 @@ function loginDlg(force = false) {
 }
 function render4() {
   var _a7, _b2, _c, _d, _e, _f, _g;
+  window.dispatchEvent(new Event("lk:heim"));
   const bar3 = $("#unitBar"), tag = $("#hostTag");
   const pending = isFixed() ? members.filter((m) => m.status === "pending").length : 0;
   const chip = $("#unitChip");
@@ -20161,8 +20229,12 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 146;
+var BUILD = 147;
 var NEUES = [
+  { v: "2.19.1", d: "29.12.2026", t: [
+    "Auf der Startseite steht nur noch, woran gerade gearbeitet wird. Ältere Einsätze, die nie abgeschlossen wurden, findest du über den Knopf „Frühere, nicht abgeschlossene Einsätze“ darunter.",
+    "Es genügt, einen gemeinsamen Einsatz auf einem Tablet abzuschließen. Tablets, die den Abschluss bisher verpasst haben, holen ihn nach, auch bei älteren Einsätzen."
+  ] },
   { v: "2.19.0", d: "29.12.2026", t: [
     "Neu in der Doku: Checklisten zum Abhaken, jeder Haken mit Uhrzeit. Listen, die zum Einsatzstichwort passen, sind dunkel hervorgehoben. Alle Führungskräfte sehen denselben Stand und können gleichzeitig abhaken.",
     "Eigene Punkte lassen sich im Einsatz ergänzen, nicht nötige als „Entfällt“ markieren. Die Checkliste liegt als PDF bei den Protokollen.",
@@ -20313,9 +20385,17 @@ function showHome() {
   track2();
   render4();
   refreshPreview();
-  const all = listEinsaetze(), offene = all.filter((e) => !e.closed);
-  $("#einsatzList").innerHTML = einsatzKarten(offene, all.length ? "Kein offener Einsatz. Abgeschlossene findest du in „Berichte“." : "Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.");
+  homeListe();
 }
+var listeAlt = "";
+function homeListe() {
+  const jetzt2 = heimEinsaetze(vorbei), da = new Set(jetzt2.map((e) => e.id)), n = listEinsaetze().filter((e) => !e.closed && !da.has(e.id)).length;
+  const html = einsatzKarten(jetzt2, "Kein laufender Einsatz auf diesem Gerät. Abgeschlossene findest du in „Berichte“.") + (n ? `<li class="frueher"><button class="btn small" data-act="frueher">Frühere, nicht abgeschlossene Einsätze (${n})</button></li>` : "");
+  if (html !== listeAlt || !$("#einsatzList").children.length) $("#einsatzList").innerHTML = listeAlt = html;
+}
+window.addEventListener("lk:heim", () => {
+  if (document.body.dataset.screen === "home") homeListe();
+});
 function einsatzKarten(all, leer) {
   const list = all.filter((e) => !e.ueb), ueb = all.filter((e) => e.ueb);
   const card = (e) => `
@@ -20326,8 +20406,10 @@ function einsatzKarten(all, leer) {
     </li>`;
   return (list.map(card).join("") || (ueb.length ? "" : `<li class="empty">${leer}</li>`)) + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join("")}` : "");
 }
-function geschlosseneDlg() {
-  const sh = sheet({ title: "Abgeschlossene Einsätze auf diesem Gerät", wide: true, body: `<ul class="cards">${einsatzKarten(listEinsaetze().filter((e) => e.closed), "Keine abgeschlossenen Einsätze auf diesem Gerät.")}</ul>` });
+function frueherDlg() {
+  const da = new Set(heimEinsaetze(vorbei).map((e) => e.id)), all = listEinsaetze(), offen2 = all.filter((e) => !e.closed && !da.has(e.id));
+  const sh = sheet({ title: "Frühere Einsätze auf diesem Gerät", wide: true, body: `${offen2.length ? `<h4 class="list-head">Nicht abgeschlossen</h4><p class="hint">Zum Weiterarbeiten antippen. Nach „Einsatz abschließen“ stehen sie in „Berichte“.</p><ul class="cards">${einsatzKarten(offen2, "")}</ul><h4 class="list-head">Abgeschlossen</h4>` : ""}
+    <ul class="cards">${einsatzKarten(all.filter((e) => e.closed), "Keine abgeschlossenen Einsätze auf diesem Gerät.")}</ul>` });
   sh.body.addEventListener("click", (e) => {
     if (e.target.closest("[data-id], [data-act]")) {
       sh.close();
@@ -20381,6 +20463,7 @@ $("#uebBar").addEventListener("click", async (ev) => {
 });
 $("#einsatzList").addEventListener("click", einsatzTipp);
 async function einsatzTipp(e) {
+  if (e.target.closest("[data-act=frueher]")) return frueherDlg();
   if (e.target.closest("[data-act=delueb]")) {
     const ids = listEinsaetze().filter((x) => x.ueb).map((x) => x.id);
     if (await confirmDlg(`${ids.length === 1 ? "Die Übung" : `Alle ${ids.length} Übungen`} mit Fotos und Tagebuch von diesem Tablet löschen?`, "Löschen", true)) deleteUebungen(ids);
@@ -20841,7 +20924,7 @@ async function onClosed(id) {
   if (!S.e || S.e.id !== id) return;
   if (!S.e.closed) {
     closeCurrent();
-    if (((_a7 = S.e.sync) == null ? void 0 : _a7.room) === activeRoom()) noteClosed(S.e.sync.room, S.e.closed);
+    if ((_a7 = S.e.sync) == null ? void 0 : _a7.room) noteClosed(S.e.sync.room, S.e.closed);
     capture(true).catch(() => {
     });
   }
@@ -21252,7 +21335,7 @@ function settingsDlg(inE2) {
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">${sichernText(S.e)}</button>` : ""}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
-      ${E1 ? "" : '<button class="list-btn" data-a="zu">Abgeschlossene Einsätze auf diesem Gerät…</button>'}
+      ${E1 ? "" : '<button class="list-btn" data-a="zu">Frühere Einsätze auf diesem Gerät…</button>'}
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
     <div class="list">
@@ -21327,7 +21410,7 @@ function settingsDlg(inE2) {
     if (a === "doku") withDoku((ed) => ed.settings());
     if (a === "upd") hardUpdate();
     if (a === "import") $("#importFile").click();
-    if (a === "zu") geschlosseneDlg();
+    if (a === "zu") frueherDlg();
     if (a === "fb") feedbackDlg();
   });
 }
@@ -21374,7 +21457,7 @@ function privacy() {
     <h4>Bitte beachten</h4>
     <ul><li>In Meldungen keine Patienten- oder Gesundheitsdaten eintragen.</li>
     <li>Lage-Dateien, ZIP, PDF und exportierte Pläne sind nicht verschlüsselt: nur über dienstliche Wege weitergeben und nach Gebrauch löschen.</li>
-    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (vom Server in „Berichte“, vom Gerät unter Einstellungen › Abgeschlossene Einsätze auf diesem Gerät).</li></ul>
+    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (vom Server in „Berichte“, vom Gerät unter Einstellungen › Frühere Einsätze auf diesem Gerät).</li></ul>
   </div>` });
 }
 function help() {
