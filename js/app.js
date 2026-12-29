@@ -248,6 +248,11 @@ function openBerichte(doc, archiv) {
   location.href = 'berichte/' + (doc ? '#e=' + encodeURIComponent(doc) + (archiv ? '&archiv=1' : '') : '');
 }
 $('#brBtn').addEventListener('click', () => openBerichte());
+// Rettungskarten: Web-Anwendung von Euro NCAP in eigenem Fenster. Sie kennt keine Adressen für einzelne Fahrzeuge; Karten nicht übernehmen (Urheberrecht).
+$('#rkBtn').addEventListener('click', () => {
+  if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.', 5000);
+  window.open('https://rescue.euroncap.com/', '_blank', 'noopener');
+});
 $('#fcBtn').addEventListener('click', () => {
   if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
   location.href = 'flugcheck/';
