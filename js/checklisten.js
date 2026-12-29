@@ -1,5 +1,6 @@
 // Checklisten für den Einsatz: feste Vorlagen und die der Einheit (Verwaltung › Checklisten). Abgehakt wird in der Doku (doku/js/app.js).
 // Ablage der eigenen: lk_items, Raum der Einheit, Zeile cl:<id>, verschlüsselt. Gleiche id wie eine feste Vorlage: ersetzt sie, aus: ausgeblendet.
+// Einstellung für die ganze Einheit: Zeile clcfg im selben Raum, siehe EINST (die Kennung ohne Doppelpunkt, damit ältere Fassungen sie nicht als Liste lesen).
 // Vorlage: { id, name, w: Auslösewörter mit Komma, p: [{ t: Text, k: 1 = Zwischenüberschrift }] }
 import { prefs } from './state.js';
 import { uid } from './util.js';
@@ -91,6 +92,15 @@ export function zusammen(eigene) {
   for (const e of eigene) m.set(e.id, e);
   return [...m.values()].filter(v => !v.aus && v.p?.length);
 }
+// Ob und wie die Einheit Checklisten verwendet. art: alle | passend | aus; eigene: leere Listen und eigene Punkte im Einsatz
+export const EINST = { art: 'alle', eigene: true };
+const einstVon = d => ({ art: ['alle', 'passend', 'aus'].includes(d?.art) ? d.art : EINST.art, eigene: d?.eigene !== false });
+// Was im Einsatz angeboten wird, passende zuerst. „Nur passende“ lässt Listen ohne Auslösewörter stehen (z. B. Einsatzende) und braucht ein Stichwort
+export function angebot(list, einst, text) {
+  if (einst.art === 'aus') return [];
+  const l = list.map(v => ({ ...v, passt: passt(v, text) })).sort((a, b) => b.passt - a.passt);
+  return einst.art === 'passend' && String(text || '').trim() ? l.filter(v => v.passt || !String(v.w || '').trim()) : l;
+}
 // Passt die Liste zum Einsatz? Verglichen wird am Wortanfang, damit „Gas“ nicht bei „Abgas“ anspringt; kurze Kürzel müssen ganz passen
 export function passt(liste, text) {
   const T = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ') + ' ';
@@ -99,29 +109,34 @@ export function passt(liste, text) {
 
 // Kopie auf dem Gerät, damit die Listen auch ohne Netz da sind
 const KEY = 'lk:cl', RAUM = () => prefs.unit.id + ':unit';
-function kopie() { try { const c = JSON.parse(localStorage.getItem(KEY)); return c?.unit === prefs.unit?.id && Array.isArray(c.list) ? c.list : []; } catch { return []; } }
+function kopie() { try { const c = JSON.parse(localStorage.getItem(KEY)); if (c?.unit === prefs.unit?.id && Array.isArray(c.list)) return { list: c.list, einst: einstVon(c.einst) }; } catch { /* unlesbar: wie leer */ } return { list: [], einst: einstVon() }; }
 globalThis.addEventListener?.('lk:unitlost', () => localStorage.removeItem(KEY));
 
-export async function ladeEigene() {
-  const { data, error } = await (await api()).from('lk_items').select('id,data,u,deleted').eq('room', RAUM()).like('id', 'cl:%');
+// { list: eigene Listen, einst: Einstellung, einstU: deren Stand }
+export async function lade() {
+  const { data, error } = await (await api()).from('lk_items').select('id,data,u,deleted').eq('room', RAUM()).like('id', 'cl%');
   if (error) throw error;
   const { rows, bad } = await E2E.openRows(data.filter(r => !r.deleted));
-  const list = rows.filter(r => r.data).map(r => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
-  if (!bad) try { localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, list })); } catch { /* Speicher voll: dann nur mit Netz */ }
-  return list;
+  const cfg = rows.find(r => r.id === 'clcfg' && r.data), einst = einstVon(cfg?.data);
+  const list = rows.filter(r => r.data && r.id.startsWith('cl:')).map(r => ({ ...r.data, id: r.id.slice(3), u: r.u })).sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
+  if (!bad) try { localStorage.setItem(KEY, JSON.stringify({ unit: prefs.unit.id, list, einst })); } catch { /* Speicher voll: dann nur mit Netz */ }
+  return { list, einst, einstU: cfg?.u || 0 };
 }
+export const ladeEigene = async () => (await lade()).list;
 // Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben
-export async function speichere({ id = uid(), u = 0, ...v }, del = false) {
-  const sb = await api(), { data, error: e1 } = await sb.from('lk_items').select('u,deleted').eq('room', RAUM()).eq('id', 'cl:' + id);
+export const speichere = ({ id = uid(), u = 0, ...v }, del = false) => schreib('cl:' + id, v, u, del, 'Die Checkliste wurde inzwischen auf einem anderen Gerät geändert. Bitte noch einmal öffnen.');
+export const speichereEinst = (einst, u = 0) => schreib('clcfg', einstVon(einst), u, false, 'Die Einstellung wurde inzwischen auf einem anderen Gerät geändert. Bitte prüfen.');
+async function schreib(id, v, u, del, alt) {
+  const sb = await api(), { data, error: e1 } = await sb.from('lk_items').select('u,deleted').eq('room', RAUM()).eq('id', id);
   if (e1) throw e1;
   const da = data?.[0];
-  if (da && !da.deleted && da.u !== u) throw new Error('Die Checkliste wurde inzwischen auf einem anderen Gerät geändert. Bitte noch einmal öffnen.');
-  const { error } = await sb.from('lk_items').upsert([{ unit: prefs.unit.id, room: RAUM(), id: 'cl:' + id, kind: 'unit', data: del ? null : await E2E.seal(v), u: Math.max(Date.now(), (da?.u || 0) + 1), deleted: del }]);
+  if (da && !da.deleted && da.u !== u) throw new Error(alt);
+  const { error } = await sb.from('lk_items').upsert([{ unit: prefs.unit.id, room: RAUM(), id, kind: 'unit', data: del ? null : await E2E.seal(v), u: Math.max(Date.now(), (da?.u || 0) + 1), deleted: del }]);
   if (error) throw error;
 }
-// Für die Doku: sofort, was auf dem Gerät liegt; neu(liste), falls der Server etwas anderes hat
+// Für die Doku { list, einst }: sofort, was auf dem Gerät liegt; neu({ list, einst }), falls der Server etwas anderes hat
 export function listen(neu) {
-  const alt = zusammen(kopie());
-  if (neu && prefs.unit?.id && prefs.unit.ek && navigator.onLine !== false) ladeEigene().then(l => { const n = zusammen(l); if (JSON.stringify(n) !== JSON.stringify(alt)) neu(n); }, () => {});
+  const fertig = c => ({ list: zusammen(c.list), einst: c.einst }), alt = fertig(kopie());
+  if (neu && prefs.unit?.id && prefs.unit.ek && navigator.onLine !== false) lade().then(c => { const n = fertig(c); if (JSON.stringify(n) !== JSON.stringify(alt)) neu(n); }, () => {});
   return alt;
 }

@@ -33,7 +33,7 @@ test('Eigene Listen: ersetzen, ausblenden, zurücksetzen, gleichzeitige Änderun
   await C.speichere({ name: 'Unwetter', w: 'Sturm', p: [{ t: 'b' }] });
   let l = await C.ladeEigene();
   assert.deepEqual(l.map(x => x.name), ['Brand Taufkirchen', 'Unwetter']);
-  assert.equal(C.listen().find(v => v.id === 'brand').name, 'Brand Taufkirchen', 'Kopie auf dem Gerät');
+  assert.equal(C.listen().list.find(v => v.id === 'brand').name, 'Brand Taufkirchen', 'Kopie auf dem Gerät');
   const b = l[0];
   await C.speichere({ ...b, aus: true });
   await assert.rejects(C.speichere({ ...b, name: 'veraltet' }), /inzwischen/);
@@ -43,6 +43,23 @@ test('Eigene Listen: ersetzen, ausblenden, zurücksetzen, gleichzeitige Änderun
   await C.speichere({ id: 'brand', name: 'wieder angepasst', p: [{ t: 'c' }] });
   assert.equal((await C.ladeEigene()).find(v => v.id === 'brand').name, 'wieder angepasst');
   assert.ok([...db.values()].filter(r => r.id.startsWith('cl:') && r.data).every(r => !JSON.stringify(r.data).includes('angepasst')), 'verschlüsselt');
+});
+
+test('Einstellung der Einheit: ob und wie Checklisten verwendet werden', async () => {
+  assert.deepEqual((await C.lade()).einst, { art: 'alle', eigene: true }, 'ohne Einstellung wie bisher');
+  await C.speichereEinst({ art: 'passend', eigene: false });
+  const d = await C.lade();
+  assert.deepEqual(d.einst, { art: 'passend', eigene: false });
+  assert.ok(d.list.every(l => l.id !== 'clcfg'));
+  assert.deepEqual(C.listen().einst, d.einst, 'Kopie auf dem Gerät');
+  await assert.rejects(C.speichereEinst({ art: 'aus' }, 1), /inzwischen/);
+  await C.speichereEinst({ art: 'aus', eigene: true }, d.einstU);
+  assert.equal((await C.lade()).einst.art, 'aus');
+  const ids = (art, text) => C.angebot(C.VORLAGEN, { art }, text).map(v => v.id);
+  assert.deepEqual(ids('aus', 'B 3'), []);
+  assert.deepEqual(ids('passend', 'B 3 Zimmerbrand'), ['brand', 'ende']);
+  assert.equal(ids('passend', '').length, C.VORLAGEN.length, 'ohne Stichwort alle');
+  assert.equal(ids('alle', 'ABC 2')[0], 'abc'); assert.equal(ids('alle', 'ABC 2').length, C.VORLAGEN.length);
 });
 
 test('Zwei Tablets haken gleichzeitig ab', () => {

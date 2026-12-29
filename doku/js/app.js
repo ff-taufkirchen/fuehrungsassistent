@@ -360,6 +360,7 @@
     if (c.e.status !== c.gez) return document.querySelector('.ov') ? null : render();   // inzwischen abgeschlossen
     c.fotos = await Repo.fotos(c.e.id); c.notes = await Repo.notizen(c.e.id);
     if (cur !== c || view.name !== 'einsatz') return;
+    if (Date.now() - clZeit > 6e4) holeListen();
     for (const [sel, fn] of [['#grid', renderGrid], ['#tl', renderTL], ['#clcard', () => renderCL()], ['#protcard', renderProtCard], ['#messcard', renderMess], ['#protlist', () => renderProts()], ['#edata', renderDaten]]) {
       const el = $(sel); if (!el) continue;
       if (el.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) offenT.add(sel); else { offenT.delete(sel); fn(); }
@@ -464,18 +465,22 @@
      Vorlagen kommen aus der Lagekarte (js/checklisten.js). Eine begonnene Liste ist ein Protokoll der Art „cl“ mit eigener Kopie der Punkte,
      damit spätere Änderungen der Vorlage sie nicht verändern. Aufbau siehe Media.PROT.cl. */
   const ohneCl = e => (e.prots || []).filter(p => p.type !== 'cl');
-  let clListen = [], clOffen = null;   // clOffen: Kennung der aufgeklappten Liste
+  let cl = { list: [], einst: { art: 'alle', eigene: true } }, clZeit = 0, clOffen = null;   // clOffen: Kennung der aufgeklappten Liste
   function holeListen() {
     if (!LK || !LK.checklisten) return;
-    clListen = LK.checklisten(l => { clListen = l; const c = $('#clcard'); if (c && !c.contains(document.activeElement)) renderCL(); });
+    clZeit = Date.now();
+    cl = LK.checklisten(n => { cl = n; const c = $('#clcard'); if (!c || !cur) return; if (c.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') offenT.add('#clcard'); else renderCL(); });
   }
+  // Einstellung der Einheit kann sich im Einsatz ändern (Verwaltung › Checklisten)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && view.name === 'einsatz' && cur) { holeListen(); auffrischen(); } });
   function renderCL() {
     const c = $('#clcard'), e = cur.e; if (!c) return;
     const ro = zu(e), da = (e.prots || []).filter(p => p.type === 'cl'), text = [e.stichwort, e.schlagwort].filter(Boolean).join(' ');
-    c.hidden = ro && !da.length; if (c.hidden) return;
-    const frei = clListen.filter(l => !da.some(p => p.v.src === l.id)).map(l => ({ ...l, passt: LK.clPasst(l, text) })).sort((a, b) => b.passt - a.passt);
+    const aus = cl.einst.art === 'aus', eigene = cl.einst.eigene;   // ausgeschaltet: begonnene Listen bleiben bedienbar, neue gibt es nicht
+    const frei = LK && LK.clAngebot ? LK.clAngebot(cl.list, cl.einst, text).filter(l => !da.some(p => p.v.src === l.id)) : [];
+    c.hidden = !da.length && (ro || aus || !(frei.length || eigene)); if (c.hidden) { c.innerHTML = ''; return; }
     c.innerHTML = `<div class="cardh m0"><h3>Checklisten</h3></div>
-      ${ro ? '' : `<div class="clneu mt">${frei.map(l => `<button class="btn${l.passt ? ' n' : ''}" data-neu="${esc(l.id)}">${esc(l.name)}</button>`).join('')}<button class="btn g" data-neu="">Leere Liste</button></div>
+      ${ro || aus || !(frei.length || eigene) ? '' : `<div class="clneu mt">${frei.map(l => `<button class="btn${l.passt ? ' n' : ''}" data-neu="${esc(l.id)}">${esc(l.name)}</button>`).join('')}${eigene ? '<button class="btn g" data-neu="">Leere Liste</button>' : ''}</div>
       <p class="small mut m0 mt">${frei.some(l => l.passt) ? 'Dunkel: passt zum Einsatzstichwort. ' : ''}Antippen beginnt die Liste, sie erscheint auf den Tablets aller Führungskräfte.</p>`}
       ${da.map(p => {
         const { n, ok } = Media.clStand(p), fertig = n && ok === n;
@@ -486,10 +491,10 @@
           return `<div class="clz${h ? ' ' + h.s : ''}"><button class="clp" data-p="${esc(x.id)}" role="checkbox" aria-checked="${h ? 'true' : 'false'}" ${ro ? 'disabled' : ''}><i>${h ? (h.s === 'n' ? '–' : '✓') : ''}</i><span>${esc(x.t)}${h ? `<small>${h.s === 'n' ? 'entfällt, ' : ''}${fT(h.ts)} Uhr${h.von ? ' · ' + esc(h.von) : ''}</small>` : ''}</span></button>
             ${ro || h ? '' : `<button class="btn sm g" data-n="${esc(x.id)}">Entfällt</button>`}</div>`;
         }).join('')}
-        ${ro ? '' : `<div class="cladd"><input type="text" placeholder="Eigener Punkt" autocomplete="off" aria-label="Eigener Punkt"><button class="btn sm" data-add>Hinzufügen</button></div>
+        ${ro ? '' : `${eigene ? `<div class="cladd"><input type="text" placeholder="Eigener Punkt" autocomplete="off" aria-label="Eigener Punkt"><button class="btn sm" data-add>Hinzufügen</button></div>` : ''}
         <div class="row end mt"><button class="btn sm g" data-weg>Checkliste löschen</button></div>`}</details>`;
       }).join('')}`;
-    c.querySelectorAll('[data-neu]').forEach(b => b.onclick = () => neueCL(clListen.find(l => l.id === b.dataset.neu)));
+    c.querySelectorAll('[data-neu]').forEach(b => b.onclick = () => neueCL(cl.list.find(l => l.id === b.dataset.neu)));
     for (const d of c.querySelectorAll('[data-cl]')) {
       const id = d.dataset.cl, hol = () => e.prots.find(x => x.id === id);   // der Abgleich kann den Eintrag inzwischen ersetzt haben
       const sichern = async () => { clOffen = id; await Repo.saveEinsatz(e); renderCL(); };
@@ -507,8 +512,7 @@
         const r = hol().rows; r.punkte = [...(r.punkte || []), { id: C.uid(), t }]; await sichern();
         document.querySelector(`[data-cl="${id}"] .cladd input`)?.focus();
       };
-      d.querySelector('[data-add]').onclick = dazu;
-      inp.onkeydown = ev => { if (ev.key === 'Enter') dazu(); };
+      if (inp) { d.querySelector('[data-add]').onclick = dazu; inp.onkeydown = ev => { if (ev.key === 'Enter') dazu(); }; }
       d.querySelector('[data-weg]').onclick = async () => {
         const p = hol(); if (!p || !(await ask(`Checkliste „${p.v.name}“ löschen?`, 'Löschen', 'Alle Haken dieser Liste gehen verloren.'))) return;
         e.prots = e.prots.filter(x => x.id !== id); C.entferne(e, 'p:' + id);

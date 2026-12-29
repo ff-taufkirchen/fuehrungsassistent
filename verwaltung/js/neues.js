@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 18;
+export const BUILD = 19;
 export const NEUES = [
+  { v: '1.11.0', d: '29.12.2026', t: [
+    'Neu bei „Checklisten“: Admins stellen für die ganze Einheit ein, ob alle Listen, nur zum Stichwort passende oder gar keine angeboten werden und ob im Einsatz eigene Punkte erlaubt sind.',
+  ] },
   { v: '1.10.0', d: '29.12.2026', t: [
     'Neuer Bereich „Checklisten“: Die mitgelieferten Listen für die Doku anpassen, ausblenden oder eigene anlegen. Admins und Führungskräfte mit Personenkonto können sie ändern.',
   ] },
