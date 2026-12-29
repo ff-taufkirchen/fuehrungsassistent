@@ -110,6 +110,9 @@ body[data-mode=floor] #floorView { display: block; }
   font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; box-shadow: var(--shadow); max-width: calc(100% - 220px); }
 .chip.hidden { display: none; }
 .chip-sym svg { width: 28px; height: 28px; }
+.pen-cols { display: flex; gap: 10px; padding-right: 6px; }
+.pen-cols button { width: 36px; height: 36px; border-radius: 50%; border: 3px solid rgba(255,255,255,.35); padding: 0; }
+.pen-cols button.on { border-color: #fff; box-shadow: 0 0 0 3px #34c759; }
 .chip-x { border: 0; background: rgba(255,255,255,.15); color: #fff; border-radius: 50%; width: 32px; height: 32px; flex: none; }
 
 
