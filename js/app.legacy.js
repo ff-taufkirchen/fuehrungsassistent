@@ -1878,8 +1878,8 @@ function applyRow(e, r) {
     if (d.afs) e.afs = true;
     if (d.ueb) e.ueb = d.ueb;
     if (d.auf > (e.auf || 0)) e.auf = d.auf;
-    const zu = Math.max(e.closed || 0, d.closed || 0);
-    if (zu > (e.auf || 0)) e.closed = zu;
+    const zu2 = Math.max(e.closed || 0, d.closed || 0);
+    if (zu2 > (e.auf || 0)) e.closed = zu2;
     else delete e.closed;
   } else if (p === "o") put(e.map.objects, id, r);
   else if (p === "l") put(e.log, id, r);
@@ -6498,7 +6498,7 @@ function renderAfsForces(v, e) {
   };
   const other = (e.forces || []).filter((f) => !f.afsUid || !vs.some((x) => x.uid === f.afsUid)).filter((f) => f.status !== "ab");
   const otherCrew = sum2(other.map((f) => sum2((f.staerke || []).map((z) => +z || 0))));
-  const total = sum2(vs.map(crew2)) + otherCrew, avail = vs.filter((x) => dispFms(x) <= 2);
+  const total = sum2(vs.map(crew2)) + otherCrew, avail2 = vs.filter((x) => dispFms(x) <= 2);
   const job = (x) => (e.jobs || []).find((j) => j.veh === x.uid && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
   const tool3 = (k) => vs.filter((x) => (x.tools || []).includes(k));
   const card = (x) => {
@@ -6515,7 +6515,7 @@ function renderAfsForces(v, e) {
       <div class="row"><button class="btn primary" data-a="add">+ Einheit</button></div></div>
     <div class="kpis">
       <div class="kpi big"><span>Einsatzkräfte gesamt</span><b>${total}</b><small>alle angemeldeten Fahrzeuge${otherCrew ? " + weitere Einheiten" : ""}, z. B. für die Verpflegung</small></div>
-      <div class="kpi"><span>Fahrzeuge</span><b>${vs.length}</b><small>davon ${avail.length} verfügbar (Status 1/2)</small></div>
+      <div class="kpi"><span>Fahrzeuge</span><b>${vs.length}</b><small>davon ${avail2.length} verfügbar (Status 1/2)</small></div>
       ${Object.entries(TOOLS2).map(([k, n]) => `<div class="kpi"><span>${n}</span><b>${tool3(k).length}</b><small>${tool3(k).filter((x) => dispFms(x) <= 2).length} verfügbar</small></div>`).join("")}
     </div>
     <div class="fc-cols">${Object.keys(FMS).map((n) => {
@@ -9661,14 +9661,14 @@ function openHere({ wrap, x, y, rad: rad2, menus, pick, onClose, held }) {
 }
 function mapGestures(wrap, { canHold, onHold, onTwoTap }) {
   const pts = /* @__PURE__ */ new Map();
-  let timer2 = 0, two = null;
+  let timer3 = 0, two = null;
   const onMap = (t) => {
     var _a7;
     return (_a7 = t.closest) == null ? void 0 : _a7.call(t, "#map, #mapDraw");
   };
   const stop = () => {
-    clearTimeout(timer2);
-    timer2 = 0;
+    clearTimeout(timer3);
+    timer3 = 0;
   };
   wrap.addEventListener("pointerdown", (e) => {
     if (!onMap(e.target)) return;
@@ -9685,8 +9685,8 @@ function mapGestures(wrap, { canHold, onHold, onTwoTap }) {
     }
     two = null;
     if (e.button > 0 || e.target.closest(".leaflet-marker-icon, .leaflet-control") || !canHold()) return;
-    timer2 = setTimeout(() => {
-      timer2 = 0;
+    timer3 = setTimeout(() => {
+      timer3 = 0;
       if (!canHold()) return;
       const r = wrap.getBoundingClientRect();
       onHold(e.clientX - r.left, e.clientY - r.top, true);
@@ -10614,6 +10614,7 @@ var WALL = 0.24;
 var GRID = 0.25;
 var TOOLS3 = [
   { id: "hand", icon: "hand", label: "Bewegen" },
+  { id: "pen", icon: "free", label: "Stift" },
   { id: "sketch", icon: "sketch", label: "Skizze" },
   { id: "wall", icon: "wall", label: "Wand" },
   { id: "door", icon: "door", label: "Tür" },
@@ -10633,6 +10634,10 @@ var floorId = null;
 var V2 = { s: 40, ox: 0, oy: 0 };
 var drag2 = null;
 var preview = null;
+var PEN = { r: "Rot", b: "Blau", g: "Grün", k: "Schwarz / Weiß" };
+var PEN_PX = 4;
+var penC = "r";
+var roh = (fl) => fl.sketch.filter((s) => !s.c);
 var FL = () => {
   var _a7;
   return ((_a7 = S.view) == null ? void 0 : _a7.floors) || S.e.floors;
@@ -10713,6 +10718,7 @@ function init2() {
       }
       floorId = t.dataset.floor;
       render();
+      if (tool === "pen") setTool("pen");
       return;
     }
     if (e.target.closest("[data-act=addfloor]")) addFloorDlg();
@@ -10733,6 +10739,7 @@ function setTool(t) {
   if (t !== "symbol") placingSym = null;
   $$("#floorTools .tool[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
   const hint = {
+    pen: `<span class="pen-cols">${Object.entries(PEN).map(([k, n]) => `<button data-pen="${k}" class="${k === penC ? "on" : ""}" style="background:${lookOf(F2()).pen[k]}" aria-label="${n}" title="${n}"></button>`).join("")}</span>`,
     sketch: "Grundriss frei skizzieren – danach „Umwandeln“",
     wall: "Wände zeichnen – Striche werden automatisch begradigt",
     door: "Auf eine Wand tippen, um eine Tür zu setzen",
@@ -10750,6 +10757,10 @@ function setTool(t) {
   chip.innerHTML = hint ? `${hint} <button class="chip-x" aria-label="Beenden">✕</button>` : "";
   chip.classList.toggle("hidden", !hint);
   (_a7 = chip.querySelector(".chip-x")) == null ? void 0 : _a7.addEventListener("click", () => setTool("hand"));
+  chip.querySelectorAll("[data-pen]").forEach((b) => b.addEventListener("click", () => {
+    penC = b.dataset.pen;
+    setTool("pen");
+  }));
 }
 function contentBounds(fl) {
   const xs = [], ys = [];
@@ -10797,6 +10808,7 @@ var BLUE = {
   sketch: "#9fbbdc",
   sel: "#ffd23f",
   head: "#ffffff",
+  pen: { r: "#ff5a6a", b: "#7cc4ff", g: "#4ade80", k: "#ffffff" },
   area: [["#e5304a", 0.45], ["#ffb020", 0.42], ["#22c55e", 0.42]]
 };
 var PAPER = {
@@ -10809,6 +10821,7 @@ var PAPER = {
   sketch: "#7d8894",
   sel: "#c8102e",
   head: "#c8102e",
+  pen: { r: "#e00020", b: "#0b5fd6", g: "#0f8a3c", k: "#111111" },
   area: SEARCH.map((x) => [x.fill, x.op])
 };
 var lookOf = (fl) => BG(fl) ? PAPER : BLUE;
@@ -10855,14 +10868,14 @@ function render() {
   }).length} zweimal</span>` : ""}`;
   $$("#floorTools [data-act=dims]").forEach((b) => b.classList.toggle("on", prefs.dims));
   $$("#floorTools [data-act=ghost]").forEach((b) => b.classList.toggle("on", prefs.ghost));
-  $("#floorTools [data-act=convert]").classList.toggle("pulse", fl.sketch.length > 0);
-  $("#floorTools [data-act=convert]").disabled = !fl.sketch.length;
+  $("#floorTools [data-act=convert]").classList.toggle("pulse", roh(fl).length > 0);
+  $("#floorTools [data-act=convert]").disabled = !roh(fl).length;
 }
 var LABK = 1;
 function renderPresFloors() {
   const box = $("#presFloors");
   if (!box) return;
-  const fls = FL().filter((f) => contentBounds(f));
+  const alle2 = FL().filter((f) => contentBounds(f)), eins = alle2.filter((f) => f.id === box.dataset.one), fls = eins.length ? eins : alle2;
   if (!fls.length) {
     box.innerHTML = '<div class="pf-empty">Noch kein Grundriss gezeichnet.</div>';
     return;
@@ -10889,7 +10902,7 @@ function renderPresFloors() {
       var _a7;
       return (((_a7 = r.search) == null ? void 0 : _a7.n) || 0) > 0;
     }).length;
-    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
+    return `<figure class="pf" data-fid="${esc(f.id)}"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done2}/${rms.length} durchsucht</span>` : ""}</figcaption></figure>`;
   }).join("");
   V2.s = s0;
@@ -11025,7 +11038,9 @@ function dimsSVG(fl) {
 function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
   var _a7;
   C = look;
-  const sk = fl.sketch.map((s) => `<polyline points="${s.pts.map((p) => p.map(f3).join(",")).join(" ")}" fill="none" stroke="${C.sketch}" stroke-width="${Math.max(0.05, 2.2 / V2.s)}" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
+  const linie = (s, col, w) => `<polyline points="${s.pts.map((p) => p.map(f3).join(",")).join(" ")}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const pen = fl.sketch.filter((s) => s.c).map((s) => linie(s, C.pen[s.c] || C.pen.r, s.w || 0.1)).join("");
+  const sk = roh(fl).map((s) => linie(s, C.sketch, Math.max(0.05, 2.2 / V2.s))).join("");
   const items2 = fl.items.filter((i2) => i2.type === "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id)).join("");
   const items22 = fl.items.filter((i2) => i2.type !== "stairs").map((i2) => itemSVG(i2, (sel == null ? void 0 : sel.id) === i2.id, fl)).join("");
   const fills = fl.items.filter((i2) => i2.type === "room").map((i2) => {
@@ -11034,7 +11049,7 @@ function floorSVG(fl, { dims = false, sel, look = lookOf(fl) } = {}) {
     return r ? `<path d="${r.path}" fill="${st[0]}" fill-opacity="${st[1]}"/>` : "";
   }).join("");
   const bg = BG(fl), bgs = bg ? `<image href="${bg.src}" x="${f3(bg.x)}" y="${f3(bg.y)}" width="${f3(bg.w)}" height="${f3(bg.h)}" opacity="${(_a7 = bg.op) != null ? _a7 : 0.7}" preserveAspectRatio="none"/>` : "";
-  return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}`;
+  return `${bgs}${fills}${sk}${items2}${wallsSVG(fl, { sel })}${dims ? dimsSVG(fl) : ""}${items22}${pen}`;
 }
 function hitTest(w) {
   const fl = F2(), tol = Math.max(0.25, 14 / V2.s);
@@ -11138,9 +11153,9 @@ function bindGestures() {
         $("#fPreview").innerHTML = tool === "room" ? `<rect fill="${C.sel}" fill-opacity=".12" stroke="${C.sel}" stroke-width="2" stroke-dasharray="6 4"/>` : `<line stroke="${C.line}" stroke-width="3" stroke-linecap="round"/>`;
         return;
       }
-      if (tool === "sketch" || tool === "wall") {
+      if (tool === "sketch" || tool === "wall" || tool === "pen") {
         preview = [p];
-        $("#fPreview").innerHTML = `<polyline fill="none" stroke="${tool === "wall" ? C.ink : C.sketch}" stroke-width="${tool === "wall" ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        $("#fPreview").innerHTML = `<polyline fill="none" stroke="${tool === "pen" ? lookOf(F2()).pen[penC] : tool === "wall" ? C.ink : C.sketch}" stroke-width="${tool === "pen" ? PEN_PX : tool === "wall" ? 3 : 2.2}" stroke-linecap="round" stroke-linejoin="round"/>`;
       }
     },
     onStrokeMove(p) {
@@ -11251,6 +11266,10 @@ function bindGestures() {
         const pts = preview.map(toW);
         preview = null;
         $("#fPreview").innerHTML = "";
+        if (tool === "pen") {
+          if (!isTap) commit(() => F2().sketch.push({ id: uid(), c: penC, w: +(PEN_PX / V2.s).toFixed(4), pts: rdp(pts, 0.8 / V2.s).map((q) => q.map(f3)) }));
+          return;
+        }
         if (isTap || pathLen(pts) < 0.3) return;
         if (tool === "sketch") return commit(() => F2().sketch.push({ id: uid(), pts: rdp(pts, 1.2 / V2.s).map((q) => q.map(f3)) }));
         const probe = strokeToWalls(pts, F2().walls);
@@ -11516,11 +11535,11 @@ function strokeToWalls(pts, existing, scale = V2.s, opt2 = {}) {
 function convertSketch() {
   if (refuse()) return;
   const fl = F2();
-  if (!fl.sketch.length) return toast("Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen");
+  if (!roh(fl).length) return toast("Keine Skizze vorhanden – zuerst mit „Skizze“ zeichnen");
   commit(() => {
     const f = F2();
-    for (const s of f.sketch) addStrokeToFloor(f, s.pts);
-    f.sketch = [];
+    for (const s of roh(f)) addStrokeToFloor(f, s.pts);
+    f.sketch = f.sketch.filter((s) => s.c);
   });
   toast("Skizze in Grundriss umgewandelt");
   if (tool === "sketch") setTool("hand");
@@ -14919,8 +14938,8 @@ async function oeffnen(file, fragePw) {
     p += len;
   }
   if (p !== file.size) throw new Error("Die Archivdatei ist unvollständig");
-  const roh = (name) => stueck(file, ...wo.get(name));
-  return { verz, verzRoh, key: key3, roh, teil: async (name) => auf(key3, name, await roh(name)) };
+  const roh2 = (name) => stueck(file, ...wo.get(name));
+  return { verz, verzRoh, key: key3, roh: roh2, teil: async (name) => auf(key3, name, await roh2(name)) };
 }
 var dbp3 = null;
 var db5 = () => dbp3 || (dbp3 = new Promise((res, rej) => {
@@ -15289,7 +15308,7 @@ async function abgleich(id) {
   fotos = (await ED().Repo.fotos(id)).filter((f) => f.up);
   e = await frisch();
   if (!e) return;
-  const zu = e.status !== "offen", now = Date.now(), logDran = zu || !(now - (logZeit.get(id) || 0) < 3e5);
+  const zu2 = e.status !== "offen", now = Date.now(), logDran = zu2 || !(now - (logZeit.get(id) || 0) < 3e5);
   if (ED().uebernimm(e, liveVon(e))) await ED().Repo.saveEinsatz(e);
   const raus = [], sy2 = {}, geloescht = [];
   for (const [k, d] of teile(e, fotos, notizen, liveVon(e), logDran)) {
@@ -15322,7 +15341,7 @@ async function abgleich(id) {
     if (geloescht.length) await sb4.storage.from(BUCKET2).remove(geloescht.flatMap((k) => [pfad(doc, k), pfad(doc, k + ".t")])).catch(() => {
     });
   }
-  const rest = await offen(id), fertig = zu && !rest && !fehler;
+  const rest = await offen(id), fertig = zu2 && !rest && !fehler;
   if (!!e.fertig !== fertig) {
     e = await frisch();
     if (!e) return;
@@ -15358,8 +15377,8 @@ async function abschluesse(sb4, aktiv) {
     if (m.bad || h.bad) continue;
     for (const x of t) {
       const meta = m.rows.find((r) => r.room === x.room), kopf2 = (_a7 = h.rows.find((r) => r.doc === doc(x) && !r.deleted)) == null ? void 0 : _a7.data;
-      const auf2 = Math.max(x.auf, ((_b2 = meta == null ? void 0 : meta.data) == null ? void 0 : _b2.auf) || 0, (kopf2 == null ? void 0 : kopf2.auf) || 0), zu = Math.max(((_c = meta == null ? void 0 : meta.data) == null ? void 0 : _c.closed) || 0, (kopf2 == null ? void 0 : kopf2.ende) || 0);
-      if (zu > auf2) out[x.room] = zu;
+      const auf2 = Math.max(x.auf, ((_b2 = meta == null ? void 0 : meta.data) == null ? void 0 : _b2.auf) || 0, (kopf2 == null ? void 0 : kopf2.auf) || 0), zu2 = Math.max(((_c = meta == null ? void 0 : meta.data) == null ? void 0 : _c.closed) || 0, (kopf2 == null ? void 0 : kopf2.ende) || 0);
+      if (zu2 > auf2) out[x.room] = zu2;
       else if (!meta && x.room !== aktiv && x.abgeglichen && !auf2) out[x.room] = x.stand;
     }
   }
@@ -15592,6 +15611,123 @@ function listen(neu) {
   }, () => {
   });
   return alt;
+}
+
+// js/presblocks.js
+init_state();
+init_util();
+var BLOCKS = [["#mapView", "Lagekarte"], ["#floorView", "Grundriss"], ["#presRadio", "Funkskizze", "Einsatzstellen"], ["#presForces", "Kräfte"], ["#presSide", "Wetter und Meldungen", "Wetter"]];
+var SHOW_MS = 15e3;
+var PICK_BTN = '<button class="pres-ico" data-pick aria-label="Infoblöcke auswählen" title="Infoblöcke auswählen"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 1.5 1.5L7.5 4.5M3 12.5l1.5 1.5 3-3M3 19l1.5 1.5 3-3M11.5 6H21M11.5 12.5H21M11.5 19H21"/></svg></button>';
+var big = null;
+var avail = [];
+var redraw3 = () => {
+};
+var timer2 = 0;
+function sichtbar(da, aus2, gross) {
+  if (gross && da.includes(gross)) return [gross];
+  const v = da.filter((id) => !aus2.includes(id));
+  return v.length ? v : da.slice(0, 1);
+}
+function raster2(n) {
+  if (n <= 1) return [1, 1, [["1", 1]]];
+  if (n === 2) return [2, 1, [["1", 1], ["2", 1]]];
+  return [2, 2, [["1", 1], ["2", 1], [n === 3 ? "1 / -1" : "1", 2], ["2", 2]].slice(0, n)];
+}
+var aus = () => prefs.presAus || [];
+var presWahl = (ids) => {
+  avail = ids;
+  if (big && !ids.includes(big)) klein();
+  return sichtbar(ids, aus(), big);
+};
+function klein() {
+  big = null;
+  delete $("#presFloors").dataset.one;
+}
+function presVerlassen() {
+  klein();
+  zu();
+}
+function zu() {
+  var _a7;
+  clearTimeout(timer2);
+  (_a7 = $("#presPick")) == null ? void 0 : _a7.remove();
+}
+function menu2() {
+  let el2 = $("#presPick");
+  if (!el2) {
+    el2 = document.createElement("div");
+    el2.id = "presPick";
+    el2.className = "pres-pick";
+    $("main").append(el2);
+  }
+  const v = sichtbar(avail, aus(), null);
+  el2.innerHTML = "<b>Anzeigen</b>" + BLOCKS.filter((b) => avail.includes(b[0])).map(([id, n, afs]) => {
+    var _a7;
+    return `<label><input type="checkbox" data-b="${id}" ${v.includes(id) ? "checked" : ""}>${((_a7 = S.e) == null ? void 0 : _a7.afs) && afs || n}</label>`;
+  }).join("");
+  clearTimeout(timer2);
+  timer2 = setTimeout(zu, SHOW_MS);
+}
+function schalten(id) {
+  const v = sichtbar(avail, aus(), null);
+  if (v.includes(id)) {
+    if (v.length === 1) {
+      menu2();
+      return toast("Ein Block muss sichtbar bleiben", 2500);
+    }
+    prefs.presAus = [...aus().filter((x) => x !== id), id];
+  } else prefs.presAus = aus().filter((x) => x !== id);
+  savePrefs();
+  klein();
+  redraw3();
+  menu2();
+}
+function tippen(t) {
+  if ($("#presPick")) return t.closest("#presPick") ? null : zu();
+  if (big) {
+    klein();
+    return redraw3();
+  }
+  const b = BLOCKS.find(([id]) => t.closest(id));
+  if (!b) return;
+  big = b[0];
+  const blatt = t.closest(".pf[data-fid]");
+  if (blatt) $("#presFloors").dataset.one = blatt.dataset.fid;
+  redraw3();
+}
+function initPresBlocks(neu) {
+  redraw3 = neu;
+  const main = $("main"), an = () => document.body.dataset.mode === "present", finger = /* @__PURE__ */ new Set();
+  let start = null;
+  main.addEventListener("pointerdown", (e) => {
+    if (!an()) return;
+    if (e.isPrimary) finger.clear();
+    finger.add(e.pointerId);
+    start = finger.size === 1 && !e.button ? { x: e.clientX, y: e.clientY, t: Date.now(), el: e.target } : null;
+  }, true);
+  const ende = (e) => finger.delete(e.pointerId);
+  main.addEventListener("pointercancel", (e) => {
+    ende(e);
+    start = null;
+  }, true);
+  main.addEventListener("pointerup", (e) => {
+    ende(e);
+    const s = start;
+    start = null;
+    if (!an() || !s || Date.now() - s.t > 500 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) return;
+    if (s.el.closest("button, a, input, label, .leaflet-popup")) return;
+    setTimeout(() => {
+      if (an()) tippen(s.el);
+    }, 0);
+  }, true);
+  main.addEventListener("click", (e) => {
+    if (e.target.closest("[data-pick]")) $("#presPick") ? zu() : menu2();
+  });
+  main.addEventListener("change", (e) => {
+    const id = e.target.closest("#presPick") && e.target.dataset.b;
+    if (id) schalten(id);
+  });
 }
 
 // js/sound.js
@@ -17751,16 +17887,16 @@ var gifImage = function(width, height) {
     out.writeShort(_height);
     out.writeByte(0);
     const lzwMinCodeSize = 2;
-    const raster2 = getLZWRaster(lzwMinCodeSize);
+    const raster3 = getLZWRaster(lzwMinCodeSize);
     out.writeByte(lzwMinCodeSize);
     let offset = 0;
-    while (raster2.length - offset > 255) {
+    while (raster3.length - offset > 255) {
       out.writeByte(255);
-      out.writeBytes(raster2, offset, 255);
+      out.writeBytes(raster3, offset, 255);
       offset += 255;
     }
-    out.writeByte(raster2.length - offset);
-    out.writeBytes(raster2, offset, raster2.length - offset);
+    out.writeByte(raster3.length - offset);
+    out.writeBytes(raster3, offset, raster3.length - offset);
     out.writeByte(0);
     out.writeString(";");
   };
@@ -18291,13 +18427,13 @@ function parseKoord(text) {
     if (a < b) [a, b] = [b, a];
     if (inDE([a, b])) return { lat: a, lng: b, src: "Grad" };
   }
-  const big = nums.filter((n) => n >= 1e5);
-  const r = big.find((n) => n >= 25e5 && n < 59e5 && n < 52e5), h = big.find((n) => n >= 52e5 && n < 62e5);
+  const big2 = nums.filter((n) => n >= 1e5);
+  const r = big2.find((n) => n >= 25e5 && n < 59e5 && n < 52e5), h = big2.find((n) => n >= 52e5 && n < 62e5);
   if (r && h) {
     const z = Math.floor(r / 1e6), g = dhdnToWgs(tmInv(r, h, 6377397155e-3, 1 / 299.1528128, z * 3, 1, z * 1e6 + 5e5));
     if (inDE(g)) return { lat: g[0], lng: g[1], src: "Gauß-Krüger" };
   }
-  const e = big.find((n) => n >= 16e4 && n < 84e4), nN = h;
+  const e = big2.find((n) => n >= 16e4 && n < 84e4), nN = h;
   if (e && nN) {
     const zm = t.match(/\b(3[123])\s*[A-Z]?\b/) || t.match(/\b(3[123])(?=[UTV ])/);
     const zones = zm ? [+zm[1]] : [32, 33];
@@ -20340,8 +20476,12 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 151;
+var BUILD = 152;
 var NEUES = [
+  { v: "2.23.0", d: "29.12.2026", t: [
+    "Neu im Grundriss: Mit „Stift“ zeichnest du frei in Rot, Blau, Grün oder Schwarz, zum Beispiel auf einer Rettungskarte. Die Striche erscheinen auch in der Präsentation, löschen geht mit dem Radierer.",
+    "Neu in der Präsentation: Über das kleine Zeichen neben der Uhr hakst du an, welche Infoblöcke zu sehen sind. Tippst du einen Block oder ein Geschoss an, wird es groß, nochmal tippen führt zurück."
+  ] },
   { v: "2.22.0", d: "29.12.2026", t: [
     "Neu im Grundriss: Mit „PDF“ in der Werkzeugleiste legst du ein PDF oder Bild vom Gerät auf die Grundrissseite, als eigenes Blatt oder unter ein Geschoss, zum Beispiel eine Rettungskarte. Bei mehreren Seiten wählst du eine aus. In einem gemeinsamen Einsatz sehen es alle Tablets."
   ] },
@@ -20858,7 +20998,10 @@ function setMode(m) {
     setLevel(MODE_LV[m] === 2 ? "karte" : "gross", false);
     toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`);
   }
-  if (m !== "present") S.view = null;
+  if (m !== "present") {
+    S.view = null;
+    presVerlassen();
+  }
   if (m === "map" || m === "floor") lastMapSub = m;
   document.body.dataset.mode = m;
   $$("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m || m === "floor" && b.dataset.mode === "map"));
@@ -21007,8 +21150,8 @@ async function buildReport() {
     total: `${stText(t.s)} · ${t.n} Einheiten vor Ort${t.pa ? ` · ${t.pa} PA-Träger` : ""}`
   };
   const wx = e.weather, wetter = (wx == null ? void 0 : wx.cur) ? [["Stand", fmtDateTime(wx.obs || wx.t)], ["Wetter", weatherLine(wx)], ["Quelle", [wx.src, wx.station].filter(Boolean).join(", ")], ...(wx.alerts || []).map((a) => ["Warnung", a.head || a.ev])].filter((x) => x[1]) : [];
-  const karte = ohneAbgleich(e), klein = JSON.stringify(karte).length < 8e6;
-  return { at: Date.now(), title: e.title, pages, staerke, wetter, ...klein ? { karte: JSON.parse(JSON.stringify(karte)) } : {} };
+  const karte = ohneAbgleich(e), klein2 = JSON.stringify(karte).length < 8e6;
+  return { at: Date.now(), title: e.title, pages, staerke, wetter, ...klein2 ? { karte: JSON.parse(JSON.stringify(karte)) } : {} };
 }
 function openDoku() {
   const v = $("#dokuView");
@@ -21254,7 +21397,7 @@ function renderPresent() {
   })() : "") + (e.afs ? "" : (() => {
     const t = totals(e);
     return t.n ? `<span class="pm">Stärke <b>${stText(t.s)}</b>${t.pa ? ` · PA ${t.pa}` : ""}</span>` : "";
-  })()) + (((_a7 = e.weather) == null ? void 0 : _a7.cur) && !v ? `<span class="pm">Wind ${esc(windText(e.weather).replace(/ \(\d+°\)/, ""))}</span>` : "") + (v ? viewBar() : '<button class="btn small" data-rec="list">Aufzeichnungen</button>') + `<span class="pc">${hhmm4(v ? v.t : Date.now())}</span>`;
+  })()) + (((_a7 = e.weather) == null ? void 0 : _a7.cur) && !v ? `<span class="pm">Wind ${esc(windText(e.weather).replace(/ \(\d+°\)/, ""))}</span>` : "") + (v ? viewBar() : '<button class="btn small" data-rec="list">Aufzeichnungen</button>') + `<span class="pc">${hhmm4(v ? v.t : Date.now())}</span>${PICK_BTN}`;
   if (e.afs) renderPresAfs(rows);
   else renderPresPanels(rows);
   const last2 = rows.slice(-5).reverse();
@@ -21301,16 +21444,20 @@ function presLayout(e, v, forces, secs) {
   const floors = v && v.floors || e.floors || [];
   const hasFloor = floors.some((f) => (f.walls || []).length || (f.items || []).length || (f.sketch || []).length || (f.openings || []).length) || Object.keys(e.floorBg || {}).length > 0;
   const hasRadio = secs.length > 0 || forces.some((f) => f.sec === "el");
-  const show3 = [["#floorView", hasFloor], ["#presRadio", hasRadio], ["#presForces", forces.length > 0], ["#presSide", true]];
-  const vis = show3.filter((x) => x[1]).map((x) => x[0]), hid = show3.filter((x) => !x[1]).map((x) => x[0]);
-  const key3 = vis.join();
+  presGrid(["#mapView", hasFloor && "#floorView", hasRadio && "#presRadio", forces.length > 0 && "#presForces", "#presSide"].filter(Boolean), 5);
+}
+function presGrid(da, voll) {
+  const alle2 = ["#mapView", "#floorView", "#presRadio", "#presForces", "#presSide"];
+  const sicht = presWahl(da), karte = sicht.includes("#mapView"), vis = sicht.filter((id) => id !== "#mapView");
+  const hid = alle2.filter((id) => !sicht.includes(id)), afs = !!S.e.afs, key3 = sicht.join() + afs;
   if (key3 === presKey) return;
   presKey = key3;
   let css = "";
-  if (hid.length) {
-    const P = "body[data-mode=present]:not(.afs)", n = vis.length;
+  if (sicht.length < voll) {
+    const P = `body${afs ? ".afs" : ":not(.afs)"}[data-mode=present]`, n = vis.length;
     css = `${hid.map((id) => `${P} ${id}`).join(", ")} { display: none !important; }
-@media (orientation: landscape) {
+`;
+    if (karte && n) css += `@media (orientation: landscape) {
   ${P} main { grid-template-columns: ${n === 1 ? "2.6fr 1fr" : "1.8fr 1fr"}; grid-template-rows: auto repeat(${n}, minmax(0, 1fr)); }
   ${P} #mapView { grid-column: 1; grid-row: 2 / span ${n}; }
   ${vis.map((id, i2) => `${P} ${id} { grid-column: 2; grid-row: ${i2 + 2}; }`).join("\n  ")}
@@ -21320,6 +21467,12 @@ function presLayout(e, v, forces, secs) {
   ${P} #mapView { grid-column: 1 / -1; grid-row: 2; }
   ${vis.map((id, i2) => `${P} ${id} { grid-column: ${n === 1 ? "1 / -1" : n === 3 && i2 === 2 ? "1 / -1" : i2 % 2 + 1}; grid-row: ${3 + Math.floor(i2 / 2)}; }`).join("\n  ")}
 }`;
+    else {
+      const [sp, ze, pos] = raster2(sicht.length);
+      css += `${P} main { grid-template-columns: repeat(${sp}, minmax(0, 1fr)); grid-template-rows: auto repeat(${ze}, minmax(0, 1fr)); }
+${sicht.map((id, i2) => `${P} ${id} { grid-column: ${pos[i2][0]}; grid-row: ${pos[i2][1] + 1}; }`).join("\n")}
+${sicht.length === 1 ? `${P} .pres-panel { font-size: clamp(18px, 1.7vw, 40px); }` : ""}`;
+    }
   }
   let st = document.getElementById("presLayout");
   if (!st) {
@@ -21332,6 +21485,7 @@ function presLayout(e, v, forces, secs) {
 }
 function renderPresAfs(rows) {
   var _a7, _b2;
+  presGrid(["#mapView", "#presRadio", "#presForces", "#presSide"], 4);
   const e = S.e, c = jobCounts(e), vs = vehicles(), crew2 = crewTotal(e);
   const open2 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
   $("#presRadio").innerHTML = `<h3>Einsatzstellen</h3>
@@ -21360,6 +21514,10 @@ function renderPresAfs(rows) {
       <small class="muted">Wind / Böen in km/h · Niederschlag in mm</small>` : ""}`;
 }
 bindViewBar($("#presBar"));
+initPresBlocks(() => {
+  renderPresent();
+  render();
+});
 recState.onView = (snap) => {
   if (snap && document.body.dataset.mode !== "present") return setMode("present");
   render2();
