@@ -276,6 +276,53 @@ export async function renderPage(p, n, maxPx) {
   return cv;
 }
 
+// ---------------------------------------------------------------- Seite auf den Grundriss legen
+// Seite als Bild an floormode.js geben (dort Geschoss und Maßstab wählen)
+async function pageToFloor(p, pg, info) {
+  let wPt, hPt, m = null, c;
+  if (p.kind === 'pdf') {
+    const page = await (await openDoc(p)).getPage(pg), vp = page.getViewport({ scale: 1 });
+    const txt = (await page.getTextContent()).items.map(i => i.str).join(' ');
+    m = txt.match(/(?:M|Maßstab|Massstab)\.?\s*1\s*:\s*(\d{2,4})/i) || txt.match(/\b1\s*:\s*(50|100|200|250|500|1000)\b/);
+    [wPt, hPt] = [vp.width, vp.height]; c = await renderPage(p, pg, 2000);
+  } else {   // Bild: längste Seite wie A4
+    c = await renderPage(p, 1, 2000); const k = 842 / Math.max(c.width, c.height); [wPt, hPt] = [c.width * k, c.height * k];
+  }
+  window.dispatchEvent(new CustomEvent('lk:floorbg', { detail: { src: c.toDataURL('image/jpeg', 0.72), wPt, hPt, page: pg, scale: m ? +m[1] : null, ...info } }));
+}
+// Beliebiges PDF oder Bild vom Gerät auf den Grundriss legen. Es kommt nicht in die Feuerwehrpläne; bei mehreren Seiten wird eine gewählt.
+export function pickForFloor() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf,image/*';
+  inp.onchange = () => { if (inp.files[0]) fileToFloor(inp.files[0]); };
+  inp.click();
+}
+async function fileToFloor(f) {
+  const kind = f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : f.type.startsWith('image/') ? 'img' : null;
+  if (!kind) return toast(`${f.name}: nur PDF oder Bild möglich`, 3500);
+  const eid = S.e?.id, p = { id: 'datei-' + uid(), kind, file: f }, name = f.name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ');
+  const done = async () => { const d = docs.get(p.id); docs.delete(p.id); try { (await d)?.destroy(); } catch {} };
+  const lay = async pg => {
+    try { if (S.e?.id === eid) await pageToFloor(p, pg, { name: pages > 1 ? `${name} – Seite ${pg}` : name, sheet: name }); }
+    catch { toast('Seite konnte nicht übernommen werden', 4000); }
+    done();
+  };
+  let pages = 1;
+  toast('Datei wird gelesen…');
+  try { if (kind === 'pdf') pages = (await openDoc(p)).numPages; }
+  catch (err) { done(); return toast(err?.name === 'PasswordException' ? 'Das PDF ist mit einem Passwort geschützt und kann nicht gelesen werden' : `${f.name} konnte nicht gelesen werden`, 4500); }
+  if (S.e?.id !== eid) return done();
+  if (pages === 1) return lay(1);
+  let picked = false, open = true;
+  const body = document.createElement('div'); body.className = 'pdf-pages';
+  body.innerHTML = Array.from({ length: pages }, (_, i) => `<button type="button" data-pg="${i + 1}"><span class="pp-img"></span><b>Seite ${i + 1}</b></button>`).join('');
+  const sh = sheet({ title: 'Welche Seite?', body, wide: true });
+  sh.onClose = () => { open = false; if (!picked) done(); };
+  body.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (!b || picked) return; picked = true; sh.close(); lay(+b.dataset.pg); });
+  for (let i = 1; i <= pages && open; i++) {   // Vorschaubilder nacheinander, damit das iPad nicht ins Stocken kommt
+    try { const c = await renderPage(p, i, 360); if (open) body.querySelector(`[data-pg="${i}"] .pp-img`).append(c); } catch { /* Seite bleibt ohne Vorschau wählbar */ }
+  }
+}
+
 // ---------------------------------------------------------------- Inhalte aus dem PDF lesen (DIN 14095)
 const PAGE_KINDS = [[/objektinformation|allgemeine gebäudedaten/i, 'Objektinformation'], [/planersteller|tragende bauteile/i, 'Objektinformation 2'],
   [/übersichtsplan/i, 'Übersichtsplan'], [/geschossplan/i, 'Geschossplan'], [/wasserplan/i, 'Wasserplan'],
@@ -748,13 +795,7 @@ export async function openViewer(id, pageNo = 1, opt = {}) {
       const t = p.titles?.[page - 1] || '', pg = /objektinfo|wasserplan|umgebungsplan/i.test(t) ? (p.overview || page) : page;
       toast('Plan wird vorbereitet…');
       try {
-        const doc = await openDoc(p), pdfPage = await doc.getPage(pg), vp = pdfPage.getViewport({ scale: 1 });
-        const txt = (await pdfPage.getTextContent()).items.map(i => i.str).join(' ');
-        const m = txt.match(/(?:M|Maßstab|Massstab)\.?\s*1\s*:\s*(\d{2,4})/i) || txt.match(/\b1\s*:\s*(50|100|200|250|500|1000)\b/);
-        const c = await renderPage(p, pg, 2000);
-        const floorName = floorOf(p.titles?.[pg - 1]);
-        window.dispatchEvent(new CustomEvent('lk:floorbg', { detail: { src: c.toDataURL('image/jpeg', 0.72), wPt: vp.width, hPt: vp.height,
-          name: `${p.name} – ${p.titles?.[pg - 1] || 'Seite ' + pg}`, plan: p.id, page: pg, scale: m ? +m[1] : null, floorName } }));
+        await pageToFloor(p, pg, { name: `${p.name} – ${p.titles?.[pg - 1] || 'Seite ' + pg}`, plan: p.id, floorName: floorOf(p.titles?.[pg - 1]) });
         v.remove();
       } catch (err) { toast('Seite konnte nicht übernommen werden: ' + err.message, 4000); }
     }
