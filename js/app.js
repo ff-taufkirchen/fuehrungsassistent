@@ -4,6 +4,7 @@ import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import * as DOKU from './dokusync.js';
 import { listen as checklisten, angebot as clAngebot } from './checklisten.js';
 import * as ARCHIV from './archiv.js';
+import { initPresBlocks, presWahl, presVerlassen, raster, PICK_BTN } from './presblocks.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
@@ -329,7 +330,7 @@ function setMode(m) {
   if (m === 'doku' && S.e && ARCHIV.istLage(S.e)) return openBerichte(ARCHIV.VOR + ARCHIV.docVon(S.e));   // Doku eines Archivs steht dort
   // Bereich gehört zu einer höheren Stufe (z. B. Aufzeichnung ansehen → Präsentation): Stufe automatisch erweitern
   if (S.e && !allowed(m) && !locked()) { setLevel(MODE_LV[m] === 2 ? 'karte' : 'gross', false); toast(`Umfang erweitert: ${LEVELS[lvOf(S.e)].name}`); }
-  if (m !== 'present') S.view = null;
+  if (m !== 'present') { S.view = null; presVerlassen(); }
   if (m === 'map' || m === 'floor') lastMapSub = m;
   document.body.dataset.mode = m;
   // Grundriss ist eine Unterfunktion der Lagekarte
@@ -642,7 +643,7 @@ function renderPresent() {
     + (e.afs ? '' : (() => { const t = forceTotals(e); return t.n ? `<span class="pm">Stärke <b>${stText(t.s)}</b>${t.pa ? ` · PA ${t.pa}` : ''}</span>` : ''; })())
     + (e.weather?.cur && !v ? `<span class="pm">Wind ${esc(windText(e.weather).replace(/ \(\d+°\)/, ''))}</span>` : '')
     + (v ? viewBar() : '<button class="btn small" data-rec="list">Aufzeichnungen</button>')
-    + `<span class="pc">${hhmm(v ? v.t : Date.now())}</span>`;
+    + `<span class="pc">${hhmm(v ? v.t : Date.now())}</span>${PICK_BTN}`;
   if (e.afs) renderPresAfs(rows); else renderPresPanels(rows);
   const last = rows.slice(-5).reverse();
   $('#presLog').innerHTML = last.length ? `<h4>${v ? 'Meldungen bis ' + hhmm(v.t) : 'Letzte Meldungen'}</h4>` + last.map(r => `<div class="pr"><b>${hhmm(r.t)}</b><span>${esc(r.text)}</span></div>`).join('') : '';
@@ -682,16 +683,20 @@ function presLayout(e, v, forces, secs) {
   const floors = (v && v.floors) || e.floors || [];
   const hasFloor = floors.some(f => (f.walls || []).length || (f.items || []).length || (f.sketch || []).length || (f.openings || []).length) || Object.keys(e.floorBg || {}).length > 0;
   const hasRadio = secs.length > 0 || forces.some(f => f.sec === 'el');
-  const show = [['#floorView', hasFloor], ['#presRadio', hasRadio], ['#presForces', forces.length > 0], ['#presSide', true]];
-  const vis = show.filter(x => x[1]).map(x => x[0]), hid = show.filter(x => !x[1]).map(x => x[0]);
-  const key = vis.join();
+  presGrid(['#mapView', hasFloor && '#floorView', hasRadio && '#presRadio', forces.length > 0 && '#presForces', '#presSide'].filter(Boolean), 5);
+}
+// da: Blöcke mit Inhalt, voll: Zahl der Blöcke, bei der die feste Aufteilung aus app.css gilt
+function presGrid(da, voll) {
+  const alle = ['#mapView', '#floorView', '#presRadio', '#presForces', '#presSide'];
+  const sicht = presWahl(da), karte = sicht.includes('#mapView'), vis = sicht.filter(id => id !== '#mapView');
+  const hid = alle.filter(id => !sicht.includes(id)), afs = !!S.e.afs, key = sicht.join() + afs;
   if (key === presKey) return;
   presKey = key;
   let css = '';
-  if (hid.length) {
-    const P = 'body[data-mode=present]:not(.afs)', n = vis.length;
-    css = `${hid.map(id => `${P} ${id}`).join(', ')} { display: none !important; }
-@media (orientation: landscape) {
+  if (sicht.length < voll) {
+    const P = `body${afs ? '.afs' : ':not(.afs)'}[data-mode=present]`, n = vis.length;
+    css = `${hid.map(id => `${P} ${id}`).join(', ')} { display: none !important; }\n`;
+    if (karte && n) css += `@media (orientation: landscape) {
   ${P} main { grid-template-columns: ${n === 1 ? '2.6fr 1fr' : '1.8fr 1fr'}; grid-template-rows: auto repeat(${n}, minmax(0, 1fr)); }
   ${P} #mapView { grid-column: 1; grid-row: 2 / span ${n}; }
   ${vis.map((id, i) => `${P} ${id} { grid-column: 2; grid-row: ${i + 2}; }`).join('\n  ')}
@@ -701,6 +706,12 @@ function presLayout(e, v, forces, secs) {
   ${P} #mapView { grid-column: 1 / -1; grid-row: 2; }
   ${vis.map((id, i) => `${P} ${id} { grid-column: ${n === 1 ? '1 / -1' : n === 3 && i === 2 ? '1 / -1' : (i % 2) + 1}; grid-row: ${3 + Math.floor(i / 2)}; }`).join('\n  ')}
 }`;
+    else {   // ohne Lagekarte, oder ein Block allein
+      const [sp, ze, pos] = raster(sicht.length);
+      css += `${P} main { grid-template-columns: repeat(${sp}, minmax(0, 1fr)); grid-template-rows: auto repeat(${ze}, minmax(0, 1fr)); }
+${sicht.map((id, i) => `${P} ${id} { grid-column: ${pos[i][0]}; grid-row: ${pos[i][1] + 1}; }`).join('\n')}
+${sicht.length === 1 ? `${P} .pres-panel { font-size: clamp(18px, 1.7vw, 40px); }` : ''}`;
+    }
   }
   let st = document.getElementById('presLayout');
   if (!st) { st = document.createElement('style'); st.id = 'presLayout'; document.head.append(st); }
@@ -709,6 +720,7 @@ function presLayout(e, v, forces, secs) {
 }
 // AFS-Lage: Lagekarte groß, daneben Einsatzstellen (Zahlen + offene nach Priorität), Kräfte, Wetter mit Verlauf der nächsten Stunden
 function renderPresAfs(rows) {
+  presGrid(['#mapView', '#presRadio', '#presForces', '#presSide'], 4);
   const e = S.e, c = AFS.jobCounts(e), vs = AFS.vehicles(), crew = AFS.crewTotal(e);
   const open = (e.jobs || []).filter(j => j.status !== 'erledigt').sort((a, b) => (a.status !== 'offen') - (b.status !== 'offen') || AFS.prioOf(a) - AFS.prioOf(b) || a.nr - b.nr);
   $('#presRadio').innerHTML = `<h3>Einsatzstellen</h3>
@@ -728,6 +740,7 @@ function renderPresAfs(rows) {
       <small class="muted">Wind / Böen in km/h · Niederschlag in mm</small>` : ''}`;
 }
 bindViewBar($('#presBar'));
+initPresBlocks(() => { renderPresent(); renderFloor(); });
 recState.onView = snap => {
   if (snap && document.body.dataset.mode !== 'present') return setMode('present');
   renderMap(); renderFloor(); renderPresent();

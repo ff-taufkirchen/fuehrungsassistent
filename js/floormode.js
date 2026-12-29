@@ -206,7 +206,7 @@ export function render() {
 let LABK = 1;
 function renderPresFloors() {
   const box = $('#presFloors'); if (!box) return;
-  const fls = FL().filter(f => contentBounds(f));
+  const alle = FL().filter(f => contentBounds(f)), eins = alle.filter(f => f.id === box.dataset.one), fls = eins.length ? eins : alle;   // one: angetipptes Geschoss groß
   if (!fls.length) { box.innerHTML = '<div class="pf-empty">Noch kein Grundriss gezeichnet.</div>'; return; }
   const s0 = V.s; V.s = 40; LABK = 1.35;   // Raumbeschriftungen in der Übersicht etwas größer   // Strichstärken der Skizze unabhängig vom Editor-Zoom
   // Spaltenzahl so wählen, dass die Grundrisse möglichst groß werden (breite Gebäude eher untereinander)
@@ -219,7 +219,7 @@ function renderPresFloors() {
     const f = f0;
     const b = bb[i], w = b[2] - b[0] + pad * 2, h = b[3] - b[1] + pad * 2;
     const rms = f.items.filter(i => i.type === 'room'), done = rms.filter(r => (r.search?.n || 0) > 0).length;
-    return `<figure class="pf"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
+    return `<figure class="pf" data-fid="${esc(f.id)}"><svg viewBox="${f3(b[0] - pad)} ${f3(b[1] - pad)} ${f3(w)} ${f3(h)}" preserveAspectRatio="xMidYMid meet" style="background:${lookOf(f).bg};--halo:${lookOf(f).bg}">${floorSVG(f, { dims: false })}</svg>
       <figcaption><b>${esc(f.name)}</b>${rms.length ? `<span>${done}/${rms.length} durchsucht</span>` : ''}</figcaption></figure>`;
   }).join('');
   V.s = s0; LABK = 1;
