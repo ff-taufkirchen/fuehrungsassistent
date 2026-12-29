@@ -1,4 +1,4 @@
-import { S, saveEinsatz, listEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, reopenCurrent, hooks, prefs, savePrefs } from './state.js';
+import { S, saveEinsatz, listEinsaetze, heimEinsaetze, loadEinsatz, createEinsatz, deleteEinsatz, importEinsatz, setCurrent, onChange, undo, redo, commit, persist, locked, refuse, closeCurrent, reopenCurrent, hooks, prefs, savePrefs } from './state.js';
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import * as DOKU from './dokusync.js';
@@ -17,7 +17,7 @@ import * as AFS from './afs.js';
 import { initPreview, refreshPreview } from './freemap.js';
 import { initHomeInfo } from './homeinfo.js';
 import { initSaver, SAVER_OPTS } from './saver.js';
-import { initUnit, activeRoom, uebLeitung, uebTablets, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, myName, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
+import { initUnit, activeRoom, vorbei, uebLeitung, uebTablets, beforeNew, runningUnit, closeDialogs, startForUnit, endForAll, isHost, notHost, noteClosed, canReopen, reopenName, runsForAll, myName, pendingCount, vehAsSaved, unitReady, unitDlg, joinUnit, loginDlg, isFixed, track as unitTrack, render as unitRender } from './unit.js';
 import { alarmTitle } from './fe2.js';
 import { initUebung, uebungDlg, uebBalken, uebTitel, alarmVon, einrichten, dokuLoeschen } from './uebung.js';
 import { initFeedback, feedbackDlg } from './feedback.js';
@@ -40,10 +40,17 @@ function showHome() {
   S.e = null; S.view = null; document.body.classList.remove('afs'); applyLock();
   uebBalken();
   unitTrack(); unitRender(); refreshPreview();
-  // Abgeschlossene stehen in „Berichte“ und unter Einstellungen (geschlosseneDlg)
-  const all = listEinsaetze(), offene = all.filter(e => !e.closed);
-  $('#einsatzList').innerHTML = einsatzKarten(offene, all.length ? 'Kein offener Einsatz. Abgeschlossene findest du in „Berichte“.' : 'Noch keine Einsätze. Lege mit „Neuer Einsatz“ los.');
+  homeListe();
 }
+// Nur woran gerade gearbeitet wird. Abgeschlossene stehen in „Berichte“, alle übrigen unter „Frühere Einsätze“ (frueherDlg)
+let listeAlt = '';
+function homeListe() {
+  const jetzt = heimEinsaetze(vorbei), da = new Set(jetzt.map(e => e.id)), n = listEinsaetze().filter(e => !e.closed && !da.has(e.id)).length;
+  const html = einsatzKarten(jetzt, 'Kein laufender Einsatz auf diesem Gerät. Abgeschlossene findest du in „Berichte“.')
+    + (n ? `<li class="frueher"><button class="btn small" data-act="frueher">Frühere, nicht abgeschlossene Einsätze (${n})</button></li>` : '');
+  if (html !== listeAlt || !$('#einsatzList').children.length) $('#einsatzList').innerHTML = listeAlt = html;
+}
+window.addEventListener('lk:heim', () => { if (document.body.dataset.screen === 'home') homeListe(); });
 // Übungen stehen getrennt unter den echten Einsätzen
 function einsatzKarten(all, leer) {
   const list = all.filter(e => !e.ueb), ueb = all.filter(e => e.ueb);
@@ -56,9 +63,12 @@ function einsatzKarten(all, leer) {
   return (list.map(card).join('') || (ueb.length ? '' : `<li class="empty">${leer}</li>`))
     + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join('')}` : '');
 }
-// Abgeschlossene Einsätze auf diesem Gerät: für alles, was „Berichte“ nicht hat (Geräte ohne Führungskraft-Konto, Einsätze ohne gemeinsame Doku, Löschen vom Gerät)
-function geschlosseneDlg() {
-  const sh = sheet({ title: 'Abgeschlossene Einsätze auf diesem Gerät', wide: true, body: `<ul class="cards">${einsatzKarten(listEinsaetze().filter(e => e.closed), 'Keine abgeschlossenen Einsätze auf diesem Gerät.')}</ul>` });
+// Alle Einsätze auf diesem Gerät, die nicht auf der Startseite stehen: nicht abgeschlossene und alles, was „Berichte“ nicht hat
+// (Geräte ohne Führungskraft-Konto, Einsätze ohne gemeinsame Doku, Löschen vom Gerät)
+function frueherDlg() {
+  const da = new Set(heimEinsaetze(vorbei).map(e => e.id)), all = listEinsaetze(), offen = all.filter(e => !e.closed && !da.has(e.id));
+  const sh = sheet({ title: 'Frühere Einsätze auf diesem Gerät', wide: true, body: `${offen.length ? `<h4 class="list-head">Nicht abgeschlossen</h4><p class="hint">Zum Weiterarbeiten antippen. Nach „Einsatz abschließen“ stehen sie in „Berichte“.</p><ul class="cards">${einsatzKarten(offen, '')}</ul><h4 class="list-head">Abgeschlossen</h4>` : ''}
+    <ul class="cards">${einsatzKarten(all.filter(e => e.closed), 'Keine abgeschlossenen Einsätze auf diesem Gerät.')}</ul>` });
   sh.body.addEventListener('click', e => { if (e.target.closest('[data-id], [data-act]')) { sh.close(); einsatzTipp(e); } });
 }
 
@@ -98,6 +108,7 @@ $('#uebBar').addEventListener('click', async ev => {
 });
 $('#einsatzList').addEventListener('click', einsatzTipp);
 async function einsatzTipp(e) {
+  if (e.target.closest('[data-act=frueher]')) return frueherDlg();
   if (e.target.closest('[data-act=delueb]')) {
     const ids = listEinsaetze().filter(x => x.ueb).map(x => x.id);
     if (await confirmDlg(`${ids.length === 1 ? 'Die Übung' : `Alle ${ids.length} Übungen`} mit Fotos und Tagebuch von diesem Tablet löschen?`, 'Löschen', true)) deleteUebungen(ids);
@@ -780,7 +791,7 @@ function settingsDlg(inE) {
       <button class="list-btn" data-a="rec">Aufzeichnungen (Lagekarte + Grundriss)…</button>
       <button class="list-btn" data-a="json">${sichernText(S.e)}</button>` : ''}
       <button class="list-btn" data-a="import">Einsatz aus Datei öffnen…</button>
-      ${E1 ? '' : '<button class="list-btn" data-a="zu">Abgeschlossene Einsätze auf diesem Gerät…</button>'}
+      ${E1 ? '' : '<button class="list-btn" data-a="zu">Frühere Einsätze auf diesem Gerät…</button>'}
     </div>
     <h4 class="list-head">Gerät und Einheit</h4>
     <div class="list">
@@ -818,7 +829,7 @@ function settingsDlg(inE) {
     if (a === 'doku') withDoku(ed => ed.settings());
     if (a === 'upd') hardUpdate();
     if (a === 'import') $('#importFile').click();
-    if (a === 'zu') geschlosseneDlg();
+    if (a === 'zu') frueherDlg();
     if (a === 'fb') feedbackDlg();
   });
 }
@@ -860,7 +871,7 @@ function privacy() {
     <h4>Bitte beachten</h4>
     <ul><li>In Meldungen keine Patienten- oder Gesundheitsdaten eintragen.</li>
     <li>Lage-Dateien, ZIP, PDF und exportierte Pläne sind nicht verschlüsselt: nur über dienstliche Wege weitergeben und nach Gebrauch löschen.</li>
-    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (vom Server in „Berichte“, vom Gerät unter Einstellungen › Abgeschlossene Einsätze auf diesem Gerät).</li></ul>
+    <li>Abgeschlossene Einsätze nach der Nachbereitung löschen (vom Server in „Berichte“, vom Gerät unter Einstellungen › Frühere Einsätze auf diesem Gerät).</li></ul>
   </div>` });
 }
 

@@ -30,6 +30,9 @@ const ROOM = () => U().id + ':unit';                 // Raum für den Einheitsst
 export const unitReady = () => !!(U()?.id && configured() && ustate === 'ok');
 const myUid = () => sb?._uid;
 export const activeRoom = () => active?.room || null;
+// Gemeinsamer Einsatz, der für die Einheit nicht mehr läuft. Nur sicher zu sagen, wenn der Stand vom Server gerade bekannt ist
+let geholt = false;
+export const vorbei = room => unitReady() && geholt && !!room && room.startsWith(U().id + ':') && room !== active?.room;
 // Vorgaben der Übungsleitung für die offene Übung, ich = zugewiesenes Fahrzeug ('' = nur mitarbeiten, undefined = wie sonst „Mein Fahrzeug“)
 export const uebLeitung = () => (active?.ueb && active.room === S.e?.sync?.room ? { st: uebst?.room === active.room ? uebst.st : null, ich: active.teil?.[myUid()] ?? undefined } : null);
 // Für die Übung sind Tablets ausgewählt (Verwaltung oder Start im FA) und dieses ist nicht dabei. Gäste gibt es nur zum Mitmachen, sie zählen immer dazu
@@ -127,7 +130,7 @@ function fail(msg) {
 function disconnectUnit() {
   clearInterval(poll); clearTimeout(retryT);
   dropChannel(chU);
-  chU = null; online = []; ustate = 'off';
+  chU = null; online = []; ustate = 'off'; geholt = false;
 }
 async function refresh() {
   if (!U()?.id || !configured()) return;
@@ -185,6 +188,7 @@ async function fetchActive() {
   const x = data?.find(r => r.id === 'ueb'), r = data?.find(r => r.id === 'active');
   if (x && !x.deleted) setUeb(await E2E.open(x.data).catch(() => null), x.u);
   if (r) setActive(r.deleted ? null : await E2E.open(r.data).catch(() => null), r.u); else setActive(null, 1);
+  if (!geholt) { geholt = true; render(); }
 }
 // Abgeschlossene Einsätze der Einheit (Zeile „zu“: Raum → Zeitpunkt). Der Abschluss steht auch im Einsatz selbst, der
 // verschwindet mit „für alle beenden“ aber vom Server. Tablets, die da kein Netz hatten, erfahren es hier.
@@ -707,6 +711,7 @@ export function loginDlg(force = false) {
 
 // ---------------------------------------------------------------- Anzeige (Startseite + Kopfzeile)
 export function render() {
+  window.dispatchEvent(new Event('lk:heim'));   // Einsatzliste der Startseite
   const bar = $('#unitBar'), tag = $('#hostTag');
   const pending = isFixed() ? members.filter(m => m.status === 'pending').length : 0;
   const chip = $('#unitChip');

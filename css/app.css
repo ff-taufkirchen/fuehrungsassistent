@@ -1047,6 +1047,7 @@ body.zu [data-afs=new], body.zu [data-assign], body.zu [data-kick], body.zu .aen
 body.ueb .ueb-bar { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px calc(var(--sar) + 12px) 4px calc(var(--sal) + 12px); color: #111; font-size: 15px;
   background: repeating-linear-gradient(-45deg, #ffd500 0 18px, #ffe45c 18px 36px); border-bottom: 2px solid #111; }
 .ueb-bar b { font-size: 19px; letter-spacing: 3px; }
+.frueher { grid-column: 1 / -1; list-style: none; }
 .ueb-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .ueb-car span { border-style: dashed; }
 .ueb-fz { max-height: 40vh; overflow: auto; }

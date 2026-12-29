@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 146;
+export const BUILD = 147;
 export const NEUES = [
+  { v: '2.19.1', d: '29.12.2026', t: [
+    'Auf der Startseite steht nur noch, woran gerade gearbeitet wird. Ältere Einsätze, die nie abgeschlossen wurden, findest du über den Knopf „Frühere, nicht abgeschlossene Einsätze“ darunter.',
+  ] },
   { v: '2.19.0', d: '29.12.2026', t: [
     'Neu in der Doku: Checklisten zum Abhaken, jeder Haken mit Uhrzeit. Listen, die zum Einsatzstichwort passen, sind dunkel hervorgehoben. Alle Führungskräfte sehen denselben Stand und können gleichzeitig abhaken.',
     'Eigene Punkte lassen sich im Einsatz ergänzen, nicht nötige als „Entfällt“ markieren. Die Checkliste liegt als PDF bei den Protokollen.',

@@ -107,3 +107,17 @@ test('Anderes Tablet: gesperrt, dann vom Admin geöffnet', async () => {
   state.closeByRoom({ r9: true });
   assert.ok(S.e.closed > 2000);
 });
+
+test('Startseite: nur woran gerade gearbeitet wird', async () => {
+  const H = 3600e3, lauf = neuerEinsatz('läuft', 'U:1'), aus = neuerEinsatz('für die Einheit vorbei', 'U:2'), hier = neuerEinsatz('nur hier', null);
+  const zu = neuerEinsatz('zu', null); zu.closed = Date.now(); state.saveEinsatz(zu);
+  const da = (...a) => state.heimEinsaetze(...a).map(x => x.id).sort();
+  assert.deepEqual(da(), [lauf.id, aus.id, hier.id].sort(), 'ohne Verbindung bleibt alles Offene stehen');
+  assert.deepEqual(da(r => r === 'U:2'), [lauf.id, hier.id].sort());
+  assert.deepEqual(da(() => false, Date.now() + 11 * H).length, 3);
+  assert.deepEqual(da(() => false, Date.now() + 13 * H), []);
+  // Nur angesehen: Der Einsatz wird dabei gespeichert, gehört aber nicht wieder auf die Startseite
+  const alt = state.loadEinsatz(hier.id); alt.created -= 48 * H; alt.log.forEach(l => { l.t -= 48 * H; }); await wait(5); state.saveEinsatz(alt);
+  assert.ok(!da().includes(hier.id));
+  alt.log.push({ id: 'neu', t: Date.now(), text: 'weiter' }); await wait(5); state.saveEinsatz(alt); assert.ok(da().includes(hier.id), 'nach einer Änderung wieder da');
+});
