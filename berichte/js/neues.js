@@ -1,6 +1,7 @@
 // Version und „Was ist neu“ der Berichtsverwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in berichte/sw.js.
-export const BUILD = 2;
+export const BUILD = 3;
 export const NEUES = [
+  { v: '1.2.0', d: '29.12.2026', t: ['Checklisten aus der Doku stehen bei den Protokollen und lassen sich als PDF an den Bericht hängen.'] },
   { v: '1.1.0', d: '27.12.2026', t: [
     'Archivdatei: Ein abgeschlossener Einsatz lässt sich mit Lagekarte, Fotos, Protokollen, Logfile und Berichten in einer verschlüsselten Datei sichern. Die App prüft die gespeicherte Datei und bietet danach an, den Einsatz vom Server zu löschen.',
     'Archivdateien lassen sich hier wieder öffnen, auch ohne Netz: nur zum Lesen und nur auf diesem Gerät.',

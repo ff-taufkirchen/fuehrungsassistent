@@ -2,8 +2,15 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 145;
+export const BUILD = 146;
 export const NEUES = [
+  { v: '2.19.0', d: '29.12.2026', t: [
+    'Neu in der Doku: Checklisten zum Abhaken, jeder Haken mit Uhrzeit. Listen, die zum Einsatzstichwort passen, sind dunkel hervorgehoben. Alle Führungskräfte sehen denselben Stand und können gleichzeitig abhaken.',
+    'Eigene Punkte lassen sich im Einsatz ergänzen, nicht nötige als „Entfällt“ markieren. Die Checkliste liegt als PDF bei den Protokollen.',
+    'Lagekarte › Bereich › „Kreis mit Radius“: Radius wählen, Mitte antippen, fertig. Der Kreis lässt sich später verschieben und in der Größe ändern.',
+    'Lagekarte › Mehr › „Messen“: Punkte antippen und die Strecke ablesen, ab drei Punkten auch die Fläche. Gemessenes wird nicht gespeichert.',
+    'Beim Antippen von Schlauchleitungen, Wegen und Bereichen steht jetzt ihre Länge oder Fläche dabei.',
+  ] },
   { v: '2.18.0', d: '27.12.2026', t: [
     'Die App bietet beim Sichern die passende Datei an: für einen offenen Einsatz die Lage-Datei zum Weiterarbeiten, für einen abgeschlossenen die Archivdatei mit Fotos, Protokollen und Berichten.',
     'Archivdateien lassen sich über „Einsatz aus Datei öffnen“ ansehen, nur zum Lesen und nur auf diesem Gerät. Auch die Lagekarte mit Grundriss und Kräften ist dabei.',

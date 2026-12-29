@@ -124,3 +124,11 @@ body.in-lk header.top{display:none}
 .logf summary::before{content:'▸';margin-right:8px}.logf[open] summary::before{content:'▾'}
 .logf .tl{margin-top:0}.logf .tl li{grid-template-columns:52px minmax(0,1fr);padding:6px 0;font-size:15px}
 .sigr{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;min-height:44px}.sig .sigr label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:650}.sigr input{width:22px;height:22px;accent-color:var(--red);margin:0}
+/* Checklisten: ganze Zeile antippbar, auch mit Handschuhen */
+.clneu{display:flex;flex-wrap:wrap;gap:10px}.clneu .btn{min-height:56px;white-space:normal}
+.cl{border-top:1px solid var(--line);padding-top:12px}.cl summary{align-items:center;min-height:48px}
+.clz{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}.clz .btn{flex:none}
+.clp{flex:1;display:flex;gap:14px;align-items:center;min-height:62px;padding:8px 0;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink)}
+.clp i{flex:none;width:36px;height:36px;border-radius:9px;border:2px solid var(--mut);display:grid;place-items:center;font-style:normal;font-weight:800;font-size:22px;color:#fff}
+.clz.ok i{background:var(--ok);border-color:var(--ok)}.clz.n i{background:var(--mut)}.clz.n .clp{color:var(--mut)}
+.clp small{display:block;color:var(--mut);font-size:14px}.cladd{display:flex;gap:10px;margin-top:12px}.cladd input{flex:1}

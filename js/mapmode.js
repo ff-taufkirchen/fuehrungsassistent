@@ -12,6 +12,7 @@ import { plans, objCardHTML, bindObjCard, openViewer, isGas, gasPlanFor, gasOver
 import { loadFleet, symForType } from './fahrzeuge.js';
 import { BASES } from './karten.js';
 import { ICON } from './icons.js';
+import { kreis, laenge, flaeche, fmtStrecke, fmtFlaeche, leseRadius } from './messen.js';
 import { barHTML, withKeys, swatch, BARRIER, openHere, mapGestures } from './kartenmenu.js';
 import { attachGestures } from './gestures.js';
 import * as HYD from './hydranten.js';
@@ -29,13 +30,15 @@ export const COLORS = [
   ['#ff7f00', 'Orange'], ['#7a1fa2', 'Violett'], ['#111111', 'Schwarz'], ['#ffffff', 'Weiß'],
 ];
 const KIND_NAME = { arrow: 'Pfeil', line: 'Linie', barrier: 'Absperrung', area: 'Bereich', free: 'Skizze', text: 'Text' };
+const kindName = o => (o.r ? 'Kreis' : KIND_NAME[o.kind] || o.kind);
 const WEIGHT = { arrow: 6, line: 5, barrier: 7, free: 4, area: 3 };
 const SYM_PX = { s: 34, m: 46, l: 64 };
 
-let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, uebLayer, foerderLayer, imgLayer = null;
+let map, objLayer, baseLayers = [], locLayer, planLayer, hydLayer, afsLayer, uebLayer, foerderLayer, messLayer, imgLayer = null;
 let inited = false, tool = 'select', placingSym = null, placingForce = null, placeQueue = [];
 let ink = null, moving = null;   // ink: Farbe/Name dessen, was gerade gezeichnet wird; moving: Zeichen, das versetzt wird
 let stroke = null;
+let mess = [];   // Punkte der laufenden Messung, wird nicht gespeichert
 
 const find = id => S.e.map.objects.find(o => o.id === id);
 // Bei angezeigter Aufzeichnung (S.view) deren Stand, sonst die aktuelle Lage
@@ -110,6 +113,7 @@ function init() {
   initFoerder(() => { if (inited && !S.view) drawFoerder(L, foerderLayer); });
   afsLayer = L.layerGroup().addTo(map);
   uebLayer = L.layerGroup().addTo(map);
+  messLayer = L.layerGroup().addTo(map);
   setInterval(() => { if (S.e?.ueb && ['map', 'present'].includes(document.body.dataset.mode)) drawUebung(L, uebLayer); }, 1000);
   window.addEventListener('lk:afs', () => { if (inited) drawAfs(L, afsLayer); });
   map.on('moveend', hydSoon);
@@ -162,6 +166,7 @@ const DRAW = {
   angriff: { kind: 'arrow', l: 'Angriffs\u00adweg', color: RED, hint: 'Angriffsweg mit dem Finger ziehen' },
   anfahrt: { kind: 'arrow', l: 'Anfahrts\u00adweg', color: BLUE, hint: 'Anfahrtsweg mit dem Finger ziehen' },
   schlauch: { kind: 'line', l: 'Schlauch\u00adleitung', color: BLUE, hint: 'Schlauchleitung mit dem Finger ziehen' },
+  kreis: { kind: 'circle', l: 'Kreis mit Radius', color: RED, i: '<i class="kb-sw rund" style="--c:' + RED + '"></i>' },
   frei: { kind: 'free', l: 'Freihand', i: ICON.free, hint: 'Freihand zeichnen' },
 };
 const tint = (svg, c) => svg.replace('<svg ', `<svg style="color:${c}" `);
@@ -173,9 +178,9 @@ function menu(name) {
   const n = unplacedForces().length, rad = !!prefs.rad;
   const kr = { a: 'kr', l: 'Kräfte', i: symbolSVG('fw-hlf'), n }, weg = { a: 'm:weg', l: 'Weg / Linie', i: ICON.arrow }, area = { a: 'm:bereich', l: 'Bereich', i: ICON.area };
   const search = { a: 'search', l: 'Adresse suchen', i: ICON.search }, nav = { a: 'nav', l: 'Navi\u00adgation', i: ICON.nav };
-  if (name === 'bereich') return [dr('gefahr'), ...(secsOn() ? [dr('abschnitt')] : []), dr('bereich'), dr('sperre'), dr('gebaeude')];
+  if (name === 'bereich') return [dr('gefahr'), ...(secsOn() ? [dr('abschnitt')] : []), dr('bereich'), dr('kreis'), dr('sperre'), dr('gebaeude')];
   if (name === 'weg') return [dr('angriff'), dr('anfahrt'), dr('schlauch'), dr('frei')];
-  if (name === 'mehr') return [{ a: 'text', l: 'Text', i: ICON.text }, search, nav, { a: 'park', l: 'Fahrzeug abstellen', i: ICON.park }];
+  if (name === 'mehr') return [{ a: 'text', l: 'Text', i: ICON.text }, { a: 'mess', l: 'Messen', i: ICON.ruler }, search, nav, { a: 'park', l: 'Fahrzeug abstellen', i: ICON.park }];
   if (name === 'zeichen') return [sy('el', 'Einsatz\u00adleitung'), sy(BR_SYM, 'Bereit\u00adstellung'), sy('brand', 'Brand'), sy('schadenstelle', 'Schadensort'), sy('hydrant-u', 'Hydrant'), { a: 'pal', l: 'Alle Zeichen', i: ICON.more }];
   if (name === 'here') return rad
     ? [kr, { a: 'm:zeichen', l: 'Zeichen', i: ICON.symbol }, area, weg, dr('sperre'), { a: 'm:mehr', l: 'Mehr', i: ICON.more }]
@@ -188,10 +193,11 @@ function barList() {
   if (locked()) return menu('main');
   if (bar === 'tool') {
     if (tool === 'free') return [...[RED, BLUE, '#ffd500', '#111111'].map((c, i) => ({ a: 'c:' + c, c, l: ['Rot', 'Blau', 'Gelb', 'Schwarz'][i], cls: 'farbe' + (prefs.color === c ? ' on' : '') })), { a: 'x', l: 'Fertig', cls: 'voll' }];
+    if (tool === 'measure') return [{ a: 'mzur', l: 'Punkt zurück', i: ICON.undo, cls: mess.length ? '' : 'aus' }, { a: 'mneu', l: 'Neu messen', i: ICON.ruler, cls: mess.length ? '' : 'aus' }, { a: 'x', l: 'Fertig', cls: 'voll' }];
     return [...(placeQueue.length ? [{ a: 'skip', l: 'Über\u00adspringen' }] : []),
       ...(tool === 'building' ? [{ a: 'auto', l: `Dach erkennen: ${prefs.autoDetect !== false ? 'an' : 'aus'}`, cls: prefs.autoDetect !== false ? 'on' : '' }] : []), CANCEL];
   }
-  if (bar === 'done' && done) return [{ a: 'undo', l: 'Rück\u00adgängig', i: ICON.undo }, find(done.id)?.ll ? { a: 'move', l: 'Ver\u00adschieben', i: ICON.hand } : { a: 'edit', l: 'Ändern', i: ICON.free },
+  if (bar === 'done' && done) return [{ a: 'undo', l: 'Rück\u00adgängig', i: ICON.undo }, find(done.id)?.ll || find(done.id)?.r ? { a: 'move', l: 'Ver\u00adschieben', i: ICON.hand } : { a: 'edit', l: 'Ändern', i: ICON.free },
     ...(done.again ? [{ a: 'again', l: 'Noch einmal', i: ICON.plus }] : []), { a: 'x', l: 'Fertig', cls: 'voll' }];
   return bar === 'main' || bar === 'done' ? menu('main') : [...menu(bar), CANCEL];
 }
@@ -240,6 +246,8 @@ function toolHint() {
     return `<span class="chip-sym">${symbolSVG(placingSym, f ? { text: f.typ } : {})}</span> ${esc(f ? forceLabel(f) : symbolById(placingSym).name)}: auf die Karte tippen${placeQueue.length ? ` <span class="chip-more">noch ${placeQueue.length}</span>` : ''}`;
   }
   if (moving) return 'Auf die neue Stelle tippen';
+  if (tool === 'measure') return mess.length < 2 ? (mess.length ? 'Nächsten Punkt antippen' : 'Punkte antippen oder die Strecke mit dem Finger ziehen')
+    : `Strecke <b>${fmtStrecke(laenge(mess))}</b>${mess.length > 2 ? ` · Fläche <b>${fmtFlaeche(flaeche(mess))}</b>` : ''}`;
   return tool === 'text' ? 'Auf die Karte tippen, um Text zu setzen' : esc(ink?.hint || '');
 }
 // Eben gesetzt: kurz anbieten, was man damit meist noch will. Verschwindet von selbst, sobald man weiterarbeitet
@@ -273,12 +281,16 @@ function act(a, at = null) {
   if (a === 'nav') { setBar('main'); return navDlg(); }
   if (refuse()) return;
   if (a.startsWith('m:')) return setBar(v);
+  if (a === 'd:kreis') return kreisDlg(at);
   if (a.startsWith('d:')) return startDraw(v);
   if (a.startsWith('s:')) return at ? placeSym(v, at) : startSym(v);
   if (a.startsWith('c:')) { prefs.color = v; savePrefs(); return renderBar(); }
   if (a === 'kr' || a === 'pal') return openMapPalette(a === 'kr', at);
   if (a === 'text') return at ? textAt(at) : setTool('text');
   if (a === 'park') { setBar('main'); return parkVehicle(); }
+  if (a === 'mess') { placeQueue = []; setTool('measure'); if (at) messPunkte([llArr(at)]); return; }
+  if (a === 'mzur') { mess.pop(); return zeigMess(); }
+  if (a === 'mneu') { mess = []; return zeigMess(); }
   if (a === 'skip') return nextForce();
   if (a === 'auto') { prefs.autoDetect = prefs.autoDetect === false; savePrefs(); return renderBar(); }
   if (a === 'x') { placeQueue = []; return setTool('select'); }
@@ -289,6 +301,41 @@ function act(a, at = null) {
   if (a === 'again') d.again();
 }
 function startDraw(k) { placeQueue = []; setTool(DRAW[k].kind, { ink: { ...DRAW[k], k } }); }
+// Kreis mit festem Radius, z. B. Absperrgrenze: erst der Radius, dann die Mitte. Gespeichert als Bereich mit Mitte c und Radius r
+const RADIEN = [25, 50, 100, 200, 300, 500, 1000];
+function kreisDlg(at) {
+  setBar('main');
+  const body = document.createElement('div'), los = r => { sh.close(); if (at) setzeKreis(at, r); else startKreis(r); };
+  body.innerHTML = `<div class="radien">${RADIEN.map(r => `<button type="button" class="btn" data-r="${r}">${fmtStrecke(r)}</button>`).join('')}</div>
+    <label class="form">Anderer Radius in Metern<input class="input" name="r" inputmode="numeric" autocomplete="off" placeholder="z. B. 150"></label>`;
+  const sh = sheet({ title: 'Welcher Radius?', body, edit: true, buttons: [{ label: 'Abbrechen' }, { label: 'Übernehmen', cls: 'primary', onClick: () => {
+    const r = leseRadius(body.querySelector('input').value);
+    if (!r) { toast('Bitte einen Radius wählen oder in Metern eintragen', 3500); return false; }
+    los(r);
+  } }] });
+  body.addEventListener('click', ev => { const r = ev.target.closest('[data-r]')?.dataset.r; if (r) los(+r); });
+}
+function startKreis(r) { placeQueue = []; setTool('circle', { ink: { r, hint: `Kreis ${fmtStrecke(r)}: auf die Mitte tippen` } }); }
+const kreisName = r => `Radius ${fmtStrecke(r)}`;
+function setzeKreis(ll, r) {
+  const c = llArr(ll), id = addObj({ kind: 'area', c, r, pts: kreis(c, r), color: RED, label: kreisName(r) });
+  if (!id) return;
+  // Passt der Kreis nicht ins Bild, herauszoomen, sonst sieht man nur eine rote Fläche
+  const b = L.latLngBounds(find(id).pts); if (!map.getBounds().contains(b)) map.fitBounds(b, { padding: [40, 110] });
+  showDone(id, `Kreis mit ${fmtStrecke(r)} Radius gesetzt`, () => startKreis(r));
+}
+// Messen: nur auf diesem Tablet, verschwindet mit „Fertig“
+function messPunkte(pts) { mess.push(...pts); zeigMess(); }
+function zeigMess() {
+  messLayer.clearLayers();
+  if (tool === 'measure' && mess.length) {
+    if (mess.length > 2) L.polygon(mess, { stroke: false, fillColor: '#ffd500', fillOpacity: 0.18, interactive: false }).addTo(messLayer);
+    L.polyline(mess, { color: '#111', weight: 7, interactive: false }).addTo(messLayer);
+    L.polyline(mess, { color: '#ffd500', weight: 4, interactive: false }).addTo(messLayer);
+    for (const p of mess) L.circleMarker(p, { radius: 6, color: '#111', weight: 2, fillColor: '#ffd500', fillOpacity: 1, interactive: false }).addTo(messLayer);
+  }
+  renderBar();
+}
 function startSym(id) { placeQueue = []; placingForce = null; placingSym = id; setTool('symbol'); }
 function placeSym(sym, ll) {
   const id = addObj({ kind: 'symbol', sym, ll: llArr(ll), size: prefs.symSize, label: '', text: '' });
@@ -380,6 +427,7 @@ function setTool(t, o = {}) {
   tool = t; ink = o.ink || null; moving = o.moving || null;
   if (t !== 'symbol' || moving) { placingSym = null; placingForce = null; }
   $('#mapDraw').classList.toggle('active', t !== 'select');
+  mess = []; messLayer.clearLayers();
   setBar(t === 'select' ? 'main' : 'tool');
   render();
 }
@@ -525,6 +573,8 @@ function bindOverlay() {
       stroke = [p];
       if (tool === 'building') {
         svg.innerHTML = `<polyline fill="rgba(255,255,255,.25)" stroke="#111" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round"/>`;
+      } else if (tool === 'measure') {
+        svg.innerHTML = '<polyline fill="none" stroke="#ffd500" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
       } else if (['arrow', 'line', 'barrier', 'area', 'free'].includes(tool)) {
         svg.innerHTML = `<polyline fill="${tool === 'area' ? inkColor() + '33' : 'none'}" stroke="${inkColor()}" stroke-width="${WEIGHT[tool]}" stroke-linecap="round" stroke-linejoin="round" ${tool === 'barrier' ? 'stroke-dasharray="12 12"' : ''}/>`;
       }
@@ -542,7 +592,7 @@ function bindOverlay() {
       if (tool === 'symbol' && moving) {   // „Verschieben“: gesetztes Zeichen an die angetippte Stelle
         const m = moving, ll = llArr(toLL(pts[0])); endTool();
         if (!find(m.id)) return;
-        commit(() => { find(m.id).ll = ll; });
+        commit(() => { const x = find(m.id); if (x.r) { x.c = ll; x.pts = kreis(ll, x.r); } else x.ll = ll; });
         return showDone(m.id, 'Verschoben', m.again, true);
       }
       if (tool === 'symbol' && placingSym && placingForce) {   // Einheit aus Kräfteübersicht/Funkskizze platzieren
@@ -556,6 +606,8 @@ function bindOverlay() {
         return placeSym(sym, toLL(pts[0]));
       }
       if (tool === 'text') { endTool(); return textAt(toLL(pts[0])); }
+      if (tool === 'circle') { const { r } = ink; endTool(); return setzeKreis(toLL(pts[0]), r); }
+      if (tool === 'measure') return messPunkte((isTap || pts.length < 3 ? [pts[0]] : rdp(pts, 1.5)).map(q => llArr(toLL(q))));
       if (isTap || pts.length < 3) return;
       if (tool === 'building') return takeBuildingAuto(pts);
       const eps = tool === 'free' ? 1.5 : 4;
@@ -1049,6 +1101,8 @@ function editObj(id) {
     ${isSym ? `<div class="edit-head">${symbolSVG(o.sym, { text: o.text })}<b>${esc(sdef.name)}</b><button type="button" class="btn small" data-act="change">Zeichen ändern</button></div>` : ''}
     ${isSym && sdef.editableText ? `<label>Text im Zeichen<input class="input" name="text" value="${esc(o.text || '')}" placeholder="z. B. HLF 20"></label>` : ''}
     <label>${o.kind === 'text' ? 'Text' : 'Beschriftung'}<input class="input" name="label" value="${esc(o.label || '')}" placeholder="${isSym ? 'z. B. Florian Musterstadt 1/46-1' : ''}"></label>
+    ${o.r ? `<label>Radius in Metern<input class="input" name="r" inputmode="numeric" autocomplete="off" value="${o.r}"></label><button type="button" class="btn" data-act="kreisweg">Kreis verschieben</button>` : ''}
+    ${o.pts && o.kind !== 'free' ? `<p class="hint">${o.kind === 'area' ? `Fläche etwa ${fmtFlaeche(flaeche(o.pts))}` : `Länge etwa ${fmtStrecke(laenge(o.pts))}`}</p>` : ''}
     ${isSym || o.kind === 'text' ? `<label>Größe${sizeRow(o.size)}</label>` : ''}
     ${o.kind === 'area' && (secsOn() || o.sec) ? `<label>Einsatzabschnitt<select class="input" name="sec"><option value="">– kein Abschnitt –</option>${(S.e.sections || []).filter(s => !s.br).map(s => `<option value="${s.id}" ${s.id === o.sec ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="__new">+ Neuer Abschnitt…</option></select></label>` : ''}
     ${!isSym ? `<label>Farbe${colorRow(o.color)}</label>` : ''}
@@ -1061,25 +1115,29 @@ function editObj(id) {
     newSym = sid; body.querySelector('.edit-head svg').outerHTML = symbolSVG(sid);
     body.querySelector('.edit-head b').textContent = symbolById(sid).name;
   }));
+  body.querySelector('[data-act="kreisweg"]')?.addEventListener('click', () => { edSh.close(); setTool('symbol', { moving: { id } }); });
   body.addEventListener('click', ev => {
     const b = ev.target.closest('[data-unlead]'); if (!b) return;
     ev.preventDefault(); edSh?.close(); unloadLeader(b.dataset.unlead, o.id);
   });
   const edSh = sheet({
-    title: isSym ? 'Zeichen bearbeiten' : (KIND_NAME[o.kind] || 'Objekt') + ' bearbeiten', body, edit: true,
+    title: isSym ? 'Zeichen bearbeiten' : kindName(o) + ' bearbeiten', body, edit: true,
     buttons: [
       { label: 'Löschen', cls: 'danger', onClick: () => commit(e => { dropBRForObj(e, id); e.map.objects = e.map.objects.filter(x => x.id !== id); }) },
       { label: 'Duplizieren', onClick: () => commit(e => {
         const c = JSON.parse(JSON.stringify(find(id))); c.id = uid(); c.t = Date.now();
         const off = 20 / Math.pow(2, map.getZoom() - 17) * 0.0001;
         if (c.ll) c.ll = [c.ll[0] - off, c.ll[1] + off]; else c.pts = c.pts.map(p => [p[0] - off, p[1] + off]);
+        if (c.c) c.c = [c.c[0] - off, c.c[1] + off];
         e.map.objects.push(c);
       }) },
       { label: 'Fertig', cls: 'primary', onClick: () => {
-        const f = new FormData(body);
+        const f = new FormData(body), r = f.has('r') ? leseRadius(f.get('r')) : null;
+        if (f.has('r') && !r) { toast('Bitte den Radius in Metern eintragen', 3500); return false; }
         commit(() => {
           const x = find(id); if (!x) return;
           x.label = (f.get('label') || '').trim();
+          if (r && r !== x.r) { if (x.label === kreisName(x.r)) x.label = kreisName(r); x.r = r; x.pts = kreis(x.c, r); }
           if (f.has('text')) x.text = (f.get('text') || '').trim();
           if (f.get('size')) x.size = f.get('size');
           if (f.get('color')) x.color = f.get('color');
@@ -1381,7 +1439,7 @@ export function objText(o) {
     const n = symbolById(o.sym).name;
     return n + (o.text && o.text !== n ? ' ' + o.text : '') + (o.label ? ' – ' + o.label : '');
   }
-  return (KIND_NAME[o.kind] || o.kind) + (o.label ? ': ' + o.label : '');
+  return kindName(o) + (o.label ? ': ' + o.label : '');
 }
 hooks.objText = objText;
 function buildLog() {
