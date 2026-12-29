@@ -3,7 +3,7 @@ import { prefs } from '../../js/state.js';
 import { api } from '../../js/sync.js';
 import * as E2E from '../../js/e2e.js';
 import * as ARCHIV from '../../js/archiv.js';
-import { BUCKET, einsetzen, zeilen, zeile, ladeFoto, ladeLage } from '../../js/dokusync.js';
+import { BUCKET, einsetzen, zeilen, zeile, ladeFoto, ladeLage, letzte } from '../../js/dokusync.js';
 
 const ED = window.ED, unit = () => prefs.unit.id, PAGE = 500;
 const ok = ({ data, error }) => { if (error) throw error; return data; };
@@ -20,6 +20,39 @@ export async function einsaetze() {
     if (d.length < PAGE) break;
   }
   return (await lesbar(out)).map(r => ({ doc: r.doc, ...r.data })).sort((a, b) => b.start - a.start);
+}
+// Raum des Einsatzes, der für die Einheit gerade läuft: '' = keiner, null = unbekannt
+async function laufend(sb) {
+  const r = ok(await sb.from('lk_items').select('id,data,deleted').eq('room', unit() + ':unit').eq('id', 'active'))[0];
+  if (!r) return null;
+  return r.deleted || !r.data ? '' : (await E2E.open(r.data))?.room || null;
+}
+export async function istAktiv(doc) { const r = await laufend(await api()); return r === unit() + ':' + doc; }
+// Einsatz in der Doku abschließen, auf den Tablets gilt es nach dem nächsten Abgleich. ende: Zeitpunkt, sonst der letzte Eintrag
+export async function abschliessen(doc, ende) {
+  const rows = await rohzeilen(doc), h = rows.find(r => r.id === 'head')?.data; if (!h) return null;
+  if (!laeuft(h)) return h.ende;
+  const t = Math.max(ende || letzte(h.start, rows.filter(r => /^[lfp]:/.test(r.id)).map(r => r.data)), (h.auf || 0) + 1);
+  ok(await (await api()).from('lk_doku').upsert([await zeile(doc, 'head', Object.fromEntries(Object.entries({ ...h, ende: t }).sort(([a], [b]) => (a < b ? -1 : 1))))]));
+  return t;
+}
+// Gemeinsame Einsätze, die in der Doku noch laufen, für die Einheit aber vorbei sind: Die Lagekarte ist abgeschlossen oder nach „für alle
+// beenden“ vom Server gelöscht. Wieder geöffnete bleiben offen, ebenso solche von einem einzelnen Tablet (e-…, d-…): das lässt sich hier nicht wissen
+export async function nachholen(liste, now = Date.now()) {
+  const l = liste.filter(h => laeuft(h) && !h.auf && !/^[ed]-/.test(h.doc) && now - h.start > 3600e3); if (!l.length) return false;
+  const sb = await api(), aktiv = await laufend(sb); if (aktiv === null) return false;
+  const raum = h => unit() + ':' + h.doc;
+  let neu = false;
+  for (let i = 0; i < l.length; i += 50) {
+    const t = l.slice(i, i + 50), { rows, bad } = await E2E.openRows(ok(await sb.from('lk_items').select('room,id,data,u,deleted').eq('unit', unit()).in('room', t.map(raum)).eq('id', 'meta')));
+    if (bad) continue;
+    for (const h of t) {
+      const m = rows.find(r => r.room === raum(h));
+      if (m?.data?.auf || (m ? !m.data?.closed : raum(h) === aktiv)) continue;
+      h.ende = await abschliessen(h.doc, m?.data.closed); neu = true;
+    }
+  }
+  return neu;
 }
 // Zeilen eines Einsatzes zu { doc, e, notizen, fotos, log, berichte } zusammensetzen, null = gibt es nicht (mehr)
 export function zusammensetzen(doc, rows) {

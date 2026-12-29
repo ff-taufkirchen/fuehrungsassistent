@@ -1,7 +1,7 @@
 // Gemeinsame Doku (js/dokusync.js) zwischen zwei nachgebildeten Tablets und Berichtsverwaltung (berichte/js/): node --test tools/test-doku.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { state, sync, doku, dateien, rpc } from './testumgebung.mjs';
+import { state, sync, doku, dateien, rpc, db, zeile, neuerEinsatz } from './testumgebung.mjs';
 state.prefs.unit.role = 'fixed';
 await import('../doku/js/core.js');
 const ED = window.ED;
@@ -125,4 +125,33 @@ test('Örtlich zuständig: Einsatzleiter ist Vorgabe, auch auf anderen Tablets u
 test('Logfile als Tabelle: Semikolon und Formeln sind entschärft', () => {
   const c = ED.logCsv([{ ts: 0, von: 'HLF', text: '=1+1; "x"', pos: [48.1, 12.2] }]);
   assert.match(c, /"'=1\+1; ""x"""/); assert.ok(c.startsWith('\ufeffDatum;'));
+});
+
+test('Berichte: vorbei, aber noch als laufend geführt, wird nachgeholt; Laufendes bleibt offen', async () => {
+  doku.clear(); db.clear();
+  const kopf = async (d, x) => { const z = await D.zeile(d, 'head', { start: 100, ...x }); doku.set(d + '|head', z); }, raum = async (r, id, x) => { const z = await zeile('U:' + r, id, 'x', x); db.set(z.room + '|' + id, z); };
+  await kopf('weg'); const n = await D.zeile('weg', 'l:a', { ts: 700, text: 'x' }); doku.set('weg|l:a', n);
+  await kopf('zu'); await raum('zu', 'meta', { closed: 900 });
+  await kopf('aktiv'); await kopf('offen'); await raum('offen', 'meta', {}); await kopf('auf', { auf: 500 }); await kopf('e-1'); await kopf('neu', { start: Date.now() - 60000 });
+  assert.equal(await V.nachholen(await V.einsaetze()), false, 'ohne Stand der Einheit nichts annehmen');
+  await raum('unit', 'active', { room: 'U:aktiv' });
+  const l = await V.einsaetze(); assert.equal(await V.nachholen(l), true);
+  const ende = Object.fromEntries((await V.einsaetze()).map(h => [h.doc, h.ende]));
+  assert.deepEqual(ende, { weg: 700, zu: 900, aktiv: undefined, offen: undefined, auf: undefined, 'e-1': undefined, neu: undefined });
+  assert.ok(!V.laeuft(l.find(h => h.doc === 'weg')), 'Liste zeigt es sofort');
+  assert.equal(await V.istAktiv('aktiv'), true); assert.equal(await V.istAktiv('weg'), false);
+  await V.abschliessen('auf'); assert.ok(!V.laeuft((await V.einsatz('auf')).e), 'von Hand auch nach dem Wiederöffnen');
+});
+test('Tablet: Doku wird mit abgeschlossen, wenn die Lagekarte zu oder gelöscht ist', async () => {
+  const { hlf } = zwei(); hlf.ein.clear();
+  const zu = neuerEinsatz('zu', 'U:Z', { closed: 5000 }), offen = neuerEinsatz('offen', 'U:O'), da = (id, x) => hlf.ein.set(id, { id, start: 100, status: 'offen', auto: {}, ...x });
+  da('a', { lk: zu.id }); da('b', { lk: offen.id }); da('c', { lk: 'gelöscht', start: 200, verlauf: [{ id: 'v', ts: 800, text: 'x', own: true }] }); da('d', { lk: 'gelöscht2', doc: 'R' }); da('e', { lk: 'gelöscht3', start: Date.now() - 3600e3 });
+  hlf.an(); await D.alle();
+  const st = Object.fromEntries([...hlf.ein.values()].map(e => [e.id, [e.status, e.ende]]));
+  assert.deepEqual(st, { a: ['abgeschlossen', 5000], b: ['offen', undefined], c: ['abgeschlossen', 800], d: ['offen', undefined], e: ['offen', undefined] });
+});
+test('Lagekarte gelöscht: Doku schließt sich dem gleichen Einsatz an, statt doppelt zu erscheinen', async () => {
+  const { hlf } = zwei(); hlf.ein.get('e').start = 777; await hlf.sync();
+  const alt = tablet('alt'); alt.ein.set('e', { id: 'e', lk: 'gelöscht', start: 777, status: 'offen', auto: {} }); alt.notiz('n', 'vom alten Tablet'); await alt.sync();
+  assert.equal(alt.ein.get('e').doc, 'X'); assert.equal((await V.einsaetze()).length, 1); assert.deepEqual((await V.einsatz('X')).notizen.map(n => n.text), ['vom alten Tablet']);
 });

@@ -1,6 +1,10 @@
 // Version und „Was ist neu“ der Berichtsverwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in berichte/sw.js.
-export const BUILD = 3;
+export const BUILD = 4;
 export const NEUES = [
+  { v: '1.2.1', d: '29.12.2026', t: [
+    'Alte Einsätze, die für die Einheit längst beendet sind, stehen nicht mehr als „läuft“ in der Liste und lassen sich als Archivdatei sichern.',
+    'Läuft ein alter Einsatz hier trotzdem noch, kannst du ihn mit „Einsatz abschließen“ beenden.',
+  ] },
   { v: '1.2.0', d: '29.12.2026', t: ['Checklisten aus der Doku stehen bei den Protokollen und lassen sich als PDF an den Bericht hängen.'] },
   { v: '1.1.0', d: '27.12.2026', t: [
     'Archivdatei: Ein abgeschlossener Einsatz lässt sich mit Lagekarte, Fotos, Protokollen, Logfile und Berichten in einer verschlüsselten Datei sichern. Die App prüft die gespeicherte Datei und bietet danach an, den Einsatz vom Server zu löschen.',
