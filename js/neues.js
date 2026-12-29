@@ -2,8 +2,16 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 144;
+export const BUILD = 145;
 export const NEUES = [
+  { v: '2.18.0', d: '27.12.2026', t: [
+    'Die App bietet beim Sichern die passende Datei an: für einen offenen Einsatz die Lage-Datei zum Weiterarbeiten, für einen abgeschlossenen die Archivdatei mit Fotos, Protokollen und Berichten.',
+    'Archivdateien lassen sich über „Einsatz aus Datei öffnen“ ansehen, nur zum Lesen und nur auf diesem Gerät. Auch die Lagekarte mit Grundriss und Kräften ist dabei.',
+    'Auf der Startseite stehen nur noch offene Einsätze. Abgeschlossene findest du in „Berichte“, dort öffnest du auch ihre Lagekarte.',
+    'Die Kacheln der Startseite sind immer gleich groß, egal wie viele angezeigt werden.',
+    'Die Karte auf der Startseite zeigt immer Taufkirchen und nicht mehr den Ort, der zuletzt angesehen wurde.',
+    'Übung: Mit „Tablets auswählen“ bestimmst du, welche Tablets mitmachen. Die übrigen bleiben im normalen Betrieb.',
+  ] },
   { v: '2.17.0', d: '27.12.2026', t: [
     'Gemeinsame Doku: Fotos, Protokolle, Messungen und Einsatzdaten erscheinen jetzt auf den Tablets aller Führungskräfte. Was das HLF fotografiert, sieht der Einsatzleiter im MZF. Gäste sehen keine Fotos.',
     'Beim Abschließen unterschreibt der Einsatzleiter, wenn unsere Wehr laut Alarmfax örtlich zuständig ist, sonst der Einheitsführer. Beides lässt sich umstellen.',

@@ -901,19 +901,16 @@ body[data-mode=present] .br-panel { display: none; }
 .home-veh[hidden] { display: none; }
 .home-veh img { display: block; max-width: 100%; max-height: 126px; }
 @media (min-width: 961px) { .home-grid > .home-veh { grid-column: 2; grid-row: 1; height: 0; min-height: 100%; } .home-grid > .home-veh:not([hidden]) + .map-preview { grid-row: 2 / 5; } }
-.home-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.home-tiles[data-n="1"] { grid-template-columns: minmax(0, 1fr); } .home-tiles[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home-tiles[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.home-tiles[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; } #home .home-tiles[data-n="5"] .ht-big { padding: 12px 3px; } #home .home-tiles[data-n="5"] .ht-big b { font-size: min(17px, 1.55vw); }
-@media (max-width: 960px) { #home .home-tiles[data-n="5"] .ht-big b { font-size: min(17px, 2.05vw); } }
-.home-tiles[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } #home .home-tiles[data-n="6"] .ht-big { height: 118px; padding: 8px 6px; } #home .home-tiles[data-n="6"] .ht-big > svg { width: 46px; height: 46px; margin-bottom: 8px; }
+/* Immer drei Spalten und dieselbe Größe, egal wie viele Kacheln das Fahrzeug zeigt (js/kacheln.js) */
+.home-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .home-tiles.small { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .home-tiles button { position: relative; border: 0; border-radius: var(--radius); background: var(--dark2); color: #fff; min-width: 0; padding: 12px 6px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .home-tiles button[hidden] { display: none; }
 .home-tiles button:active { transform: scale(.97); }
 .home-tiles b { font-size: 17px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.home-tiles .ht-big { height: 154px; }
-.ht-big svg { width: 58px; height: 58px; margin-bottom: 14px; }
+.home-tiles .ht-big { height: 118px; padding: 8px 6px; }
+.home-tiles .ht-big > svg { width: 46px; height: 46px; margin-bottom: 8px; }
 .home-tiles .ht-new { background: var(--red); }
 .ht-num svg { position: absolute; top: 12px; left: 12px; width: 30px; height: 30px; margin: 0; }
 .ht-n { font-size: 54px; line-height: 58px; font-weight: 700; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
@@ -922,7 +919,7 @@ body[data-mode=present] .br-panel { display: none; }
 .ht-small svg { width: 28px; height: 28px; margin-bottom: 6px; } .home-tiles .ht-small b { font-size: 15px; }
 #home .unit-bar, #home .fe2-bar { max-width: none; margin: 0; width: 100%; padding-left: calc(var(--sal) + 24px); padding-right: calc(var(--sar) + 24px); }
 #home .unit-go { min-height: 56px; font-size: 18px; }
-@media (min-width: 961px) and (min-height: 960px) { .home-tiles .ht-big { height: 200px; } .ht-big svg { width: 76px; height: 76px; } .ht-num svg { width: 34px; height: 34px; } .home-tiles b { font-size: 20px; } }
+@media (min-width: 961px) and (min-height: 960px) { .ht-num svg { width: 34px; height: 34px; } .home-tiles b { font-size: 20px; } }
 /* hochkant: Karte zwischen Wetter und Liste, Fahrzeugbild links daneben */
 @media (max-width: 960px) { .home-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 280px minmax(150px, 1fr); }
   .home-grid > .map-preview { grid-column: 1; grid-row: 4; }
@@ -942,8 +939,8 @@ body[data-mode=present] .br-panel { display: none; }
 .hi-alert { align-self: flex-start; margin-top: 4px; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--c); color: #1b1d21; }
 @media (max-width: 600px) { #home { overflow-y: auto; } #home > * { flex: none; }
   .home-grid { overflow: visible; gap: 10px; padding: 12px calc(var(--sar) + 16px) 0 calc(var(--sal) + 16px); grid-template-rows: auto auto auto 170px auto; }
-  #home .home-tiles:not(.small) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } #home .home-tiles[data-n="5"] .ht-big b, #home .home-tiles[data-n="6"] .ht-big b { font-size: 17px; }
-  .home-tiles[data-n="1"] .ht-new, .home-tiles[data-n="3"] .ht-new, .home-tiles[data-n="5"] .ht-new { grid-column: 1 / -1; } .home-tiles.small { gap: 10px; } .home-tiles .ht-big { height: 124px; } .ht-big svg { width: 46px; height: 46px; margin-bottom: 10px; }
+  #home .home-tiles:not(.small) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .home-tiles.small { gap: 10px; }
   .ht-num svg { width: 26px; height: 26px; margin: 0; } .ht-n { font-size: 44px; line-height: 46px; margin-bottom: 10px; } .home-tiles .ht-small b { font-size: 14px; }
   .home-info { grid-template-columns: minmax(0, 1fr); gap: 10px; } .hi-tile { min-height: 0; } .hi-clock b { font-size: 32px; } #home .cards { overflow: visible; } }
 /* Handy quer: ganze Seite scrollt */

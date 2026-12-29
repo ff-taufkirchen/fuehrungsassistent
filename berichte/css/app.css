@@ -48,6 +48,7 @@ details.be-card summary { cursor: pointer; } details.be-card summary h3 { displa
 .be-page label.check { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; font-weight: 400; color: var(--text); }
 .be-opt { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0 18px; }
 .be-ende { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-top: 18px; }
+.be-ende span { display: flex; flex-wrap: wrap; gap: 10px; } .be-arch { margin-top: 30px; }
 .be-fuss { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 10px; justify-content: flex-end; padding: 12px 0 calc(var(--sab) + 12px); background: linear-gradient(transparent, var(--bg) 14px); }
 .be-lauf { height: 10px; border-radius: 9px; background: var(--line); overflow: hidden; } .be-lauf i { display: block; height: 100%; width: 0; background: var(--dark2); transition: width .2s; }
 .be-foot { margin-top: 34px; font-size: 13px; color: var(--muted); } .be-foot a { color: inherit; }
