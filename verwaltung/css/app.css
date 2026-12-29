@@ -91,6 +91,9 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-
 @media (max-width: 560px) { .vw-img { flex-direction: column; align-items: flex-start; } }
 .vw-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 14px; }
 .form .vw-tiles label.check { flex-direction: row; }
+.vw-cl { margin: 14px 0 22px; } .vw-cl h3 { margin: 0; } .vw-wahl { display: grid; gap: 8px; }
+.form.vw-cl label.check { flex-direction: row; min-height: 52px; padding: 10px 14px; gap: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); }
+.vw-cl label.check small { display: block; font-weight: 400; color: var(--muted, #5b6472); } .vw-cl label.check:has(:disabled) { opacity: .65; }
 .vw-stufen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .form .vw-stufen label.check { flex-direction: row; min-height: 52px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .vw-row .vw-vor { background: var(--dark); color: #fff; }

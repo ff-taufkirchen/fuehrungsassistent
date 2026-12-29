@@ -2,7 +2,7 @@ import { S, saveEinsatz, listEinsaetze, heimEinsaetze, loadEinsatz, createEinsat
 import { openMap, preloadHyd, locateEinsatz, geocode, navDlg, render as renderMap, exportMap, resizeMap, timelineEntries, vehicleDlg, mapReportBlob } from './mapmode.js';
 import { diary, addEntry, editEntry, removeEntry } from './tagebuch.js';
 import * as DOKU from './dokusync.js';
-import { listen as checklisten, passt as clPasst } from './checklisten.js';
+import { listen as checklisten, angebot as clAngebot } from './checklisten.js';
 import * as ARCHIV from './archiv.js';
 import { openFloor, render as renderFloor, exportFloorDlg, floorsReportBlob } from './floormode.js';
 import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
@@ -1022,8 +1022,8 @@ window.Lagekarte = {
   // Gemeinsame Doku (dokusync.js): Änderung melden, sofort abgleichen, Stand, Fotos und Kartenbilder anderer Tablets
   dokuNeu: id => DOKU.anstossen(id), dokuJetzt: id => DOKU.jetzt(id), dokuStand: id => DOKU.status(id), dokuGeteilt: () => DOKU.darf(),
   dokuFoto: (id, art) => DOKU.holen(id, art), dokuLage: id => DOKU.lageVon(id), geraet: () => myName(),
-  // Vorlagen der Checklisten; neu(liste) meldet sich, wenn der Server andere hat
-  checklisten: neu => checklisten(neu), clPasst: (liste, text) => clPasst(liste, text),
+  // Checklisten und Einstellung der Einheit { list, einst }; neu(…) meldet sich, wenn der Server etwas anderes hat
+  checklisten: neu => checklisten(neu), clAngebot: (list, einst, text) => clAngebot(list, einst, text),
   berichte: doc => openBerichte(doc),
   diaryAdd: (id, text, bem) => (S.e?.id === id ? addEntry(text, bem) : null),
   diaryEdit: (id, entry, v, nachtrag) => S.e?.id === id && editEntry(entry, v, nachtrag),
