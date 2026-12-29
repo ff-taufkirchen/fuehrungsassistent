@@ -15099,15 +15099,41 @@ async function docZuLage(x) {
   const h = ok(await (await api()).from("lk_doku").select("id,deleted").eq("unit", U().id).eq("doc", doc).eq("id", "head"));
   return h.length && !h[0].deleted ? doc : null;
 }
+var letzte = (start, ...listen2) => Math.max(start || 0, ...listen2.flat().map((x) => (x == null ? void 0 : x.ts) || 0).filter((t) => t <= Date.now()));
+async function nachAbschluss(id) {
+  var _a7, _b2, _c, _d, _e;
+  const e = await ED().Repo.einsatz(id), x = lkVon(e || {});
+  if (!(e == null ? void 0 : e.lk) || e.status !== "offen" || e.locked || ((_a7 = S.e) == null ? void 0 : _a7.id) === e.lk || ((_e = (_d = (_c = (_b2 = opt.rahmen) == null ? void 0 : _b2.call(opt)) == null ? void 0 : _c.EDEmbed) == null ? void 0 : _d.cur) == null ? void 0 : _e.call(_d, id))) return;
+  let ende = (x == null ? void 0 : x.closed) || 0;
+  if (!x && !gemeinsam(e)) {
+    ende = letzte(e.start, e.verlauf || [], await ED().Repo.notizen(id), await ED().Repo.fotos(id), e.prots || [], Object.values(e.fern || {}));
+    if (Date.now() - ende < 864e5) return;
+  }
+  if (!(ende > (e.auf || 0))) return;
+  ED().uebernimm(e, liveVon(e));
+  Object.assign(e, { status: "abgeschlossen", ende, mit: true });
+  await ED().Repo.saveEinsatz(e);
+}
+var gemeinsam = (e) => !!e.doc && !/^[ed]-/.test(e.doc);
+async function gleicher(sb4, e) {
+  var _a7;
+  if (e.doc || !e.lk || lkVon(e)) return null;
+  const { rows } = await openRows(ok(await sb4.from("lk_doku").select("doc,id,data,deleted").eq("unit", U().id).eq("id", "head").eq("deleted", false).limit(1e3)));
+  return ((_a7 = rows.find((r) => {
+    var _a8;
+    return ((_a8 = r.data) == null ? void 0 : _a8.start) === e.start;
+  })) == null ? void 0 : _a7.doc) || null;
+}
 var logZeit = /* @__PURE__ */ new Map();
 async function abgleich(id) {
   var _a7, _b2, _c, _d, _e, _f, _g, _h, _i;
   let e = await nimm(id);
   if (!e || !darf() || e.zentralWeg) return;
-  const doc = docVon2(e);
+  let doc = docVon2(e);
   if (!doc) return setTimeout(() => anstossen(id), 21e3);
   if (navigator.onLine === false) return melde(id, { st: "offline", offen: await offen(id) });
   const sb4 = await api();
+  doc = await gleicher(sb4, e) || doc;
   const frisch = async () => {
     var _a8;
     const x = await nimm(id);
@@ -15289,7 +15315,10 @@ function anstossen(id, ms = 1200) {
 }
 async function alle() {
   if (!darf() || !ED()) return;
-  for (const e of await ED().Repo.einsaetze()) if (!e.locked && !e.fertig && !e.zentralWeg) await jetzt(e.id);
+  for (const e of await ED().Repo.einsaetze()) if (!e.locked && !e.fertig && !e.zentralWeg) {
+    await nachAbschluss(e.id);
+    await jetzt(e.id);
+  }
 }
 async function holen(id, art) {
   const r = await ED().DB.get("fotos", id), e = r && await ED().Repo.einsatz(r.einsatzId);
@@ -20229,8 +20258,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 147;
+var BUILD = 148;
 var NEUES = [
+  { v: "2.19.2", d: "29.12.2026", t: [
+    "Ist die Lagekarte abgeschlossen oder vom Tablet gelöscht, wird auch die Doku dazu abgeschlossen. Bisher blieb sie manchmal in „Berichte“ als laufend stehen."
+  ] },
   { v: "2.19.1", d: "29.12.2026", t: [
     "Auf der Startseite steht nur noch, woran gerade gearbeitet wird. Ältere Einsätze, die nie abgeschlossen wurden, findest du über den Knopf „Frühere, nicht abgeschlossene Einsätze“ darunter.",
     "Es genügt, einen gemeinsamen Einsatz auf einem Tablet abzuschließen. Tablets, die den Abschluss bisher verpasst haben, holen ihn nach, auch bei älteren Einsätzen."
