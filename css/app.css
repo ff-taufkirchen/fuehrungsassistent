@@ -1074,6 +1074,10 @@ body.ueb .fe2-over:not([hidden]) { position: fixed; top: 0; right: 0; bottom: 0;
 .kb-n { position: absolute; top: -8px; right: -5px; min-width: 32px; height: 32px; padding: 0 6px; border-radius: 16px; border: 3px solid #fff; background: var(--red); color: #fff; font-style: normal; font-size: 17px; line-height: 26px; }
 .kb-sw { width: 58px; height: 30px; border-radius: 7px; border: 4px dashed var(--c); position: relative; overflow: hidden; }
 .kb-sw::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--c); opacity: .25; }
+.kb-sw.rund { width: 36px; height: 36px; border-radius: 50%; }
+.kb.aus { opacity: .4; }
+.radien { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.radien .btn { flex: 1 1 96px; min-height: 60px; font-size: 19px; font-weight: 700; }
 .kb-bar { width: 58px; height: 13px; margin: 8px 0; border-radius: 3px; border: 1px solid #888; background: repeating-linear-gradient(90deg, #c8102e 0 11px, #fff 11px 22px); }
 #mapCtl { gap: 12px; }
 #mapCtl .fab { width: 78px; height: 74px; flex-direction: column; gap: 2px; border-radius: 14px; font-size: 13px; font-weight: 700; color: #14233f; }

@@ -167,6 +167,11 @@
       ['bem', 'Bemerkung', 'area'],
     ] },
   };
+  // Checkliste: Name in v.name, Punkte in rows.punkte ({ id, t, k: 1 = Zwischenüberschrift }), Haken in v['p_' + id] = { s: 'ok' | 'n' (entfällt), ts, von } oder ''.
+  // Je Punkt ein eigenes Feld, damit zwei Tablets gleichzeitig abhaken können (js/dokusync.js führt Feld für Feld zusammen)
+  M.PROT.cl = { name: 'Checkliste', sub: 'Checkliste', fields: [] };
+  M.protName = p => (p.type === 'cl' && p.v?.name ? `Checkliste ${p.v.name}` : M.PROT[p.type].name);
+  M.clStand = p => { const l = (p.rows?.punkte || []).filter(x => !x.k); return { n: l.length, ok: l.filter(x => p.v?.['p_' + x.id]).length }; };
   // Flugprotokoll aus dem Flugcheck: fertige Texte in pr.teile, hier nur anzeigen (siehe protokoll() in flugcheck/js/logik.js)
   M.PROT.flug = { name: 'Flugprotokoll', sub: 'Drohnenflug, aus dem Flugcheck übernommen', fields: [] };
   // Alarmschwellen fürs Messprotokoll: CO nach Dräger-Empfehlung für BOS (A1 20 / A2 200 ppm); O2 üblicher Bereich.
@@ -176,7 +181,7 @@
   // teil (nur Berichtsverwaltung): { name: Überschrift, daten, lage, sig: false = weglassen, log: Zeilen aus dem Logfile, rolle: wer unterschreibt }
   M.report = async ({ e, fotos, notes, settings, logoPng, images, mode = 'etb', prot = null, teil = {} }) => {
     const MESS = mode === 'mess', PR = mode === 'prot' && prot ? prot : null, PT = PR ? M.PROT[PR.type] : null, ETB = !MESS && !PR;
-    const DOCN = MESS ? 'Messprotokoll' : PT ? (PR.type === 'flug' ? PT.name : 'Protokoll ' + PT.name) : teil.name || 'Einsatztagebuch';
+    const DOCN = MESS ? 'Messprotokoll' : PT ? (['flug', 'cl'].includes(PR.type) ? PT.name : 'Protokoll ' + PT.name) : teil.name || 'Einsatztagebuch';
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const doc = await PDFDocument.create();
     doc.setTitle(safe(`${e.uebung ? 'Übung – ' : ''}${DOCN} ${e.nr || fD(e.start)}`)); doc.setAuthor(safe(settings.wehr || '')); doc.setCreator('Einsatzdoku'); doc.setProducer('Einsatzdoku');
@@ -204,7 +209,7 @@
       page.drawRectangle({ x: 0, y: PH - 78, width: PW, height: 78, color: NAVY });
       page.drawRectangle({ x: 0, y: PH - 82, width: PW, height: 4, color: RED });
       if (logo) { const s = 46 / logo.height; page.drawImage(logo, { x: ML, y: PH - 62, width: logo.width * s, height: 46 }); }
-      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : PR.type === 'flug' ? 'Drohnenflug' : 'Elektro-/Hybridfahrzeug') : teil.name ? (settings.wehr || '') : 'mit Fotodokumentation';
+      const t1 = e.uebung ? DOCN + ' – ÜBUNG' : DOCN, t2 = MESS ? 'Mehrgasmessgerät' : PT ? (PR.type === 'lb' ? fDT(PR.ts) + ' Uhr' : PR.type === 'flug' ? 'Drohnenflug' : PR.type === 'cl' ? PR.v?.name || '' : 'Elektro-/Hybridfahrzeug') : teil.name ? (settings.wehr || '') : 'mit Fotodokumentation';
       page.drawText(t1, { x: PW - MR - B.widthOfTextAtSize(t1, 18), y: PH - 40, size: 18, font: B, color: rgb(1, 1, 1) });
       page.drawText(t2, { x: PW - MR - R.widthOfTextAtSize(t2, 11), y: PH - 57, size: 11, font: R, color: rgb(.85, .89, .94) });
     };
@@ -299,13 +304,21 @@
     // Weitere Protokolle (Lagebesprechung, Hochvoltspeicher): Felder nach M.PROT
     if (PR) {
       const V = PR.v || {};
-      heading(`${PT.name} – begonnen ${fDT(PR.ts)} Uhr`);
+      heading(`${M.protName(PR)} – begonnen ${fDT(PR.ts)} Uhr`);
       const row = (k, v) => {
         const lines = wrap(v, R, 10.5, CW - 170); const h = lines.length * 14 + 6; need(h);
         for (const [i, l] of wrap(k, R, 10, 160).entries()) page.drawText(l, { x: ML, y: y - 11 - i * 12, size: 10, font: R, color: MUT });
         lines.forEach((l, i) => page.drawText(l, { x: ML + 170, y: y - 11 - i * 14, size: 10.5, font: R, color: INK }));
         y -= Math.max(h, wrap(k, R, 10, 160).length * 12 + 6); page.drawLine({ start: { x: ML, y: y + 3 }, end: { x: PW - MR, y: y + 3 }, thickness: .4, color: LINE });
       };
+      if (PR.type === 'cl') {
+        const { n, ok } = M.clStand(PR);
+        row('Stand', `${ok} von ${n} Punkten bearbeitet`);
+        for (const x of PR.rows?.punkte || []) {
+          if (x.k) { heading(x.t, 30); continue; }
+          const h = V['p_' + x.id]; row(h ? `${fT(h.ts)} Uhr${h.von ? ', ' + h.von : ''}` : 'offen', (h?.s === 'n' ? 'Entfällt: ' : '') + x.t);
+        }
+      }
       for (const t of PR.teile || []) { heading(t.t); for (const [k, v] of t.z) row(k, v); }
       for (const [k, l, kind, opt] of PT.fields) {
         if (kind === 'head') { heading(l); continue; }

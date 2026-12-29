@@ -244,12 +244,13 @@
         <p class="small mut m0">Diktieren: Mikrofon-Taste auf der iPad-Tastatur.</p></div></div>` : ''}
         <ol class="tl" id="tl"></ol>
         <details class="logf" id="logf"><summary>Logfile: Karte, Kräfte und Status</summary><div id="logl"></div></details></section>
+      <section class="card" id="clcard"></section>
       <section class="card" id="protcard"></section>
       <section class="card" id="messcard" hidden></section>
       <div class="stack" id="protlist"></div>
       <section class="card edata"><div class="cardh m0"><h3>Einsatzdaten</h3>${open ? '<button class="btn sm" id="edit">Bearbeiten</button>' : ''}</div><div id="edata"></div></section>
       <section class="card" id="upcard"></section></div>`;
-    renderGrid(); renderTL(); renderProtCard(); renderMess(); renderProts(); renderUpload(); zeigeStand(); renderDaten();
+    holeListen(); renderGrid(); renderTL(); renderCL(); renderProtCard(); renderMess(); renderProts(); renderUpload(); zeigeStand(); renderDaten();
     $('#logf').ontoggle = renderLogf;
     const take = async (ev, shot) => {
       const files = [...ev.target.files]; ev.target.value = ''; if (!files.length) return;
@@ -359,7 +360,7 @@
     if (c.e.status !== c.gez) return document.querySelector('.ov') ? null : render();   // inzwischen abgeschlossen
     c.fotos = await Repo.fotos(c.e.id); c.notes = await Repo.notizen(c.e.id);
     if (cur !== c || view.name !== 'einsatz') return;
-    for (const [sel, fn] of [['#grid', renderGrid], ['#tl', renderTL], ['#protcard', renderProtCard], ['#messcard', renderMess], ['#protlist', () => renderProts()], ['#edata', renderDaten]]) {
+    for (const [sel, fn] of [['#grid', renderGrid], ['#tl', renderTL], ['#clcard', () => renderCL()], ['#protcard', renderProtCard], ['#messcard', renderMess], ['#protlist', () => renderProts()], ['#edata', renderDaten]]) {
       const el = $(sel); if (!el) continue;
       if (el.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) offenT.add(sel); else { offenT.delete(sel); fn(); }
     }
@@ -459,9 +460,73 @@
   }
   // Flugcheck in einem zweiten Fenster offen
   window.addEventListener('storage', async ev => { if (ev.key === 'fc:checks' && view.name === 'einsatz' && cur && await flugAbgleich(cur.e)) { renderTL(); renderProtCard(); renderProts(); } });
+  /* ---------- Checklisten ----------
+     Vorlagen kommen aus der Lagekarte (js/checklisten.js). Eine begonnene Liste ist ein Protokoll der Art „cl“ mit eigener Kopie der Punkte,
+     damit spätere Änderungen der Vorlage sie nicht verändern. Aufbau siehe Media.PROT.cl. */
+  const ohneCl = e => (e.prots || []).filter(p => p.type !== 'cl');
+  let clListen = [], clOffen = null;   // clOffen: Kennung der aufgeklappten Liste
+  function holeListen() {
+    if (!LK || !LK.checklisten) return;
+    clListen = LK.checklisten(l => { clListen = l; const c = $('#clcard'); if (c && !c.contains(document.activeElement)) renderCL(); });
+  }
+  function renderCL() {
+    const c = $('#clcard'), e = cur.e; if (!c) return;
+    const ro = zu(e), da = (e.prots || []).filter(p => p.type === 'cl'), text = [e.stichwort, e.schlagwort].filter(Boolean).join(' ');
+    c.hidden = ro && !da.length; if (c.hidden) return;
+    const frei = clListen.filter(l => !da.some(p => p.v.src === l.id)).map(l => ({ ...l, passt: LK.clPasst(l, text) })).sort((a, b) => b.passt - a.passt);
+    c.innerHTML = `<div class="cardh m0"><h3>Checklisten</h3></div>
+      ${ro ? '' : `<div class="clneu mt">${frei.map(l => `<button class="btn${l.passt ? ' n' : ''}" data-neu="${esc(l.id)}">${esc(l.name)}</button>`).join('')}<button class="btn g" data-neu="">Leere Liste</button></div>
+      <p class="small mut m0 mt">${frei.some(l => l.passt) ? 'Dunkel: passt zum Einsatzstichwort. ' : ''}Antippen beginnt die Liste, sie erscheint auf den Tablets aller Führungskräfte.</p>`}
+      ${da.map(p => {
+        const { n, ok } = Media.clStand(p), fertig = n && ok === n;
+        return `<details class="prot cl mt" data-cl="${esc(p.id)}" ${p.id === clOffen ? 'open' : ''}><summary><h3>${esc(p.v.name || 'Checkliste')}</h3><span class="pill ${fertig ? 'done' : 'wait'}">${fertig ? 'fertig' : `${ok} von ${n}`}</span></summary>
+        ${(p.rows.punkte || []).map(x => {
+          if (x.k) return `<h4 class="ph4">${esc(x.t)}</h4>`;
+          const h = p.v['p_' + x.id];
+          return `<div class="clz${h ? ' ' + h.s : ''}"><button class="clp" data-p="${esc(x.id)}" role="checkbox" aria-checked="${h ? 'true' : 'false'}" ${ro ? 'disabled' : ''}><i>${h ? (h.s === 'n' ? '–' : '✓') : ''}</i><span>${esc(x.t)}${h ? `<small>${h.s === 'n' ? 'entfällt, ' : ''}${fT(h.ts)} Uhr${h.von ? ' · ' + esc(h.von) : ''}</small>` : ''}</span></button>
+            ${ro || h ? '' : `<button class="btn sm g" data-n="${esc(x.id)}">Entfällt</button>`}</div>`;
+        }).join('')}
+        ${ro ? '' : `<div class="cladd"><input type="text" placeholder="Eigener Punkt" autocomplete="off" aria-label="Eigener Punkt"><button class="btn sm" data-add>Hinzufügen</button></div>
+        <div class="row end mt"><button class="btn sm g" data-weg>Checkliste löschen</button></div>`}</details>`;
+      }).join('')}`;
+    c.querySelectorAll('[data-neu]').forEach(b => b.onclick = () => neueCL(clListen.find(l => l.id === b.dataset.neu)));
+    for (const d of c.querySelectorAll('[data-cl]')) {
+      const id = d.dataset.cl, hol = () => e.prots.find(x => x.id === id);   // der Abgleich kann den Eintrag inzwischen ersetzt haben
+      const sichern = async () => { clOffen = id; await Repo.saveEinsatz(e); renderCL(); };
+      const setze = (p, s) => { hol().v['p_' + p] = s ? { s, ts: Date.now(), von: C.von || '' } : ''; return sichern(); };
+      d.ontoggle = () => { if (d.open) clOffen = id; else if (clOffen === id) clOffen = null; };
+      d.querySelectorAll('[data-p]').forEach(b => b.onclick = async () => {
+        const h = hol()?.v['p_' + b.dataset.p];
+        if (h && !(await ask('Haken entfernen?', 'Entfernen', `Die Uhrzeit ${fT(h.ts)} Uhr geht dabei verloren.`))) return;
+        if (hol()) await setze(b.dataset.p, h ? '' : 'ok');
+      });
+      d.querySelectorAll('[data-n]').forEach(b => b.onclick = () => setze(b.dataset.n, 'n'));
+      if (ro) continue;
+      const inp = d.querySelector('.cladd input'), dazu = async () => {
+        const t = inp.value.trim(); if (!t) return toast('Erst einen Punkt eintragen.');
+        const r = hol().rows; r.punkte = [...(r.punkte || []), { id: C.uid(), t }]; await sichern();
+        document.querySelector(`[data-cl="${id}"] .cladd input`)?.focus();
+      };
+      d.querySelector('[data-add]').onclick = dazu;
+      inp.onkeydown = ev => { if (ev.key === 'Enter') dazu(); };
+      d.querySelector('[data-weg]').onclick = async () => {
+        const p = hol(); if (!p || !(await ask(`Checkliste „${p.v.name}“ löschen?`, 'Löschen', 'Alle Haken dieser Liste gehen verloren.'))) return;
+        e.prots = e.prots.filter(x => x.id !== id); C.entferne(e, 'p:' + id);
+        if (p.note) await delNote(p.note);
+        await Repo.saveEinsatz(e); renderTL(); renderCL();
+      };
+    }
+  }
+  async function neueCL(l) {
+    const e = cur.e, name = l ? l.name : 'Eigene Liste';
+    const nid = await addNote(`Checkliste „${name}“ begonnen`, 'Punkte mit Uhrzeit in der separaten Checkliste');
+    const pr = { id: C.uid(), type: 'cl', ts: Date.now(), v: { name, src: l ? l.id : '' }, rows: { punkte: (l ? l.p : []).map(x => ({ id: C.uid(), ...x })) }, note: nid };
+    (e.prots || (e.prots = [])).push(pr); clOffen = pr.id; await Repo.saveEinsatz(e);
+    renderTL(); renderCL(); document.querySelector(`[data-cl="${pr.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   function renderProtCard() {
     const c = $('#protcard'), e = cur.e; if (!c) return;
-    const n = (e.mess ? 1 : 0) + (e.prots || []).length;
+    const n = (e.mess ? 1 : 0) + ohneCl(e).length;
     c.innerHTML = `<div class="cardh m0"><h3>Protokolle${n ? ` (${n})` : ''}</h3>${zu(e) ? '' : '<button class="btn n" id="pnew">Protokoll einfügen</button>'}</div>
       <p class="small mut m0 mt">Messprotokoll, Lagebesprechung oder Hochvoltspeicher. Das Flugprotokoll der Drohne kommt von selbst aus dem Flugcheck dieses Geräts. Jedes Protokoll wird als eigene PDF-Datei im Einsatzordner abgelegt; im Einsatztagebuch steht ein Hinweis.</p>`;
     if ($('#pnew')) $('#pnew').onclick = () => {
@@ -486,7 +551,8 @@
   function renderProts(openId) {
     const box = $('#protlist'), e = cur.e; if (!box) return;
     const was = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.prot));
-    box.innerHTML = (e.prots || []).map(pr => {
+    const list = ohneCl(e);
+    box.innerHTML = list.map(pr => {
       const P = PROT[pr.type]; if (!P) return '';
       const V = pr.v || {}, ro = zu(e) ? 'disabled' : '';
       const f = P.fields.map(([k, l, kind, opt]) => {
@@ -502,11 +568,11 @@
             ${list.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Zeit</th>${opt.map(([, cl]) => `<th>${esc(cl)}</th>`).join('')}<th></th></tr></thead><tbody>${list.map(r => `<tr><td>${fT(r.ts)}</td>${opt.map(([ck]) => `<td>${esc(r[ck] || '')}</td>`).join('')}<td>${ro ? '' : `<button class="x" data-tdel="${k}:${esc(r.id)}" aria-label="Messung löschen">✕</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small mut m0">Noch keine Messungen.</p>'}</div>`; }
         return '';
       }).join('') + (pr.teile || []).map(t => `<h4 class="ph4 w">${esc(t.t)}</h4><div class="dgrid w">${t.z.map(([k, v]) => `<div class="di${String(v).length > 40 ? ' w' : ''}"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</div>`).join('');
-      const open = pr.id === openId || was.has(pr.id) || (!openId && !was.size && pr === e.prots[e.prots.length - 1]);
+      const open = pr.id === openId || was.has(pr.id) || (!openId && !was.size && pr === list[list.length - 1]);
       return `<details class="card prot" data-prot="${pr.id}" ${open ? 'open' : ''}><summary class="cardh m0"><h3>${esc(P.name)} <span class="small mut">${fT(pr.ts)} Uhr</span></h3><span class="small mut">${esc(P.sub)}</span></summary>
         <div class="fg mt">${f}</div>${ro ? '' : `<div class="row end mt"><button class="btn sm g" data-pdel="${pr.id}">Protokoll löschen</button></div>`}</details>`;
     }).join('');
-    box.hidden = !(e.prots || []).length;
+    box.hidden = !list.length;
     for (const d of box.querySelectorAll('[data-prot]')) {
       const pr = e.prots.find(x => x.id === d.dataset.prot); let tm;
       const save = () => { clearTimeout(tm); tm = setTimeout(() => Repo.saveEinsatz(e), 300); };
@@ -534,7 +600,7 @@
   const protFiles = async (e, settings, logoPng) => {
     const out = [];
     for (const pr of e.prots || []) { const P = PROT[pr.type]; if (!P) continue;
-      out.push({ name: `${filePrefix(e)}_${P.name}_${fT(pr.ts).replace(':', '')}.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'prot', prot: pr }) }); }
+      out.push({ name: `${filePrefix(e)}_${Media.protName(pr).replace(/[^\wäöüÄÖÜß\-]+/g, '_')}_${fT(pr.ts).replace(':', '')}.pdf`, blob: await Media.report({ e, fotos: [], notes: [], settings, logoPng, images: {}, mode: 'prot', prot: pr }) }); }
     return out;
   };
 

@@ -23,7 +23,7 @@ export function auswahl(a, b) {
 // Was seit dem Speichern des Berichts dazukam. bekannt: alle Kennungen, die damals zur Auswahl standen
 export function neueTeile(a, b) { const s = new Set(b.bekannt || []); return b.bekannt ? [...a.notizen, ...a.fotos, ...a.prots].filter(x => !s.has(x.id)).map(x => x.id) : []; }
 export const kennungen = a => [...a.notizen, ...a.fotos, ...a.prots].map(x => x.id);
-export const protName = p => (p.type === MESS ? 'Messprotokoll' : M.PROT[p.type].name);
+export const protName = p => (p.type === MESS ? 'Messprotokoll' : M.protName(p.p));
 export const dateiName = (e, art, end) => [e.nr || ED.fD(e.start).split('.').reverse().join('-'), e.stichwort || e.schlagwort || e.titel, art].filter(Boolean).join('_').replace(/[^\wäöüÄÖÜß\-]+/g, '_').slice(0, 90) + '.' + end;
 
 let logoImg = null;
