@@ -25,7 +25,7 @@ import { initFeedback, feedbackDlg } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, parseSetup, sbError } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, mergeFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
-import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
+import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread, openLink } from './util.js';
 import { anleitungDlg } from './anleitung.js';
 import { APP_VERSION, NEUES } from './neues.js';
 const NEWS_KEY = 'lk:neues';
@@ -253,6 +253,11 @@ $('#brBtn').addEventListener('click', () => openBerichte());
 $('#rkBtn').addEventListener('click', () => {
   if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.', 5000);
   window.open('https://rescue.euroncap.com/', '_blank', 'noopener');
+});
+// Gefahrgut: Die App „Gefahrgut-Helfer“ hat weder Web-Version noch bekannte Startadresse, deshalb führt die Kachel zu ihrer Seite im Store (dort „Öffnen“).
+$('#ggBtn').addEventListener('click', () => {
+  if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Gefahrgut-Helfer“ direkt auf dem Gerät öffnen, sie funktioniert auch ohne Netz.', 6000);
+  openLink(/Android/i.test(navigator.userAgent) ? 'https://play.google.com/store/apps/details?id=es.palmer.dangerousgoods' : 'https://apps.apple.com/de/app/id1323804036');
 });
 $('#fcBtn').addEventListener('click', () => {
   if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);

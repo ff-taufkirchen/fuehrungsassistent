@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 153;
+export const BUILD = 154;
 export const NEUES = [
+  { v: '2.25.0', d: '01.01.2027', t: [
+    'Neue Kachel „Gefahrgut“ auf der Startseite: Sie führt zur App „Gefahrgut-Helfer“ im App Store, dort auf „Öffnen“ tippen. Ist die App installiert, funktioniert sie auch ohne Netz, dann bitte direkt auf dem Gerät öffnen.',
+  ] },
   { v: '2.24.0', d: '01.01.2027', t: [
     'AFS-Lage: Einsatzfaxe lassen sich als PDF oder Bild einfach ins Fenster ziehen, auch viele auf einmal. Der Führungsassistent liest sie, du prüfst die Liste und legst alle Einsatzstellen mit einem Tipp an. Ohne Ziehen geht es über den Knopf „Einsatzfaxe übernehmen“.',
   ] },
