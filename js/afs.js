@@ -16,6 +16,7 @@ import { uid, toast, sheet, esc, $, $$, confirmDlg, fmtTime, fmtDateTime, shareO
 import { api, allRows } from './sync.js';
 import * as E2E from './e2e.js';
 import * as PDF from './afspdf.js';
+import { faxToJob, importFaxes, wireDrop } from './faximport.js';
 
 export const STATUS = {
   offen: { name: 'offen', c: '#c8102e' },
@@ -281,12 +282,12 @@ export function jobDlg(j0 = null, geocode = null) {
     try {
       const r = await hooks.readFax(f, t => { st.textContent = t; });
       if (!r || r._unreadable) { st.textContent = 'Fax nicht sicher lesbar – bitte von Hand eintragen.'; return; }
-      const sw = String(r.schlagwort || '').replace(/^#?[A-Z]{1,3}\d{3,5}#/, '').replace(/#/g, ' ').trim();
-      body.elements.title.value = [r.stichwort, sw].filter(Boolean).join(' – ') || body.elements.title.value;
-      body.elements.adr.value = [r.strasse, r.ort].filter(Boolean).join(', ') || body.elements.adr.value;
-      if (r.bemerkung && !body.elements.hint.value) body.elements.hint.value = r.bemerkung.slice(0, 300);
-      faxNr = r.nr || faxNr;
-      if (r.koord) j.ll = [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)];
+      const x = faxToJob(r);
+      body.elements.title.value = x.title || body.elements.title.value;
+      body.elements.adr.value = x.adr || body.elements.adr.value;
+      if (!body.elements.hint.value) body.elements.hint.value = x.hint;
+      faxNr = x.lnr || faxNr;
+      if (x.ll) j.ll = x.ll;
       st.textContent = 'Übernommen – bitte prüfen';
     } catch (err) { st.textContent = 'Texterkennung fehlgeschlagen: ' + err.message; }
   }));
@@ -328,6 +329,41 @@ export function jobDlg(j0 = null, geocode = null) {
       else done();
     } },
   ] });
+}
+// Mehrere Einsatzstellen auf einmal anlegen (Einsatzfaxe), noch ohne Fahrzeug. false = nicht erlaubt
+export function addJobs(list, geocode = null) {
+  if (!S.e?.afs || refuse()) return false;
+  const eid = S.e.id, neu = [];
+  commit(e => {
+    e.jobs ||= [];
+    let nr = Math.max(0, ...e.jobs.map(y => y.nr || 0));
+    for (const { title, adr, hint = '', prio = 3, lnr = '', ll = null } of list) {
+      const x = { id: uid(), nr: ++nr, t: Date.now(), status: 'offen', ts: {}, ll, title, adr, hint, prio, tools: [], lnr };
+      e.jobs.push(x); neu.push(x);
+      e.log.push({ id: uid(), t: Date.now(), text: `ESt ${nr3(nr)} angelegt (Fax): ${[title, adr].filter(Boolean).join(' – ')}` });
+    }
+  });
+  if (geocode) locate(eid, neu.filter(x => !x.ll && x.adr), geocode);
+  return true;
+}
+// Adressen ohne Koordinaten nacheinander suchen (der Kartendienst erlaubt höchstens eine Anfrage je Sekunde)
+async function locate(eid, list, geocode) {
+  for (const { id, adr } of list) {
+    const ll = await geocode(adr).catch(() => null);
+    if (S.e?.id !== eid || locked()) return;
+    const x = S.e.jobs.find(y => y.id === id);
+    if (ll && x && !x.ll && x.adr === adr) {
+      commit(e => { e.jobs.find(y => y.id === id).ll = ll; });
+      if (x.veh) sendJob(S.e.jobs.find(y => y.id === id)).catch(() => {});   // inzwischen vergeben: Ziel nachreichen
+    }
+    await new Promise(r => setTimeout(r, 1100));
+  }
+}
+function faxImport(files, geocode) {
+  if (!S.e?.afs || refuse()) return;
+  const eid = S.e.id;
+  importFaxes(files, { parse: hooks.faxText, pdf: hooks.pdf, prios: [1, 2, 3].map(p => [p, PRIO[p].name]), jobs: () => S.e?.jobs || [],
+    add: list => { if (S.e?.id !== eid) { toast('Diese AFS-Lage ist nicht mehr geöffnet', 4000); return false; } return addJobs(list, geocode); } });
 }
 export function assign(jobId, vehUid) {
   if (refuse()) return redraw();
@@ -376,10 +412,11 @@ export function renderAfs() {
   const age = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'gerade' : `vor ${m} min`; };
   el.innerHTML = `<div class="page afs-page">
     <div class="afs-bar"><button class="btn primary" data-afs="new">+ Einsatzstelle</button>
+      <button class="btn" data-afs="faxe">📄 Einsatzfaxe übernehmen</button>
       ${pend ? `<button class="btn warn-btn" data-afs="approve">${pend} Freigabe${pend > 1 ? 'n' : ''} offen</button>` : ''}
       <span class="afs-sum"><span class="st-dot" style="--c:${STATUS.offen.c}"></span>${c.open} nicht bearbeitet · <span class="st-dot" style="--c:${STATUS.uebernommen.c}"></span>${c.run} laufend · <span class="st-dot" style="--c:${STATUS.erledigt.c}"></span>${c.done} abgeschlossen</span></div>
     <div class="afs-cols"><div class="afs-jobs">
-      <h4 class="sub">Nicht bearbeitet (${open.length}) <small>nach Priorität</small></h4>${open.map(j => jobCard(j, vs)).join('') || '<div class="hint">Keine offenen Einsatzstellen. Mit „+ Einsatzstelle“ anlegen (auch per Fax-Foto).</div>'}
+      <h4 class="sub">Nicht bearbeitet (${open.length}) <small>nach Priorität</small></h4>${open.map(j => jobCard(j, vs)).join('') || '<div class="hint">Keine offenen Einsatzstellen. Mit „+ Einsatzstelle“ anlegen oder ein oder mehrere Einsatzfaxe (PDF, Bild) hierher ziehen.</div>'}
       <h4 class="sub">Laufend (${run.length})</h4>${run.map(j => jobCard(j, vs)).join('') || '<div class="hint">Kein Fahrzeug im Auftrag.</div>'}
       ${c.done ? `<button class="btn afs-done-link" data-afs="done">${c.done} abgeschlossene Einsätze ansehen</button>` : ''}</div>
       <aside class="afs-veh"><h4 class="sub">Fahrzeuge (${vs.length})</h4>${vs.map(v => { const j = all.find(x => x.veh === v.uid && ACTIVE.includes(x.status));
@@ -399,12 +436,22 @@ export function renderAfsDone() {
     </tbody></table></div>` : '<div class="empty-state"><p>Noch keine abgeschlossenen Einsätze.</p><p class="hint">Sobald ein Fahrzeug seinen Kurzbericht schickt, erscheint die Einsatzstelle hier.</p></div>'}
   </div>`;
 }
+// Auswahlfeld außerhalb der Ansicht, weil diese laufend neu gezeichnet wird
+let faxInp = null;
+function pickFaxe(geocode) {
+  faxInp = document.createElement('input'); faxInp.type = 'file'; faxInp.multiple = true; faxInp.accept = 'application/pdf,.pdf,image/*';
+  faxInp.onchange = () => faxImport(faxInp.files, geocode);
+  faxInp.click();
+}
+let dropOn = false;
 export function wireAfs(geocode) {
+  if (!dropOn) { dropOn = true; wireDrop(() => afsOn() && document.body.classList.contains('afs'), f => faxImport(f, geocode)); }
   for (const el of [$('#afsView'), $('#afsDoneView')]) {
   if (!el || el._wired) continue; el._wired = true;
   el.addEventListener('click', ev => {
     const a = ev.target.closest('[data-afs]')?.dataset.afs;
     if (a === 'new') return jobDlg(null, geocode);
+    if (a === 'faxe') return refuse() || pickFaxe(geocode);
     if (a === 'approve') return hooks.approve?.();
     if (a === 'csv') return exportCsv();
     if (a === 'print') return printReports();
