@@ -17075,6 +17075,7 @@ var TILES = [
   { id: "ueb", btn: "uebBtn", name: "Übung", def: true },
   { id: "berichte", btn: "brBtn", name: "Berichte", def: true },
   { id: "rk", btn: "rkBtn", name: "Rettungskarten (Euro Rescue)", def: true },
+  { id: "gg", btn: "ggBtn", name: "Gefahrgut (ERI-Cards)", def: true },
   { id: "fc", btn: "fcBtn", name: "Flugcheck Drohne", def: false }
 ];
 var tileOn = (tiles, t) => typeof (tiles == null ? void 0 : tiles[t.id]) === "boolean" ? tiles[t.id] : t.def;
@@ -20843,8 +20844,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 153;
+var BUILD = 154;
 var NEUES = [
+  { v: "2.25.0", d: "01.01.2027", t: [
+    "Neue Kachel „Gefahrgut“ auf der Startseite: Sie öffnet die ERI-Cards mit Hinweisen für den Feuerwehreinsatz bei Gefahrgut. Dort UN-Nummer oder Stoffnamen eingeben. Dafür braucht das Gerät Netz."
+  ] },
   { v: "2.24.0", d: "01.01.2027", t: [
     "AFS-Lage: Einsatzfaxe lassen sich als PDF oder Bild einfach ins Fenster ziehen, auch viele auf einmal. Der Führungsassistent liest sie, du prüfst die Liste und legst alle Einsatzstellen mit einem Tipp an. Ohne Ziehen geht es über den Knopf „Einsatzfaxe übernehmen“."
   ] },
@@ -21282,6 +21286,10 @@ $("#brBtn").addEventListener("click", () => openBerichte());
 $("#rkBtn").addEventListener("click", () => {
   if (navigator.onLine === false) return toast("Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.", 5e3);
   window.open("https://rescue.euroncap.com/", "_blank", "noopener");
+});
+$("#ggBtn").addEventListener("click", () => {
+  if (navigator.onLine === false) return toast("Kein Netz. Die ERI-Cards lassen sich nur mit Internet öffnen.", 5e3);
+  window.open("https://www.ericards.net/psp/ericards.psp_search?p_lang=3", "_blank", "noopener");
 });
 $("#fcBtn").addEventListener("click", () => {
   if (window.__lkLegacy) return toast("Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.", 5e3);
