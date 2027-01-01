@@ -1,6 +1,9 @@
 // Version und „Was ist neu“ der Verwaltung. Regeln wie in ../../js/neues.js, BUILD gleich wie VERSION in verwaltung/sw.js.
-export const BUILD = 20;
+export const BUILD = 21;
 export const NEUES = [
+  { v: '1.11.2', d: '01.01.2027', t: [
+    'Bei „Fahrzeuge“ lässt sich die neue Kachel „Gefahrgut“ ein- und ausblenden.',
+  ] },
   { v: '1.11.1', d: '29.12.2026', t: [
     'Bei „Fahrzeuge“ lässt sich die neue Kachel „Rettungskarten“ ein- und ausblenden.',
   ] },

@@ -254,6 +254,11 @@ $('#rkBtn').addEventListener('click', () => {
   if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.', 5000);
   window.open('https://rescue.euroncap.com/', '_blank', 'noopener');
 });
+// Gefahrgut: ERI-Cards des CEFIC, deutsche Suche nach UN-Nummer oder Stoff, in eigenem Fenster. Karten nicht übernehmen (Urheberrecht).
+$('#ggBtn').addEventListener('click', () => {
+  if (navigator.onLine === false) return toast('Kein Netz. Die ERI-Cards lassen sich nur mit Internet öffnen.', 5000);
+  window.open('https://www.ericards.net/psp/ericards.psp_search?p_lang=3', '_blank', 'noopener');
+});
 $('#fcBtn').addEventListener('click', () => {
   if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
   location.href = 'flugcheck/';
