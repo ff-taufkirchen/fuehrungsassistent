@@ -10,7 +10,7 @@ import { playFiveTone, einsatzOpened, ALARM_CODE } from './sound.js';
 import { renderForces, renderRadio, totals as forceTotals, stText, poolCount, radioSVG, sectionsOf, STATUS, forceLabel, radioReportBlob, personRole, personFields, exportForcesCSV, exportRadio } from './kraefte.js';
 import { vehFromCall } from './fahrzeuge.js';
 import { renderWeather, refreshWeather, windText, windArrow, dirName, weatherLine } from './wetter.js';
-import { planLibDlg, nearPlans, plans as allPlans } from './plaene.js';
+import { planLibDlg, nearPlans, plans as allPlans, lib as pdfLib } from './plaene.js';
 import { capture, recordDlg, recState, startRecording, viewBar, bindViewBar, leaveSnap, deleteSnaps, exportSnaps, importSnaps } from './record.js';
 import { ICON } from './icons.js';
 import { listRooms, resolveRoomVars, roomArea } from './rooms.js';
@@ -765,6 +765,7 @@ onChange(() => {
 function renderAfsView() { AFS.renderAfs(); AFS.wireAfs(geocode); }
 window.addEventListener('lk:afs', () => { if (document.body.dataset.mode === 'afs') renderAfsView(); if (document.body.dataset.mode === 'afsdone') AFS.renderAfsDone(); if (document.body.dataset.mode === 'present') renderPresent(); if (document.body.dataset.mode === 'forces') renderForces(); if (document.body.dataset.mode === 'menu') renderMenu(); });
 AFS.initAfs({ isHost: () => isHost(), pending: () => pendingCount(), approve: () => unitDlg(),
+  faxText: bestFax, pdf: pdfLib,
   readFax: async (file, prog) => bestFax(await readFaxImage(file, m => { if (m.status === 'recognizing text') prog(`Fax wird gelesen… ${Math.round(m.progress * 100)} %`); })) });
 
 window.addEventListener('lk:mode', e => setMode(e.detail));

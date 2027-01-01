@@ -240,7 +240,7 @@ export function nearPlans(e = S.e, r = NEAR_M) {
 
 // ---------------------------------------------------------------- PDF
 let pdfjs = null;
-async function lib() {
+export async function lib() {
   if (!pdfjs) {
     pdfjs = await import('../vendor/pdfjs/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;

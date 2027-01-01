@@ -2,8 +2,11 @@
 // BUILD: fortlaufende Nummer, bei JEDER Änderung +1 und gleich wie VERSION in sw.js (daran erkennen die Geräte ein Update).
 // NEUES[0].v: Version für die Mannschaft – 1. Stelle großer Umbau, 2. Stelle neue Funktion, 3. Stelle nur Fehler behoben.
 // Neuester Eintrag oben. Kurz und ohne Fachbegriffe schreiben: Was hat die Mannschaft davon?
-export const BUILD = 152;
+export const BUILD = 153;
 export const NEUES = [
+  { v: '2.24.0', d: '01.01.2027', t: [
+    'AFS-Lage: Einsatzfaxe lassen sich als PDF oder Bild einfach ins Fenster ziehen, auch viele auf einmal. Der Führungsassistent liest sie, du prüfst die Liste und legst alle Einsatzstellen mit einem Tipp an. Ohne Ziehen geht es über den Knopf „Einsatzfaxe übernehmen“.',
+  ] },
   { v: '2.23.0', d: '29.12.2026', t: [
     'Neu im Grundriss: Mit „Stift“ zeichnest du frei in Rot, Blau, Grün oder Schwarz, zum Beispiel auf einer Rettungskarte. Die Striche erscheinen auch in der Präsentation, löschen geht mit dem Radierer.',
     'Neu in der Präsentation: Über das kleine Zeichen neben der Uhr hakst du an, welche Infoblöcke zu sehen sind. Tippst du einen Block oder ein Geschoss an, wird es groß, nochmal tippen führt zurück.',
