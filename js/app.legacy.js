@@ -5,7 +5,7 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
+var __defNormalProp = (obj, key4, value) => key4 in obj ? __defProp(obj, key4, { enumerable: true, configurable: true, writable: true, value }) : obj[key4] = value;
 var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
@@ -18,9 +18,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key3 of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key3) && key3 !== except)
-        __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
+    for (let key4 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key4) && key4 !== except)
+        __defProp(to, key4, { get: () => from[key4], enumerable: !(desc = __getOwnPropDesc(from, key4)) || desc.enumerable });
   }
   return to;
 };
@@ -32,7 +32,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
-var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
+var __publicField = (obj, key4, value) => __defNormalProp(obj, typeof key4 !== "symbol" ? key4 + "" : key4, value);
 
 // js/util.js
 function toLocalInput(t) {
@@ -97,7 +97,7 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false, edit = fa
   if (typeof body === "string") bodyEl.innerHTML = body;
   else bodyEl.append(body);
   if (ro) for (const x of bodyEl.querySelectorAll("input, select, textarea, button")) x.disabled = true;
-  const foot = wrap.querySelector(".sheet-foot");
+  const foot2 = wrap.querySelector(".sheet-foot");
   let closed = false;
   const api2 = {
     el: wrap,
@@ -120,9 +120,9 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false, edit = fa
       const r = await ((_a7 = b.onClick) == null ? void 0 : _a7.call(b, api2));
       if (r !== false) api2.close();
     };
-    foot.append(btn);
+    foot2.append(btn);
   }
-  if (!buttons.length) foot.remove();
+  if (!buttons.length) foot2.remove();
   wrap.querySelector(".close").onclick = () => api2.close();
   wrap.addEventListener("pointerdown", (e) => {
     if (e.target === wrap) api2.close();
@@ -132,16 +132,16 @@ function sheet({ title, body = "", buttons = [], onOpen, wide = false, edit = fa
   onOpen == null ? void 0 : onOpen(api2);
   return api2;
 }
-function newsUnread(key3, list) {
+function newsUnread(key4, list) {
   try {
-    return localStorage.getItem(key3) !== mainVer(list[0].v);
+    return localStorage.getItem(key4) !== mainVer(list[0].v);
   } catch (e) {
     return false;
   }
 }
-function newsDlg(key3, list) {
+function newsDlg(key4, list) {
   try {
-    localStorage.setItem(key3, mainVer(list[0].v));
+    localStorage.setItem(key4, mainVer(list[0].v));
   } catch (e) {
   }
   return sheet({ title: "Was ist neu", body: list.map((n) => `<h4>Version ${esc(n.v)} <small>vom ${esc(n.d)}</small></h4><ul class="news">${n.t.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("") });
@@ -698,7 +698,7 @@ var require_core = __commonJS({
         }
       };
       let dbp4;
-      function open2() {
+      function open3() {
         return dbp4 || (dbp4 = new Promise((res, rej) => {
           const r = indexedDB.open("einsatzdoku-v2", 1);
           r.onupgradeneeded = () => {
@@ -713,7 +713,7 @@ var require_core = __commonJS({
         }));
       }
       async function tx4(store2, mode, fn) {
-        const d = await open2();
+        const d = await open3();
         return new Promise((res, rej) => {
           const t = d.transaction(store2, mode);
           let out;
@@ -735,7 +735,7 @@ var require_core = __commonJS({
         keysByE: (s, id) => tx4(s, "readonly", (o) => o.index("e").getAllKeys(id)),
         count: (s, id) => tx4(s, "readonly", (o) => o.index("e").count(id)),
         async wipe() {
-          const d = await open2();
+          const d = await open3();
           d.close();
           dbp4 = null;
           await new Promise((r) => {
@@ -788,20 +788,20 @@ var require_core = __commonJS({
         const c = cache6.get(r.id);
         if (c) return c;
         if (!r.kd) throw Object.assign(new Error("locked"), { locked: true });
-        const key3 = await crypto.subtle.unwrapKey("raw", r.kd.ct, await devKey(), { name: "AES-GCM", iv: r.kd.iv }, AES, false, ["encrypt", "decrypt"]);
-        cache6.set(r.id, key3);
-        return key3;
+        const key4 = await crypto.subtle.unwrapKey("raw", r.kd.ct, await devKey(), { name: "AES-GCM", iv: r.kd.iv }, AES, false, ["encrypt", "decrypt"]);
+        cache6.set(r.id, key4);
+        return key4;
       }
       async function newEinsatzKeys(id) {
         const dek = await crypto.subtle.generateKey(AES, true, ["encrypt", "decrypt"]), kd = await wrapDek(dek);
         cache6.set(id, dek);
         return { kd };
       }
-      async function sealWith2(key3, buf) {
+      async function sealWith2(key4, buf) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
-        return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key3, buf) };
+        return { iv, ct: await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key4, buf) };
       }
-      const openWith2 = (key3, s) => crypto.subtle.decrypt({ name: "AES-GCM", iv: s.iv }, key3, s.ct);
+      const openWith2 = (key4, s) => crypto.subtle.decrypt({ name: "AES-GCM", iv: s.iv }, key4, s.ct);
       const sealObj = (k, o) => sealWith2(k, enc3.encode(JSON.stringify(o)));
       const openObj = async (k, s) => JSON.parse(dec2.decode(await openWith2(k, s)));
       const sealBlob = async (k, b) => ({ ...await sealWith2(k, await b.arrayBuffer()), type: b.type });
@@ -1148,20 +1148,20 @@ async function makeDoc(title, { landscape = false } = {}) {
   const C2 = { ink: rgb(0.06, 0.11, 0.18), mut: rgb(0.38, 0.43, 0.5), line: rgb(0.82, 0.85, 0.89), navy: rgb(27 / 255, 51 / 255, 96 / 255), red: rgb(200 / 255, 16 / 255, 46 / 255), zebra: rgb(0.96, 0.97, 0.98), white: rgb(1, 1, 1) };
   const PW = landscape ? 841.89 : 595.28, PH = landscape ? 595.28 : 841.89, ML = 36, MR = 36, CW = PW - ML - MR, TOP = PH - 70, BOT = 46;
   const e = S.e;
-  const D = { doc, R: R3, B, C: C2, PW, PH, ML, CW, page: null, y: 0, pages: [] };
-  D.newPage = () => {
-    D.page = doc.addPage([PW, PH]);
-    D.pages.push(D.page);
-    D.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C2.red });
-    D.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C2.navy });
-    D.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R3, color: C2.mut });
-    D.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C2.line });
-    D.y = TOP;
+  const D2 = { doc, R: R3, B, C: C2, PW, PH, ML, CW, page: null, y: 0, pages: [] };
+  D2.newPage = () => {
+    D2.page = doc.addPage([PW, PH]);
+    D2.pages.push(D2.page);
+    D2.page.drawRectangle({ x: 0, y: PH - 6, width: PW, height: 6, color: C2.red });
+    D2.page.drawText(safe(title), { x: ML, y: PH - 34, size: 15, font: B, color: C2.navy });
+    D2.page.drawText(safe(`${e.title || ""}${e.ort ? " · " + e.ort : ""}`), { x: ML, y: PH - 50, size: 9.5, font: R3, color: C2.mut });
+    D2.page.drawLine({ start: { x: ML, y: PH - 58 }, end: { x: PW - MR, y: PH - 58 }, thickness: 0.7, color: C2.line });
+    D2.y = TOP;
   };
-  D.need = (h) => {
-    if (D.y - h < BOT) D.newPage();
+  D2.need = (h) => {
+    if (D2.y - h < BOT) D2.newPage();
   };
-  D.wrap = (text, font2, size, width) => {
+  D2.wrap = (text, font2, size, width) => {
     const out = [];
     for (const para of safe(text).split("\n")) {
       let line = "";
@@ -1184,81 +1184,81 @@ async function makeDoc(title, { landscape = false } = {}) {
     }
     return out;
   };
-  D.h = (text) => {
-    D.need(30);
-    D.y -= 8;
-    D.page.drawText(safe(text), { x: ML, y: D.y - 12, size: 12, font: B, color: C2.navy });
-    D.y -= 20;
+  D2.h = (text) => {
+    D2.need(30);
+    D2.y -= 8;
+    D2.page.drawText(safe(text), { x: ML, y: D2.y - 12, size: 12, font: B, color: C2.navy });
+    D2.y -= 20;
   };
-  D.p = (text, { size = 9.5, font: font2 = R3, color = C2.ink, gap = 3 } = {}) => {
-    for (const l of D.wrap(text, font2, size, CW)) {
-      D.need(size + gap);
-      D.page.drawText(l, { x: ML, y: D.y - size, size, font: font2, color });
-      D.y -= size + gap;
+  D2.p = (text, { size = 9.5, font: font2 = R3, color = C2.ink, gap = 3 } = {}) => {
+    for (const l of D2.wrap(text, font2, size, CW)) {
+      D2.need(size + gap);
+      D2.page.drawText(l, { x: ML, y: D2.y - size, size, font: font2, color });
+      D2.y -= size + gap;
     }
   };
-  D.kv = (rows, kw = 130) => {
+  D2.kv = (rows, kw = 130) => {
     for (const [k, v] of rows) {
-      const lines = D.wrap(v || "–", R3, 9.5, CW - kw);
-      D.need(lines.length * 12.5 + 2);
-      D.page.drawText(safe(k), { x: ML, y: D.y - 9.5, size: 9.5, font: B, color: C2.mut });
-      lines.forEach((l, i2) => D.page.drawText(l, { x: ML + kw, y: D.y - 9.5 - i2 * 12.5, size: 9.5, font: R3, color: C2.ink }));
-      D.y -= lines.length * 12.5 + 3;
+      const lines = D2.wrap(v || "–", R3, 9.5, CW - kw);
+      D2.need(lines.length * 12.5 + 2);
+      D2.page.drawText(safe(k), { x: ML, y: D2.y - 9.5, size: 9.5, font: B, color: C2.mut });
+      lines.forEach((l, i2) => D2.page.drawText(l, { x: ML + kw, y: D2.y - 9.5 - i2 * 12.5, size: 9.5, font: R3, color: C2.ink }));
+      D2.y -= lines.length * 12.5 + 3;
     }
   };
-  D.table = (cols, rows, { size = 8.5 } = {}) => {
+  D2.table = (cols, rows, { size = 8.5 } = {}) => {
     const tot = cols.reduce((a, c) => a + c.w, 0), ws = cols.map((c) => c.w / tot * CW), pad = 3, lh = size + 2.5;
     const head = () => {
-      const hl = cols.map((c, i2) => D.wrap(c.t, B, size, ws[i2] - 2 * pad)), hh = Math.max(...hl.map((l) => l.length)) * lh + 2 * pad;
-      D.need(hh + lh + 2 * pad);
-      D.page.drawRectangle({ x: ML, y: D.y - hh, width: CW, height: hh, color: C2.navy });
+      const hl = cols.map((c, i2) => D2.wrap(c.t, B, size, ws[i2] - 2 * pad)), hh = Math.max(...hl.map((l) => l.length)) * lh + 2 * pad;
+      D2.need(hh + lh + 2 * pad);
+      D2.page.drawRectangle({ x: ML, y: D2.y - hh, width: CW, height: hh, color: C2.navy });
       let x = ML;
       hl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: B, color: C2.white }));
+        ls.forEach((l, k) => D2.page.drawText(l, { x: x + pad, y: D2.y - pad - size - k * lh + 1, size, font: B, color: C2.white }));
         x += ws[i2];
       });
-      D.y -= hh;
+      D2.y -= hh;
     };
     head();
     rows.forEach((r, ri) => {
-      const cl = r.map((v, i2) => D.wrap(v != null ? v : "", i2 === 0 ? B : R3, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
-      if (D.y - rh < BOT) {
-        D.newPage();
+      const cl = r.map((v, i2) => D2.wrap(v != null ? v : "", i2 === 0 ? B : R3, size, ws[i2] - 2 * pad)), rh = Math.max(1, ...cl.map((l) => l.length)) * lh + 2 * pad;
+      if (D2.y - rh < BOT) {
+        D2.newPage();
         head();
       }
-      if (ri % 2) D.page.drawRectangle({ x: ML, y: D.y - rh, width: CW, height: rh, color: C2.zebra });
+      if (ri % 2) D2.page.drawRectangle({ x: ML, y: D2.y - rh, width: CW, height: rh, color: C2.zebra });
       let x = ML;
       cl.forEach((ls, i2) => {
-        ls.forEach((l, k) => D.page.drawText(l, { x: x + pad, y: D.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R3, color: C2.ink }));
+        ls.forEach((l, k) => D2.page.drawText(l, { x: x + pad, y: D2.y - pad - size - k * lh + 1, size, font: i2 === 0 ? B : R3, color: C2.ink }));
         x += ws[i2];
       });
-      D.page.drawLine({ start: { x: ML, y: D.y - rh }, end: { x: ML + CW, y: D.y - rh }, thickness: 0.4, color: C2.line });
-      D.y -= rh;
+      D2.page.drawLine({ start: { x: ML, y: D2.y - rh }, end: { x: ML + CW, y: D2.y - rh }, thickness: 0.4, color: C2.line });
+      D2.y -= rh;
     });
-    D.y -= 6;
+    D2.y -= 6;
   };
-  D.image = async (dataUrl, maxH = 300) => {
+  D2.image = async (dataUrl, maxH = 300) => {
     try {
       const bytes = Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0));
       const img = /^data:image\/png/.test(dataUrl) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
       const s = Math.min(CW / img.width, maxH / img.height, 1), w = img.width * s, h = img.height * s;
-      D.need(h + 8);
-      D.page.drawImage(img, { x: ML, y: D.y - h, width: w, height: h });
-      D.y -= h + 8;
+      D2.need(h + 8);
+      D2.page.drawImage(img, { x: ML, y: D2.y - h, width: w, height: h });
+      D2.y -= h + 8;
     } catch (e2) {
     }
   };
-  D.finish = async () => {
-    const n = D.pages.length;
-    D.pages.forEach((p, i2) => {
+  D2.finish = async () => {
+    const n = D2.pages.length;
+    D2.pages.forEach((p, i2) => {
       p.drawText(safe(`Erstellt ${fmtDateTime(Date.now())} · Führungsassistent`), { x: ML, y: 24, size: 8, font: R3, color: C2.mut });
       const s = `Seite ${i2 + 1} von ${n}`;
       p.drawText(s, { x: PW - MR - R3.widthOfTextAtSize(s, 8), y: 24, size: 8, font: R3, color: C2.mut });
     });
     return new Blob([await doc.save()], { type: "application/pdf" });
   };
-  D.newPage();
-  return D;
+  D2.newPage();
+  return D2;
 }
 var jobsOf = (e) => (e.jobs || []).slice().sort((a, b) => a.nr - b.nr);
 var gfOf = (j) => {
@@ -1287,11 +1287,11 @@ var jobRow = (j) => {
   return [nr3(j.nr), [j.title, j.lnr ? "Leitst.-Nr. " + j.lnr : ""].filter(Boolean).join("\n"), j.adr || "", PRIO[prioOf(j)], hm(j.t), hm((_a7 = j.ts) == null ? void 0 : _a7.zugewiesen), hm((_b2 = j.ts) == null ? void 0 : _b2.uebernommen), hm((_c = j.ts) == null ? void 0 : _c.vorort), hm((_d = j.ts) == null ? void 0 : _d.erledigt), j.vehName || "", gfOf(j), STAT[j.status] || j.status];
 };
 var JOB_COLS = [{ t: "Nr.", w: 4 }, { t: "Stichwort", w: 15 }, { t: "Einsatzort", w: 16 }, { t: "Prio", w: 6 }, { t: "Meldung", w: 5.5 }, { t: "Zugew.", w: 5.5 }, { t: "Übern. (3)", w: 5.5 }, { t: "An ESt (4)", w: 5.5 }, { t: "Erledigt", w: 5.5 }, { t: "Fahrzeug", w: 12 }, { t: "Gruppenführer", w: 11 }, { t: "Status", w: 7 }];
-async function reportPages(D, j) {
+async function reportPages(D2, j) {
   var _a7, _b2, _c, _d;
   const r = j.report || {};
-  D.h(`Einsatzstelle ${nr3(j.nr)} – ${j.title || ""}`);
-  D.kv([
+  D2.h(`Einsatzstelle ${nr3(j.nr)} – ${j.title || ""}`);
+  D2.kv([
     ["Einsatzort", j.adr],
     ["Priorität", PRIO[prioOf(j)]],
     ["Benötigtes Gerät", (j.tools || []).map((k) => TOOLS[k]).join(", ")],
@@ -1314,29 +1314,29 @@ async function reportPages(D, j) {
     return (_a8 = hooks2.photo) == null ? void 0 : _a8.call(hooks2, id);
   }))).filter(Boolean);
   if (photos.length) {
-    D.h(`Fotos (${photos.length})`);
-    for (const p of photos) await D.image(p, 330);
+    D2.h(`Fotos (${photos.length})`);
+    for (const p of photos) await D2.image(p, 330);
   }
 }
 async function reportPdf(j) {
-  const D = await makeDoc(`Kurzbericht ESt ${nr3(j.nr)}`);
-  await reportPages(D, j);
-  return D.finish();
+  const D2 = await makeDoc(`Kurzbericht ESt ${nr3(j.nr)}`);
+  await reportPages(D2, j);
+  return D2.finish();
 }
 async function listPdf(e = S.e) {
-  const D = await makeDoc("Einsatzliste", { landscape: true });
+  const D2 = await makeDoc("Einsatzliste", { landscape: true });
   const js = jobsOf(e);
-  D.p(`${js.length} Einsatzstellen · Stand ${fmtDateTime(Date.now())}`, { color: D.C.mut });
-  D.table(JOB_COLS, js.map(jobRow));
-  return D.finish();
+  D2.p(`${js.length} Einsatzstellen · Stand ${fmtDateTime(Date.now())}`, { color: D2.C.mut });
+  D2.table(JOB_COLS, js.map(jobRow));
+  return D2.finish();
 }
 async function totalPdf(e = S.e) {
   var _a7, _b2;
-  const D = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
+  const D2 = await makeDoc("Gesamtbericht Abschnittsführungsstelle", { landscape: true });
   const js = jobsOf(e), done2 = js.filter((j) => j.status === "erledigt"), units = unitsOf(e);
   const crew2 = units.reduce((a, u) => a + (+u.staerke || 0), 0);
-  D.h("Lage");
-  D.kv([
+  D2.h("Lage");
+  D2.kv([
     ["Bezeichnung", e.title],
     ["Stichwort", e.stichwort],
     ["Bereich / Ort", e.ort],
@@ -1345,35 +1345,35 @@ async function totalPdf(e = S.e) {
     ["Einsatzstellen", `${js.length} gesamt · ${done2.length} abgeschlossen · ${js.length - done2.length} offen`],
     ["Fahrzeuge", `${units.length}${crew2 ? ` · ${crew2} Einsatzkräfte` : ""}`]
   ], 150);
-  D.h("Wetter im Verlauf");
+  D2.h("Wetter im Verlauf");
   const wl = (e.wxlog || []).slice();
   if (!wl.length && ((_b2 = e.weather) == null ? void 0 : _b2.cur)) wl.push({ t: e.weather.obs || e.weather.t, ...e.weather.cur });
-  if (wl.length) D.table(
+  if (wl.length) D2.table(
     [{ t: "Zeit", w: 9 }, { t: "Wind", w: 12 }, { t: "Böen", w: 8 }, { t: "Temperatur", w: 9 }, { t: "Niederschlag", w: 10 }, { t: "Wetter", w: 18 }, { t: "Warnungen", w: 34 }],
     wl.map((w) => {
       var _a8;
       return [dt(w.t), `${dirName(w.wdir)} ${(_a8 = w.wspd) != null ? _a8 : "–"} km/h`, w.gust != null ? w.gust + " km/h" : "–", w.temp != null ? String(w.temp).replace(".", ",") + " °C" : "–", w.prec != null ? String(w.prec).replace(".", ",") + " mm" : "–", w.cond || "", (w.alerts || []).join("; ")];
     })
   );
-  else D.p("Keine Wetterdaten aufgezeichnet.", { color: D.C.mut });
-  D.h("Einsatzstellen (Zeiten)");
-  D.table(JOB_COLS, js.map(jobRow));
-  D.h("Fahrzeuge und Gruppenführer");
-  D.table(
+  else D2.p("Keine Wetterdaten aufgezeichnet.", { color: D2.C.mut });
+  D2.h("Einsatzstellen (Zeiten)");
+  D2.table(JOB_COLS, js.map(jobRow));
+  D2.h("Fahrzeuge und Gruppenführer");
+  D2.table(
     [{ t: "Fahrzeug", w: 18 }, { t: "Typ", w: 9 }, { t: "Gruppenführer", w: 22 }, { t: "Stärke", w: 7 }, { t: "Gerät", w: 20 }, { t: "Einsatzstellen", w: 24 }],
     units.map((u) => [u.label, u.typ || "", [...u.gfs].join(", "), u.staerke ? String(u.staerke) : "", (u.tools || []).map((k) => TOOLS[k]).join(", "), js.filter((j) => j.vehName === u.label).map((j) => nr3(j.nr)).join(", ")])
   );
   const sg = e.afsSign;
-  D.need(130);
-  D.y -= 14;
-  D.page.drawText(safe("Leiter Abschnittsführungsstelle"), { x: D.ML, y: D.y - 10, size: 10, font: D.B, color: D.C.navy });
-  D.y -= 18;
-  if (sg == null ? void 0 : sg.png) await D.image(sg.png, 70);
-  else D.y -= 50;
-  D.page.drawLine({ start: { x: D.ML, y: D.y }, end: { x: D.ML + 260, y: D.y }, thickness: 0.8, color: D.C.ink });
-  D.page.drawText(safe(`${(sg == null ? void 0 : sg.name) || "Name"} · ${(sg == null ? void 0 : sg.t) ? fmtDateTime(sg.t) : "Datum, Uhrzeit"}`), { x: D.ML, y: D.y - 12, size: 9, font: D.R, color: D.C.mut });
-  D.y -= 20;
-  return D.finish();
+  D2.need(130);
+  D2.y -= 14;
+  D2.page.drawText(safe("Leiter Abschnittsführungsstelle"), { x: D2.ML, y: D2.y - 10, size: 10, font: D2.B, color: D2.C.navy });
+  D2.y -= 18;
+  if (sg == null ? void 0 : sg.png) await D2.image(sg.png, 70);
+  else D2.y -= 50;
+  D2.page.drawLine({ start: { x: D2.ML, y: D2.y }, end: { x: D2.ML + 260, y: D2.y }, thickness: 0.8, color: D2.C.ink });
+  D2.page.drawText(safe(`${(sg == null ? void 0 : sg.name) || "Name"} · ${(sg == null ? void 0 : sg.t) ? fmtDateTime(sg.t) : "Datum, Uhrzeit"}`), { x: D2.ML, y: D2.y - 12, size: 9, font: D2.R, color: D2.C.mut });
+  D2.y -= 20;
+  return D2.finish();
 }
 function signDlg() {
   return new Promise((res) => {
@@ -1777,9 +1777,9 @@ function parseSetup(text) {
   const m = String(text || "").match(/[#&?]sb=([^&\s]+)/);
   if (!m) return null;
   try {
-    const [u, key3] = atob(decodeURIComponent(m[1])).split("|");
+    const [u, key4] = atob(decodeURIComponent(m[1])).split("|");
     const url = normUrl(u);
-    return url && key3 ? { url, key: key3 } : null;
+    return url && key4 ? { url, key: key4 } : null;
   } catch (e) {
     return null;
   }
@@ -2230,6 +2230,857 @@ async function join(code, unitId3, openFn) {
   openFn(e.id);
 }
 
+// js/faximport.js
+init_util();
+
+// js/faxocr.js
+var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
+function sim(a, b) {
+  if (!a || !b) return 0;
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i2) => [i2]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i2 = 1; i2 <= m; i2++) for (let j = 1; j <= n; j++) d[i2][j] = Math.min(d[i2 - 1][j] + 1, d[i2][j - 1] + 1, d[i2 - 1][j - 1] + (a[i2 - 1] === b[j - 1] ? 0 : 1));
+  return 1 - d[m][n] / Math.max(m, n);
+}
+var SECTIONS = { MITTEILER: "mitteiler", EINSATZORT: "ort", EINSATZGRUND: "grund", EINSATZMITTEL: "mittel", BEMERKUNG: "bemerkung", TEXTBAUSTEINE: "text", ENDEFAX: "ende" };
+var LABELS = [
+  ["absender", "ABSENDER"],
+  ["fax", "FAX"],
+  ["termin", "TERMIN"],
+  ["nr", "EINSATZNUMMER"],
+  ["name", "NAME"],
+  ["ruf", "RUFNUMMER"],
+  ["strasse", "STRASSE"],
+  ["abschnitt", "ABSCHNITT"],
+  ["kreuzung", "KREUZUNG"],
+  ["ort", "ORT"],
+  ["objekt", "OBJEKT"],
+  ["station", "STATION"],
+  ["schlagwort", "SCHLAGW"],
+  ["stichwort", "STICHWORT"],
+  ["prio", "PRIO"],
+  ["koord", "KOORDINATEN"],
+  ["hausnr", "HAUSNR"],
+  ["einsatz", "EINSATZ"],
+  ["alarmiert", "ALARMIERT"]
+];
+var DT = /\d{1,2}[.,]\d{1,2}[.,]\d{2,4}\s+\d{1,2}[:.]\d{2}/;
+function sectionOf(line) {
+  if (/^[A-Za-zÄÖÜäöüß]{6,15}$/.test(line.trim())) {
+    const w = norm(line);
+    let best2 = null, bs2 = 0;
+    for (const [k, v] of Object.entries(SECTIONS)) {
+      const sc = sim(w, k);
+      if (sc > bs2) {
+        bs2 = sc;
+        best2 = v;
+      }
+    }
+    if (bs2 >= 0.75) return best2;
+  }
+  if (/:\s/.test(line) && !/[-–—_=]{4,}/.test(line)) return null;
+  const words = [...line.match(/[A-ZÄÖÜ]{2,}(?:\s?[A-ZÄÖÜ]{2,})?/g) || [], ...line.match(/[A-ZÄÖÜ]{2,}/g) || []].map(norm).filter((w) => w.length >= 6 && w.length <= 15);
+  const rest = line.replace(/[A-ZÄÖÜ]{2,}/g, "").replace(/[^a-zäöüß]/g, "");
+  if (!words.length) return null;
+  let best = null, bs = 0;
+  for (const w of words) for (const [k, v] of Object.entries(SECTIONS)) {
+    const s = sim(w, k);
+    if (s > bs) {
+      bs = s;
+      best = v;
+    }
+  }
+  return bs >= (rest.length > 6 ? 0.8 : 0.62) ? best : null;
+}
+function splitLabel(line) {
+  const c = line.match(/^([0-9A-Za-zÄÖÜäöüß.\- ]{2,18}?)(\s*[:;|ı!]|\s*[.,](?=\s{2,}))/);
+  if (c && /\d/.test(c[1]) && /[A-Za-z]{2}/.test(c[1])) line = c[1].replace(/0/g, "O").replace(/8/g, "ß").replace(/5/g, "S").replace(/1/g, "l") + ":" + line.slice(c[0].length);
+  else if (c && /[.,]$/.test(c[2])) line = c[1] + ":" + line.slice(c[0].length);
+  const m = line.match(/^([A-Za-zÄÖÜäöüß.\- /]{3,18}?)(?:\s*[:;|ı!1]|\s+3)\s+(.*)$/) || line.match(/^([A-Za-zÄÖÜäöüß.\- ]{2,18}?)\s*[:;]()$/) || line.match(/^([A-Za-zÄÖÜäöüß.\-]{3,16})\s{2,}(.*)$/);
+  if (!m) return null;
+  const key4 = norm(m[1]);
+  let best = null, bs = 0;
+  for (const [k, l] of LABELS) {
+    const s = Math.max(sim(key4, l), key4.length >= 4 && l.startsWith(key4) ? 0.9 : 0);
+    if (s > bs) {
+      bs = s;
+      best = k;
+    }
+  }
+  return bs >= 0.6 ? [best, m[2].trim()] : null;
+}
+var onlyLabel = (v) => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim()) && LABELS.some(([, l]) => sim(norm(v), l) >= 0.75 || norm(v).length >= 4 && l.startsWith(norm(v)));
+var junk = (l) => {
+  const t = l.replace(/\s/g, "");
+  return !t || /(www\.|https?:|\.(de|com|bayern|net)\b)/i.test(l) || (t.match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length / t.length < 0.7;
+};
+var KOORD = /\d[\d.,]{5,}\s*[/;, ]\s*\d[\d.,]{6,}/;
+var HSNR = /\bHs[.,]?\s*Nr[.,]?\s*[:;|ı!]?/i;
+var NR = /(?:^|[^A-Za-zÄÖÜäöüß0-9.,])([A-Z]{1,3}|8)\s*(\d{1,2})\s?[.,]\s?(\d{1,2})\s*(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s+(\d{1,5})(?![\d.,/])/;
+var clean = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s:;|ı.,-]+|[\s:;|ı,-]+$/g, "").trim();
+var UNIT_RX = /^(Florian|Fl\.?|FL|Rotkreuz|RK|Kater|Heros|Akkon|Johannes|Sama|Pelikan|Christoph|Polizei|Pol|THW|Heros|ELRD|OrgL|LNA|KBR|KBI|KBM|KDT|[A-ZÄÖÜ]{1,3}\s?-\s?[A-ZÄÖÜ]{1,2})\b/i;
+var isMittel = (t) => !/[:]$/.test(t) && !/^(TMO|DMO)\b|=/i.test(t) && (UNIT_RX.test(t) || /\d{1,3}\s*\/\s*\d{1,2}\b/.test(t));
+var mittelName = (t) => clean(t.replace(DT, "").replace(/\s*[:;]\s*$/, "")).replace(/\s*\/\s*/g, "/").replace(/,/g, " ");
+function parseAlarmFax(text) {
+  const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "", prio: "" };
+  let sec = "kopf", mittel = [], bem = [], koord = [], kNext = false, abschnitt = "", kreuzung = "", fbOrt = "", fbStr = "";
+  let pending = [], hnr = "", funk2 = [];
+  const phone = (t) => /^[+\d][\d\s/()-]{5,}$/.test(t);
+  const other = (t) => !KOORD.test(t) && !HSNR.test(t) && !/\b\d{5}\s+[A-ZÄÖÜ]/.test(t);
+  const fits = (k, t) => {
+    var _a7;
+    return (_a7 = {
+      fax: phone(t),
+      ruf: phone(t),
+      nr: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
+      einsatz: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
+      termin: /\d{1,2}\.\d{1,2}\.\d{2,4}/.test(t),
+      ort: /\b\d{5}\b/.test(t),
+      prio: /^\D{0,2}[1-3]\b/.test(t) && t.length < 8,
+      hausnr: /^\d{1,4}\s?[a-z]?(\s?[-/]\s?\d{1,4})?$/i.test(t),
+      strasse: !/\b\d{5}\b/.test(t) && !phone(t) && !KOORD.test(t),
+      objekt: other(t),
+      abschnitt: other(t),
+      kreuzung: other(t),
+      name: !phone(t),
+      koord: /\d{5}/.test(t),
+      schlagwort: !phone(t)
+    }[k]) != null ? _a7 : true;
+  };
+  function assign4(k, v) {
+    if (k === "koord") {
+      koord.push(v);
+      kNext = true;
+    } else if ((k === "nr" || k === "einsatz") && !/wird vom|erzeugt/i.test(v)) out.nr || (out.nr = v);
+    else if (k === "hausnr") hnr || (hnr = v);
+    else if (k === "name" && (sec === "mittel" || sec !== "mitteiler" && /\d{1,3}\s*\/\s*\d{1,2}/.test(v))) mittel.push(clean(v).replace(/\s*\/\s*/g, "/"));
+    else if (k === "strasse") {
+      v = v.replace(/\s+(Haus[-\s]?N|Hs\.?\s*N)\S*\s*$/i, "");
+      v = v.replace(/(^|\s+)Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*$/i, "");
+      const h = v.match(/^(.*?)\s+Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i) || v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
+      out.strasse || (out.strasse = h ? clean(h[1] + " " + h[2]) : v);
+    } else if (k === "ort") {
+      const m = v.match(/(\d{5})\s+(.+)/);
+      let o = m ? m[1] + " " + m[2] : v;
+      const p = o.split(/\s+[-–]\s+/);
+      if (p.length === 2 && sim(norm(p[0].replace(/^\d+/, "")), norm(p[1])) > 0.7) o = p[0];
+      out.ort || (out.ort = clean(o));
+    } else if (k === "abschnitt") abschnitt || (abschnitt = v);
+    else if (k === "kreuzung") kreuzung || (kreuzung = v);
+    else if (k === "objekt") out.objekt || (out.objekt = v);
+    else if (k === "schlagwort") out.schlagwort || (out.schlagwort = v.includes("#") ? v.slice(v.indexOf("#")) : v);
+    else if (k === "stichwort") out.stichwort || (out.stichwort = v);
+    else if (k === "prio") out.prio || (out.prio = (v.match(/^\D{0,2}?([123])\b/) || ["", ""])[1]);
+    else if (k === "name" && (sec === "mitteiler" || sec === "kopf" && /ruf/i.test(v))) {
+      const r = v.split(/\s*Ruf\S*\s*[:;|ı!]?\s*/i).map(clean).filter(Boolean);
+      out.mitteiler || (out.mitteiler = r.join(", "));
+    } else if (k === "ruf" && sec === "mitteiler" && out.mitteiler && !/\d{4}/.test(out.mitteiler)) out.mitteiler += ", " + v;
+  }
+  let twoCol = false;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) continue;
+    const hb = /bemerk/i.test(line), hm3 = /einsatzmit/i.test(line);
+    if (hb && hm3) {
+      twoCol = true;
+      sec = "bemerkung";
+      kNext = false;
+      pending = [];
+      continue;
+    }
+    if (twoCol) {
+      const parts = line.trim().split(/\s{6,}|\s+[|]\s+/).filter((x) => x.trim() && !/:\s*$/.test(x)).map(clean);
+      for (const t of parts) {
+        if (junk(t) || t.length < 3) continue;
+        if (isMittel(t)) {
+          const m = mittelName(t);
+          if (m) mittel.push(m);
+        } else if (/^(TMO|DMO)\b|\bKW\s*=/i.test(t)) funk2.push(t);
+        else if (!/[:]$/.test(t)) bem.push(t);
+      }
+      continue;
+    }
+    const s = sectionOf(line.trim());
+    if (s) {
+      sec = s;
+      kNext = false;
+      pending = [];
+      continue;
+    }
+    if (kNext) {
+      kNext = false;
+      if (/^\s*[XYRHNE]?\s*[:;]?\s*[\d.,\s]{6,}$/i.test(line) || /^\s*(Y|H|N|Hochwert|Nord)/i.test(line)) {
+        koord.push(line.trim());
+        continue;
+      }
+    }
+    const dt2 = line.match(DT);
+    if (dt2 && (sec === "mittel" || /\d{1,3}\s*\/\s*\d{1,2}/.test(line) || /^[A-ZÄÖÜ0-9]{1,3}\s?-\s?[A-ZÄÖÜ]{1,2}\s/.test(line.trim())) && !/termin/i.test(line)) {
+      const name = clean(line.slice(0, dt2.index).replace(/[:;|ı]\s*$/, ""));
+      if (name && !/^(name|alarm|gef|ger)/i.test(name)) {
+        mittel.push(name.replace(/\s*\/\s*/g, "/"));
+        continue;
+      }
+    }
+    const hs = sec !== "mittel" && sec !== "bemerkung" && line.trim().match(/^\W*Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i);
+    if (hs) {
+      if (/^\d{1,4}\s?[a-z]?\b/i.test(hs[1])) hnr || (hnr = clean(hs[1]));
+      continue;
+    }
+    if (sec === "ort" && onlyLabel(line)) {
+      let bk = null, bs = 0;
+      const w = norm(line);
+      for (const [k2, l] of LABELS) {
+        const sc = Math.max(sim(w, l), w.length >= 4 && l.startsWith(w) ? 0.9 : 0);
+        if (sc > bs) {
+          bs = sc;
+          bk = k2;
+        }
+      }
+      if (bk !== "station") pending.push(bk);
+      continue;
+    }
+    const kv = splitLabel(line.trim());
+    const plz = !kv && sec !== "kopf" && sec !== "mitteiler" && line.match(/\b([0-9]{5})\s+([A-ZÄÖÜ][a-zäöüß]{2,}[^,;]*)/);
+    if (plz && !fbOrt) fbOrt = clean(plz[1] + " " + plz[2].split(/\s+[-–]\s+/)[0]);
+    if (!kv && sec === "ort" && !fbStr && /(stra(ß|ss|b)e|str\.|weg|platz|gasse|ring|allee|\bSt\s?\d)/i.test(line) && !plz) fbStr = clean(line.replace(/^\S{0,9}\s*[:;.,]?\s+/, "").replace(/\s+Haus\S*\s*[:;|ı!.,]?\s*/i, " ").replace(HSNR, " "));
+    if (sec === "bemerkung" && !kv) {
+      if (!junk(line)) bem.push(line.trim());
+      continue;
+    }
+    if (!kv) {
+      const t = clean(line);
+      if (pending.length && t && !junk(line) && !/^[:;]/.test(t) && !onlyLabel(t)) {
+        const i2 = pending.findIndex((k2) => fits(k2, t));
+        if (i2 >= 0) {
+          assign4(pending.splice(i2, 1)[0], t);
+          continue;
+        }
+      }
+      if (sec === "mittel" && /[A-Za-zÄÖÜäöü]{2}/.test(t) && !/^[:;]/.test(t) && (/\d{1,3}\s*\/\s*\d{1,2}/.test(t) || /^[A-ZÄÖÜ0-9]{1,3}\s?-\s?[A-ZÄÖÜ]/.test(t)))
+        mittel.push(clean(t.replace(/\s*[:;]\s*\d.*$/, "")).replace(/\s*\/\s*/g, "/"));
+      continue;
+    }
+    const [k, v0] = kv;
+    const v = clean(v0);
+    if (!v || onlyLabel(v)) {
+      if (!["alarmiert", "station"].includes(k)) pending.push(k);
+      continue;
+    }
+    assign4(k, v);
+  }
+  if (!out.stichwort) {
+    const m = out.schlagwort.match(/^([A-Z]{1,4}\s?\d{1,2})\b/);
+    if (m) out.stichwort = m[1];
+  }
+  out.einsatzmittel = [...new Set(mittel)].join(", ");
+  out.bemerkung = [...bem, ...funk2.map((f) => "Funk: " + f)].join(" ");
+  if (funk2.length) out.funk = funk2.join(" ");
+  out.ort || (out.ort = fbOrt);
+  out.strasse || (out.strasse = fbStr);
+  out.strasse || (out.strasse = abschnitt || kreuzung);
+  const same2 = (a, b) => norm(b).startsWith(norm(a));
+  if (!out.objekt) out.objekt = [same2(abschnitt, out.strasse) ? "" : abschnitt, !kreuzung || same2(kreuzung, out.strasse) ? "" : "Kreuzung " + kreuzung].filter(Boolean).join(", ");
+  if (KOORD.test(out.objekt)) out.objekt = "";
+  const n = !out.nr && String(text || "").match(NR);
+  if (n) out.nr = `${n[1] === "8" ? "B" : n[1]} ${n[2]}.${n[3]} ${n[4]} ${n[5]}`;
+  if (!koord.some((k) => parseKoord(k)) && !parseKoord(koord.join(" "))) {
+    const k = String(text || "").split(/\n/).find((l) => KOORD.test(l) && parseKoord(l));
+    if (k) koord = [k.slice(k.search(KOORD))];
+  }
+  if (hnr && out.strasse && !/\d/.test(out.strasse)) out.strasse += " " + hnr;
+  if (koord.length) {
+    out.koordText = clean(koord.join(" "));
+    out.koord = parseKoord(out.koordText);
+  }
+  return out;
+}
+var RAD = Math.PI / 180;
+function tmInv(E2, N, a, f, lon0, k0, FE) {
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2), x = (E2 - FE) / k0;
+  const M = N / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + 151 * e1 ** 3 / 96 * Math.sin(6 * mu) + 1097 * e1 ** 4 / 512 * Math.sin(8 * mu);
+  const C1 = ep2 * Math.cos(p1) ** 2, T1 = Math.tan(p1) ** 2, N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2);
+  const R1 = a * (1 - e2) / (1 - e2 * Math.sin(p1) ** 2) ** 1.5, D2 = x / N1;
+  const lat = p1 - N1 * Math.tan(p1) / R1 * (D2 * D2 / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D2 ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D2 ** 6 / 720);
+  const lon = (D2 - (1 + 2 * T1 + C1) * D2 ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D2 ** 5 / 120) / Math.cos(p1);
+  return [lat / RAD, lon0 + lon / RAD];
+}
+function dhdnToWgs([lat, lon]) {
+  const a = 6377397155e-3, f = 1 / 299.1528128, e2 = f * (2 - f), p = lat * RAD, l = lon * RAD;
+  const Nn = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+  const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p);
+  const s = 1 + 67e-7, as = RAD / 3600, rx = 0.202 * as, ry = 0.045 * as, rz = -2.455 * as;
+  const X2 = 598.1 + s * (X - rz * Y + ry * Z), Y2 = 73.7 + s * (rz * X + Y - rx * Z), Z2 = 418.2 + s * (-ry * X + rx * Y + Z);
+  const A2 = 6378137, F3 = 1 / 298.257223563, E2 = F3 * (2 - F3), P = Math.hypot(X2, Y2);
+  let la = Math.atan2(Z2, P * (1 - E2));
+  for (let i2 = 0; i2 < 6; i2++) {
+    const n = A2 / Math.sqrt(1 - E2 * Math.sin(la) ** 2);
+    la = Math.atan2(Z2 + E2 * n * Math.sin(la), P);
+  }
+  return [la / RAD, Math.atan2(Y2, X2) / RAD];
+}
+var inDE = ([la, lo]) => la > 47 && la < 55.2 && lo > 5.5 && lo < 15.5;
+function num(s) {
+  s = s.replace(/[oO]/g, "0").replace(/[lI|]/g, "1").replace(/\s/g, "");
+  if (/^\d{1,3}([.,]\d{3}){2,}([.,]\d{1,3})?$/.test(s)) {
+    const m = s.match(/^(.*?)([.,]\d{1,3})?$/);
+    const dec2 = m[2] && !/^[.,]\d{3}$/.test(m[2]) ? m[2] : "";
+    return parseFloat((dec2 ? s.slice(0, -dec2.length) : s).replace(/[.,]/g, "") + (dec2 ? "." + dec2.slice(1) : ""));
+  }
+  return parseFloat(s.replace(",", "."));
+}
+function parseKoord(text) {
+  const t = String(text || "");
+  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num).filter((n) => isFinite(n));
+  const dec2 = nums.filter((n) => n % 1 !== 0 && n > 5 && n < 56);
+  if (dec2.length >= 2) {
+    let [a, b] = dec2;
+    if (a < b) [a, b] = [b, a];
+    if (inDE([a, b])) return { lat: a, lng: b, src: "Grad" };
+  }
+  const big2 = nums.filter((n) => n >= 1e5);
+  const r = big2.find((n) => n >= 25e5 && n < 59e5 && n < 52e5), h = big2.find((n) => n >= 52e5 && n < 62e5);
+  if (r && h) {
+    const z = Math.floor(r / 1e6), g = dhdnToWgs(tmInv(r, h, 6377397155e-3, 1 / 299.1528128, z * 3, 1, z * 1e6 + 5e5));
+    if (inDE(g)) return { lat: g[0], lng: g[1], src: "Gauß-Krüger" };
+  }
+  const e = big2.find((n) => n >= 16e4 && n < 84e4), nN = h;
+  if (e && nN) {
+    const zm = t.match(/\b(3[123])\s*[A-Z]?\b/) || t.match(/\b(3[123])(?=[UTV ])/);
+    const zones = zm ? [+zm[1]] : [32, 33];
+    for (const z of zones) {
+      const g = tmInv(e, nN, 6378137, 1 / 298.257222101, z * 6 - 183, 0.9996, 5e5);
+      if (inDE(g)) return { lat: g[0], lng: g[1], src: "UTM " + z };
+    }
+  }
+  return null;
+}
+var worker = null;
+var base = new URL("../vendor/tesseract/", import.meta.url).href;
+async function getWorker(progress2) {
+  if (worker) return worker;
+  const T = (await import("../vendor/tesseract/tesseract.esm.min.js")).default;
+  worker = await T.createWorker("deu", 1, {
+    workerPath: base + "worker.min.js",
+    corePath: base + "core/",
+    langPath: base + "lang/",
+    gzip: true,
+    workerBlobURL: false,
+    logger: (m) => progress2 == null ? void 0 : progress2(m)
+  });
+  await worker.setParameters({ preserve_interword_spaces: "1" });
+  return worker;
+}
+function findPaper(full) {
+  const gw = 160, gh = Math.max(8, Math.round(full.height * gw / full.width));
+  const c = document.createElement("canvas");
+  c.width = gw;
+  c.height = gh;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.imageSmoothingQuality = "high";
+  x.drawImage(full, 0, 0, gw, gh);
+  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L3 = new Float32Array(n), Sa = new Float32Array(n);
+  for (let i2 = 0; i2 < n; i2++) {
+    const r = d[i2 * 4], g = d[i2 * 4 + 1], b = d[i2 * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    L3[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
+    Sa[i2] = mx ? (mx - mn) / mx : 0;
+  }
+  const sorted = Float32Array.from(L3).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
+  const ok2 = new Uint8Array(n);
+  for (let i2 = 0; i2 < n; i2++) ok2[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
+  const lab = new Int32Array(n).fill(-1);
+  let best = -1, bestN = 0, id = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!ok2[s0] || lab[s0] >= 0) continue;
+    const st2 = [s0];
+    lab[s0] = id;
+    let cnt = 0;
+    while (st2.length) {
+      const p = st2.pop();
+      cnt++;
+      const px = p % gw, py = p / gw | 0;
+      for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok2[q] && lab[q] < 0) {
+        lab[q] = id;
+        st2.push(q);
+      }
+    }
+    if (cnt > bestN) {
+      bestN = cnt;
+      best = id;
+    }
+    id++;
+  }
+  const st = [];
+  for (let i2 = 0; i2 < n; i2++) if (lab[i2] === best) st.push(i2);
+  while (st.length) {
+    const p = st.pop(), px = p % gw, py = p / gw | 0;
+    for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1])
+      if (q >= 0 && lab[q] !== best && Sa[q] < 0.2 && L3[q] > top * 0.3 && Math.abs(L3[q] - L3[p]) < L3[p] * 0.09) {
+        lab[q] = best;
+        bestN++;
+        st.push(q);
+      }
+  }
+  if (bestN < n * 0.08 || bestN > n * 0.9) return null;
+  const L0 = new Int32Array(gh).fill(gw), R0 = new Int32Array(gh).fill(-1);
+  let x0 = gw, x1 = -1, y0 = gh, y1 = -1;
+  for (let i2 = 0; i2 < n; i2++) if (lab[i2] === best) {
+    const px = i2 % gw, py = i2 / gw | 0;
+    L0[py] = Math.min(L0[py], px);
+    R0[py] = Math.max(R0[py], px);
+    x0 = Math.min(x0, px);
+    x1 = Math.max(x1, px);
+    y0 = Math.min(y0, py);
+    y1 = Math.max(y1, py);
+  }
+  if ((x1 - x0) * (y1 - y0) > n * 0.92) return null;
+  const sc = full.width / gw, m = 1;
+  const R3 = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
+  R3.w = Math.min(full.width, (x1 + 1 + m) * sc) - R3.x;
+  R3.h = Math.min(full.height, (y1 + 1 + m) * sc) - R3.y;
+  R3.inside = (fx, fy) => {
+    const py = Math.min(gh - 1, Math.max(0, fy / sc | 0)), px = fx / sc;
+    for (let j = Math.max(0, py - 1); j <= Math.min(gh - 1, py + 1); j++) if (R0[j] >= 0 && px >= L0[j] - 1 && px <= R0[j] + 2) return true;
+    return false;
+  };
+  return R3;
+}
+async function prepare(file, soft = false, rot = 0, crop = true) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(async () => {
+    const url = URL.createObjectURL(file);
+    try {
+      return await new Promise((res, rej) => {
+        const i2 = new Image();
+        i2.onload = () => res(i2);
+        i2.onerror = rej;
+        i2.src = url;
+      });
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 2e3);
+    }
+  });
+  const side = rot % 180 !== 0, k0 = Math.min(1, 4e3 / Math.max(bmp.width, bmp.height));
+  const full = document.createElement("canvas");
+  full.width = Math.round((side ? bmp.height : bmp.width) * k0);
+  full.height = Math.round((side ? bmp.width : bmp.height) * k0);
+  const fx = full.getContext("2d", { willReadFrequently: true });
+  fx.imageSmoothingQuality = "high";
+  fx.translate(full.width / 2, full.height / 2);
+  fx.rotate(rot * Math.PI / 180);
+  const dw = side ? full.height : full.width, dh = side ? full.width : full.height;
+  fx.drawImage(bmp, -dw / 2, -dh / 2, dw, dh);
+  fx.setTransform(1, 0, 0, 1, 0, 0);
+  const pap = crop ? findPaper(full) : null, R3 = pap || { x: 0, y: 0, w: full.width, h: full.height };
+  const k = Math.min(3, (soft ? 1500 : 2200) / R3.w);
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(R3.w * k);
+  cv.height = Math.round(R3.h * k);
+  const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.imageSmoothingQuality = "high";
+  cx.drawImage(full, R3.x, R3.y, R3.w, R3.h, 0, 0, cv.width, cv.height);
+  const bw = Math.max(8, Math.round(cv.width / 40)), bh = Math.max(8, Math.round(cv.height / 40));
+  const sm = document.createElement("canvas");
+  sm.width = bw;
+  sm.height = bh;
+  const sx = sm.getContext("2d", { willReadFrequently: true });
+  sx.imageSmoothingQuality = "high";
+  sx.drawImage(cv, 0, 0, bw, bh);
+  const sd = sx.getImageData(0, 0, bw, bh).data, L3 = new Float32Array(bw * bh);
+  for (let i2 = 0; i2 < L3.length; i2++) L3[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
+  const P = new Float32Array(L3.length);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    let mx = 0;
+    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L3[j * bw + i2]);
+    P[y * bw + x] = Math.max(40, mx);
+  }
+  const id = cx.getImageData(0, 0, cv.width, cv.height), d = id.data, W = cv.width, H2 = cv.height;
+  for (let y = 0; y < H2; y++) {
+    const fy = Math.min(bh - 1.001, Math.max(0, (y + 0.5) * bh / H2 - 0.5)), y0 = fy | 0, ty = fy - y0;
+    for (let x = 0; x < W; x++) {
+      const fx2 = Math.min(bw - 1.001, Math.max(0, (x + 0.5) * bw / W - 0.5)), x0 = fx2 | 0, tx4 = fx2 - x0, o = y0 * bw + x0;
+      const bg = (P[o] * (1 - tx4) + P[o + 1] * tx4) * (1 - ty) + (P[o + bw] * (1 - tx4) + P[o + bw + 1] * tx4) * ty;
+      const i2 = (y * W + x) * 4, l = 0.299 * d[i2] + 0.587 * d[i2 + 1] + 0.114 * d[i2 + 2];
+      if (pap && !pap.inside(x / W * R3.w + R3.x, y / H2 * R3.h + R3.y)) {
+        d[i2] = d[i2 + 1] = d[i2 + 2] = 255;
+        continue;
+      }
+      const v = soft ? Math.max(0, Math.min(255, (l / bg * 255 - 40) * 1.2)) : Math.max(0, Math.min(255, (l / bg * 255 - 70) * 1.5));
+      d[i2] = d[i2 + 1] = d[i2 + 2] = v;
+    }
+  }
+  cx.putImageData(id, 0, 0);
+  return cv;
+}
+async function readFaxImage(file, progress2) {
+  busy2 = true;
+  try {
+    const [w, cv] = await Promise.all([getWorker(progress2), prepare(file)]);
+    let best = (await w.recognize(cv)).data.text, bq = faxQuality(best);
+    if (faxReadable(bq)) {
+      if (faxComplete(best)) return best;
+      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: 0.5, retry: true });
+      const t = (await w.recognize(await prepare(file, false, 0, false))).data.text, q = faxQuality(t);
+      return faxReadable(q) && (faxComplete(t) || q.labels > bq.labels) ? t : best;
+    }
+    const tries = [[false, 90], [false, 270], [true, 0], [false, 180]];
+    for (let i2 = 0; i2 < tries.length; i2++) {
+      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
+      const t = (await w.recognize(await prepare(file, ...tries[i2]))).data.text, q = faxQuality(t);
+      if (q.labels > bq.labels || q.labels === bq.labels && q.junk < bq.junk) {
+        best = t;
+        bq = q;
+      }
+      if (faxReadable(q)) break;
+    }
+    return best;
+  } finally {
+    busy2 = false;
+  }
+}
+function warmUp() {
+  getWorker().catch(() => {
+    worker = null;
+  });
+}
+async function preload() {
+  if (worker || navigator.onLine === false) return;
+  try {
+    const w = await getWorker();
+    if (w === worker && !busy2) {
+      worker = null;
+      await w.terminate();
+    }
+  } catch (e) {
+    worker = null;
+  }
+}
+var busy2 = false;
+var TOK = (s) => String(s || "").split(/\s+/).filter(Boolean);
+var OK2 = /^(Nr\.?|am|an|im|in|zu|de|St\.?|VU|RD|NA|BMA|BMZ|THL|ABC|RTW|KTW|NEF|HLF|LF|TLF|DLK|ELW|MTW|RW|GW|KdoW|PKW|LKW|OG|EG|UG|DG|KG|ÜH|UH|WH|zw\.?|km)$/;
+var shortJunk = (t, i2, a) => /^[\\|_~^`´]+$/.test(t) || new RegExp("^\\p{L}{1,2}\\.?$", "u").test(t) && !OK2.test(t) && !(new RegExp("^\\p{Lu}$", "u").test(t) && /^\d/.test(a[i2 + 1] || ""));
+function junkShare(v) {
+  const toks = TOK(v).filter((t) => !/^[-–—\/,.:;()#]+$/.test(t));
+  if (!toks.length) return 0;
+  return toks.filter(shortJunk).length / toks.length;
+}
+function faxQuality(text) {
+  const lines = String(text || "").split(/\n/).map((l) => l.trim()).filter(Boolean);
+  let labels = 0;
+  for (const l of lines) if (sectionOf(l) || splitLabel(l)) labels++;
+  return { labels, junk: junkShare(lines.join(" ")) };
+}
+function faxComplete(text) {
+  const k = new Set(String(text || "").split(/\n/).map((l) => {
+    var _a7;
+    return (_a7 = splitLabel(l.trim())) == null ? void 0 : _a7[0];
+  }).filter(Boolean));
+  return k.has("strasse") && k.has("ort") && (k.has("schlagwort") || k.has("stichwort"));
+}
+function mergeFax(a, b) {
+  b = { ...b, objekt: "" };
+  if (KOORD.test(b.strasse || "") || onlyLabel(b.strasse || "")) b.strasse = "";
+  const n = (r) => Object.values(r).filter(Boolean).length;
+  const m = { ...a };
+  for (const [k, v] of Object.entries(b)) if (v && !m[k]) m[k] = v;
+  return n(a) >= 3 || n(a) >= n(b) ? m : { ...a, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v)) };
+}
+var faxReadable = (q) => q.labels >= 3 && q.junk < 0.35;
+var fieldOk = (v) => !v || junkShare(v) <= 0.25 && !/[\\|]/.test(v);
+
+// js/faximport.js
+function faxToJob(r) {
+  const sw = String((r == null ? void 0 : r.schlagwort) || "").replace(/^#?[A-Z]{1,3}\d{3,5}#/, "").replace(/#/g, " ").trim();
+  return {
+    title: [r == null ? void 0 : r.stichwort, sw].filter(Boolean).join(" – "),
+    adr: [r == null ? void 0 : r.strasse, r == null ? void 0 : r.ort].filter(Boolean).join(", "),
+    hint: String((r == null ? void 0 : r.bemerkung) || "").slice(0, 300),
+    lnr: (r == null ? void 0 : r.nr) || "",
+    ll: (r == null ? void 0 : r.koord) ? [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)] : null
+  };
+}
+function pageKind(text) {
+  const t = String(text || "");
+  if ((t.match(new RegExp("\\p{L}", "gu")) || []).length < 12) return "leer";
+  const r = parseAlarmFax(t);
+  if (r.nr || r.strasse || r.ort || r.schlagwort || r.stichwort || r.koord || /einsatz\s*(ort|grund)|mitteiler|alarmfax/i.test(t)) return "neu";
+  return faxQuality(t).junk < 0.2 ? "weiter" : "neu";
+}
+function groupPages(texts) {
+  const out = [];
+  texts.forEach((t, i2) => {
+    const k = pageKind(t), last2 = out[out.length - 1];
+    if (k === "leer") return;
+    if (k === "weiter" && last2) {
+      last2.text += "\n" + t;
+      last2.pages.push(i2);
+    } else out.push({ text: t, pages: [i2] });
+  });
+  return out;
+}
+var key2 = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\d]/gu, "");
+function sameFax(a, b) {
+  const nr = (x) => /\d{5,}/.test(key2(x.lnr)) ? key2(x.lnr) : "";
+  if (nr(a) && nr(b)) return nr(a) === nr(b);
+  return !!key2(a.adr) && key2(a.adr) === key2(b.adr) && key2(a.title) === key2(b.title);
+}
+function pdfLines(items2) {
+  const its = items2.filter((i2) => i2.str.trim()).map((i2) => ({ x: i2.transform[4], y: i2.transform[5], w: i2.width || 0, s: i2.str }));
+  const lines = [];
+  for (const i2 of its.sort((a, b) => b.y - a.y)) {
+    const l = lines[lines.length - 1];
+    if (l && Math.abs(l.y - i2.y) <= 3) l.its.push(i2);
+    else lines.push({ y: i2.y, its: [i2] });
+  }
+  return lines.map((l) => {
+    let s = "", end = null;
+    for (const i2 of l.its.sort((a, b) => a.x - b.x)) {
+      const cw = i2.w / i2.s.length || 5, gap = end === null ? 0 : (i2.x - end) / cw;
+      s += (gap > 0.25 ? " ".repeat(Math.max(1, Math.round(gap))) : "") + i2.s;
+      end = i2.x + i2.w;
+    }
+    return s;
+  }).join("\n").normalize("NFC");
+}
+var isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+async function pdfPages(file, pdf, progress2, on) {
+  const doc = await (await pdf()).getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, out = [];
+  try {
+    for (let n = 1; n <= doc.numPages && on(); n++) {
+      const pre = doc.numPages > 1 ? `Seite ${n} von ${doc.numPages}: ` : "";
+      progress2(pre + "wird gelesen…");
+      const page = await doc.getPage(n), v0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 2200 / Math.max(v0.width, v0.height) });
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(vp.width);
+      cv.height = Math.round(vp.height);
+      const cx = cv.getContext("2d");
+      cx.fillStyle = "#fff";
+      cx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: cx, viewport: vp }).promise;
+      const img = await new Promise((res, rej) => cv.toBlob((b) => b ? res(b) : rej(new Error("Seite nicht darstellbar")), "image/jpeg", 0.9));
+      let text = pdfLines((await page.getTextContent()).items);
+      if (!faxReadable(faxQuality(text)) && !(out.length && pageKind(text) === "weiter")) text = await readFaxImage(img, ocr((t) => progress2(pre + t)));
+      out.push({ text, img });
+      page.cleanup();
+    }
+  } finally {
+    doc.destroy();
+  }
+  return out;
+}
+var ocr = (say) => (m) => {
+  if (m.status === "recognizing text") say(`${m.retry ? "schwer lesbar, neuer Versuch" : "wird gelesen"}… ${Math.round(m.progress * 100)} %`);
+};
+var D = null;
+var READ = "read";
+var OK = "ok";
+var BAD = "bad";
+function importFaxes(files, o) {
+  files = [...files];
+  if (!files.length) return;
+  if (!D) open2(o);
+  for (const f of files) {
+    const row = { id: uid(), st: READ, msg: "wartet…", name: f.name || "Fax", urls: [] };
+    D.rows.push(row);
+    D.queue.push([row, f]);
+  }
+  draw();
+  work(D);
+}
+function open2(o) {
+  const body = document.createElement("div");
+  body.className = "fxi";
+  const d = D = { o, rows: [], queue: [], busy: false, body };
+  d.sh = sheet({ title: "Einsatzfaxe übernehmen", body, wide: true, buttons: [{ label: "Schließen" }, { label: "Anlegen", cls: "primary", onClick: () => create(d) }] });
+  d.btn = d.sh.el.querySelector(".sheet-foot .primary");
+  d.sh.el.addEventListener("pointerdown", (ev) => {
+    if (ev.target === d.sh.el) ev.stopImmediatePropagation();
+  }, true);
+  d.sh.onClose = () => {
+    for (const r of d.rows) r.urls.forEach((u) => URL.revokeObjectURL(u));
+    d.rows = [];
+    d.queue = [];
+    d.off = true;
+    if (D === d) D = null;
+  };
+  const row = (ev) => d.rows.find((r) => {
+    var _a7;
+    return r.id === ((_a7 = ev.target.closest("[data-r]")) == null ? void 0 : _a7.dataset.r);
+  });
+  body.addEventListener("input", (ev) => {
+    const r = row(ev), n = ev.target.name;
+    if (!r || !["title", "adr", "hint"].includes(n)) return;
+    r[n] = ev.target.value;
+    if (n === "adr") r.ll = null;
+    if (r.st === BAD && n !== "hint") {
+      r.on = !!(r.title.trim() || r.adr.trim());
+      ev.target.closest("[data-r]").querySelector("[name=on]").checked = r.on;
+    }
+    foot(d);
+  });
+  body.addEventListener("change", (ev) => {
+    const r = row(ev);
+    if (!r) return;
+    if (ev.target.name === "on") {
+      r.on = ev.target.checked;
+      ev.target.closest("[data-r]").classList.toggle("off", !r.on);
+      foot(d);
+    }
+    if (ev.target.name === "prio") r.prio = +ev.target.value;
+  });
+  body.addEventListener("click", (ev) => {
+    const r = row(ev);
+    if (!r) return;
+    if (ev.target.closest("[data-x]")) {
+      r.urls.forEach((u) => URL.revokeObjectURL(u));
+      d.rows = d.rows.filter((x) => x !== r);
+      d.queue = d.queue.filter((q) => q[0] !== r);
+      draw();
+    }
+    if (ev.target.closest("[data-show]")) {
+      r.show = !r.show;
+      draw();
+    }
+  });
+}
+var ready = (d) => d.rows.filter((r) => r.st !== READ && r.on && (r.title.trim() || r.adr.trim()));
+function foot(d) {
+  const n = ready(d).length;
+  d.btn.textContent = n === 1 ? "1 Einsatzstelle anlegen" : `${n} Einsatzstellen anlegen`;
+  d.btn.disabled = !n;
+}
+function rowHtml(r, d) {
+  if (r.st === READ) return `<div class="fxi-row read" data-r="${r.id}"><b>${esc(r.name)}</b><span class="hint" data-msg>${esc(r.msg)}</span><button class="icon-btn" data-x aria-label="Entfernen">✕</button></div>`;
+  return `<div class="fxi-row ${r.on ? "" : "off"}" data-r="${r.id}">
+    <div class="fxi-h"><label class="check"><input type="checkbox" name="on" ${r.on ? "checked" : ""}> anlegen</label><small>${esc([r.lnr, r.name].filter(Boolean).join(" · "))}</small>
+      ${r.urls.length ? `<button class="btn small" data-show>${r.show ? "Fax ausblenden" : "Fax ansehen"}</button>` : ""}<button class="icon-btn" data-x aria-label="Entfernen">✕</button></div>
+    ${r.note ? `<div class="fxi-note">${esc(r.note)}</div>` : ""}
+    <div class="fxi-f"><input class="input" name="title" value="${esc(r.title)}" placeholder="Stichwort / Meldebild" aria-label="Stichwort" autocomplete="off"><input class="input" name="adr" value="${esc(r.adr)}" placeholder="Straße Hausnummer, Ort" aria-label="Adresse" autocomplete="off">
+      <select class="input" name="prio" aria-label="Priorität">${d.o.prios.map(([v, n]) => `<option value="${v}" ${r.prio === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <input class="input fxi-hint" name="hint" value="${esc(r.hint)}" placeholder="Hinweis an das Fahrzeug" aria-label="Hinweis an das Fahrzeug" autocomplete="off"></div>
+    ${r.show ? r.urls.map((u) => `<img class="fxi-img" src="${u}" alt="Fax">`).join("") : ""}</div>`;
+}
+function draw(d = D) {
+  if (!d || d.off) return;
+  if (!d.list) {
+    d.body.innerHTML = '<div class="hint">Bitte kurz prüfen. Weitere Faxe kannst du jederzeit dazulegen.</div><div class="fxi-list"></div>';
+    d.list = d.body.querySelector(".fxi-list");
+  }
+  const have = new Map([...d.list.children].map((el2) => [el2.dataset.r, el2]));
+  let prev2 = null;
+  for (const r of d.rows) {
+    const sig = [r.st, r.show, r.note].join("|");
+    let el2 = have.get(r.id);
+    have.delete(r.id);
+    if (!el2 || el2._sig !== sig) {
+      const t = document.createElement("div");
+      t.innerHTML = rowHtml(r, d);
+      const neu = t.firstElementChild;
+      neu._sig = sig;
+      if (el2) el2.replaceWith(neu);
+      el2 = neu;
+    }
+    const at3 = prev2 ? prev2.nextSibling : d.list.firstChild;
+    if (at3 !== el2) d.list.insertBefore(el2, at3);
+    prev2 = el2;
+  }
+  for (const el2 of have.values()) el2.remove();
+  foot(d);
+}
+async function work(d) {
+  if (d.busy) return;
+  d.busy = true;
+  while (!d.off && d.queue.length) {
+    const [row, f] = d.queue.shift();
+    const say = (t) => {
+      var _a7;
+      row.msg = t;
+      const el2 = (_a7 = d.list) == null ? void 0 : _a7.querySelector(`[data-r="${row.id}"] [data-msg]`);
+      if (el2) el2.textContent = t;
+    };
+    const on = () => !d.off && d.rows.includes(row);
+    say("wird gelesen…");
+    let neu;
+    try {
+      const pages = isPdf(f) ? await pdfPages(f, d.o.pdf, say, on) : /^text\//.test(f.type) ? [{ text: await f.text() }] : [{ text: await readFaxImage(f, ocr(say)), img: f }];
+      const g = isPdf(f) ? groupPages(pages.map((p) => p.text)) : [{ text: pages[0].text, pages: [0] }];
+      neu = (g.length ? g : [{ text: "", pages: pages.map((_, i2) => i2) }]).map((x) => fertig(d, f, d.o.parse(x.text), x.pages.map((i2) => pages[i2].img).filter(Boolean), g.length > 1 ? `Seite ${x.pages.map((i2) => i2 + 1).join("+")}` : ""));
+    } catch (e) {
+      neu = [{ ...leer(f.name), note: "Datei kann hier nicht geöffnet werden. Möglich sind PDF und Bilder (JPG, PNG). Du kannst die Angaben auch von Hand eintragen." }];
+    }
+    if (!on()) {
+      neu.forEach((r) => r.urls.forEach((u) => URL.revokeObjectURL(u)));
+      continue;
+    }
+    d.rows.splice(d.rows.indexOf(row), 1, ...neu);
+    for (const r of neu) doppelt(d, r);
+    draw(d);
+  }
+  d.busy = false;
+}
+var leer = (name) => ({ id: uid(), st: BAD, name: name || "Fax", title: "", adr: "", hint: "", lnr: "", ll: null, prio: 3, on: false, urls: [], note: "" });
+function fertig(d, f, r, imgs, seite) {
+  const row = { ...leer([f.name, seite].filter(Boolean).join(", ")), urls: imgs.map((b) => URL.createObjectURL(b)) };
+  const j = r && !r._unreadable ? faxToJob(r) : null;
+  if (!j || !j.title && !j.adr) return { ...row, show: true, note: "Nicht sicher lesbar. Bitte Stichwort und Adresse vom Fax abtippen." };
+  return { ...row, ...j, st: OK, on: true, note: !j.adr ? "Adresse nicht lesbar, bitte eintragen." : !j.title ? "Stichwort nicht lesbar, bitte eintragen." : "" };
+}
+function doppelt(d, r) {
+  if (r.st !== OK) return;
+  const j = d.o.jobs().find((x) => sameFax(x, r)), i2 = d.rows.indexOf(r), v = d.rows.slice(0, i2).find((x) => x.st === OK && sameFax(x, r));
+  if (j || v) {
+    r.on = false;
+    r.dup = true;
+    r.note = j ? `Schon angelegt als Einsatzstelle ${String(j.nr).padStart(3, "0")}.` : "Dieses Fax ist in der Liste doppelt.";
+  }
+}
+function create(d) {
+  const go = ready(d);
+  if (!go.length) return false;
+  if (d.o.add(go.map((r) => ({ title: r.title.trim(), adr: r.adr.trim(), hint: r.hint.trim(), prio: r.prio, lnr: r.lnr, ll: r.ll }))) === false) return false;
+  go.forEach((r) => r.urls.forEach((u) => URL.revokeObjectURL(u)));
+  d.rows = d.rows.filter((r) => !go.includes(r));
+  toast(go.length === 1 ? "1 Einsatzstelle angelegt" : `${go.length} Einsatzstellen angelegt`, 3e3);
+  if (d.rows.some((r) => !r.dup)) {
+    draw(d);
+    return false;
+  }
+}
+function wireDrop(active2, onFiles) {
+  const el2 = document.createElement("div");
+  el2.className = "fax-drop";
+  el2.innerHTML = "<div><b>Einsatzfaxe hier ablegen</b><span>Mehrere auf einmal möglich, als PDF oder Bild</span></div>";
+  let t = 0, intern = false;
+  window.addEventListener("dragstart", () => {
+    intern = true;
+  });
+  window.addEventListener("dragend", () => {
+    intern = false;
+  });
+  const has2 = (ev) => {
+    var _a7;
+    return !intern && active2() && [...((_a7 = ev.dataTransfer) == null ? void 0 : _a7.types) || []].includes("Files");
+  };
+  const over = (ev) => {
+    if (!has2(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+    if (!el2.isConnected) document.body.append(el2);
+    clearTimeout(t);
+    t = setTimeout(() => el2.remove(), 400);
+  };
+  window.addEventListener("dragenter", over);
+  window.addEventListener("dragover", over);
+  window.addEventListener("drop", (ev) => {
+    if (!has2(ev)) return;
+    ev.preventDefault();
+    clearTimeout(t);
+    el2.remove();
+    onFiles([...ev.dataTransfer.files]);
+  });
+}
+
 // js/afs.js
 var STATUS = {
   offen: { name: "offen", c: "#c8102e" },
@@ -2358,11 +3209,12 @@ var vehicles = () => A ? [...A.veh.values()].sort((a, b) => dispFms(a) - dispFms
 var vehOf = (vuid) => (A == null ? void 0 : A.veh.get(vuid)) || null;
 var canTake = (v) => fmsOf(v) <= 2;
 var lacks = (v, tools = []) => tools.filter((k) => !(v.tools || []).includes(k));
-var vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy2(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
+var vehOpts = (vs, j, tools = j.tools || []) => vs.filter((v) => v.uid === j.veh || canTake(v) && !lacks(v, tools).length).map((v) => `<option value="${esc(v.uid)}" ${v.uid === j.veh ? "selected" : ""}>${dispFms(v)} · ${esc(v.label)}${v.typ ? " · " + esc(v.typ) : ""}${busy3(v.uid, j.id) ? " (hat Auftrag)" : ""}</option>`).join("");
 var hidden = (vs, j, tools = j.tools || []) => {
   const n = vs.filter((v) => v.uid !== j.veh && !(canTake(v) && !lacks(v, tools).length)).length;
   return n ? `${n} Fahrzeug${n > 1 ? "e" : ""} ausgeblendet (Status 3–6${tools.length ? " oder Werkzeug fehlt" : ""})` : "";
 };
+var afsOn = (e = S.e) => !!(e == null ? void 0 : e.afs);
 async function startAfs(e) {
   var _a7;
   stopAfs();
@@ -2540,10 +3392,10 @@ function ensureForces() {
     const n = Math.max(0, +v.staerke || 0);
     return n ? [0, 1, n - 1] : [0, 1, 8];
   };
-  const key3 = (v) => JSON.stringify([v.label, v.typ, v.gf, v.staerke, v.tools]);
+  const key4 = (v) => JSON.stringify([v.label, v.typ, v.gf, v.staerke, v.tools]);
   const reg = vehicles().filter((v) => {
     var _a7;
-    return key3(v) !== key3(((_a7 = e.afsUnits) == null ? void 0 : _a7[v.uid]) || {});
+    return key4(v) !== key4(((_a7 = e.afsUnits) == null ? void 0 : _a7[v.uid]) || {});
   });
   if (reg.length) commit((e2) => {
     var _a7;
@@ -2624,12 +3476,12 @@ function jobDlg(j0 = null, geocode3 = null) {
         st.textContent = "Fax nicht sicher lesbar – bitte von Hand eintragen.";
         return;
       }
-      const sw = String(r.schlagwort || "").replace(/^#?[A-Z]{1,3}\d{3,5}#/, "").replace(/#/g, " ").trim();
-      body.elements.title.value = [r.stichwort, sw].filter(Boolean).join(" – ") || body.elements.title.value;
-      body.elements.adr.value = [r.strasse, r.ort].filter(Boolean).join(", ") || body.elements.adr.value;
-      if (r.bemerkung && !body.elements.hint.value) body.elements.hint.value = r.bemerkung.slice(0, 300);
-      faxNr = r.nr || faxNr;
-      if (r.koord) j.ll = [+r.koord.lat.toFixed(6), +r.koord.lng.toFixed(6)];
+      const x = faxToJob(r);
+      body.elements.title.value = x.title || body.elements.title.value;
+      body.elements.adr.value = x.adr || body.elements.adr.value;
+      if (!body.elements.hint.value) body.elements.hint.value = x.hint;
+      faxNr = x.lnr || faxNr;
+      if (x.ll) j.ll = x.ll;
       st.textContent = "Übernommen – bitte prüfen";
     } catch (err) {
       st.textContent = "Texterkennung fehlgeschlagen: " + err.message;
@@ -2704,6 +3556,61 @@ function jobDlg(j0 = null, geocode3 = null) {
     } }
   ] });
 }
+function addJobs(list, geocode3 = null) {
+  var _a7;
+  if (!((_a7 = S.e) == null ? void 0 : _a7.afs) || refuse()) return false;
+  const eid2 = S.e.id, neu = [];
+  commit((e) => {
+    e.jobs || (e.jobs = []);
+    let nr = Math.max(0, ...e.jobs.map((y) => y.nr || 0));
+    for (const { title, adr, hint = "", prio = 3, lnr = "", ll = null } of list) {
+      const x = { id: uid(), nr: ++nr, t: Date.now(), status: "offen", ts: {}, ll, title, adr, hint, prio, tools: [], lnr };
+      e.jobs.push(x);
+      neu.push(x);
+      e.log.push({ id: uid(), t: Date.now(), text: `ESt ${nr32(nr)} angelegt (Fax): ${[title, adr].filter(Boolean).join(" – ")}` });
+    }
+  });
+  if (geocode3) locate(eid2, neu.filter((x) => !x.ll && x.adr), geocode3);
+  return true;
+}
+async function locate(eid2, list, geocode3) {
+  var _a7;
+  for (const { id, adr } of list) {
+    const ll = await geocode3(adr).catch(() => null);
+    if (((_a7 = S.e) == null ? void 0 : _a7.id) !== eid2 || locked()) return;
+    const x = S.e.jobs.find((y) => y.id === id);
+    if (ll && x && !x.ll && x.adr === adr) {
+      commit((e) => {
+        e.jobs.find((y) => y.id === id).ll = ll;
+      });
+      if (x.veh) sendJob(S.e.jobs.find((y) => y.id === id)).catch(() => {
+      });
+    }
+    await new Promise((r) => setTimeout(r, 1100));
+  }
+}
+function faxImport(files, geocode3) {
+  var _a7;
+  if (!((_a7 = S.e) == null ? void 0 : _a7.afs) || refuse()) return;
+  const eid2 = S.e.id;
+  importFaxes(files, {
+    parse: hooks3.faxText,
+    pdf: hooks3.pdf,
+    prios: [1, 2, 3].map((p) => [p, PRIO2[p].name]),
+    jobs: () => {
+      var _a8;
+      return ((_a8 = S.e) == null ? void 0 : _a8.jobs) || [];
+    },
+    add: (list) => {
+      var _a8;
+      if (((_a8 = S.e) == null ? void 0 : _a8.id) !== eid2) {
+        toast("Diese AFS-Lage ist nicht mehr geöffnet", 4e3);
+        return false;
+      }
+      return addJobs(list, geocode3);
+    }
+  });
+}
 function assign(jobId, vehUid) {
   if (refuse()) return redraw();
   const v = vehicles().find((x2) => x2.uid === vehUid);
@@ -2733,7 +3640,7 @@ function assign(jobId, vehUid) {
   const x = S.e.jobs.find((y) => y.id === jobId);
   if (x) sendJob(x).catch((err) => toast("Auftrag nicht gesendet: " + err.message, 5e3));
 }
-var busy2 = (vuid, except) => {
+var busy3 = (vuid, except) => {
   var _a7;
   return (((_a7 = S.e) == null ? void 0 : _a7.jobs) || []).some((j) => j.veh === vuid && j.id !== except && ["zugewiesen", "uebernommen", "vorort"].includes(j.status));
 };
@@ -2780,7 +3687,7 @@ function renderAfs() {
   const el2 = $("#afsView");
   const e = S.e;
   if (!el2 || !(e == null ? void 0 : e.afs)) return;
-  const all = e.jobs || [], open2 = all.filter((j) => j.status === "offen").sort(byPrio), run = all.filter((j) => ACTIVE.includes(j.status)).sort(byPrio);
+  const all = e.jobs || [], open3 = all.filter((j) => j.status === "offen").sort(byPrio), run = all.filter((j) => ACTIVE.includes(j.status)).sort(byPrio);
   const vs = vehicles(), pend = hooks3.pending(), c = jobCounts(e);
   const age = (t) => {
     const m = Math.round((Date.now() - t) / 6e4);
@@ -2788,10 +3695,11 @@ function renderAfs() {
   };
   el2.innerHTML = `<div class="page afs-page">
     <div class="afs-bar"><button class="btn primary" data-afs="new">+ Einsatzstelle</button>
+      <button class="btn" data-afs="faxe">📄 Einsatzfaxe übernehmen</button>
       ${pend ? `<button class="btn warn-btn" data-afs="approve">${pend} Freigabe${pend > 1 ? "n" : ""} offen</button>` : ""}
       <span class="afs-sum"><span class="st-dot" style="--c:${STATUS.offen.c}"></span>${c.open} nicht bearbeitet · <span class="st-dot" style="--c:${STATUS.uebernommen.c}"></span>${c.run} laufend · <span class="st-dot" style="--c:${STATUS.erledigt.c}"></span>${c.done} abgeschlossen</span></div>
     <div class="afs-cols"><div class="afs-jobs">
-      <h4 class="sub">Nicht bearbeitet (${open2.length}) <small>nach Priorität</small></h4>${open2.map((j) => jobCard(j, vs)).join("") || '<div class="hint">Keine offenen Einsatzstellen. Mit „+ Einsatzstelle“ anlegen (auch per Fax-Foto).</div>'}
+      <h4 class="sub">Nicht bearbeitet (${open3.length}) <small>nach Priorität</small></h4>${open3.map((j) => jobCard(j, vs)).join("") || '<div class="hint">Keine offenen Einsatzstellen. Mit „+ Einsatzstelle“ anlegen oder ein oder mehrere Einsatzfaxe (PDF, Bild) hierher ziehen.</div>'}
       <h4 class="sub">Laufend (${run.length})</h4>${run.map((j) => jobCard(j, vs)).join("") || '<div class="hint">Kein Fahrzeug im Auftrag.</div>'}
       ${c.done ? `<button class="btn afs-done-link" data-afs="done">${c.done} abgeschlossene Einsätze ansehen</button>` : ""}</div>
       <aside class="afs-veh"><h4 class="sub">Fahrzeuge (${vs.length})</h4>${vs.map((v) => {
@@ -2821,7 +3729,21 @@ function renderAfsDone() {
     </tbody></table></div>` : '<div class="empty-state"><p>Noch keine abgeschlossenen Einsätze.</p><p class="hint">Sobald ein Fahrzeug seinen Kurzbericht schickt, erscheint die Einsatzstelle hier.</p></div>'}
   </div>`;
 }
+var faxInp = null;
+function pickFaxe(geocode3) {
+  faxInp = document.createElement("input");
+  faxInp.type = "file";
+  faxInp.multiple = true;
+  faxInp.accept = "application/pdf,.pdf,image/*";
+  faxInp.onchange = () => faxImport(faxInp.files, geocode3);
+  faxInp.click();
+}
+var dropOn = false;
 function wireAfs(geocode3) {
+  if (!dropOn) {
+    dropOn = true;
+    wireDrop(() => afsOn() && document.body.classList.contains("afs"), (f) => faxImport(f, geocode3));
+  }
   for (const el2 of [$("#afsView"), $("#afsDoneView")]) {
     if (!el2 || el2._wired) continue;
     el2._wired = true;
@@ -2829,6 +3751,7 @@ function wireAfs(geocode3) {
       var _a7, _b2;
       const a = (_a7 = ev.target.closest("[data-afs]")) == null ? void 0 : _a7.dataset.afs;
       if (a === "new") return jobDlg(null, geocode3);
+      if (a === "faxe") return refuse() || pickFaxe(geocode3);
       if (a === "approve") return (_b2 = hooks3.approve) == null ? void 0 : _b2.call(hooks3);
       if (a === "csv") return exportCsv();
       if (a === "print") return printReports();
@@ -3698,7 +4621,7 @@ function createFontStyle(svg) {
 }`).attr("type", "text/css");
 }
 function applyFontStyles(element) {
-  return Object.entries(styles).reduce((element2, [key3, value]) => element2.style(key3, value), element);
+  return Object.entries(styles).reduce((element2, [key4, value]) => element2.style(key4, value), element);
 }
 var defaultChar = "x";
 function calculateTextWidth(text) {
@@ -4243,14 +5166,14 @@ var Element = class {
     __publicField(this, "styles", {});
     this.name = name;
   }
-  attr(key3, value) {
+  attr(key4, value) {
     if (value !== void 0)
-      this.attributes[key3] = value.toString();
+      this.attributes[key4] = value.toString();
     return this;
   }
-  style(key3, value) {
+  style(key4, value) {
     if (value !== void 0)
-      this.styles[key3] = value.toString();
+      this.styles[key4] = value.toString();
     return this;
   }
   renderTag(autoClose) {
@@ -4265,10 +5188,10 @@ var Element = class {
   }
   renderAttributes() {
     const attrs = this.attributes;
-    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key3, value]) => `${key3}:${value}`).join(";");
+    const style = Object.entries(this.styles).sort((a, b) => a[0].localeCompare(b[0])).map(([key4, value]) => `${key4}:${value}`).join(";");
     if (style)
       attrs.style = style;
-    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key3, value]) => `${key3}="${value}"`).join(" ");
+    return Object.entries(attrs).sort((a, b) => a[0].localeCompare(b[0])).map(([key4, value]) => `${key4}="${value}"`).join(" ");
   }
 };
 var Leaf = class extends Element {
@@ -5728,8 +6651,8 @@ var bolt = (bg) => () => `
 var tzCache = /* @__PURE__ */ new Map();
 var dv = (spec, text = "") => (o) => {
   const t = (o && o.text != null && o.text !== "" ? o.text : text) || void 0;
-  const key3 = JSON.stringify(spec) + "|" + (t || "");
-  let out = tzCache.get(key3);
+  const key4 = JSON.stringify(spec) + "|" + (t || "");
+  let out = tzCache.get(key4);
   if (!out) {
     try {
       const sp = t && spec.grundzeichen && !spec.grundzeichen.startsWith("gefahr") ? { ...spec, fachaufgabe: void 0, symbol: void 0 } : spec;
@@ -5740,7 +6663,7 @@ var dv = (spec, text = "") => (o) => {
     } catch (e) {
       out = `<circle cx="32" cy="32" r="20" fill="#ccc"/>`;
     }
-    tzCache.set(key3, out);
+    tzCache.set(key4, out);
   }
   return out;
 };
@@ -6223,7 +7146,7 @@ async function load() {
     f.busy = false;
   }
 }
-var num = (v) => Math.round(v).toLocaleString("de-DE");
+var num2 = (v) => Math.round(v).toLocaleString("de-DE");
 var bar = (v) => v.toFixed(1).replace(".", ",") + " bar";
 var routes = () => [...(F == null ? void 0 : F.list) || []].filter(([id]) => id.startsWith("fs:")).map(([id, x]) => ({ ...x.data, id: id.slice(3) }));
 var markOf = (r) => (k) => {
@@ -6282,9 +7205,9 @@ var chain = Promise.resolve();
 var patchRoute = (id, fn) => chain = chain.then(() => writeRoute(id, fn));
 async function writeRoute(id, fn) {
   var _a7, _b2, _c, _d;
-  const f = F, key3 = "fs:" + id;
+  const f = F, key4 = "fs:" + id;
   try {
-    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key3);
+    const sb4 = await api(), q = await sb4.from("lk_items").select("id,data,u,deleted").eq("room", f.room + ":fs").eq("id", key4);
     if (q.error) throw q.error;
     if (!q.data[0] || q.data[0].deleted) throw new Error("Strecke gibt es nicht mehr");
     const x = (await openRows(q.data)).rows[0], data = x.data, was = JSON.stringify(data.veh || {});
@@ -6292,9 +7215,9 @@ async function writeRoute(id, fn) {
     if (JSON.stringify(data.veh || {}) === was) return true;
     const u = Math.max(Date.now(), x.u + 1);
     data.updated = u;
-    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key3, kind: "fs", data: await seal(data), u, deleted: false }]);
+    const { error } = await sb4.from("lk_items").upsert([{ unit: prefs.unit.id, room: f.room + ":fs", id: key4, kind: "fs", data: await seal(data), u, deleted: false }]);
     if (error) throw error;
-    f.list.set(key3, { u, data });
+    f.list.set(key4, { u, data });
     (_c = (_b2 = (_a7 = f.ch) == null ? void 0 : _a7.send({ type: "broadcast", event: "m", payload: { t: u } })) == null ? void 0 : _b2.catch) == null ? void 0 : _c.call(_b2, () => {
     });
     if (F === f && ((_d = S.e) == null ? void 0 : _d.id) === f.eid) {
@@ -6359,11 +7282,11 @@ function infoDlg(r) {
   const l = c ? crew(r).list : [], ed = canWrite() && c;
   const s = sheet({ title: r.name || "Förderstrecke", body: c ? `
     ${c.ok ? "" : '<div class="hint warn-box">Der Druck reicht an mindestens einer Stelle nicht. Strecke in der Förderstrecken-App prüfen.</div>'}
-    <table class="fs-tab">${kv("Länge", num(c.len) + " m")}${kv("Wassermenge", num(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
-      ${kv("Pumpen PFPN 10-1000", num(c.pumps.length * c.perSite))}${kv("B-Schläuche", num(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
+    <table class="fs-tab">${kv("Länge", num2(c.len) + " m")}${kv("Wassermenge", num2(r.opt.q) + " l/min")}${kv("Leitung", r.opt.lines === 2 ? "Doppelleitung B" : "einfache B-Leitung")}
+      ${kv("Pumpen PFPN 10-1000", num2(c.pumps.length * c.perSite))}${kv("B-Schläuche", num2(c.hoses))}${r.opt.open ? kv("Behälter vor der Einsatzstelle", r.opt.vol ? num2(r.opt.vol) + " l" : "ja") : ""}${kv(r.opt.open ? "Druck am Behälter" : "Druck an der Einsatzstelle", bar(c.end))}${kv("Aufbau", `${g.p} von ${g.n} Pumpen gesetzt, ${g.l} von ${g.sections} Leitungen liegen, ${g.w} von ${g.n} Wasser marsch`)}</table>
     <table class="fs-tab"><tr><th>Pumpe</th><th>Eingang / Ausgang</th><th>Betrieben von</th><th>Stand</th></tr>${slots(r).map((s2) => {
     const m = mark2(s2.k), mv = moved(s2, m);
-    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
+    return `<tr><td>${s2.k === "e" ? "Einsatzstelle" : +s2.k + 1}<br><small>${num2(s2.m)} m</small></td><td>${s2.pin == null ? "Entnahme" : bar(s2.pin)}${s2.pout ? " / " + bar(s2.pout) : ""}</td><td>${((t = l.filter((v) => v.ks.includes(s2.k)).map((v) => esc(v.name || v.typ)).join("<br>")) => ed ? `<button class="btn small" data-p="${s2.k}">${t || "festlegen"}</button>` : t || "–")()}</td><td>${[m.p && (mv ? "Standort geändert" : `steht ${fmtTime(m.p)}`), m.l && `Leitung ${fmtTime(m.l)}`, m.w && `Wasser ${fmtTime(m.w)}`].filter(Boolean).join("<br>") || "–"}</td></tr>`;
   }).join("")}</table>
     <p><b>Fahrzeuge der Strecke:</b> ${l.map((v) => esc(vehLabel(v))).join(", ") || "noch keine"}</p>
     <div class="hint">Dazu kommt die Pumpe an der Einsatzstelle. Planungshilfe ohne Gewähr, maßgeblich sind die Manometer vor Ort. Geändert wird die Strecke in der Förderstrecken-App.</div>` : "<p>Für diese Strecke liegt noch keine Berechnung vor.</p>", buttons: S.view || locked() ? [] : [...canWrite() ? [{ label: "Löschen", cls: "danger", onClick: async () => {
@@ -7049,8 +7972,8 @@ function bindDrag(root) {
   root.addEventListener("pointerup", end);
   root.addEventListener("pointercancel", end);
 }
-function assign3(key3, target) {
-  const [k, id] = key3.split(":");
+function assign3(key4, target) {
+  const [k, id] = key4.split(":");
   const [t, tid] = target.split(":");
   const sec = t === "pool" ? null : t === "el" ? "el" : tid;
   commit((e) => {
@@ -7610,7 +8533,7 @@ function uebBalken(host) {
   b.innerHTML = ((_c = S.e) == null ? void 0 : _c.ueb) ? `<b>ÜBUNG</b><span>kein echter Einsatz${S.e.uebIch ? ` · Dein Fahrzeug: ${esc(S.e.uebIch)}` : ""}${f === 1 ? "" : f ? ` · Zeit ${f}-fach` : " · <strong>PAUSE</strong>"}</span>${host && !S.e.closed ? '<button class="btn small" data-ueb-end>Übung beenden</button>' : ""}` : "";
 }
 var frist = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
-function tabletsDlg(tablets, fertig) {
+function tabletsDlg(tablets, fertig2) {
   const b = document.createElement("div");
   b.innerHTML = `<p class="hint">Nur angehakte Tablets kommen in die Übung. Die übrigen bleiben im normalen Betrieb und können von Hand beitreten.</p>
     <div class="list ueb-fz">${tablets.map((t, i2) => `<label class="check"><input type="checkbox" value="${i2}" ${t.ich ? "checked disabled" : ""}> ${esc(t.name)} <small>${t.ich ? "dieses Tablet" : t.on ? "verbunden" : "gerade nicht verbunden"}</small></label>`).join("")}</div>`;
@@ -7620,7 +8543,7 @@ function tabletsDlg(tablets, fertig) {
       toast("Bitte mindestens ein weiteres Tablet auswählen", 4e3);
       return false;
     }
-    fertig(w);
+    fertig2(w);
   } }] });
 }
 async function uebungDlg({ einheit, tablets, start }) {
@@ -7630,19 +8553,19 @@ async function uebungDlg({ einheit, tablets, start }) {
   const geraete2 = einheit ? await frist(tablets().catch(() => []), 3e3) || [] : [], mehr = geraete2.length > 1;
   let sc = alle2[0], fz = vorschlag(sc, flotte);
   const body = document.createElement("div");
-  const draw = () => {
+  const draw2 = () => {
     body.innerHTML = `<div class="seg-row">${alle2.map((s) => `<label class="seg-btn${s === sc ? " on" : ""}"><input type="radio" name="sc" value="${s.id}" ${s === sc ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</div>
       <p><b>${esc(sc.stichwort)} – ${esc(sc.schlagwort)}</b><br>${esc(sc.strasse)}, ${esc(sc.ort)}</p><p>${esc(sc.meldung)}</p>
       <h4 class="sub">Alarmierte Fahrzeuge</h4><div class="list ueb-fz">${fz.map((v, i2) => `<label class="check"><input type="checkbox" name="fz" value="${i2}" ${v.an ? "checked" : ""}> ${esc(v.name)} <small>${esc(v.typ)}</small></label>`).join("")}</div>
       <div class="hint">Die Fahrzeuge fahren in echter Zeit auf der Lagekarte an und melden Status 3 und 4. „Fahrzeug abstellen“ und „Mein Standort“ nehmen den vorgegebenen Standort statt GPS. Kommt ein echter Alarm, bricht die Übung ab.</div>
       <small class="muted">Anfahrtswege: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0)</small>`;
   };
-  draw();
+  draw2();
   body.addEventListener("change", (ev) => {
     if (ev.target.name === "sc") {
       sc = alle2.find((s) => s.id === ev.target.value);
       fz = vorschlag(sc, flotte);
-      draw();
+      draw2();
     }
     if (ev.target.name === "fz") fz[+ev.target.value].an = ev.target.checked;
   });
@@ -8068,13 +8991,13 @@ function distM(a, b) {
 }
 var HIER_M = 40;
 var FERN_M = 2e3;
-var norm = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
+var norm2 = (s) => String(s || "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/strasse\b|str\.?(?=\s|\d|$)/g, "str").replace(/[^a-z0-9äöü]+/g, "");
 function parseAddr(a) {
   const [str, ...rest] = String(a || "").split(",");
   const m = str.match(/^(.*?\D)\s*(\d+)(?:\s*([a-z])\b)?(?:\s*[-–/]\s*(\d+)(?:\s*[a-z]\b)?)?/i);
-  if (!m || !norm(m[1])) return null;
+  if (!m || !norm2(m[1])) return null;
   const von = +m[2], bis = m[4] ? +m[4] : von;
-  return { str: norm(m[1]), von, bis: bis > von ? bis : von, zus: (m[3] || "").toLowerCase(), ort: norm(rest.join(" ").replace(/\([^)]*\)|\d{5}/g, " ")) };
+  return { str: norm2(m[1]), von, bis: bis > von ? bis : von, zus: (m[3] || "").toLowerCase(), ort: norm2(rest.join(" ").replace(/\([^)]*\)|\d{5}/g, " ")) };
 }
 function sameAddr(a, b) {
   if (!a || !b || a.str !== b.str) return false;
@@ -8097,9 +9020,9 @@ function planForEinsatz(plans2, e) {
   if (hit) return hit.p;
   return ((_a7 = list.filter((x) => x.d != null && x.d <= HIER_M && !(adr.length && x.a)).sort((x, y) => x.d - y.d)[0]) == null ? void 0 : _a7.p) || null;
 }
-var NR = "([A-ZÄÖÜ]{1,3})[ _]?(\\d{1,3})\\s?-\\s?(\\d{1,4})(?!\\d)";
+var NR2 = "([A-ZÄÖÜ]{1,3})[ _]?(\\d{1,3})\\s?-\\s?(\\d{1,4})(?!\\d)";
 function splitNr(name) {
-  const s = String(name || ""), m = s.match(new RegExp(`\\(\\s*${NR}\\s*\\)`)) || s.match(new RegExp(`^\\s*${NR}(?=\\s|_|$)`));
+  const s = String(name || ""), m = s.match(new RegExp(`\\(\\s*${NR2}\\s*\\)`)) || s.match(new RegExp(`^\\s*${NR2}(?=\\s|_|$)`));
   if (!m) return { nr: "", name: s };
   return { nr: `${m[1]} ${m[2]}-${m[3]}`, name: s.replace(m[0], " ").replace(/\s+/g, " ").replace(/^[\s_,:–-]+|[\s_,:–-]+$/g, "") || s };
 }
@@ -8494,9 +9417,9 @@ async function share() {
   if (!e || !cloudOn() || !rights().all || !a || ((_b2 = e.sync) == null ? void 0 : _b2.room) !== a.room) return;
   const ids = [objPlan(e), gasPlanFor(e)].filter((x) => x == null ? void 0 : x.cloud).map((x) => x.id);
   if (!ids.length) return;
-  const key3 = a.room + "|" + ids.join(",");
-  if (key3 === shareKey) return;
-  shareKey = key3;
+  const key4 = a.room + "|" + ids.join(",");
+  if (key4 === shareKey) return;
+  shareKey = key4;
   try {
     const { error } = await (await api()).rpc("lk_plan_share_set", { p_unit: unitId(), p_ids: ids });
     if (error) shareKey = "";
@@ -8628,13 +9551,13 @@ async function fileToFloor(f) {
   }
   if (((_b2 = S.e) == null ? void 0 : _b2.id) !== eid2) return done2();
   if (pages === 1) return lay(1);
-  let picked = false, open2 = true;
+  let picked = false, open3 = true;
   const body = document.createElement("div");
   body.className = "pdf-pages";
   body.innerHTML = Array.from({ length: pages }, (_, i2) => `<button type="button" data-pg="${i2 + 1}"><span class="pp-img"></span><b>Seite ${i2 + 1}</b></button>`).join("");
   const sh = sheet({ title: "Welche Seite?", body, wide: true });
   sh.onClose = () => {
-    open2 = false;
+    open3 = false;
     if (!picked) done2();
   };
   body.addEventListener("click", (e) => {
@@ -8644,10 +9567,10 @@ async function fileToFloor(f) {
     sh.close();
     lay(+b.dataset.pg);
   });
-  for (let i2 = 1; i2 <= pages && open2; i2++) {
+  for (let i2 = 1; i2 <= pages && open3; i2++) {
     try {
       const c = await renderPage(p, i2, 360);
-      if (open2) body.querySelector(`[data-pg="${i2}"] .pp-img`).append(c);
+      if (open3) body.querySelector(`[data-pg="${i2}"] .pp-img`).append(c);
     } catch (e) {
     }
   }
@@ -8793,9 +9716,9 @@ function planLibDlg() {
     openViewer(id);
   });
 }
-function planLib(body, open2, filter = () => "") {
+function planLib(body, open3, filter = () => "") {
   if (cloudOn()) syncPlans();
-  const draw = () => {
+  const draw2 = () => {
     const q = filter(), at3 = einsatzPos(), list = plans().filter((p) => !q || `${p.nr} ${p.name} ${p.adresse || ""}`.toLowerCase().includes(q)), ed = canEdit(), cl = cloudOn();
     if (at3) list.sort((a, b) => (a.ll ? distM(at3, a.ll) : 1e9) - (b.ll ? distM(at3, b.ll) : 1e9));
     const empty = !ed ? `<p class="hint">${!cl || rights().all ? "Pläne werden in der Verwaltung angelegt und erscheinen dann auf allen Geräten der Einheit." : "Für den laufenden Einsatz ist kein Feuerwehrplan freigegeben."}</p>` : `<p class="hint">PDFs aus der Dateien-App hinzufügen (mehrere auf einmal möglich), danach je Objekt die Adresse eintragen. ${cl ? "Die Pläne werden verschlüsselt für alle Geräte der Einheit hochgeladen und liegen dort offline." : "Die Pläne liegen nur auf diesem Gerät und funktionieren offline. Auf andere Tablets kommen sie über eine Sicherung (Bereich Technik)."}</p>`;
@@ -8828,19 +9751,19 @@ function planLib(body, open2, filter = () => "") {
         if (!inp.files.length) return;
         toast("Wird geladen…");
         await addFiles([...inp.files]);
-        draw();
+        draw2();
       };
       inp.click();
       return;
     }
     const ed = (_b2 = e.target.closest("[data-edit]")) == null ? void 0 : _b2.dataset.edit;
-    if (ed) return editPlan(ed, draw);
+    if (ed) return editPlan(ed, draw2);
     const id = (_c = e.target.closest("[data-id]")) == null ? void 0 : _c.dataset.id;
-    if (id) open2(id);
+    if (id) open3(id);
   });
-  draw();
-  window.addEventListener("lk:plans", draw);
-  return draw;
+  draw2();
+  window.addEventListener("lk:plans", draw2);
+  return draw2;
 }
 var TAB_NAMES = ["Objektinformation", "Übersichtsplan", "Umgebungsplan", "Wasserplan", "Geschossplan KG", "Geschossplan EG", "Geschossplan 1. OG", "Geschossplan 2. OG", "Geschossplan DG", "Sonderplan"];
 var tabName = (p, n) => {
@@ -9344,9 +10267,9 @@ function solveGeo(geo) {
     }
   });
   const det = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
-  const D = det(N);
-  if (Math.abs(D) < 1e-6 * Math.max(1, Math.abs(N[0][0] * N[1][1]))) return null;
-  const solve = (b2) => [0, 1, 2].map((c2) => det(N.map((row, i2) => row.map((v, j) => j === c2 ? b2[i2] : v))) / D);
+  const D2 = det(N);
+  if (Math.abs(D2) < 1e-6 * Math.max(1, Math.abs(N[0][0] * N[1][1]))) return null;
+  const solve = (b2) => [0, 1, 2].map((c2) => det(N.map((row, i2) => row.map((v, j) => j === c2 ? b2[i2] : v))) / D2);
   const [a, b, c] = solve(bu), [d, e, f] = solve(bv), dd = a * e - b * d;
   if (!isFinite(dd) || Math.abs(dd) < 1e-15) return null;
   return {
@@ -9361,14 +10284,14 @@ function solveGeo(geo) {
 }
 var geoCache = /* @__PURE__ */ new Map();
 function geoOf(p) {
-  const key3 = p.id + JSON.stringify(p.geo);
-  if (!geoCache.has(key3)) geoCache.set(key3, solveGeo(p.geo));
-  return geoCache.get(key3);
+  const key4 = p.id + JSON.stringify(p.geo);
+  if (!geoCache.has(key4)) geoCache.set(key4, solveGeo(p.geo));
+  return geoCache.get(key4);
 }
 var ovCache = /* @__PURE__ */ new Map();
 async function gasOverlay(p) {
-  const key3 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
-  if (ovCache.has(key3)) return ovCache.get(key3);
+  const key4 = p.id + ":" + (p.fv || p.u) + ":" + JSON.stringify(p.geo);
+  if (ovCache.has(key4)) return ovCache.get(key4);
   const g = geoOf(p);
   if (!g) return null;
   const pg = await renderPage(p, p.geo.page, 4096), W = pg.width, H2 = pg.height;
@@ -9383,7 +10306,7 @@ async function gasOverlay(p) {
   ctx3.drawImage(pg, 0, 0);
   const blob = await new Promise((r) => out.toBlob(r, "image/png"));
   const res = { url: URL.createObjectURL(blob), bounds: [g.toLL([xmin, ymin]), g.toLL([xmax, ymax])] };
-  ovCache.set(key3, res);
+  ovCache.set(key4, res);
   return res;
 }
 function pickMap(n, prev2) {
@@ -9469,8 +10392,8 @@ function objCardHTML(e = S.e) {
 function objCardInner(e) {
   const p = objPlan(e);
   if (!p) return "";
-  const key3 = e.id + ":" + p.id;
-  if (hiddenCards.has(key3)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
+  const key4 = e.id + ":" + p.id;
+  if (hiddenCards.has(key4)) return `<button class="plan-hint" data-a="show"><span class="fwp">FwP</span><span>Objektinfo: <b>${esc(p.name)}</b></span></button>`;
   const i2 = p.info || {}, small = prefs.objCardSmall;
   const rows = [["Plan-Nr.", p.nr], ["Adresse", p.adresse], ["BMA", i2.bma], ["FSD", i2.fsd], ["Zufahrt", i2.zufahrt], ["Kontakt", i2.kontakt], ["Hinweis", i2.notiz]].filter((x) => x[1]);
   const others = nearPlans(e).filter((x) => x.id !== p.id);
@@ -9548,22 +10471,22 @@ function bindObjCard(box) {
 
 // js/messen.js
 var R2 = 63710088e-1;
-var RAD = Math.PI / 180;
+var RAD2 = Math.PI / 180;
 function abstand2(a, b) {
-  const h = Math.sin((b[0] - a[0]) * RAD / 2) ** 2 + Math.cos(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
+  const h = Math.sin((b[0] - a[0]) * RAD2 / 2) ** 2 + Math.cos(a[0] * RAD2) * Math.cos(b[0] * RAD2) * Math.sin((b[1] - a[1]) * RAD2 / 2) ** 2;
   return 2 * R2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 var laenge2 = (pts) => pts.reduce((s, p, i2) => i2 ? s + abstand2(pts[i2 - 1], p) : 0, 0);
 function flaeche(pts) {
   if (pts.length < 3) return 0;
-  const [b0, l0] = pts[0], k = Math.cos(b0 * RAD), P = pts.map(([b, l]) => [(l - l0) * RAD * R2 * k, (b - b0) * RAD * R2]);
+  const [b0, l0] = pts[0], k = Math.cos(b0 * RAD2), P = pts.map(([b, l]) => [(l - l0) * RAD2 * R2 * k, (b - b0) * RAD2 * R2]);
   return Math.abs(P.reduce((s, p, i2) => {
     const q = P[(i2 + 1) % P.length];
     return s + p[0] * q[1] - q[0] * p[1];
   }, 0)) / 2;
 }
 function kreis([b, l], r, n = 72) {
-  const db6 = r / R2 / RAD, dl = db6 / Math.cos(b * RAD);
+  const db6 = r / R2 / RAD2, dl = db6 / Math.cos(b * RAD2);
   return Array.from({ length: n }, (_, i2) => {
     const w = 2 * Math.PI * i2 / n;
     return [+(b + db6 * Math.cos(w)).toFixed(7), +(l + dl * Math.sin(w)).toFixed(7)];
@@ -9579,10 +10502,10 @@ function leseRadius(s) {
 
 // js/kartenmenu.js
 init_util();
-var key2 = (b) => b.k ? `<kbd>${b.k}</kbd>` : "";
-var inner = (b) => `${b.i || ""}<span>${esc(b.l)}</span>${b.n ? `<em class="kb-n">${b.n}</em>` : ""}${key2(b)}`;
+var key3 = (b) => b.k ? `<kbd>${b.k}</kbd>` : "";
+var inner = (b) => `${b.i || ""}<span>${esc(b.l)}</span>${b.n ? `<em class="kb-n">${b.n}</em>` : ""}${key3(b)}`;
 var withKeys = (list) => list.map((b, i2) => ({ k: b.a === "x" ? "Esc" : i2 + 1, ...b }));
-var barHTML = (list) => list.map((b) => `<button type="button" class="kb ${b.cls || ""}" data-a="${b.a}"${b.c ? ` style="--c:${b.c}" aria-label="${esc(b.l)}"` : ""}>${b.c ? key2(b) : inner(b)}</button>`).join("");
+var barHTML = (list) => list.map((b) => `<button type="button" class="kb ${b.cls || ""}" data-a="${b.a}"${b.c ? ` style="--c:${b.c}" aria-label="${esc(b.l)}"` : ""}>${b.c ? key3(b) : inner(b)}</button>`).join("");
 var swatch = (c) => `<i class="kb-sw" style="--c:${c}"></i>`;
 var BARRIER = '<i class="kb-bar"></i>';
 function wheel(list, cx, cy, r12, mid) {
@@ -9788,16 +10711,16 @@ function pack(el2) {
     ].filter(Boolean).join(" · ")
   ];
 }
-var busy3 = false;
+var busy4 = false;
 async function ensure(b) {
-  if (busy3 || navigator.onLine === false) return false;
+  if (busy4 || navigator.onLine === false) return false;
   const d = load2(), now = Date.now();
   const miss = cellsOf(b.s, b.w, b.n, b.e).filter(([i2, j]) => !d.cells[ck(i2, j)] || now - d.cells[ck(i2, j)].t > MAX_AGE);
   if (!miss.length || miss.length > 64) return false;
   const s = Math.min(...miss.map((c) => c[0])) * CELL, n = (Math.max(...miss.map((c) => c[0])) + 1) * CELL;
   const w = Math.min(...miss.map((c) => c[1])) * CELL, e = (Math.max(...miss.map((c) => c[1])) + 1) * CELL;
   const q = `[out:json][timeout:25];${SEL(`(${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)})`)}out body;`;
-  busy3 = true;
+  busy4 = true;
   try {
     const els = await query(q, 2e4);
     if (!els) return false;
@@ -9812,7 +10735,7 @@ async function ensure(b) {
   } catch (e2) {
     return false;
   } finally {
-    busy3 = false;
+    busy4 = false;
   }
 }
 var NEAR_R = 350;
@@ -10413,8 +11336,8 @@ function resolveRoomVars(text, e, areaFn) {
   const rooms = listRooms(e, areaFn);
   return String(text).replace(/\{raum:([^}]+)\}/g, (all, ref) => {
     const m = ref.match(/^(.*?)(?:\.(name|nr|geschoss|flaeche|label|status))?$/);
-    const key3 = m[1], field = m[2] || "label";
-    const r = rooms.find((x) => x.nr === key3 || x.id === key3) || rooms.find((x) => x.name.toLowerCase() === key3.toLowerCase());
+    const key4 = m[1], field = m[2] || "label";
+    const r = rooms.find((x) => x.nr === key4 || x.id === key4) || rooms.find((x) => x.name.toLowerCase() === key4.toLowerCase());
     if (!r) return all;
     return { name: r.name, nr: r.nr, geschoss: r.floor, flaeche: r.area != null ? r.area.toFixed(1).replace(".", ",") + " m²" : "", label: r.label, status: ["nicht durchsucht", "1× durchsucht", "2× durchsucht"][r.search] }[field];
   });
@@ -12453,10 +13376,10 @@ function tileFail() {
   tileNoticeShown = true;
   toast("Kartenhintergrund nicht verfügbar (offline oder Vorschau). Zeichnen funktioniert trotzdem.", 5e3);
 }
-function setBase(key3) {
-  if (!BASES[key3]) key3 = "hybrid";
+function setBase(key4) {
+  if (!BASES[key4]) key4 = "hybrid";
   for (const l of baseLayers) map.removeLayer(l);
-  baseLayers = BASES[key3].layers.map((d, i2) => L.tileLayer(d.url, {
+  baseLayers = BASES[key4].layers.map((d, i2) => L.tileLayer(d.url, {
     maxNativeZoom: d.maxNativeZoom,
     maxZoom: 21,
     attribution: d.attr,
@@ -12464,7 +13387,7 @@ function setBase(key3) {
     keepBuffer: 4,
     zIndex: i2
   }).on("tileerror", tileFail).addTo(map));
-  S.e.map.base = key3;
+  S.e.map.base = key4;
 }
 var bar2 = "main";
 var done = null;
@@ -13421,8 +14344,8 @@ async function drawGas() {
     }
     return;
   }
-  const key3 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
-  if (gasLayer && gasKey === key3) {
+  const key4 = p.id + JSON.stringify(p.geo) + (p.fv || p.u);
+  if (gasLayer && gasKey === key4) {
     gasLayer.setOpacity(st.op);
     return;
   }
@@ -13432,7 +14355,7 @@ async function drawGas() {
     if (!ov) return;
     if (gasLayer) map.removeLayer(gasLayer);
     gasLayer = L.imageOverlay(ov.url, ov.bounds, { pane: "bgimg", opacity: st.op, interactive: false }).addTo(map);
-    gasKey = key3;
+    gasKey = key4;
   } catch (err) {
     toast("Plan konnte nicht auf die Karte gelegt werden: " + ((err == null ? void 0 : err.message) || err), 5e3);
   }
@@ -13886,7 +14809,7 @@ function buildControls() {
     var _a7;
     const a = (_a7 = e.target.closest("[data-act]")) == null ? void 0 : _a7.dataset.act;
     if (a === "layers") layerDlg();
-    if (a === "locate") locate();
+    if (a === "locate") locate2();
     if (a === "log") toggleLog();
   });
 }
@@ -14208,7 +15131,7 @@ function placeVehicle(v, fix) {
   map.setView(fix.ll, Math.max(map.getZoom(), 18));
   toast(`${name} ${old ? "versetzt" : "auf der Lagekarte platziert"} (± ${Math.round(fix.acc)} m)`);
 }
-function locate() {
+function locate2() {
   if (S.e.ueb) {
     const p = uebStandort();
     return p ? showLoc(p.ll, 5) : toast("Dein Fahrzeug ist in dieser Übung nicht alarmiert", 4e3);
@@ -14677,7 +15600,7 @@ var INTERVALS = [0, 5, 10, 15, 30, 60];
 if (prefs.recMin == null) prefs.recMin = 15;
 var dbp2 = null;
 var cache5 = { eid: null, list: [] };
-var busy4 = false;
+var busy5 = false;
 var recState = { onView: null };
 function db4() {
   return dbp2 || (dbp2 = new Promise((res, rej) => {
@@ -14740,8 +15663,8 @@ function stats(objects, floors, forces = []) {
 }
 async function capture(manual = false) {
   const e = S.e;
-  if (!e || busy4) return null;
-  busy4 = true;
+  if (!e || busy5) return null;
+  busy5 = true;
   try {
     const json = JSON.stringify({ objects: e.map.objects, floors: e.floors, north: e.north || 0, forces: e.forces || [], sections: e.sections || [], el: e.el || {} });
     const h = hash(json), list = await listSnaps(e.id), last2 = list[list.length - 1], t = Date.now();
@@ -14759,7 +15682,7 @@ async function capture(manual = false) {
     if (manual) toast("Aufzeichnen fehlgeschlagen: " + ((err == null ? void 0 : err.message) || err), 4e3);
     return null;
   } finally {
-    busy4 = false;
+    busy5 = false;
   }
 }
 var lastCheck = {};
@@ -14798,7 +15721,7 @@ async function recordDlg() {
   const body = document.createElement("div");
   const sh = sheet({ title: "Aufzeichnungen", body: "", wide: true });
   sh.body.append(body);
-  const draw = async () => {
+  const draw2 = async () => {
     var _a7;
     const list = (await listSnaps(eid2).catch(() => [])).slice().reverse();
     let lastDay = "";
@@ -14825,7 +15748,7 @@ async function recordDlg() {
     if (e.target.closest("[data-a=now]")) {
       const s2 = await capture(true);
       if (s2) toast("Stand " + hm2(s2.t) + " gesichert");
-      draw();
+      draw2();
       return;
     }
     const r = e.target.closest("[data-t]");
@@ -14836,7 +15759,7 @@ async function recordDlg() {
       showSnap(s);
     }
   });
-  draw();
+  draw2();
 }
 function showSnap(snap) {
   var _a7;
@@ -14886,10 +15809,10 @@ var aes = (raw, use) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, us
 var istArchiv = (id) => String(id || "").startsWith(VOR);
 var istLage = (e) => String((e == null ? void 0 : e.id) || "").startsWith(LK);
 var docVon = (e) => e.id.slice(LK.length);
-async function auf(key3, name, buf) {
+async function auf(key4, name, buf) {
   const u8 = new Uint8Array(buf);
   try {
-    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u8.subarray(0, 12), additionalData: enc.encode(name) }, key3, u8.subarray(12)));
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u8.subarray(0, 12), additionalData: enc.encode(name) }, key4, u8.subarray(12)));
   } catch (e) {
     throw new Error("Die Archivdatei ist beschädigt oder unvollständig");
   }
@@ -14928,8 +15851,8 @@ async function oeffnen(file, fragePw) {
     if (pw === null) return null;
     raw = pw && await mitPw(kopf2, pw);
   }
-  const key3 = await aes(raw, ["decrypt"]), n = new DataView(await stueck(file, ab, 4)).getUint32(0), verzRoh = await stueck(file, ab + 4, n);
-  const verz = JSON.parse(dec.decode(await auf(key3, "verzeichnis", verzRoh)));
+  const key4 = await aes(raw, ["decrypt"]), n = new DataView(await stueck(file, ab, 4)).getUint32(0), verzRoh = await stueck(file, ab + 4, n);
+  const verz = JSON.parse(dec.decode(await auf(key4, "verzeichnis", verzRoh)));
   if (!/^[\w-]{1,80}$/.test(verz.doc) || !Array.isArray(verz.rows)) throw new Error("Die Archivdatei ist beschädigt");
   const wo = /* @__PURE__ */ new Map();
   let p = ab + 4 + n;
@@ -14939,7 +15862,7 @@ async function oeffnen(file, fragePw) {
   }
   if (p !== file.size) throw new Error("Die Archivdatei ist unvollständig");
   const roh2 = (name) => stueck(file, ...wo.get(name));
-  return { verz, verzRoh, key: key3, roh: roh2, teil: async (name) => auf(key3, name, await roh2(name)) };
+  return { verz, verzRoh, key: key4, roh: roh2, teil: async (name) => auf(key4, name, await roh2(name)) };
 }
 var dbp3 = null;
 var db5 = () => dbp3 || (dbp3 = new Promise((res, rej) => {
@@ -15341,11 +16264,11 @@ async function abgleich(id) {
     if (geloescht.length) await sb4.storage.from(BUCKET2).remove(geloescht.flatMap((k) => [pfad(doc, k), pfad(doc, k + ".t")])).catch(() => {
     });
   }
-  const rest = await offen(id), fertig = zu2 && !rest && !fehler;
-  if (!!e.fertig !== fertig) {
+  const rest = await offen(id), fertig2 = zu2 && !rest && !fehler;
+  if (!!e.fertig !== fertig2) {
     e = await frisch();
     if (!e) return;
-    e.fertig = fertig;
+    e.fertig = fertig2;
     await ED().Repo.saveEinsatz(e);
   }
   melde(id, { st: fehler ? "err" : "ok", offen: rest, ...fehler ? { msg: fehler } : {} });
@@ -15604,9 +16527,9 @@ async function lade() {
 }
 function listen(neu) {
   var _a7;
-  const fertig = (c) => ({ list: zusammen(c.list), einst: c.einst }), alt = fertig(kopie());
+  const fertig2 = (c) => ({ list: zusammen(c.list), einst: c.einst }), alt = fertig2(kopie());
   if (neu && ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && prefs.unit.ek && navigator.onLine !== false) lade().then((c) => {
-    const n = fertig(c);
+    const n = fertig2(c);
     if (JSON.stringify(n) !== JSON.stringify(alt)) neu(n);
   }, () => {
   });
@@ -15848,11 +16771,11 @@ function initPreview() {
 function refreshPreview() {
   var _a7;
   if (!prev) return;
-  const b = (_a7 = prefs.freeMap) == null ? void 0 : _a7.base, key3 = BASES[b] ? b : "hybrid";
-  if (key3 !== prevKey) {
+  const b = (_a7 = prefs.freeMap) == null ? void 0 : _a7.base, key4 = BASES[b] ? b : "hybrid";
+  if (key4 !== prevKey) {
     prevBase.forEach((l) => l.remove());
-    prevKey = key3;
-    prevBase = BASES[key3].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(prev));
+    prevKey = key4;
+    prevBase = BASES[key4].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(prev));
   }
   prev.invalidateSize();
   prev.setView(START.c, START.z, { animate: false });
@@ -15889,15 +16812,15 @@ function init4() {
     const a = (_a8 = e.target.closest("[data-a]")) == null ? void 0 : _a8.dataset.a;
     if (a === "search") search();
     if (a === "base") baseDlg();
-    if (a === "locate") locate2();
+    if (a === "locate") locate3();
   });
   $("#freeMapBack").addEventListener("click", close);
 }
-function setBase2(key3) {
-  if (!BASES[key3]) key3 = "hybrid";
+function setBase2(key4) {
+  if (!BASES[key4]) key4 = "hybrid";
   baseLayers2.forEach((l) => l.remove());
-  baseLayers2 = BASES[key3].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, attribution: d.attr, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(map2));
-  prefs.freeMap = { base: key3 };
+  baseLayers2 = BASES[key4].layers.map((d) => L.tileLayer(d.url, { maxNativeZoom: d.maxNativeZoom, maxZoom: 21, attribution: d.attr, crossOrigin: d.cors ? "anonymous" : void 0 }).addTo(map2));
+  prefs.freeMap = { base: key4 };
   savePrefs();
 }
 function baseDlg() {
@@ -15934,7 +16857,7 @@ async function search() {
     toast("Adresssuche nicht erreichbar (offline?)");
   }
 }
-function locate2() {
+function locate3() {
   if (!navigator.geolocation) return toast("Standort nicht verfügbar");
   toast("Standort wird ermittelt…");
   navigator.geolocation.getCurrentPosition((p) => {
@@ -16112,7 +17035,7 @@ function initSaver() {
   });
   setInterval(check, 1e3);
 }
-var busy5 = () => !!document.querySelector("#unitBar [data-go]") || !!(document.getElementById("fe2Bar") && !document.getElementById("fe2Bar").hidden);
+var busy6 = () => !!document.querySelector("#unitBar [data-go]") || !!(document.getElementById("fe2Bar") && !document.getElementById("fe2Bar").hidden);
 function hide() {
   if (!el || el.hidden) return;
   el.hidden = true;
@@ -16125,12 +17048,12 @@ function show() {
 function check() {
   if (!el) return;
   if (!el.hidden) {
-    if (busy5()) return hide();
+    if (busy6()) return hide();
     render3();
     return;
   }
   const m = mins();
-  if (!m || document.body.dataset.screen !== "home" || document.hidden || document.querySelector(".sheet-wrap") || busy5()) return;
+  if (!m || document.body.dataset.screen !== "home" || document.hidden || document.querySelector(".sheet-wrap") || busy6()) return;
   if (Date.now() - last >= m * 6e4) show();
 }
 function render3() {
@@ -16182,7 +17105,7 @@ async function loadImage2(id) {
 var EVERY = 15 * 6e4;
 var at2 = 0;
 var seen = "";
-var busy6 = false;
+var busy7 = false;
 var mine = () => {
   var _a7;
   return ((_a7 = prefs.unit) == null ? void 0 : _a7.id) && prefs.unit.role !== "guest" && prefs.myVeh ? vkey(prefs.myVeh.label || prefs.myVeh.text) : "";
@@ -16222,8 +17145,8 @@ async function vehImage(ok2) {
   var _a7, _b2;
   show2();
   const veh = mine(), unit3 = (_a7 = prefs.unit) == null ? void 0 : _a7.id;
-  if (!ok2 || !unit3 || prefs.unit.role === "guest" || busy6 || veh === seen && Date.now() - at2 < EVERY) return;
-  busy6 = true;
+  if (!ok2 || !unit3 || prefs.unit.role === "guest" || busy7 || veh === seen && Date.now() - at2 < EVERY) return;
+  busy7 = true;
   at2 = Date.now();
   seen = veh;
   try {
@@ -16244,7 +17167,7 @@ async function vehImage(ok2) {
   } catch (e) {
     at2 = Date.now() - EVERY + 6e4;
   } finally {
-    busy6 = false;
+    busy7 = false;
   }
   show2();
   if (mine() && mine() !== veh) vehImage(ok2);
@@ -17967,21 +18890,21 @@ var gifImage = function(width, height) {
     const _map = {};
     let _size = 0;
     const _this2 = {};
-    _this2.add = function(key3) {
-      if (_this2.contains(key3)) {
-        throw "dup key:" + key3;
+    _this2.add = function(key4) {
+      if (_this2.contains(key4)) {
+        throw "dup key:" + key4;
       }
-      _map[key3] = _size;
+      _map[key4] = _size;
       _size += 1;
     };
     _this2.size = function() {
       return _size;
     };
-    _this2.indexOf = function(key3) {
-      return _map[key3];
+    _this2.indexOf = function(key4) {
+      return _map[key4];
     };
-    _this2.contains = function(key3) {
-      return typeof _map[key3] != "undefined";
+    _this2.contains = function(key4) {
+      return typeof _map[key4] != "undefined";
     };
     return _this2;
   };
@@ -18120,562 +19043,6 @@ async function readCfg(sb4) {
   return data ? open(data).catch(() => null) : null;
 }
 
-// js/faxocr.js
-var norm2 = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
-function sim(a, b) {
-  if (!a || !b) return 0;
-  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i2) => [i2]);
-  for (let j = 1; j <= n; j++) d[0][j] = j;
-  for (let i2 = 1; i2 <= m; i2++) for (let j = 1; j <= n; j++) d[i2][j] = Math.min(d[i2 - 1][j] + 1, d[i2][j - 1] + 1, d[i2 - 1][j - 1] + (a[i2 - 1] === b[j - 1] ? 0 : 1));
-  return 1 - d[m][n] / Math.max(m, n);
-}
-var SECTIONS = { MITTEILER: "mitteiler", EINSATZORT: "ort", EINSATZGRUND: "grund", EINSATZMITTEL: "mittel", BEMERKUNG: "bemerkung", TEXTBAUSTEINE: "text", ENDEFAX: "ende" };
-var LABELS = [
-  ["absender", "ABSENDER"],
-  ["fax", "FAX"],
-  ["termin", "TERMIN"],
-  ["nr", "EINSATZNUMMER"],
-  ["name", "NAME"],
-  ["ruf", "RUFNUMMER"],
-  ["strasse", "STRASSE"],
-  ["abschnitt", "ABSCHNITT"],
-  ["kreuzung", "KREUZUNG"],
-  ["ort", "ORT"],
-  ["objekt", "OBJEKT"],
-  ["station", "STATION"],
-  ["schlagwort", "SCHLAGW"],
-  ["stichwort", "STICHWORT"],
-  ["prio", "PRIO"],
-  ["koord", "KOORDINATEN"],
-  ["hausnr", "HAUSNR"],
-  ["einsatz", "EINSATZ"],
-  ["alarmiert", "ALARMIERT"]
-];
-var DT = /\d{1,2}[.,]\d{1,2}[.,]\d{2,4}\s+\d{1,2}[:.]\d{2}/;
-function sectionOf(line) {
-  if (/^[A-Za-zÄÖÜäöüß]{6,15}$/.test(line.trim())) {
-    const w = norm2(line);
-    let best2 = null, bs2 = 0;
-    for (const [k, v] of Object.entries(SECTIONS)) {
-      const sc = sim(w, k);
-      if (sc > bs2) {
-        bs2 = sc;
-        best2 = v;
-      }
-    }
-    if (bs2 >= 0.75) return best2;
-  }
-  if (/:\s/.test(line) && !/[-–—_=]{4,}/.test(line)) return null;
-  const words = [...line.match(/[A-ZÄÖÜ]{2,}(?:\s?[A-ZÄÖÜ]{2,})?/g) || [], ...line.match(/[A-ZÄÖÜ]{2,}/g) || []].map(norm2).filter((w) => w.length >= 6 && w.length <= 15);
-  const rest = line.replace(/[A-ZÄÖÜ]{2,}/g, "").replace(/[^a-zäöüß]/g, "");
-  if (!words.length) return null;
-  let best = null, bs = 0;
-  for (const w of words) for (const [k, v] of Object.entries(SECTIONS)) {
-    const s = sim(w, k);
-    if (s > bs) {
-      bs = s;
-      best = v;
-    }
-  }
-  return bs >= (rest.length > 6 ? 0.8 : 0.62) ? best : null;
-}
-function splitLabel(line) {
-  const c = line.match(/^([0-9A-Za-zÄÖÜäöüß.\- ]{2,18}?)(\s*[:;|ı!]|\s*[.,](?=\s{2,}))/);
-  if (c && /\d/.test(c[1]) && /[A-Za-z]{2}/.test(c[1])) line = c[1].replace(/0/g, "O").replace(/8/g, "ß").replace(/5/g, "S").replace(/1/g, "l") + ":" + line.slice(c[0].length);
-  else if (c && /[.,]$/.test(c[2])) line = c[1] + ":" + line.slice(c[0].length);
-  const m = line.match(/^([A-Za-zÄÖÜäöüß.\- /]{3,18}?)(?:\s*[:;|ı!1]|\s+3)\s+(.*)$/) || line.match(/^([A-Za-zÄÖÜäöüß.\- ]{2,18}?)\s*[:;]()$/) || line.match(/^([A-Za-zÄÖÜäöüß.\-]{3,16})\s{2,}(.*)$/);
-  if (!m) return null;
-  const key3 = norm2(m[1]);
-  let best = null, bs = 0;
-  for (const [k, l] of LABELS) {
-    const s = Math.max(sim(key3, l), key3.length >= 4 && l.startsWith(key3) ? 0.9 : 0);
-    if (s > bs) {
-      bs = s;
-      best = k;
-    }
-  }
-  return bs >= 0.6 ? [best, m[2].trim()] : null;
-}
-var onlyLabel = (v) => /^[A-Za-zÄÖÜäöüß.\- ]{3,16}[:;|ı!]?$/.test(v.trim()) && LABELS.some(([, l]) => sim(norm2(v), l) >= 0.75 || norm2(v).length >= 4 && l.startsWith(norm2(v)));
-var junk = (l) => {
-  const t = l.replace(/\s/g, "");
-  return !t || /(www\.|https?:|\.(de|com|bayern|net)\b)/i.test(l) || (t.match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length / t.length < 0.7;
-};
-var KOORD = /\d[\d.,]{5,}\s*[/;, ]\s*\d[\d.,]{6,}/;
-var HSNR = /\bHs[.,]?\s*Nr[.,]?\s*[:;|ı!]?/i;
-var NR2 = /(?:^|[^A-Za-zÄÖÜäöüß0-9.,])([A-Z]{1,3}|8)\s*(\d{1,2})\s?[.,]\s?(\d{1,2})\s*(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s+(\d{1,5})(?![\d.,/])/;
-var clean = (s) => String(s || "").replace(/\s+/g, " ").replace(/^[\s:;|ı.,-]+|[\s:;|ı,-]+$/g, "").trim();
-var UNIT_RX = /^(Florian|Fl\.?|FL|Rotkreuz|RK|Kater|Heros|Akkon|Johannes|Sama|Pelikan|Christoph|Polizei|Pol|THW|Heros|ELRD|OrgL|LNA|KBR|KBI|KBM|KDT|[A-ZÄÖÜ]{1,3}\s?-\s?[A-ZÄÖÜ]{1,2})\b/i;
-var isMittel = (t) => !/[:]$/.test(t) && !/^(TMO|DMO)\b|=/i.test(t) && (UNIT_RX.test(t) || /\d{1,3}\s*\/\s*\d{1,2}\b/.test(t));
-var mittelName = (t) => clean(t.replace(DT, "").replace(/\s*[:;]\s*$/, "")).replace(/\s*\/\s*/g, "/").replace(/,/g, " ");
-function parseAlarmFax(text) {
-  const out = { nr: "", schlagwort: "", stichwort: "", strasse: "", ort: "", objekt: "", mitteiler: "", einsatzmittel: "", bemerkung: "", prio: "" };
-  let sec = "kopf", mittel = [], bem = [], koord = [], kNext = false, abschnitt = "", kreuzung = "", fbOrt = "", fbStr = "";
-  let pending = [], hnr = "", funk2 = [];
-  const phone = (t) => /^[+\d][\d\s/()-]{5,}$/.test(t);
-  const other = (t) => !KOORD.test(t) && !HSNR.test(t) && !/\b\d{5}\s+[A-ZÄÖÜ]/.test(t);
-  const fits = (k, t) => {
-    var _a7;
-    return (_a7 = {
-      fax: phone(t),
-      ruf: phone(t),
-      nr: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
-      einsatz: /^[A-Z]{1,3}\s?\d/.test(t) && !phone(t),
-      termin: /\d{1,2}\.\d{1,2}\.\d{2,4}/.test(t),
-      ort: /\b\d{5}\b/.test(t),
-      prio: /^\D{0,2}[1-3]\b/.test(t) && t.length < 8,
-      hausnr: /^\d{1,4}\s?[a-z]?(\s?[-/]\s?\d{1,4})?$/i.test(t),
-      strasse: !/\b\d{5}\b/.test(t) && !phone(t) && !KOORD.test(t),
-      objekt: other(t),
-      abschnitt: other(t),
-      kreuzung: other(t),
-      name: !phone(t),
-      koord: /\d{5}/.test(t),
-      schlagwort: !phone(t)
-    }[k]) != null ? _a7 : true;
-  };
-  function assign4(k, v) {
-    if (k === "koord") {
-      koord.push(v);
-      kNext = true;
-    } else if ((k === "nr" || k === "einsatz") && !/wird vom|erzeugt/i.test(v)) out.nr || (out.nr = v);
-    else if (k === "hausnr") hnr || (hnr = v);
-    else if (k === "name" && (sec === "mittel" || sec !== "mitteiler" && /\d{1,3}\s*\/\s*\d{1,2}/.test(v))) mittel.push(clean(v).replace(/\s*\/\s*/g, "/"));
-    else if (k === "strasse") {
-      v = v.replace(/\s+(Haus[-\s]?N|Hs\.?\s*N)\S*\s*$/i, "");
-      v = v.replace(/(^|\s+)Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*$/i, "");
-      const h = v.match(/^(.*?)\s+Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i) || v.match(/^(.*?)\s+Haus[^:;|ı!]*[:;|ı!]\s*(.*)$/i) || v.match(/^(.*?)\s+Haus\S*\s+(.*)$/i);
-      out.strasse || (out.strasse = h ? clean(h[1] + " " + h[2]) : v);
-    } else if (k === "ort") {
-      const m = v.match(/(\d{5})\s+(.+)/);
-      let o = m ? m[1] + " " + m[2] : v;
-      const p = o.split(/\s+[-–]\s+/);
-      if (p.length === 2 && sim(norm2(p[0].replace(/^\d+/, "")), norm2(p[1])) > 0.7) o = p[0];
-      out.ort || (out.ort = clean(o));
-    } else if (k === "abschnitt") abschnitt || (abschnitt = v);
-    else if (k === "kreuzung") kreuzung || (kreuzung = v);
-    else if (k === "objekt") out.objekt || (out.objekt = v);
-    else if (k === "schlagwort") out.schlagwort || (out.schlagwort = v.includes("#") ? v.slice(v.indexOf("#")) : v);
-    else if (k === "stichwort") out.stichwort || (out.stichwort = v);
-    else if (k === "prio") out.prio || (out.prio = (v.match(/^\D{0,2}?([123])\b/) || ["", ""])[1]);
-    else if (k === "name" && (sec === "mitteiler" || sec === "kopf" && /ruf/i.test(v))) {
-      const r = v.split(/\s*Ruf\S*\s*[:;|ı!]?\s*/i).map(clean).filter(Boolean);
-      out.mitteiler || (out.mitteiler = r.join(", "));
-    } else if (k === "ruf" && sec === "mitteiler" && out.mitteiler && !/\d{4}/.test(out.mitteiler)) out.mitteiler += ", " + v;
-  }
-  let twoCol = false;
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const line = raw.replace(/\s+$/, "");
-    if (!line.trim()) continue;
-    const hb = /bemerk/i.test(line), hm3 = /einsatzmit/i.test(line);
-    if (hb && hm3) {
-      twoCol = true;
-      sec = "bemerkung";
-      kNext = false;
-      pending = [];
-      continue;
-    }
-    if (twoCol) {
-      const parts = line.trim().split(/\s{6,}|\s+[|]\s+/).filter((x) => x.trim() && !/:\s*$/.test(x)).map(clean);
-      for (const t of parts) {
-        if (junk(t) || t.length < 3) continue;
-        if (isMittel(t)) {
-          const m = mittelName(t);
-          if (m) mittel.push(m);
-        } else if (/^(TMO|DMO)\b|\bKW\s*=/i.test(t)) funk2.push(t);
-        else if (!/[:]$/.test(t)) bem.push(t);
-      }
-      continue;
-    }
-    const s = sectionOf(line.trim());
-    if (s) {
-      sec = s;
-      kNext = false;
-      pending = [];
-      continue;
-    }
-    if (kNext) {
-      kNext = false;
-      if (/^\s*[XYRHNE]?\s*[:;]?\s*[\d.,\s]{6,}$/i.test(line) || /^\s*(Y|H|N|Hochwert|Nord)/i.test(line)) {
-        koord.push(line.trim());
-        continue;
-      }
-    }
-    const dt2 = line.match(DT);
-    if (dt2 && (sec === "mittel" || /\d{1,3}\s*\/\s*\d{1,2}/.test(line) || /^[A-ZÄÖÜ0-9]{1,3}\s?-\s?[A-ZÄÖÜ]{1,2}\s/.test(line.trim())) && !/termin/i.test(line)) {
-      const name = clean(line.slice(0, dt2.index).replace(/[:;|ı]\s*$/, ""));
-      if (name && !/^(name|alarm|gef|ger)/i.test(name)) {
-        mittel.push(name.replace(/\s*\/\s*/g, "/"));
-        continue;
-      }
-    }
-    const hs = sec !== "mittel" && sec !== "bemerkung" && line.trim().match(/^\W*Hs[.,]?\s*Nr[.,]?\s*[:;|ı!]?\s*(.*)$/i);
-    if (hs) {
-      if (/^\d{1,4}\s?[a-z]?\b/i.test(hs[1])) hnr || (hnr = clean(hs[1]));
-      continue;
-    }
-    if (sec === "ort" && onlyLabel(line)) {
-      let bk = null, bs = 0;
-      const w = norm2(line);
-      for (const [k2, l] of LABELS) {
-        const sc = Math.max(sim(w, l), w.length >= 4 && l.startsWith(w) ? 0.9 : 0);
-        if (sc > bs) {
-          bs = sc;
-          bk = k2;
-        }
-      }
-      if (bk !== "station") pending.push(bk);
-      continue;
-    }
-    const kv = splitLabel(line.trim());
-    const plz = !kv && sec !== "kopf" && sec !== "mitteiler" && line.match(/\b([0-9]{5})\s+([A-ZÄÖÜ][a-zäöüß]{2,}[^,;]*)/);
-    if (plz && !fbOrt) fbOrt = clean(plz[1] + " " + plz[2].split(/\s+[-–]\s+/)[0]);
-    if (!kv && sec === "ort" && !fbStr && /(stra(ß|ss|b)e|str\.|weg|platz|gasse|ring|allee|\bSt\s?\d)/i.test(line) && !plz) fbStr = clean(line.replace(/^\S{0,9}\s*[:;.,]?\s+/, "").replace(/\s+Haus\S*\s*[:;|ı!.,]?\s*/i, " ").replace(HSNR, " "));
-    if (sec === "bemerkung" && !kv) {
-      if (!junk(line)) bem.push(line.trim());
-      continue;
-    }
-    if (!kv) {
-      const t = clean(line);
-      if (pending.length && t && !junk(line) && !/^[:;]/.test(t) && !onlyLabel(t)) {
-        const i2 = pending.findIndex((k2) => fits(k2, t));
-        if (i2 >= 0) {
-          assign4(pending.splice(i2, 1)[0], t);
-          continue;
-        }
-      }
-      if (sec === "mittel" && /[A-Za-zÄÖÜäöü]{2}/.test(t) && !/^[:;]/.test(t) && (/\d{1,3}\s*\/\s*\d{1,2}/.test(t) || /^[A-ZÄÖÜ0-9]{1,3}\s?-\s?[A-ZÄÖÜ]/.test(t)))
-        mittel.push(clean(t.replace(/\s*[:;]\s*\d.*$/, "")).replace(/\s*\/\s*/g, "/"));
-      continue;
-    }
-    const [k, v0] = kv;
-    const v = clean(v0);
-    if (!v || onlyLabel(v)) {
-      if (!["alarmiert", "station"].includes(k)) pending.push(k);
-      continue;
-    }
-    assign4(k, v);
-  }
-  if (!out.stichwort) {
-    const m = out.schlagwort.match(/^([A-Z]{1,4}\s?\d{1,2})\b/);
-    if (m) out.stichwort = m[1];
-  }
-  out.einsatzmittel = [...new Set(mittel)].join(", ");
-  out.bemerkung = [...bem, ...funk2.map((f) => "Funk: " + f)].join(" ");
-  if (funk2.length) out.funk = funk2.join(" ");
-  out.ort || (out.ort = fbOrt);
-  out.strasse || (out.strasse = fbStr);
-  out.strasse || (out.strasse = abschnitt || kreuzung);
-  const same2 = (a, b) => norm2(b).startsWith(norm2(a));
-  if (!out.objekt) out.objekt = [same2(abschnitt, out.strasse) ? "" : abschnitt, !kreuzung || same2(kreuzung, out.strasse) ? "" : "Kreuzung " + kreuzung].filter(Boolean).join(", ");
-  if (KOORD.test(out.objekt)) out.objekt = "";
-  const n = !out.nr && String(text || "").match(NR2);
-  if (n) out.nr = `${n[1] === "8" ? "B" : n[1]} ${n[2]}.${n[3]} ${n[4]} ${n[5]}`;
-  if (!koord.some((k) => parseKoord(k)) && !parseKoord(koord.join(" "))) {
-    const k = String(text || "").split(/\n/).find((l) => KOORD.test(l) && parseKoord(l));
-    if (k) koord = [k.slice(k.search(KOORD))];
-  }
-  if (hnr && out.strasse && !/\d/.test(out.strasse)) out.strasse += " " + hnr;
-  if (koord.length) {
-    out.koordText = clean(koord.join(" "));
-    out.koord = parseKoord(out.koordText);
-  }
-  return out;
-}
-var RAD2 = Math.PI / 180;
-function tmInv(E2, N, a, f, lon0, k0, FE) {
-  const e2 = f * (2 - f), ep2 = e2 / (1 - e2), x = (E2 - FE) / k0;
-  const M = N / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
-  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
-  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + 151 * e1 ** 3 / 96 * Math.sin(6 * mu) + 1097 * e1 ** 4 / 512 * Math.sin(8 * mu);
-  const C1 = ep2 * Math.cos(p1) ** 2, T1 = Math.tan(p1) ** 2, N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2);
-  const R1 = a * (1 - e2) / (1 - e2 * Math.sin(p1) ** 2) ** 1.5, D = x / N1;
-  const lat = p1 - N1 * Math.tan(p1) / R1 * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
-  const lon = (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / Math.cos(p1);
-  return [lat / RAD2, lon0 + lon / RAD2];
-}
-function dhdnToWgs([lat, lon]) {
-  const a = 6377397155e-3, f = 1 / 299.1528128, e2 = f * (2 - f), p = lat * RAD2, l = lon * RAD2;
-  const Nn = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
-  const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p);
-  const s = 1 + 67e-7, as = RAD2 / 3600, rx = 0.202 * as, ry = 0.045 * as, rz = -2.455 * as;
-  const X2 = 598.1 + s * (X - rz * Y + ry * Z), Y2 = 73.7 + s * (rz * X + Y - rx * Z), Z2 = 418.2 + s * (-ry * X + rx * Y + Z);
-  const A2 = 6378137, F3 = 1 / 298.257223563, E2 = F3 * (2 - F3), P = Math.hypot(X2, Y2);
-  let la = Math.atan2(Z2, P * (1 - E2));
-  for (let i2 = 0; i2 < 6; i2++) {
-    const n = A2 / Math.sqrt(1 - E2 * Math.sin(la) ** 2);
-    la = Math.atan2(Z2 + E2 * n * Math.sin(la), P);
-  }
-  return [la / RAD2, Math.atan2(Y2, X2) / RAD2];
-}
-var inDE = ([la, lo]) => la > 47 && la < 55.2 && lo > 5.5 && lo < 15.5;
-function num2(s) {
-  s = s.replace(/[oO]/g, "0").replace(/[lI|]/g, "1").replace(/\s/g, "");
-  if (/^\d{1,3}([.,]\d{3}){2,}([.,]\d{1,3})?$/.test(s)) {
-    const m = s.match(/^(.*?)([.,]\d{1,3})?$/);
-    const dec2 = m[2] && !/^[.,]\d{3}$/.test(m[2]) ? m[2] : "";
-    return parseFloat((dec2 ? s.slice(0, -dec2.length) : s).replace(/[.,]/g, "") + (dec2 ? "." + dec2.slice(1) : ""));
-  }
-  return parseFloat(s.replace(",", "."));
-}
-function parseKoord(text) {
-  const t = String(text || "");
-  const nums = (t.match(/\d[\d.,]*\d|\d/g) || []).map(num2).filter((n) => isFinite(n));
-  const dec2 = nums.filter((n) => n % 1 !== 0 && n > 5 && n < 56);
-  if (dec2.length >= 2) {
-    let [a, b] = dec2;
-    if (a < b) [a, b] = [b, a];
-    if (inDE([a, b])) return { lat: a, lng: b, src: "Grad" };
-  }
-  const big2 = nums.filter((n) => n >= 1e5);
-  const r = big2.find((n) => n >= 25e5 && n < 59e5 && n < 52e5), h = big2.find((n) => n >= 52e5 && n < 62e5);
-  if (r && h) {
-    const z = Math.floor(r / 1e6), g = dhdnToWgs(tmInv(r, h, 6377397155e-3, 1 / 299.1528128, z * 3, 1, z * 1e6 + 5e5));
-    if (inDE(g)) return { lat: g[0], lng: g[1], src: "Gauß-Krüger" };
-  }
-  const e = big2.find((n) => n >= 16e4 && n < 84e4), nN = h;
-  if (e && nN) {
-    const zm = t.match(/\b(3[123])\s*[A-Z]?\b/) || t.match(/\b(3[123])(?=[UTV ])/);
-    const zones = zm ? [+zm[1]] : [32, 33];
-    for (const z of zones) {
-      const g = tmInv(e, nN, 6378137, 1 / 298.257222101, z * 6 - 183, 0.9996, 5e5);
-      if (inDE(g)) return { lat: g[0], lng: g[1], src: "UTM " + z };
-    }
-  }
-  return null;
-}
-var worker = null;
-var base = new URL("../vendor/tesseract/", import.meta.url).href;
-async function getWorker(progress2) {
-  if (worker) return worker;
-  const T = (await import("../vendor/tesseract/tesseract.esm.min.js")).default;
-  worker = await T.createWorker("deu", 1, {
-    workerPath: base + "worker.min.js",
-    corePath: base + "core/",
-    langPath: base + "lang/",
-    gzip: true,
-    workerBlobURL: false,
-    logger: (m) => progress2 == null ? void 0 : progress2(m)
-  });
-  await worker.setParameters({ preserve_interword_spaces: "1" });
-  return worker;
-}
-function findPaper(full) {
-  const gw = 160, gh = Math.max(8, Math.round(full.height * gw / full.width));
-  const c = document.createElement("canvas");
-  c.width = gw;
-  c.height = gh;
-  const x = c.getContext("2d", { willReadFrequently: true });
-  x.imageSmoothingQuality = "high";
-  x.drawImage(full, 0, 0, gw, gh);
-  const d = x.getImageData(0, 0, gw, gh).data, n = gw * gh, L3 = new Float32Array(n), Sa = new Float32Array(n);
-  for (let i2 = 0; i2 < n; i2++) {
-    const r = d[i2 * 4], g = d[i2 * 4 + 1], b = d[i2 * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    L3[i2] = 0.299 * r + 0.587 * g + 0.114 * b;
-    Sa[i2] = mx ? (mx - mn) / mx : 0;
-  }
-  const sorted = Float32Array.from(L3).sort(), top = sorted[Math.floor(n * 0.97)], thr = top * 0.72;
-  const ok2 = new Uint8Array(n);
-  for (let i2 = 0; i2 < n; i2++) ok2[i2] = L3[i2] >= thr && Sa[i2] < 0.28 ? 1 : 0;
-  const lab = new Int32Array(n).fill(-1);
-  let best = -1, bestN = 0, id = 0;
-  for (let s0 = 0; s0 < n; s0++) {
-    if (!ok2[s0] || lab[s0] >= 0) continue;
-    const st2 = [s0];
-    lab[s0] = id;
-    let cnt = 0;
-    while (st2.length) {
-      const p = st2.pop();
-      cnt++;
-      const px = p % gw, py = p / gw | 0;
-      for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1]) if (q >= 0 && ok2[q] && lab[q] < 0) {
-        lab[q] = id;
-        st2.push(q);
-      }
-    }
-    if (cnt > bestN) {
-      bestN = cnt;
-      best = id;
-    }
-    id++;
-  }
-  const st = [];
-  for (let i2 = 0; i2 < n; i2++) if (lab[i2] === best) st.push(i2);
-  while (st.length) {
-    const p = st.pop(), px = p % gw, py = p / gw | 0;
-    for (const q of [px > 0 ? p - 1 : -1, px < gw - 1 ? p + 1 : -1, py > 0 ? p - gw : -1, py < gh - 1 ? p + gw : -1])
-      if (q >= 0 && lab[q] !== best && Sa[q] < 0.2 && L3[q] > top * 0.3 && Math.abs(L3[q] - L3[p]) < L3[p] * 0.09) {
-        lab[q] = best;
-        bestN++;
-        st.push(q);
-      }
-  }
-  if (bestN < n * 0.08 || bestN > n * 0.9) return null;
-  const L0 = new Int32Array(gh).fill(gw), R0 = new Int32Array(gh).fill(-1);
-  let x0 = gw, x1 = -1, y0 = gh, y1 = -1;
-  for (let i2 = 0; i2 < n; i2++) if (lab[i2] === best) {
-    const px = i2 % gw, py = i2 / gw | 0;
-    L0[py] = Math.min(L0[py], px);
-    R0[py] = Math.max(R0[py], px);
-    x0 = Math.min(x0, px);
-    x1 = Math.max(x1, px);
-    y0 = Math.min(y0, py);
-    y1 = Math.max(y1, py);
-  }
-  if ((x1 - x0) * (y1 - y0) > n * 0.92) return null;
-  const sc = full.width / gw, m = 1;
-  const R3 = { x: Math.max(0, (x0 - m) * sc), y: Math.max(0, (y0 - m) * sc) };
-  R3.w = Math.min(full.width, (x1 + 1 + m) * sc) - R3.x;
-  R3.h = Math.min(full.height, (y1 + 1 + m) * sc) - R3.y;
-  R3.inside = (fx, fy) => {
-    const py = Math.min(gh - 1, Math.max(0, fy / sc | 0)), px = fx / sc;
-    for (let j = Math.max(0, py - 1); j <= Math.min(gh - 1, py + 1); j++) if (R0[j] >= 0 && px >= L0[j] - 1 && px <= R0[j] + 2) return true;
-    return false;
-  };
-  return R3;
-}
-async function prepare(file, soft = false, rot = 0, crop = true) {
-  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(async () => {
-    const url = URL.createObjectURL(file);
-    try {
-      return await new Promise((res, rej) => {
-        const i2 = new Image();
-        i2.onload = () => res(i2);
-        i2.onerror = rej;
-        i2.src = url;
-      });
-    } finally {
-      setTimeout(() => URL.revokeObjectURL(url), 2e3);
-    }
-  });
-  const side = rot % 180 !== 0, k0 = Math.min(1, 4e3 / Math.max(bmp.width, bmp.height));
-  const full = document.createElement("canvas");
-  full.width = Math.round((side ? bmp.height : bmp.width) * k0);
-  full.height = Math.round((side ? bmp.width : bmp.height) * k0);
-  const fx = full.getContext("2d", { willReadFrequently: true });
-  fx.imageSmoothingQuality = "high";
-  fx.translate(full.width / 2, full.height / 2);
-  fx.rotate(rot * Math.PI / 180);
-  const dw = side ? full.height : full.width, dh = side ? full.width : full.height;
-  fx.drawImage(bmp, -dw / 2, -dh / 2, dw, dh);
-  fx.setTransform(1, 0, 0, 1, 0, 0);
-  const pap = crop ? findPaper(full) : null, R3 = pap || { x: 0, y: 0, w: full.width, h: full.height };
-  const k = Math.min(3, (soft ? 1500 : 2200) / R3.w);
-  const cv = document.createElement("canvas");
-  cv.width = Math.round(R3.w * k);
-  cv.height = Math.round(R3.h * k);
-  const cx = cv.getContext("2d", { willReadFrequently: true });
-  cx.imageSmoothingQuality = "high";
-  cx.drawImage(full, R3.x, R3.y, R3.w, R3.h, 0, 0, cv.width, cv.height);
-  const bw = Math.max(8, Math.round(cv.width / 40)), bh = Math.max(8, Math.round(cv.height / 40));
-  const sm = document.createElement("canvas");
-  sm.width = bw;
-  sm.height = bh;
-  const sx = sm.getContext("2d", { willReadFrequently: true });
-  sx.imageSmoothingQuality = "high";
-  sx.drawImage(cv, 0, 0, bw, bh);
-  const sd = sx.getImageData(0, 0, bw, bh).data, L3 = new Float32Array(bw * bh);
-  for (let i2 = 0; i2 < L3.length; i2++) L3[i2] = 0.299 * sd[i2 * 4] + 0.587 * sd[i2 * 4 + 1] + 0.114 * sd[i2 * 4 + 2];
-  const P = new Float32Array(L3.length);
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-    let mx = 0;
-    for (let j = Math.max(0, y - 1); j <= Math.min(bh - 1, y + 1); j++) for (let i2 = Math.max(0, x - 1); i2 <= Math.min(bw - 1, x + 1); i2++) mx = Math.max(mx, L3[j * bw + i2]);
-    P[y * bw + x] = Math.max(40, mx);
-  }
-  const id = cx.getImageData(0, 0, cv.width, cv.height), d = id.data, W = cv.width, H2 = cv.height;
-  for (let y = 0; y < H2; y++) {
-    const fy = Math.min(bh - 1.001, Math.max(0, (y + 0.5) * bh / H2 - 0.5)), y0 = fy | 0, ty = fy - y0;
-    for (let x = 0; x < W; x++) {
-      const fx2 = Math.min(bw - 1.001, Math.max(0, (x + 0.5) * bw / W - 0.5)), x0 = fx2 | 0, tx4 = fx2 - x0, o = y0 * bw + x0;
-      const bg = (P[o] * (1 - tx4) + P[o + 1] * tx4) * (1 - ty) + (P[o + bw] * (1 - tx4) + P[o + bw + 1] * tx4) * ty;
-      const i2 = (y * W + x) * 4, l = 0.299 * d[i2] + 0.587 * d[i2 + 1] + 0.114 * d[i2 + 2];
-      if (pap && !pap.inside(x / W * R3.w + R3.x, y / H2 * R3.h + R3.y)) {
-        d[i2] = d[i2 + 1] = d[i2 + 2] = 255;
-        continue;
-      }
-      const v = soft ? Math.max(0, Math.min(255, (l / bg * 255 - 40) * 1.2)) : Math.max(0, Math.min(255, (l / bg * 255 - 70) * 1.5));
-      d[i2] = d[i2 + 1] = d[i2 + 2] = v;
-    }
-  }
-  cx.putImageData(id, 0, 0);
-  return cv;
-}
-async function readFaxImage(file, progress2) {
-  busy7 = true;
-  try {
-    const [w, cv] = await Promise.all([getWorker(progress2), prepare(file)]);
-    let best = (await w.recognize(cv)).data.text, bq = faxQuality(best);
-    if (faxReadable(bq)) {
-      if (faxComplete(best)) return best;
-      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: 0.5, retry: true });
-      const t = (await w.recognize(await prepare(file, false, 0, false))).data.text, q = faxQuality(t);
-      return faxReadable(q) && (faxComplete(t) || q.labels > bq.labels) ? t : best;
-    }
-    const tries = [[false, 90], [false, 270], [true, 0], [false, 180]];
-    for (let i2 = 0; i2 < tries.length; i2++) {
-      progress2 == null ? void 0 : progress2({ status: "recognizing text", progress: (i2 + 1) / (tries.length + 1), retry: true });
-      const t = (await w.recognize(await prepare(file, ...tries[i2]))).data.text, q = faxQuality(t);
-      if (q.labels > bq.labels || q.labels === bq.labels && q.junk < bq.junk) {
-        best = t;
-        bq = q;
-      }
-      if (faxReadable(q)) break;
-    }
-    return best;
-  } finally {
-    busy7 = false;
-  }
-}
-function warmUp() {
-  getWorker().catch(() => {
-    worker = null;
-  });
-}
-async function preload() {
-  if (worker || navigator.onLine === false) return;
-  try {
-    const w = await getWorker();
-    if (w === worker && !busy7) {
-      worker = null;
-      await w.terminate();
-    }
-  } catch (e) {
-    worker = null;
-  }
-}
-var busy7 = false;
-var TOK = (s) => String(s || "").split(/\s+/).filter(Boolean);
-var OK2 = /^(Nr\.?|am|an|im|in|zu|de|St\.?|VU|RD|NA|BMA|BMZ|THL|ABC|RTW|KTW|NEF|HLF|LF|TLF|DLK|ELW|MTW|RW|GW|KdoW|PKW|LKW|OG|EG|UG|DG|KG|ÜH|UH|WH|zw\.?|km)$/;
-var shortJunk = (t, i2, a) => /^[\\|_~^`´]+$/.test(t) || new RegExp("^\\p{L}{1,2}\\.?$", "u").test(t) && !OK2.test(t) && !(new RegExp("^\\p{Lu}$", "u").test(t) && /^\d/.test(a[i2 + 1] || ""));
-function junkShare(v) {
-  const toks = TOK(v).filter((t) => !/^[-–—\/,.:;()#]+$/.test(t));
-  if (!toks.length) return 0;
-  return toks.filter(shortJunk).length / toks.length;
-}
-function faxQuality(text) {
-  const lines = String(text || "").split(/\n/).map((l) => l.trim()).filter(Boolean);
-  let labels = 0;
-  for (const l of lines) if (sectionOf(l) || splitLabel(l)) labels++;
-  return { labels, junk: junkShare(lines.join(" ")) };
-}
-function faxComplete(text) {
-  const k = new Set(String(text || "").split(/\n/).map((l) => {
-    var _a7;
-    return (_a7 = splitLabel(l.trim())) == null ? void 0 : _a7[0];
-  }).filter(Boolean));
-  return k.has("strasse") && k.has("ort") && (k.has("schlagwort") || k.has("stichwort"));
-}
-function mergeFax(a, b) {
-  b = { ...b, objekt: "" };
-  if (KOORD.test(b.strasse || "") || onlyLabel(b.strasse || "")) b.strasse = "";
-  const n = (r) => Object.values(r).filter(Boolean).length;
-  const m = { ...a };
-  for (const [k, v] of Object.entries(b)) if (v && !m[k]) m[k] = v;
-  return n(a) >= 3 || n(a) >= n(b) ? m : { ...a, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v)) };
-}
-var faxReadable = (q) => q.labels >= 3 && q.junk < 0.35;
-var fieldOk = (v) => !v || junkShare(v) <= 0.25 && !/[\\|]/.test(v);
-
 // js/fe2.js
 var ctx2 = null;
 var cfg = null;
@@ -18780,8 +19147,8 @@ async function openAlarm(d, c) {
   const epk = await crypto.subtle.importKey("raw", epkRaw, EC, false, []);
   const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: epk }, priv, 256);
   const hk = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
-  const key3 = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: epkRaw, info: enc2.encode("lk-fe2") }, hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB642(d.iv) }, key3, fromB642(d.c));
+  const key4 = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: epkRaw, info: enc2.encode("lk-fe2") }, hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const p = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB642(d.iv) }, key4, fromB642(d.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
 async function take(id) {
@@ -19537,18 +19904,18 @@ function asDlg(opt2 = {}) {
       if (!k) return;
       done2 = true;
       sh.close();
-      const key3 = cur.key || Math.random().toString(36).slice(2, 10);
+      const key4 = cur.key || Math.random().toString(36).slice(2, 10);
       if (k === "veh") {
         (_b2 = app.vehicle) == null ? void 0 : _b2.call(app, (v) => {
           if (!v) return res(null);
           if (v === true) v = prefs.myVeh;
-          res((v == null ? void 0 : v.label) ? { kind: "veh", typ: v.text || "", label: v.label, key: v.key || key3, sym: v.sym } : null);
+          res((v == null ? void 0 : v.label) ? { kind: "veh", typ: v.text || "", label: v.label, key: v.key || key4, sym: v.sym } : null);
         }, { required: true, title: "Als Fahrzeug eintragen", ok: "Weiter", hint: "Fahrzeug und Funkrufnamen mit Ort eintragen (z. B. Florian Taufkirchen 40/1)." });
-      } else formDlg(k, cur.kind === k ? cur : {}, key3, res);
+      } else formDlg(k, cur.kind === k ? cur : {}, key4, res);
     });
   });
 }
-function formDlg(kind, p, key3, res) {
+function formDlg(kind, p, key4, res) {
   const list = kind === "person" ? ROLES : WORK;
   const body = document.createElement("form");
   body.className = "form";
@@ -19565,7 +19932,7 @@ function formDlg(kind, p, key3, res) {
         return false;
       }
       done2 = true;
-      res({ kind, typ, label: label || typ, key: key3 });
+      res({ kind, typ, label: label || typ, key: key4 });
     } }
   ] });
   sh.onClose = () => {
@@ -19843,8 +20210,8 @@ async function joinUnit(input) {
   }
   if (sbm) {
     try {
-      const [url, key3] = atob(decodeURIComponent(sbm[1])).split("|");
-      if (url && key3) prefs.sb = { url, key: key3 };
+      const [url, key4] = atob(decodeURIComponent(sbm[1])).split("|");
+      if (url && key4) prefs.sb = { url, key: key4 };
     } catch (e) {
     }
   }
@@ -20319,7 +20686,7 @@ async function flush() {
 }
 function feedbackDlg() {
   const where = area();
-  const ready = unitReady(), waiting2 = queue2().length;
+  const ready2 = unitReady(), waiting2 = queue2().length;
   let image = null;
   const sh = sheet({
     title: "Fehler melden / Verbesserung vorschlagen",
@@ -20331,7 +20698,7 @@ function feedbackDlg() {
       <div class="fb-img"><label class="btn small">📷 Bildschirmfoto anhängen<input type="file" accept="image/*" hidden></label><span class="hint fb-img-name"></span></div>
       <label class="check"><input type="checkbox" name="tech" checked> Technische Angaben mitsenden <small>(Version ${esc(version)}, ${esc(device())})</small></label>
       <div class="hint">Bitte <b>keine Patienten-, Personen- oder Einsatzdaten</b> eintragen und auf Bildschirmfotos keine Namen oder Adressen zeigen. Die Meldung wird verschlüsselt und kann nur auf den Geräten des App-Betreuers gelesen werden.
-      ${ready ? "" : "<br><b>Dieses Gerät ist gerade nicht mit der Einheit verbunden:</b> Die Meldung bleibt auf dem Gerät und wird automatisch gesendet, sobald die Verbindung steht."}
+      ${ready2 ? "" : "<br><b>Dieses Gerät ist gerade nicht mit der Einheit verbunden:</b> Die Meldung bleibt auf dem Gerät und wird automatisch gesendet, sobald die Verbindung steht."}
       ${waiting2 ? `<br>${waiting2} Meldung(en) warten noch auf das Senden.` : ""}</div></form>`,
     buttons: [{ label: "Abbrechen" }, { label: "Senden", cls: "primary", onClick: async (api2) => {
       var _a7;
@@ -20476,8 +20843,11 @@ async function laden2(app2, sh) {
 }
 
 // js/neues.js
-var BUILD = 152;
+var BUILD = 153;
 var NEUES = [
+  { v: "2.24.0", d: "01.01.2027", t: [
+    "AFS-Lage: Einsatzfaxe lassen sich als PDF oder Bild einfach ins Fenster ziehen, auch viele auf einmal. Der Führungsassistent liest sie, du prüfst die Liste und legst alle Einsatzstellen mit einem Tipp an. Ohne Ziehen geht es über den Knopf „Einsatzfaxe übernehmen“."
+  ] },
   { v: "2.23.0", d: "29.12.2026", t: [
     "Neu im Grundriss: Mit „Stift“ zeichnest du frei in Rot, Blau, Grün oder Schwarz, zum Beispiel auf einer Rettungskarte. Die Striche erscheinen auch in der Präsentation, löschen geht mit dem Radierer.",
     "Neu in der Präsentation: Über das kleine Zeichen neben der Uhr hakst du an, welche Infoblöcke zu sehen sind. Tippst du einen Block oder ein Geschoss an, wird es groß, nochmal tippen führt zurück."
@@ -20659,7 +21029,7 @@ function homeListe() {
 window.addEventListener("lk:heim", () => {
   if (document.body.dataset.screen === "home") homeListe();
 });
-function einsatzKarten(all, leer) {
+function einsatzKarten(all, leer2) {
   const list = all.filter((e) => !e.ueb), ueb = all.filter((e) => e.ueb);
   const card = (e) => `
     <li class="card" data-id="${e.id}">
@@ -20667,7 +21037,7 @@ function einsatzKarten(all, leer) {
       <div class="card-meta">${fmtDateTime(e.closed || e.updated)}</div>
       <button class="icon-btn" data-act="more" aria-label="Optionen">${ICON.more}</button>
     </li>`;
-  return (list.map(card).join("") || (ueb.length ? "" : `<li class="empty">${leer}</li>`)) + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join("")}` : "");
+  return (list.map(card).join("") || (ueb.length ? "" : `<li class="empty">${leer2}</li>`)) + (ueb.length ? `<li class="ueb-head"><b>Übungen</b><button class="btn small danger" data-act="delueb">Alle Übungen löschen</button></li>${ueb.map(card).join("")}` : "");
 }
 function frueherDlg() {
   const da = new Set(heimEinsaetze(vorbei).map((e) => e.id)), all = listEinsaetze(), offen2 = all.filter((e) => !e.closed && !da.has(e.id));
@@ -21449,9 +21819,9 @@ function presLayout(e, v, forces, secs) {
 function presGrid(da, voll) {
   const alle2 = ["#mapView", "#floorView", "#presRadio", "#presForces", "#presSide"];
   const sicht = presWahl(da), karte = sicht.includes("#mapView"), vis = sicht.filter((id) => id !== "#mapView");
-  const hid = alle2.filter((id) => !sicht.includes(id)), afs = !!S.e.afs, key3 = sicht.join() + afs;
-  if (key3 === presKey) return;
-  presKey = key3;
+  const hid = alle2.filter((id) => !sicht.includes(id)), afs = !!S.e.afs, key4 = sicht.join() + afs;
+  if (key4 === presKey) return;
+  presKey = key4;
   let css = "";
   if (sicht.length < voll) {
     const P = `body${afs ? ".afs" : ":not(.afs)"}[data-mode=present]`, n = vis.length;
@@ -21487,10 +21857,10 @@ function renderPresAfs(rows) {
   var _a7, _b2;
   presGrid(["#mapView", "#presRadio", "#presForces", "#presSide"], 4);
   const e = S.e, c = jobCounts(e), vs = vehicles(), crew2 = crewTotal(e);
-  const open2 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
+  const open3 = (e.jobs || []).filter((j) => j.status !== "erledigt").sort((a, b) => (a.status !== "offen") - (b.status !== "offen") || prioOf2(a) - prioOf2(b) || a.nr - b.nr);
   $("#presRadio").innerHTML = `<h3>Einsatzstellen</h3>
     <div class="pp-nums"><div><b style="color:#c8102e">${c.open}</b><span>nicht bearbeitet</span></div><div><b style="color:#f08c00">${c.run}</b><span>laufend</span></div><div><b style="color:#2e9e4f">${c.done}</b><span>abgeschlossen</span></div></div>
-    <div class="pp-scroll">${open2.map((j) => `<div class="pp-job"><i style="background:${PRIO2[prioOf2(j)].c}"></i><b>${String(j.nr).padStart(3, "0")}</b><span>${esc(j.title || "")}<small>${esc(j.adr || "")}</small></span><em>${j.status === "offen" ? "offen" : esc(j.vehName || "")}</em></div>`).join("") || '<p class="muted">Keine offenen Einsatzstellen.</p>'}</div>`;
+    <div class="pp-scroll">${open3.map((j) => `<div class="pp-job"><i style="background:${PRIO2[prioOf2(j)].c}"></i><b>${String(j.nr).padStart(3, "0")}</b><span>${esc(j.title || "")}<small>${esc(j.adr || "")}</small></span><em>${j.status === "offen" ? "offen" : esc(j.vehName || "")}</em></div>`).join("") || '<p class="muted">Keine offenen Einsatzstellen.</p>'}</div>`;
   const byF = (n) => vs.filter((v) => dispFms(v) === n).length;
   $("#presForces").innerHTML = `<h3>Kräfte</h3>
     <div class="pp-big"><b>${crew2}</b><span>Einsatzkräfte · ${vs.length} Fahrzeug${vs.length === 1 ? "" : "e"}</span></div>
@@ -21558,6 +21928,8 @@ initAfs({
   isHost: () => isHost(),
   pending: () => pendingCount(),
   approve: () => unitDlg(),
+  faxText: bestFax,
+  pdf: lib3,
   readFax: async (file, prog) => bestFax(await readFaxImage(file, (m) => {
     if (m.status === "recognizing text") prog(`Fax wird gelesen… ${Math.round(m.progress * 100)} %`);
   }))
@@ -21827,7 +22199,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     if (S.e) persist();
     location.reload();
   });
-  let reg0 = null, ready = false;
+  let reg0 = null, ready2 = false;
   const apply = () => {
     var _a7;
     if (S.e) persist();
@@ -21835,7 +22207,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   };
   const onReady = () => {
     if (!hadController) return;
-    ready = true;
+    ready2 = true;
     if (document.body.dataset.screen !== "editor") return apply();
     if (!$("#updBanner")) {
       document.body.insertAdjacentHTML("beforeend", '<div id="updBanner" class="upd-banner">Neue Version bereit – wird beim Zurückgehen zur Startseite installiert. <button type="button" class="btn small">Jetzt</button></div>');
@@ -21843,7 +22215,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     }
   };
   window.__lkUpdate = () => {
-    if (ready) apply();
+    if (ready2) apply();
   };
   navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
     reg0 = reg;
