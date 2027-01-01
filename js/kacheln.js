@@ -8,7 +8,7 @@ export const TILES = [
   { id: 'ueb', btn: 'uebBtn', name: 'Übung', def: true },
   { id: 'berichte', btn: 'brBtn', name: 'Berichte', def: true },
   { id: 'rk', btn: 'rkBtn', name: 'Rettungskarten (Euro Rescue)', def: true },
-  { id: 'gg', btn: 'ggBtn', name: 'Gefahrgut (App Gefahrgut-Helfer)', def: true },
+  { id: 'gg', btn: 'ggBtn', name: 'Gefahrgut (ERI-Cards)', def: true },
   { id: 'fc', btn: 'fcBtn', name: 'Flugcheck Drohne', def: false },
 ];
 export const tileOn = (tiles, t) => (typeof tiles?.[t.id] === 'boolean' ? tiles[t.id] : t.def);

@@ -5,7 +5,7 @@
 export const BUILD = 154;
 export const NEUES = [
   { v: '2.25.0', d: '01.01.2027', t: [
-    'Neue Kachel „Gefahrgut“ auf der Startseite: Sie führt zur App „Gefahrgut-Helfer“ im App Store, dort auf „Öffnen“ tippen. Ist die App installiert, funktioniert sie auch ohne Netz, dann bitte direkt auf dem Gerät öffnen.',
+    'Neue Kachel „Gefahrgut“ auf der Startseite: Sie öffnet die ERI-Cards mit Hinweisen für den Feuerwehreinsatz bei Gefahrgut. Dort UN-Nummer oder Stoffnamen eingeben. Dafür braucht das Gerät Netz.',
   ] },
   { v: '2.24.0', d: '01.01.2027', t: [
     'AFS-Lage: Einsatzfaxe lassen sich als PDF oder Bild einfach ins Fenster ziehen, auch viele auf einmal. Der Führungsassistent liest sie, du prüfst die Liste und legst alle Einsatzstellen mit einem Tipp an. Ohne Ziehen geht es über den Knopf „Einsatzfaxe übernehmen“.',

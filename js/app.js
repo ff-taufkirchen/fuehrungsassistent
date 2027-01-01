@@ -25,7 +25,7 @@ import { initFeedback, feedbackDlg } from './feedback.js';
 import { connect as syncConnect, disconnect as syncDisconnect, parseSetup, sbError } from './sync.js';
 import '../doku/js/fax.js';   // Alarmfax-Leser aus der Einsatzdoku (setzt window.parseFax)
 import { parseAlarmFax, mergeFax, faxQuality, faxReadable, fieldOk, readFaxImage, warmUp as warmUpFax, preload as preloadFax } from './faxocr.js';
-import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread, openLink } from './util.js';
+import { $, $$, esc, fmtDateTime, sheet, confirmDlg, promptDlg, toast, shareOrDownload, safeName, uid, newsDlg, newsUnread } from './util.js';
 import { anleitungDlg } from './anleitung.js';
 import { APP_VERSION, NEUES } from './neues.js';
 const NEWS_KEY = 'lk:neues';
@@ -254,10 +254,10 @@ $('#rkBtn').addEventListener('click', () => {
   if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Euro Rescue“ auf dem Gerät öffnen, falls installiert.', 5000);
   window.open('https://rescue.euroncap.com/', '_blank', 'noopener');
 });
-// Gefahrgut: Die App „Gefahrgut-Helfer“ hat weder Web-Version noch bekannte Startadresse, deshalb führt die Kachel zu ihrer Seite im Store (dort „Öffnen“).
+// Gefahrgut: ERI-Cards des CEFIC, deutsche Suche nach UN-Nummer oder Stoff, in eigenem Fenster. Karten nicht übernehmen (Urheberrecht).
 $('#ggBtn').addEventListener('click', () => {
-  if (navigator.onLine === false) return toast('Kein Netz. Bitte die App „Gefahrgut-Helfer“ direkt auf dem Gerät öffnen, sie funktioniert auch ohne Netz.', 6000);
-  openLink(/Android/i.test(navigator.userAgent) ? 'https://play.google.com/store/apps/details?id=es.palmer.dangerousgoods' : 'https://apps.apple.com/de/app/id1323804036');
+  if (navigator.onLine === false) return toast('Kein Netz. Die ERI-Cards lassen sich nur mit Internet öffnen.', 5000);
+  window.open('https://www.ericards.net/psp/ericards.psp_search?p_lang=3', '_blank', 'noopener');
 });
 $('#fcBtn').addEventListener('click', () => {
   if (window.__lkLegacy) return toast('Der Flugcheck läuft auf diesem Gerät nicht. Bitte am iPad oder Handy öffnen.', 5000);
